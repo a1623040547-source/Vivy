@@ -1,37 +1,31 @@
 package app.vivy.android;
 
 import android.os.SystemClock;
+import java.util.regex.Pattern;
 import org.json.*;
 
-/** Bounded, task-owned timings. No prompts, arguments, tool results or file contents. */
+/** Main-thread adapter for a single turn's timeline, counters and redacted diagnostics. */
 final class TaskActivity {
-  private static final int LIMIT = 96;
+  private static final Pattern PRIVATE = Pattern.compile(
+      "(?i)(?:authorization|cookie|password|passphrase|secret|api[ _.\\-]?key|bearer\\s|"
+          + "token\\s*[:=]|密码|密钥|验证码|令牌|sk-|gh[pousr]_|github_pat_|data:|://|"
+          + "[a-z0-9._%+-]+@[a-z0-9.-]+|[a-z0-9+/_=-]{32,}|\\d{9,}|[{}<>])");
 
   private static long now() {
     return SystemClock.elapsedRealtime();
   }
 
   static void mark(Main a, String kind) {
-    mark(a, kind, null);
+    mark(a, kind, new JSONObject());
   }
 
-  static void mark(Main a, String kind, JSONObject fields) {
+  static void mark(Main a, String kind, JSONObject row) {
     if (a.task == null || !a.running) return;
     try {
-      JSONArray log = a.task.optJSONArray("activity");
-      if (log == null) a.task.put("activity", log = new JSONArray());
-      long time = fields == null ? now() : fields.optLong("at", now());
-      JSONObject last = log.optJSONObject(log.length() - 1);
-      if (last != null && !last.has("ms"))
-        last.put("ms", Math.max(0, time - last.optLong("at", time)));
-      JSONObject row = fields == null ? new JSONObject() : fields;
-      row.put("kind", kind).put("step", a.steps).put("at", time);
-      if ("end".equals(kind) || "handoff".equals(kind)) row.put("ms", 0);
-      log.put(row);
-      while (log.length() > LIMIT) log.remove(0);
-      if (!"end".equals(kind)) a.versions.put("task",a.task.toString());
-      if (a.live != null) a.live.event("activity", log.toString());
-    } catch (JSONException ignored) {
+      TaskTrace.append(a.task, a.steps, kind, row, row.optLong("at", now()));
+      if (!"end".equals(kind)) a.versions.put("task", a.task.toString());
+      if (a.live != null) a.live.event("activity", a.task.optString("activity"));
+    } catch (Exception ignored) {
       // A diagnostic must never cause a retry of a model or tool call.
     }
   }
@@ -42,12 +36,92 @@ final class TaskActivity {
     } catch (JSONException ignored) {}
   }
 
-  static void operation(Main a, String op, JSONObject usage) throws JSONException {
-    JSONArray log = a.task.optJSONArray("activity");
-    JSONObject row = log == null ? null : log.optJSONObject(log.length() - 1);
-    if (row != null && usage != null && usage.has("inputTokens"))
-      row.put("inputTokens", usage.optLong("inputTokens"));
-    mark(a, "tool", new JSONObject().put("op", op));
+  private static void usage(JSONObject task, JSONObject sample) throws JSONException {
+    JSONObject row = TaskTrace.last(task.optJSONArray("activity"));
+    if (row != null && "model".equals(row.optString("kind")))
+      TaskTrace.counters(sample, row, "inputTokens", "outputTokens", "hitTokens");
+  }
+
+  static void operation(Main a, String op, JSONObject sample) {
+    try {
+      usage(a.task, sample);
+      mark(a, "tool", new JSONObject().put("op", op));
+    } catch (JSONException ignored) {}
+  }
+
+  static void skillResult(Main a, JSONObject result) {
+    try {
+      JSONObject row = TaskTrace.last(a.task.optJSONArray("activity"));
+      if (row == null || !row.optString("module").startsWith("Skill")) return;
+      if (!result.optBoolean("ok")) {
+        String code = result.optString("code", "failed");
+        TaskTrace.problem(row, code, result.optInt("http"), code.matches("declined|partial|stale"));
+      } else if (result.optBoolean("truncated"))
+        TaskTrace.problem(row, "truncated", result.optInt("http"), true);
+    } catch (JSONException ignored) {}
+  }
+
+  private static JSONObject outcome(String result) throws JSONException {
+    JSONObject end = new JSONObject();
+    switch (result) {
+      case "Failed": case "Peer failed": TaskTrace.problem(end, "failed", 0, false); break;
+      case "Provider failed": TaskTrace.problem(end, "provider_failed", 0, false); break;
+      case "Interrupted": TaskTrace.problem(end, "interrupted", 0, true); break;
+      case "Paused": TaskTrace.problem(end, "paused", 0, true); break;
+      case "Cancelled": case "Declined": end.put("code", "cancelled"); break;
+      case "Waiting": end.put("code", "waiting"); break;
+      case "Completed": case "Answered": end.put("code", "completed"); break;
+    }
+    return end;
+  }
+
+  static void finish(Main a, String result) {
+    try {
+      mark(a, "end", outcome(result));
+    } catch (JSONException ignored) {}
+  }
+
+  static void detached(JSONObject task, String status, JSONObject sample) {
+    try {
+      usage(task, sample);
+      TaskTrace.append(task, task.optInt("steps"), "end", outcome(status), now());
+    } catch (Exception ignored) {}
+  }
+
+  // A public update is a display annotation. It never closes the current timer,
+  // enters the model context or gets included in the diagnostics export.
+  static void note(Main a, String text) {
+    if (!a.running || a.task == null || text == null || text.length() > 512) return;
+    try {
+      String clean = text.replaceAll("[\\p{Cc}\\p{Cf}]", " ").replaceAll("\\s+", " ").trim();
+      if (clean.isEmpty() || PRIVATE.matcher(clean).find()) return;
+      if (clean.codePointCount(0, clean.length()) > 180)
+        clean = clean.substring(0, clean.offsetByCodePoints(0, 179)) + "…";
+      JSONArray log = a.task.optJSONArray("activity");
+      JSONObject active = TaskTrace.last(log);
+      if (active == null) return;
+      for (int i = log.length() - 2; i >= 0; i--) {
+        JSONObject previous = log.optJSONObject(i);
+        if (previous != null && previous.has("note")) {
+          if (clean.equals(previous.optString("note"))) return;
+          break;
+        }
+      }
+      JSONObject note = new JSONObject().put("kind", "note").put("note", clean)
+          .put("runId", active.optInt("runId", 1)).put("step", a.steps).put("ms", 0);
+      log.put(log.length() - 1, note).put(active);
+      if (log.length() > TaskTrace.LIMIT) log.remove(0);
+      // Persist with the next checkpoint. No additional synchronous disk write per update.
+      if (a.live != null) a.live.event("activity", log.toString());
+    } catch (Exception ignored) {}
+  }
+
+  static JSONArray export(JSONArray input) {
+    try {
+      return TaskTrace.export(input);
+    } catch (Exception ignored) {
+      return new JSONArray();
+    }
   }
 
   static JSONObject summary(JSONObject task) throws JSONException {
@@ -57,16 +131,17 @@ final class TaskActivity {
     int attempts = 0;
     JSONArray recent = new JSONArray();
     for (int i = 0; i < log.length(); i++) {
-      JSONObject r = log.getJSONObject(i);
+      JSONObject r = log.optJSONObject(i);
+      if (r == null || "note".equals(r.optString("kind"))) continue;
       if ("model".equals(r.optString("kind"))) {
         attempts++;
         wait += r.optLong("ms");
       }
       if (i >= log.length() - 6) {
-        JSONObject copy = new JSONObject(r.toString());
-        long at = copy.optLong("at");
-        copy.remove("at");
-        if (!copy.has("ms")) copy.put("ms", Math.max(0, now() - at));
+        JSONObject copy = new JSONObject().put("kind", r.optString("kind"));
+        TaskTrace.counters(r, copy, "step", "ms", "attempt", "inputTokens");
+        if (r.has("op")) copy.put("op", r.optString("op"));
+        if (!copy.has("ms")) copy.put("ms", Math.max(0, now() - r.optLong("at", now())));
         recent.put(copy);
       }
     }

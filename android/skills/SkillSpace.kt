@@ -135,6 +135,7 @@ internal class SkillSpace(private val host: Main) {
                     result.optBoolean("ok") -> "completed"
                     else -> "failed"
                 }
+                TaskActivity.skillResult(host, result)
                 activeCall.put("phase",state).put("ended",true).put("seq",activeCall.getInt("seq")+1)
                 host.versions.put("task",host.task.toString())
                 host.busy = false

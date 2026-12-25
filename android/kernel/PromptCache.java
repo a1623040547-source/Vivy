@@ -37,23 +37,33 @@ final class PromptCache {
 
   static JSONObject usage(JSONObject response) throws JSONException {
     JSONObject usage = response.optJSONObject("usage");
-    long input = count(usage, "prompt_tokens");
-    long hit = count(usage, "prompt_cache_hit_tokens"),
-        miss = count(usage, "prompt_cache_miss_tokens");
-    if (hit >= 0 && miss >= 0) {
-      if (input >= 0 && input != hit + miss) return new JSONObject();
-      input = hit + miss;
-    }
-    if (usage != null && hit < 0)
-      hit = count(usage.optJSONObject("prompt_tokens_details"), "cached_tokens");
     JSONObject metadata = response.optJSONObject("usageMetadata");
+    long input, hit, output;
     if (metadata != null) {
       input = count(metadata, "promptTokenCount");
       hit = count(metadata, "cachedContentTokenCount");
+      output = count(metadata, "candidatesTokenCount");
+      if (output >= 0) output += Math.max(0, count(metadata, "thoughtsTokenCount"));
+    } else {
+      output = count(usage, "completion_tokens");
+      if (output < 0) output = count(usage, "output_tokens");
+      input = count(usage, "prompt_tokens");
+      if (input < 0) input = count(usage, "input_tokens");
+      hit = count(usage, "prompt_cache_hit_tokens");
+      long miss = count(usage, "prompt_cache_miss_tokens");
+      if (hit >= 0 && miss >= 0) {
+        if (input < 0) input = hit + miss;
+        else if (input != hit + miss) hit = -1;
+      } else if (usage != null && hit < 0) {
+        hit = count(usage.optJSONObject("prompt_tokens_details"), "cached_tokens");
+        if (hit < 0) hit = count(usage.optJSONObject("input_tokens_details"), "cached_tokens");
+      }
     }
-    if (input < 0) return new JSONObject();
-    if (hit < 0 || hit > input) return new JSONObject().put("inputTokens", input);
-    return new JSONObject().put("inputTokens", input).put("hitTokens", hit);
+    JSONObject sample = new JSONObject();
+    if (input >= 0) sample.put("inputTokens", input);
+    if (output >= 0) sample.put("outputTokens", output);
+    if (hit >= 0 && hit <= input) sample.put("hitTokens", hit);
+    return sample;
   }
 
   static void accumulate(JSONObject totals, JSONObject sample) throws JSONException {
