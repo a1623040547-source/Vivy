@@ -27,6 +27,7 @@ import org.json.JSONObject
 private fun JSONObject.label(zh: Boolean, active: Boolean): String {
     fun t(en: String, cn: String) = if (zh) cn else en
     return when (optString("kind")) {
+        "note" -> optString("note")
         "model" -> if (active) t("Waiting for model", "等待模型回复") else t("Model request", "请求模型")
         "prepare" -> t("Preparing context", "整理上下文")
         "resume" -> t("Resuming work", "从中断处继续")
@@ -37,6 +38,8 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
         "test" -> t("Running checks", "运行验证")
         "repair" -> t("Investigating a problem", "定位问题")
         "observe" -> t("Checking coverage", "检查验证范围")
+        "query" -> t("Reading remote data", "读取远端数据")
+        "request" -> t("Sending remote request", "提交远端请求")
         "repositories" -> t("Finding writable repositories", "查找可写入的仓库")
         "compare" -> t("Comparing project files", "对比项目文件")
         "publish" -> t("Publishing changes", "正在发布改动")
@@ -96,7 +99,7 @@ private fun summary(status: String, zh: Boolean): String {
     }
 }
 
-private fun Long.elapsed(zh: Boolean): String {
+internal fun Long.activityTime(zh: Boolean): String {
     val sec = coerceAtLeast(0L) / 1000L
     return when {
         sec < 1L -> if (zh) "不足 1 秒" else "<1 s"
@@ -105,7 +108,7 @@ private fun Long.elapsed(zh: Boolean): String {
     }
 }
 
-private fun JSONObject.duration(now: Long, active: Boolean): Long {
+internal fun JSONObject.activityDuration(now: Long, active: Boolean): Long {
     return if (active) (now - optLong("at", now)).coerceAtLeast(0L)
         else optLong("ms").coerceAtLeast(0L)
 }
@@ -114,11 +117,14 @@ private fun JSONObject.duration(now: Long, active: Boolean): Long {
 private fun ActivityStep(
     row: JSONObject, active: Boolean, last: Boolean, now: Long, zh: Boolean, ink: Color, count: Int = 1
 ) {
-    val accent = if (active) ink else ink.copy(alpha = .68f)
+    val note = row.optString("kind") == "note"
+    val accent = if (active || note) ink else ink.copy(alpha = .68f)
     val tokens = row.optLong("inputTokens")
     val attempt = row.optInt("attempt")
     val detail = when {
         count > 1 -> null
+        row.has("code") && row.optString("kind") == "model" -> ModelFailure(row.optString("code")).describe(zh)
+        row.optString("code") == "truncated" -> if (zh) "只收到了部分结果" else "Received a partial result"
         tokens > 0 -> if (zh) "输入 $tokens 个词元" else "$tokens input tokens"
         attempt > 1 -> if (zh) "第 $attempt 次请求" else "Attempt $attempt"
         else -> null
@@ -133,12 +139,13 @@ private fun ActivityStep(
         }
         Column(Modifier.weight(1f).padding(bottom = if (last) 4.dp else 11.dp)) {
             val repeat = if (count > 1) "  ×$count" else ""
-            Text(row.label(zh, active) + repeat, color = accent, fontSize = 14.sp, lineHeight = 21.sp)
+            Text(row.label(zh, active) + repeat, color = accent,
+                fontSize = if (note) 15.sp else 14.sp, lineHeight = if (note) 23.sp else 21.sp)
             if (detail != null) Text(detail, color = ink.copy(alpha = .58f), fontSize = 12.sp,
                 lineHeight = 17.sp)
         }
-        val time = row.duration(now, active)
-        if (count == 1 && time >= 1000) Text(time.elapsed(zh), color = ink.copy(alpha = .58f),
+        val time = row.activityDuration(now, active)
+        if (count == 1 && time >= 1000) Text(time.activityTime(zh), color = ink.copy(alpha = .58f),
             fontSize = 12.sp, lineHeight = 21.sp)
     }
 }
@@ -153,13 +160,20 @@ internal fun ActivityTimeline(
     val resume = turn?.optBoolean("resumable") == true && taskId.isNotBlank() && !running
     val log = if (turn == null) remember(s.activityLog) { runCatching { JSONArray(s.activityLog) }.getOrNull() }
         else turn.optJSONArray("activity")
-    val steps = remember(turn, log) {
-        if (log == null) emptyList() else List(log.length()) { log.optJSONObject(it) }
-            .filterNotNull().filter { it.optString("kind") !in setOf("end","handoff") }
+    val rows = remember(log) {
+        if (log == null) emptyList() else List(log.length()) { log.optJSONObject(it) }.filterNotNull()
+    }
+    val totals = rows.lastOrNull()?.optJSONObject("totals")
+    val steps = remember(rows) {
+        rows.filter { it.optString("kind") !in setOf("end", "handoff") }
+    }
+    val note = remember(steps) {
+        steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
     if (steps.isEmpty() && !running && !resume) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }
     var expanded by rememberSaveable(taskId) { mutableStateOf(false) }
+    var metrics by rememberSaveable(taskId) { mutableStateOf(false) }
     var expandedCount by rememberSaveable(taskId) { mutableIntStateOf(8) }
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .64f)
@@ -182,8 +196,9 @@ internal fun ActivityTimeline(
     val recent = remember(steps, current, running, zh) {
         val groups = mutableListOf<Pair<JSONObject, Int>>()
         if (running) for (step in steps.asReversed()) {
+            if (step.optString("kind") == "note") break
             if (step === current) continue
-            when (step.optString("kind")) { "model", "prepare", "progress" -> continue }
+            if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
             val last = groups.lastOrNull()
             if (last != null && last.first.label(zh, false) == step.label(zh, false)) {
                 groups[groups.lastIndex] = last.first to last.second + 1
@@ -192,18 +207,21 @@ internal fun ActivityTimeline(
         }
         groups.asReversed()
     }
-    val elapsed = steps.sumOf { it.duration(now, it === current) }
+    // The host rotates old rows, but retains the full elapsed time of closed phases.
+    val elapsed = if (totals?.has("elapsedMs") == true) {
+        totals.optLong("elapsedMs") + (current?.activityDuration(now, true) ?: 0L)
+    } else steps.sumOf { it.activityDuration(now, it === current) }
     val close = if (zh) "收起" else "Close"
     val open = if (zh) "展开执行记录" else "Show activity"
     val expandable = steps.isNotEmpty()
-    LaunchedEffect(expanded, if (running && follow && !expanded) recent.size else -1) {
+    LaunchedEffect(expanded, note, if (running && follow && !expanded) recent.size else -1) {
         if (reveal || (running && follow && !expanded)) {
             withFrameNanos { }
             requester.bringIntoView()
             reveal = false
         }
     }
-    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester)) {
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester).semantics { testTagsAsResourceId = true }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)
                 .semantics {
@@ -224,7 +242,7 @@ internal fun ActivityTimeline(
                 Text(title, Modifier.weight(1f, fill = false), color = if (running) ink else muted,
                     fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!waiting && elapsed > 0 && (!running || elapsed >= 1000)) {
-                    Text("  ·  " + elapsed.elapsed(zh), color = muted, fontSize = 13.sp, maxLines = 1)
+                    Text("  ·  " + elapsed.activityTime(zh), color = muted, fontSize = 13.sp, maxLines = 1)
                 }
                 if (expandable) {
                     Spacer(Modifier.width(4.dp))
@@ -241,14 +259,27 @@ internal fun ActivityTimeline(
             }
         }
         if (expanded && expandable) {
+            if (totals != null) TextButton(onClick = { metrics = true },
+                modifier = Modifier.semantics { testTag = "turnDiagnostics" }) {
+                Text(if (zh) "性能与日志" else "Performance and logs", fontSize = 14.sp)
+            }
             if (steps.size > expandedCount) TextButton(onClick = { expandedCount += 12 }) {
                 Text(if (zh) "查看更早步骤" else "Show earlier steps", fontSize = 13.sp)
             }
             for (step in steps.takeLast(expandedCount))
                 ActivityStep(step, step === current, step === steps.last(), now, zh, ink)
-        } else if (running && !waiting && recent.isNotEmpty()) {
-            for ((step, count) in recent)
+        } else if (running) {
+            if (note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    testTag = "turnSummary"
+                },
+                color = ink, fontSize = 15.sp, lineHeight = 23.sp)
+            if (!waiting) for ((step, count) in recent)
                 ActivityStep(step, false, step === recent.last().first, now, zh, ink, count)
         }
+    }
+    if (metrics && totals != null) {
+        ActivityDiagnostics(zh, rows, totals, current, now) { metrics = false }
     }
 }
