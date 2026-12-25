@@ -1,0 +1,60 @@
+package app.vivy.android
+
+import org.json.JSONObject
+
+/** A step belongs to a single live worker. A switched, cancelled or superseded turn cannot act. */
+internal class SkillGuide(val host: Main, private val completed: (JSONObject) -> Unit) {
+    private val thread = host.thread
+    private val worker = host.agent
+    private val job = host.task.getString("taskId")
+    private val zh = host.resources.configuration.locales[0].language == "zh"
+    private var done = false
+
+    fun t(en: String, cn: String) = if (zh) cn else en
+    fun current() = !done && !host.isDestroyed && !host.isFinishing && host.running &&
+        thread == host.thread && worker === host.agent && job == host.task.optString("taskId")
+
+    fun phase(tag: String, effect: String? = null) {
+        if (!current()) return
+        if (effect != null && host.task.optJSONObject("skillCall")?.has("operation") != true)
+            host.task.put("inFlightOp",effect)
+        host.skills.checkpoint(tag)
+        TaskActivity.mark(host,tag)
+    }
+
+    fun finish(value: JSONObject) {
+        if (!current()) return
+        done = true
+        completed(value)
+    }
+    fun fail(code: String) = finish(SkillSpace.failure(code))
+
+    fun ask(title: String, detail: String, button: String, options: List<SkillChoice> = emptyList(),
+            next: Boolean = false, previous: Boolean = false, onAnswer: (String) -> Unit) {
+        if (!current()) return
+        host.skills.hold(SkillStep(job, title, detail, button, options, next, previous) { choice ->
+            if (!current()) return@SkillStep
+            host.skills.release()
+            if (choice == ":cancel") fail("declined") else onAnswer(choice)
+        })
+    }
+
+    fun external(title: String, detail: String, button: String,
+                 launch: ((Boolean) -> Unit) -> Unit, follow: () -> Unit) {
+        if (!current()) return
+        lateinit var step: SkillStep
+        step = SkillStep(job, title, detail, button, emptyList(), false, false) { choice ->
+            fun returned(success: Boolean) {
+                if (current() && host.skills.step(thread) === step) {
+                    host.skills.release()
+                    if (success) follow() else fail("declined")
+                }
+            }
+            if (choice == ":cancel") returned(false) else {
+                step.opening = true
+                try { launch(::returned) } catch (_: Exception) { returned(false) }
+            }
+        }
+        host.skills.hold(step)
+    }
+}

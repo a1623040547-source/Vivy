@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {"op":"input","selector":"requirement","value":"sample"},
+    {"op":"expect","selector":"requirement","value":"sample"},
+    {"op":"exchange","user":"Hello","assistant":"Ready"},
+    {"op":"expect","selector":"messages","text":"Ready"},
+    {"op":"click","selector":"new"},
+    {"op":"absent","selector":"messages"}
+  ],
+  "liveChecks": [
+    {"op":"visible","selector":"requirement"},
+    {"op":"visible","selector":"run"}
+  ]
+}

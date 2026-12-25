@@ -1,0 +1,401 @@
+package app.vivy.android
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.Calendar
+
+// Drawer contents belong to the live activity. The trial screen has the same
+// header layout, but never reads other chats or registers a gesture handler.
+@Composable
+internal fun ChatNavigation(
+    s: ChatScreen, panelOpen: Boolean,
+    content: @Composable (openSidebar: () -> Unit) -> Unit
+) {
+    if (s.trial) {
+        content {}
+        return
+    }
+    var libraryOpen by remember(s) { mutableStateOf(false) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    var sheetWidth by remember { mutableIntStateOf(0) }
+    val showing by remember(drawer) {
+        derivedStateOf {
+            drawer.isOpen || drawer.isAnimationRunning || drawer.targetValue == DrawerValue.Open ||
+                (sheetWidth > 0 && drawer.currentOffset > -sheetWidth.toFloat())
+        }
+    }
+    // A partially dragged sheet already exposes titles from other conversations.
+    if (showing || libraryOpen) DisposableEffect(s) {
+        s.host.bridge.ui.setOverlay(s, true)
+        onDispose { s.host.bridge.ui.setOverlay(s, false) }
+    }
+    fun dismiss(then: () -> Unit) {
+        focus.clearFocus()
+        scope.launch {
+            drawer.close()
+            if (drawer.isClosed && s.current()) then()
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = (maxWidth * .87f).coerceAtMost(360.dp)
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = !panelOpen && !libraryOpen,
+            scrimColor = Color.Black.copy(alpha = .26f),
+            drawerContent = {
+                ModalDrawerSheet(
+                    drawerState = drawer,
+                    modifier = Modifier.width(width).onSizeChanged { sheetWidth = it.width },
+                    drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
+                    drawerContainerColor = Color(s.spec.paper),
+                    drawerContentColor = Color(s.spec.ink),
+                    windowInsets = WindowInsets(0, 0, 0, 0)
+                ) {
+                    if (showing) ChatList(s, ::dismiss) { libraryOpen = true }
+                }
+            }
+        ) {
+            // Only the drawer owns navigation while it covers the toolbar.
+            Box(if (showing || libraryOpen) Modifier.clearAndSetSemantics { } else Modifier) {
+                content {
+                    if (s.current() && !panelOpen && !libraryOpen) {
+                        focus.clearFocus()
+                        scope.launch { drawer.open() }
+                    }
+                }
+            }
+        }
+    }
+    if (libraryOpen) SkillLibraryPage(s) { libraryOpen = false }
+}
+
+private data class ChatRow(
+    val id: String,
+    val title: String,
+    val updated: Long,
+    val status: String,
+    val directory: String
+) {
+    constructor(item: JSONObject) : this(
+        item.getString("id"), item.getString("title"),
+        item.getLong("updated"), item.optString("status"), item.optString("directory")
+    )
+
+    fun subtitle(zh: Boolean) = when (status) {
+        "Running" -> if (zh) "进行中" else "Working"
+        "Ready" -> if (zh) "可继续" else "Ready to continue"
+        "Interrupted", "Paused" -> if (zh) "已暂停" else "Paused"
+        "Waiting" -> if (zh) "等待回复" else "Awaiting reply"
+        "Review required" -> if (zh) "等待审核" else "Needs review"
+        "Awaiting evidence" -> if (zh) "等待实测" else "Needs a live check"
+        "Peer verified" -> if (zh) "目标版本已通过实测" else "Target build verified"
+        "Peer failed" -> if (zh) "目标版本实测未通过" else "Target build failed checks"
+        else -> ""
+    }
+}
+
+@Composable
+private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
+    val zh = LocalConfiguration.current.locales[0].language == "zh"
+    val ink = Color(s.spec.ink)
+    val muted = ink.copy(alpha = .58f)
+    val sessions = s.host.sessions
+    val revision = sessions.observe()
+    var refresh by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<ChatRow?>(null) }
+    var deleting by remember { mutableStateOf<ChatRow?>(null) }
+    var linking by remember { mutableStateOf<ChatRow?>(null) }
+    val rows = remember(s, revision, refresh) {
+        runCatching {
+            val all = sessions.list()
+            List(all.length()) { ChatRow(all.getJSONObject(it)) }
+        }.getOrNull()
+    }
+    val matches = remember(rows, query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) rows.orEmpty()
+        else rows.orEmpty().filter { it.title.contains(needle, ignoreCase = true) || it.directory.contains(needle, ignoreCase = true) }
+    }
+    val groups = remember(matches, zh) {
+        val midnight = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val today = midnight.timeInMillis
+        midnight.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterday = midnight.timeInMillis
+        midnight.add(Calendar.DAY_OF_YEAR, -6)
+        val lastWeek = midnight.timeInMillis
+        matches.groupBy {
+            when {
+                it.updated >= today -> if (zh) "今天" else "Today"
+                it.updated >= yesterday -> if (zh) "昨天" else "Yesterday"
+                it.updated >= lastWeek -> if (zh) "过去 7 天" else "Previous 7 days"
+                else -> DateUtils.formatDateTime(s.host, it.updated,
+                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_NO_MONTH_DAY)
+            }
+        }
+    }
+    fun update(action: () -> Unit) {
+        if (!s.current()) return
+        try {
+            action()
+            refresh++
+        } catch (_: Exception) {
+            s.host.message(if (zh) "无法更新会话，请重试。" else "Couldn't update chats. Please try again.")
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(s.spec.title, Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = { dismiss {} }, modifier = Modifier.semantics {
+                contentDescription = if (zh) "关闭侧边栏" else "Close sidebar"
+            }) { Glyph("sidebar", ink) }
+        }
+        SearchBox(zh, query, ink, if (zh) "搜索会话或路径" else "Search chats or paths") { query = it }
+        Spacer(Modifier.height(6.dp))
+        MenuRow("new", if (zh) "新对话" else "New chat", ink) {
+            dismiss { update { sessions.fresh() } }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 18.dp)) {
+            if (matches.isEmpty()) item {
+                Text(
+                    when {
+                        rows == null -> if (zh) "无法读取会话" else "Couldn't load chats"
+                        query.isNotBlank() -> if (zh) "没有匹配的会话" else "No matching chats"
+                        else -> if (zh) "还没有会话记录" else "No chats yet"
+                    },
+                    Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
+                    color = muted, fontSize = 14.sp
+                )
+            }
+            for ((period, chats) in groups) {
+                item(key = "section-$period") {
+                    Text(period, Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
+                        color = muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                items(chats.size, key = { chats[it].id }) { index ->
+                    val chat = chats[index]
+                    val current = chat.id == s.host.thread
+                    ChatItem(chat, current, ink, zh,
+                        onOpen = { dismiss { update { sessions.open(chat.id) } } },
+                        referenceState = {
+                            if (current) -1 else sessions.referenceState(chat.id)
+                        },
+                        onReference = { allow ->
+                            if (allow) linking = chat else update { sessions.reference(chat.id, false) }
+                        },
+                        onRename = { editing = chat },
+                        onDelete = { deleting = chat })
+                }
+            }
+        }
+        HorizontalDivider(color = ink.copy(alpha = .08f))
+        MenuRow("layers", if (zh) "工作空间" else "Workspace", ink) {
+            dismiss { WorkspacePanel(s.host).show() }
+        }
+        MenuRow("skills", if (zh) "技能空间" else "Skills", ink) {
+            dismiss(skills)
+        }
+        MenuRow("connection", if (zh) "模型连接" else "Connection", ink) {
+            dismiss { s.click("connection") }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+
+    linking?.let { chat ->
+        AlertDialog(
+            onDismissRequest = { linking = null }, containerColor = Color(s.spec.paper),
+            title = { Text(if (zh) "引用到当前会话？" else "Reference in this chat?", fontSize = 20.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(chat.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                    Text(if (zh) "当前会话的模型可以查阅这份会话的标题和现有文字。附件和后续消息保持私密。可在此菜单取消引用，已发给模型的内容无法撤回。"
+                         else "The model in this chat can look up the title and existing messages. Attachments and future messages stay private. Unlink here to stop further access. Material already sent to the model cannot be recalled.")
+                }
+            },
+            dismissButton = { TextButton({ linking = null }) { Text(if (zh) "取消" else "Cancel") } },
+            confirmButton = {
+                TextButton({
+                    linking = null
+                    update { sessions.reference(chat.id, true) }
+                }) { Text(if (zh) "允许引用" else "Allow access") }
+            }
+        )
+    }
+    editing?.let { chat ->
+        var name by remember(chat.id) { mutableStateOf(chat.title) }
+        val trimmed = name.trim()
+        val valid = trimmed.isNotEmpty() && trimmed.codePointCount(0, trimmed.length) <= 60
+        fun save() {
+            if (!valid) return
+            update { sessions.rename(chat.id, trimmed) }
+            editing = null
+        }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            containerColor = Color(s.spec.paper),
+            title = { Text(if (zh) "重命名会话" else "Rename chat", fontSize = 20.sp) },
+            text = {
+                OutlinedTextField(
+                    value = name, onValueChange = { if (it.codePointCount(0, it.length) <= 60) name = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
+                    label = { Text(if (zh) "会话名称" else "Chat title") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() })
+                )
+            },
+            dismissButton = { TextButton({ editing = null }) { Text(if (zh) "取消" else "Cancel") } },
+            confirmButton = { TextButton(::save, enabled = valid) { Text(if (zh) "保存" else "Save") } }
+        )
+    }
+    deleting?.let { chat ->
+        AlertDialog(
+            onDismissRequest = { deleting = null }, containerColor = Color(s.spec.paper),
+            title = { Text(if (zh) "删除会话？" else "Delete chat?", fontSize = 20.sp) },
+            text = { Text(chat.title, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+            dismissButton = { TextButton({ deleting = null }) { Text(if (zh) "取消" else "Cancel") } },
+            confirmButton = {
+                TextButton({
+                    deleting = null
+                    if (chat.id == s.host.thread) dismiss { update { sessions.delete(chat.id) } }
+                    else update { sessions.delete(chat.id) }
+                }) {
+                    Text(if (zh) "删除" else "Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val muted = ink.copy(alpha = .55f)
+    BasicTextField(
+        value = query, onValueChange = { if (it.length <= 160) onChange(it) },
+        modifier = Modifier.fillMaxWidth().background(ink.copy(alpha = .05f), CircleShape)
+            .semantics { contentDescription = label },
+        singleLine = true, cursorBrush = SolidColor(ink), textStyle = TextStyle(color = ink, fontSize = 16.sp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        decorationBox = { input ->
+            Row(Modifier.heightIn(min = 46.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph("search", muted, Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(label, color = muted, fontSize = 16.sp, maxLines = 1)
+                    input()
+                }
+                if (query.isNotEmpty()) IconButton({ onChange("") }, Modifier.semantics {
+                    contentDescription = if (zh) "清空搜索" else "Clear search"
+                }) { Glyph("close", muted, Modifier.size(18.dp)) }
+            }
+        }
+    )
+}
+
+@Composable
+private fun MenuRow(icon: String, text: String, ink: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 54.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Glyph(icon, ink, Modifier.size(22.dp))
+        Text(text, color = ink, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun ChatItem(
+    chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
+    referenceState: () -> Int, onReference: (Boolean) -> Unit,
+    onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
+) {
+    val status = listOf(chat.subtitle(zh),chat.directory).filter { it.isNotEmpty() }.joinToString(" · ")
+    var options by remember(chat.id) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(if (current) ink.copy(alpha = .06f) else Color.Transparent)
+        .semantics {
+            selected = current
+            contentDescription = chat.title
+            if (status.isNotBlank()) stateDescription = status
+        }
+        .clickable(role = Role.Button, onClick = onOpen)
+        .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+                fontWeight = if (current) FontWeight.Medium else FontWeight.Normal)
+            if (status.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (chat.status == "Running") Box(Modifier.size(6.dp).background(Color(0xFF168367), CircleShape))
+                Text(status, color = ink.copy(alpha = .62f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box {
+            IconButton({ options = true }, Modifier.semantics {
+                contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
+            }) { Glyph("options", ink.copy(alpha = .58f), Modifier.size(19.dp)) }
+            DropdownMenu(expanded = options, onDismissRequest = { options = false },
+                shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.surface) {
+                val reference = referenceState()
+                if (reference >= 0) DropdownMenuItem(
+                    text = {
+                        Text(if (reference == 1) {
+                            if (zh) "取消引用" else "Remove reference"
+                        } else if (zh) "引用到当前会话" else "Reference in this chat")
+                    },
+                    leadingIcon = { Glyph("layers", ink, Modifier.size(20.dp)) },
+                    onClick = { options = false; onReference(reference == 0) })
+                DropdownMenuItem(
+                    text = { Text(if (zh) "重命名" else "Rename") },
+                    leadingIcon = { Glyph("new", ink, Modifier.size(20.dp)) },
+                    onClick = { options = false; onRename() })
+                DropdownMenuItem(
+                    text = { Text(if (zh) "删除" else "Delete", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Glyph("delete", MaterialTheme.colorScheme.error, Modifier.size(20.dp)) },
+                    onClick = { options = false; onDelete() })
+            }
+        }
+    }
+}

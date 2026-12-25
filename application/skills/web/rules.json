@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {
+      "id": "skill.web.origin",
+      "op": "tool",
+      "name": "local.web_origin"
+    }
+  ]
+}

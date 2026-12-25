@@ -1,0 +1,32 @@
+{
+  "description": "Count source files under a workspace prefix.",
+  "inputs": {
+    "root": "string"
+  },
+  "steps": [
+    {
+      "op": "filesystem.list",
+      "root": {
+        "$arg": "root"
+      }
+    },
+    {
+      "op": "size",
+      "value": {
+        "$step": 0
+      }
+    }
+  ],
+  "tests": [
+    {
+      "source": {
+        "application/worker.json": "[]",
+        "android/app/Example.java": "example"
+      },
+      "args": {
+        "root": "application/"
+      },
+      "expect": 1
+    }
+  ]
+}

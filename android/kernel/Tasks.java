@@ -1,0 +1,558 @@
+package app.vivy.android;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+final class Tasks {
+  final Main a;
+  PromptCache cache;
+
+  Tasks(Main a) {
+    this.a = a;
+  }
+
+  void finishTask(String result) {
+    TaskActivity.mark(a, "end");
+    a.knowledge.cancel();
+    a.bridge.ui.cancel();
+    a.images.cancel();
+    a.running = false;
+    a.gateway.endTurn();
+    a.attachments.endTurn();
+    try {
+      if ("Cancelled".equals(result) && a.task.optBoolean("replying")) a.dialogue.clear();
+      if (!a.task.has("projectId")) a.scheduler.finish(result);
+      a.task.put("status", result).put("result", a.evidence);
+      a.versions.db.beginTransaction();
+      try {
+        TurnStore.record(a.versions,a.thread,a.task,a.versions.get("draft",""));
+        a.versions.put("task", a.task.toString());
+        TaskGoals.save(a, result);
+        a.versions.db.setTransactionSuccessful();
+      } finally {
+        a.versions.db.endTransaction();
+      }
+      int seq = TurnStore.seq(a.task);
+      if (seq>0 && a.live!=null && a.thread.equals(a.task.optString("thread")))
+        a.live.loadActivities(seq,seq);
+      a.sessions.changed();
+      TaskHistory.record(a.versions.db, a.thread, a.task);
+      // Bounded process history, independent of prompts and document contents.
+      JSONArray journal = new JSONArray(a.versions.get("journal", "[]"));
+      JSONArray actions = a.task.optJSONArray("actions");
+      if (actions != null && (actions.length() > 0 || a.task.has("callReport"))) {
+        JSONObject record =
+            new JSONObject()
+                .put("status", result)
+                .put(
+                    "last",
+                    actions.length() == 0 ? "request" : actions.optString(actions.length() - 1))
+                .put("call", a.task.optJSONObject("callReport"))
+                .put("recovered", a.task.optJSONObject("lastRecovery"))
+                .put("decisions", a.steps)
+                .put("native", a.buildsApk())
+                .put(
+                    "checked",
+                    a.task.has("verification")
+                        && a.task.getJSONObject("verification").optBoolean("passed")
+                        && !a.task.getJSONObject("verification").optBoolean("requiresInstall")
+                        && a.outcomes.notice().isEmpty());
+        journal.put(record);
+        while (journal.length() > 4) journal.remove(0);
+        a.versions.put("journal", journal.toString());
+      }
+    } catch (Exception failure) {
+      a.message("Could not save task progress.");
+    }
+  }
+
+  void scheduleDeadline() {
+    int generation = a.generation;
+    long due = a.deadline;
+    a.frame.postDelayed(
+        () -> {
+          if (generation == a.generation && due == a.deadline && a.running && !a.requests.waitingForUser())
+            expire();
+        },
+        Math.max(1, due - SystemClock.elapsedRealtime()));
+  }
+
+  void expire() {
+    if (!a.running) return;
+    boolean saved = a.scheduler.hasDraft();
+    JSONObject cp = a.task.optJSONObject("checkpoint");
+    JSONObject error = cp == null ? null : cp.optJSONObject("failure");
+    JSONObject test = cp == null ? null : cp.optJSONObject("verification");
+    boolean zh = a.task.optString("objective").matches("(?s).*[\\u3400-\\u9fff].*");
+    String reason = error == null ? "" : error.optString("reason");
+    if (reason.isEmpty() && test != null && !test.optBoolean("passed"))
+      reason = test.optString("evidence");
+    if (cp != null)
+      try {
+        cp.put("stop", new JSONObject().put("cause", "deadline").put("step", a.steps));
+      } catch (JSONException ignored) {
+      }
+    finishTask(saved ? "Paused" : "Failed");
+    String message = zh ? "本轮已达到 10 分钟时限。" : "The 10-minute task limit was reached.";
+    if (saved) message += zh ? "草稿已保留，未应用。" : " The draft remains unapplied.";
+    if (!reason.isEmpty()) message += " " + reason.substring(0, Math.min(180, reason.length()));
+    a.live.event("failed", message);
+    cancel();
+  }
+
+  void cancel() {
+    if (a.workspaces.busy()) a.workspaces.reset();
+    a.requests.cancelCurrent();
+    if (a.local != null) a.local.cancel();
+    a.documents.cancel();
+    a.bridge.ui.cancel();
+    a.images.cancel();
+    a.knowledge.cancel();
+    a.generation++;
+    if (a.running) {
+      try { a.task.put("userStopped", true); } catch (JSONException ignored) {}
+      finishTask("Cancelled");
+    }
+    a.busy = false;
+    javax.net.ssl.HttpsURLConnection conn = a.gateway.connection;
+    if (conn != null) new Thread(conn::disconnect).start();
+    if (a.live != null) a.live.event("cancel", true);
+    if (a.hasCandidate()) {
+      a.clearCandidate();
+    }
+  }
+
+  // Continue an already-authorized repair only inside the original time and step budget.
+  void repair() {
+    if (!a.authorized
+        || !a.gateway.ready()
+        || a.task.optBoolean("manual")
+        || a.steps >= a.task.optInt("limit")
+        || SystemClock.elapsedRealtime() >= a.deadline
+        || !a.thread.equals(a.task.optString("thread"))) {
+      finishTask("Interrupted");
+      return;
+    }
+    launch(a.task.optString("requirement"), true, true);
+  }
+
+  private String queued;
+
+  void changeThread() {
+    a.attachments.detach();
+    a.gateway.endTurn();
+    queued = null;
+    cache = null;
+    a.steps = 0;
+    a.authorized = false;
+  }
+
+  void ready() {
+    if (a.requests.onScreenReady() || UpgradeJournal.resume(a)) return;
+    if (queued != null) {
+      String text = queued;
+      queued = null;
+      begin(text);
+      return;
+    }
+
+  }
+
+  void tested() {
+    if (UpgradeJournal.tested(a)) return;
+    try {
+      boolean audit = a.task.optBoolean("auditing");
+      a.task.remove("auditing");
+      a.task.remove("reviewPending");
+      JSONObject result =
+          new JSONObject()
+              .put("passed", a.valid)
+              .put(
+                  "stage",
+                  audit
+                      ? "projectAudit"
+                      : a.buildsApk() ? "nativeBuild" : "runtimePreview")
+              .put("requiresInstall", a.builder.ready != null)
+              .put("targetTested", !a.buildsApk() && a.valid)
+              .put("foregroundChecked", audit && a.valid)
+              .put("externalEffectsTested", false)
+              .put("coverage", a.verification.details())
+              .put("evidence", a.evidence)
+              .put("changes", a.versions.changes());
+      if (audit) {
+        try {
+          a.verification.reviewed(result);
+        } catch (IllegalArgumentException | IllegalStateException rejected) {
+          result.put("passed",false).put("evidence",rejected.getMessage()).put("trialResolved",false);
+        }
+      }
+      a.task.put("verification", result);
+      a.versions.put("task", a.task.toString());
+      if (Distribution.tested(a) || a.workspaces.tested()) return;
+      if (audit) a.clearCandidate();
+      a.agent.event(audit ? "audited" : "tested", result);
+    } catch (Exception e) {
+      cancel();
+    }
+  }
+
+  void begin(String requirement) {
+    if (!a.agent.checked || !a.live.checked) {
+      queued = requirement;
+      return;
+    }
+    if (!a.agent.fault.isEmpty()) {
+      a.message("The agent failed to start. Open recovery.");
+      return;
+    }
+    if (a.running || a.busy || a.hasCandidate() || a.workspaces.busy()) return;
+    if (a.attachments.selecting()) return;
+    if (requirement.trim().isEmpty() || requirement.length() > 4000) return;
+    boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
+    String project = selectedProject();
+    if (project == null) return;
+    // Explicit local transactions use the same tools and checks without a model round trip.
+    if (project.isEmpty() && !a.attachments.hasPending()
+        && !Distribution.action(a, requirement).isEmpty()) {
+      if (a.workspaces.editing() != null || a.versions.changes().length() > 0) {
+        a.message(zh ? "已有草稿。请先处理草稿，或在新会话构建当前版本。" :
+            "Draft preserved. Build the active version in a new chat.");
+        return;
+      }
+      launch(requirement, false);
+      return;
+    }
+    if (requirement.startsWith("/local ")) {
+      if (!project.isEmpty()) {
+        a.message(
+            zh
+                ? "请用普通消息描述项目修改。此处无法执行 Vivy 本身的本地命令。"
+                : "Describe the project change in a message. Vivy commands are unavailable in this"
+                    + " chat.");
+        return;
+      }
+      if (a.attachments.hasPending()) {
+        a.message("Remove the attachment before a local edit.");
+        return;
+      }
+      launch(requirement, false);
+      return;
+    }
+    if (!a.attachments.hasPending() && requirement.trim().matches(
+            "(?i)(?:请继续|继续|接着做|恢复本轮|resume|continue)[。.!！ ]*")
+        && TurnStore.latestInterrupted(a)) {
+      resumeTurn(a.task.optString("taskId"));
+      if (a.running) {
+        a.live.setDraft("");
+        a.sessions.saveInput();
+      }
+      return;
+    }
+    if (!a.gateway.ready()) {
+      a.connections.show(() -> begin(requirement));
+      return;
+    }
+    a.authorized = true;
+    a.attachments.confirmSend(requirement, () -> launch(requirement, false));
+  }
+
+  void resumeTurn(String job) {
+    if (a.running || a.busy || a.hasCandidate() || a.workspaces.busy() || job.isEmpty()) return;
+    boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
+    if (a.attachments.hasPending() || a.attachments.selecting() || a.attachments.awaitingRequest()) {
+      a.message(zh ? "请先处理输入框中的附件，继续时不会自动发送。" :
+          "Remove pending attachments before resuming. They will not be sent automatically.");
+      return;
+    }
+    if (a.agent==null || !a.agent.checked || !a.live.checked || !a.agent.fault.isEmpty()) {
+      a.message(zh ? "请等助手启动后再继续。" : "Wait for the agent to start before resuming.");
+      return;
+    }
+    if (!a.gateway.ready()) {
+      String thread = a.thread;
+      a.connections.show(() -> { if (thread.equals(a.thread)) resumeTurn(job); });
+      return;
+    }
+    String project = selectedProject();
+    if (project == null) return;
+    try {
+      JSONObject saved = TurnStore.restore(a,job,project);
+      a.task = saved;
+      a.authorized = true;
+      launch(saved.getString("requirement"),true,false);
+    } catch (Exception stale) {
+      a.message(zh ? "这轮任务的工作区已变化，请先回到原来的项目和草稿。" :
+          "Return to this turn’s original project and draft before resuming.");
+    }
+  }
+
+  private String selectedProject() {
+    try {
+      if (a.space.target().optBoolean("unavailable")) throw new IOException();
+      JSONObject info = a.space.projectInfo();
+      if (info.length() == 0) return "";
+      if (!info.optBoolean("unavailable") && !info.optString("id").isEmpty())
+        return info.getString("id");
+    } catch (Exception ignored) {
+      // Missing workspace access must never redirect a project edit to Vivy.
+    }
+    boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
+    a.message(zh ? "请在工作空间中重新连接此项目。" : "Reconnect this project in Workspace.");
+    return null;
+  }
+
+  private void launch(String requirement, boolean resume) {
+    launch(requirement, resume, false);
+  }
+
+  private void launch(String requirement, boolean resume, boolean repair) {
+    if (a.busy || a.running || a.hasCandidate()) return;
+    try {
+      String project = selectedProject();
+      if (project == null) return;
+      String delivery = project.isEmpty() && !resume && !a.attachments.hasPending()
+          ? Distribution.action(a, requirement) : "";
+      boolean manual = requirement.startsWith("/local ") || !delivery.isEmpty();
+      String targetId = a.space.target().getString("id");
+      if ((resume && (!project.equals(a.task.optString("projectId"))
+              || !targetId.equals(a.task.optString("targetId",targetId))))
+          || (!project.isEmpty() && (manual || a.versions.changes().length() != 0))) {
+        a.message("The project changed. Start a new request in the intended chat.");
+        return;
+      }
+      if (!manual && !repair) a.gateway.beginTurn();
+      cache = manual ? new PromptCache("https://localhost", "offline") : a.gateway.promptCache();
+      JSONObject dialogue = null, previous = null;
+      boolean continuing = false;
+      boolean sameChat =
+          a.thread.equals(a.task.optString("thread"))
+              && project.equals(a.task.optString("projectId"));
+      JSONObject proposal = !manual && sameChat ? a.task.optJSONObject("nextPlan") : null;
+      if (!resume) {
+        if (project.isEmpty()) previous = a.workspaces.selected();
+        continuing = previous != null;
+        if (!continuing && !manual && project.equals(a.task.optString("projectId")))
+          dialogue = a.dialogue.reply(requirement);
+        if (project.isEmpty()
+            && !continuing
+            && !manual
+            && dialogue == null
+            && !a.attachments.awaitingRequest()) {
+          // A resend after a failed model call is a fresh grant for the same unresolved job.
+          // Match the owner as well as the text. Never mount another job with a similar title.
+          boolean repeat =
+              sameChat
+                  && "Provider failed".equals(a.task.optString("status"))
+                  && requirement.equals(a.task.optString("requirement"))
+                  && !a.task.optBoolean("sentMedia")
+                  && !a.task.optBoolean("manual")
+                  && a.task.optLong("base") == a.versions.id;
+          previous = repeat ? a.scheduler.retryFailed() : a.scheduler.latest(requirement);
+          continuing = previous != null && (repeat || a.scheduler.continues(requirement));
+          if (previous == null) dialogue = a.scheduler.stale(requirement);
+        }
+        if (project.isEmpty() && !continuing) {
+          if (dialogue == null || dialogue.optBoolean("stale"))
+            a.versions.resetDraftToLive();
+          else a.versions.load();
+        }
+        a.task =
+            new JSONObject()
+                .put("thread", a.thread)
+                .put("base", a.versions.id)
+                .put("taskId", java.util.UUID.randomUUID().toString())
+                .put("requirement", requirement)
+                .put("historyEnd", a.sessions.count())
+                .put("attachedSkills", a.skills.getLibrary().attached())
+                .put("targetId",targetId)
+                .put("skillBindings", a.skills.getLibrary().bindings())
+                .put("deliveryUnattempted", true)
+                .put("turnProposal", proposal)
+                .put("turnDialogue", dialogue)
+                .put("replying", dialogue != null)
+                .put("pending", dialogue == null ? "" : dialogue.optString("goal"))
+                .put("actions", new JSONArray())
+                .put("limit", a.settings.limit())
+                .put("seconds", 600);
+        if (!project.isEmpty()) a.task.put("projectId", project);
+        else if (!manual) {
+          JSONObject prior = TaskGoals.pending(a);
+          if (prior != null && "delivery".equals(prior.optString("kind")))
+            a.task.put("deliveryOrigin",prior);
+        }
+        a.task.put("objective", manual && delivery.isEmpty() ? "" : requirement);
+        if (continuing) {
+          a.task.put("startedOnDraft", previous.has("draft") || previous.has("revision"));
+          a.scheduler.mount(previous);
+          if (previous.optBoolean("feedback")) {
+            if (manual) a.workspaces.unselect();
+            else a.task.put("selectedDraft", true);
+          }
+        }
+        if (dialogue != null) WorkspaceLedger.inherit(a.task, dialogue);
+        if (dialogue != null)
+          a.task
+              .put(
+                  "objective",
+                  dialogue.optString("objective", dialogue.optString("goal")) + "\n" + requirement)
+              .put("contracts", dialogue.optJSONArray("contracts"));
+        if (dialogue != null && !dialogue.optString("taskId").isEmpty())
+          a.task.put("originTaskId", dialogue.getString("taskId"));
+      }
+      boolean interrupted = resume && !repair;
+      String interruptedStatus = a.task.optString("status");
+      JSONObject previousChecks = interrupted ? a.scheduler.previousChecks() : null;
+      if (!repair) a.steps = 0;
+      a.task.remove("cache");
+      if (resume && !repair) {
+        a.task.put("steps", 0).put("actions", new JSONArray());
+        for (String k :
+            new String[] {
+              "userStopped",
+              "verification",
+              "checks",
+              "selectors",
+              "requestLiveChecks",
+              "retryContextStep",
+              "contextRetryCount",
+              "lastContextStep",
+              "modelRetries",
+              "callReport",
+              "lastRecovery"
+            }) a.task.remove(k);
+      }
+      a.generation++;
+      a.running = true;
+      a.evidence = "Unchecked";
+      if (!repair) a.deadline = SystemClock.elapsedRealtime() + 600000;
+      a.task.put("status", "Running").put("manual", manual);
+      if (manual) a.task.put("checkpoint", new JSONObject().put("goal", "Local edit"));
+      if (resume || (manual && delivery.isEmpty())) a.versions.put("task", a.task.toString());
+      scheduleDeadline();
+      if (!delivery.isEmpty()) {
+        a.live.event("begin", requirement);
+        try {
+          if (delivery.equals("build")) {
+            a.task.put("distributionTarget",Pairing.target(a));
+            TaskGoals.bind(a, "Build " + Pairing.label(a), "delivery", "");
+          }
+          Distribution.begin(a, delivery);
+        } catch (Exception error) {
+          Distribution.stop(a, a.outcomes.chinese() ? "无法完成本次构建，已保留当前版本。" :
+              "The build could not proceed. Current version retained.", false);
+        }
+        return;
+      }
+      JSONObject start =
+          new JSONObject()
+              .put("requirement", requirement)
+              .put("pending", a.task.optString("pending"))
+              .put("steps", a.steps)
+              .put("historyEnd", a.task.optInt("historyEnd", 0))
+              .put("messages", a.sessions.contextWindow(a.task.optInt("historyEnd", 0)))
+              .put("proposal", proposal)
+              .put("profile", cache.profile());
+      if (a.task.has("merge")) start.put("merge", a.task.getJSONObject("merge"));
+      if (continuing && previous.optBoolean("feedback"))
+        start.put("feedback", true).put("cardSummary", previous.optString("summary"))
+            .put("cardPending", previous.optJSONArray("pendingExternal"))
+            .put("cardRoute", previous.optString("previewRoute"));
+      if (interrupted) {
+        start.put("interrupted",true)
+            .put("interruptedStatus",interruptedStatus)
+            .put("interruptedOp",a.task.optString("inFlightOp"))
+            .put("hadMedia",a.task.optBoolean("sentMedia"))
+            .put("deliveryUnattempted",a.task.optBoolean("deliveryUnattempted")
+                && !a.task.optBoolean("sentMedia") && !a.task.has("distributionTarget"))
+            .put("draftQuestion",a.task.optBoolean("draftQuestion"))
+            .put("dialogue",a.task.optJSONObject("turnDialogue"))
+            .put("proposal",a.task.optJSONObject("turnProposal"))
+            .put("previousChecks",previousChecks);
+      }
+      if (resume) start.put("checkpoint", a.task.optJSONObject("checkpoint"));
+      else if (dialogue != null) start.put("dialogue", dialogue);
+      else if (continuing)
+        start
+            .put("checkpoint", a.task.getJSONObject("checkpoint"))
+            .put("continuation", true)
+            .put("applyRequested", a.scheduler.wantsApply(requirement))
+            .put("previousChecks", previous.optJSONObject("previousChecks"));
+      else if (!manual && project.isEmpty() && !a.attachments.hasPending()) {
+        JSONObject ref = previous != null ? previous : a.scheduler.reference();
+        if (ref != null) {
+          a.task.put("offeredDraft",ref.optString("taskId"));
+          start.put("unfinished", ref.getJSONObject("checkpoint").optString("goal"));
+        }
+      }
+      if (manual) {
+        start.put("manual", requirement.substring(7));
+        a.live.event("manual", true);
+      } else if (!resume) a.live.event("begin", requirement);
+      else a.live.event("resumed", true);
+      TaskActivity.mark(a, interrupted ? "resume" : repair ? "repair" : "prepare");
+      a.agent.event("start", start);
+    } catch (Exception e) {
+      a.gateway.endTurn();
+      cancel();
+      a.message("Could not load this request.");
+    }
+  }
+
+  void request(int step, Object prompt, JSONObject checkpoint) throws Exception {
+    // A worker retry must not submit a second billable request for the same step.
+    boolean repack =
+        step > 0 && step == a.steps && !a.busy && a.task.optInt("retryContextStep", -1) == step;
+    if (!repack && step == a.steps && step > 0 && a.running) return;
+    if (!repack && step != a.steps + 1) throw new IOException();
+    if (!a.running
+        || a.busy
+        || (!repack && a.steps >= a.task.optInt("limit", 30))
+        || SystemClock.elapsedRealtime() >= a.deadline
+        || (!(prompt instanceof String) && !(prompt instanceof JSONArray))
+        || prompt.toString().length() > 180000) throw new IOException();
+    int g = a.generation;
+    if (checkpoint.toString().length() > 22000) throw new IOException();
+    Images.Attachment attachment = repack ? null : a.bridge.ui.take(g);
+    if (attachment != null) a.task.put("sentMedia", true);
+    if (repack) a.task.remove("retryContextStep");
+    else a.steps++;
+    if (step == 1
+        && !a.task.has("originTaskId")
+        && !a.task.optBoolean("replying")
+        && checkpoint.optJSONObject("work") != null
+        && checkpoint.getJSONObject("work").has("followUp")
+        && !checkpoint.optString("goal").isEmpty())
+      a.task.put("objective", checkpoint.optString("goal"));
+    if (a.task.optBoolean("selectedDraft") && !a.task.optBoolean("draftQuestion")) {
+      a.workspaces.unselect();
+      a.task.remove("selectedDraft");
+    }
+    a.task.remove("inFlightOp");
+    a.task.put("steps", a.steps).put("checkpoint", checkpoint);
+    TaskGoals.checkpoint(a, checkpoint);
+    if (!a.task.has("projectId") && step==1 && !checkpoint.optString("acceptanceParent").isEmpty()) {
+      JSONObject prior=AcceptanceLedger.current(a);
+      if (prior!=null && prior.optString("id").equals(checkpoint.optString("acceptanceParent")))
+        a.task.put("acceptanceParent",prior.getString("id"));
+    }
+    if (!a.task.has("projectId")) a.outcomes.capture();
+    a.versions.put("task", a.task.toString());
+    a.busy = true;
+
+    try {
+      a.requests.start(prompt, attachment);
+    } catch (Exception ex) {
+      a.busy = false;
+      if (repack) a.task.put("retryContextStep", step);
+      else a.task.put("steps", --a.steps);
+      throw ex;
+    }
+  }
+}

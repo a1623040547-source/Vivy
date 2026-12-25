@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {
+      "id": "skill.git.count",
+      "op": "tool",
+      "name": "local.git_count"
+    }
+  ]
+}

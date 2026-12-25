@@ -1,0 +1,60 @@
+# Vivy for Android
+
+**1.0.0 开发中，尚无正式版本。** 包中的 1.0.0 表示开发目标。请用 Build 编号、应用包名和提交信息区分测试结果。跨设备恢复、连续多代自编译、真实账号授权和远端发布仍需扩大验证范围。
+
+Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出目标后，Agent 在当前工作空间查找依据、修改草稿、运行验证。可以在预览中试用运行时改动。变更涉及原生实现时，手机端编译器可以生成 Android 安装包，由系统决定安装流程。
+
+## 项目结构
+
+| 目录 | 职责 |
+| --- | --- |
+| `android/app`、`android/features` | 原生 Compose 交互、会话和附件 |
+| `application/intelligence`、`application/presentation` | Agent 决策与恢复、运行时界面 |
+| `android/kernel`、`android/bridge`、`android/environment` | 模型请求、工具调用、工作空间及版本状态 |
+| `application/skills`、`android/skills` | 应用实现与资源、通用宿主接口与交互入口 |
+| `android/quality`、`services/verification` | 项目约束和 Agent 行为回放 |
+| `android/compiler`、`services/mobile-builder` | 设备编译、工具链装配 |
+
+## 工作目录
+
+侧栏打开「工作空间」，选中源码树内的任意目录，点「在此目录新建会话」。顶部显示当前项目或目录名。新对话继承当前目录，切换历史会话会恢复原目录。可以在会话列表按路径查找。
+
+| 虚拟路径 | 开发内容 | 保存与交付 |
+| --- | --- | --- |
+| `/vivy` | 当前 Vivy 的生效源码 | 先编辑候选，预览或编译后应用 |
+| `/vivy/application/skills/git` | Git 应用包 | 只修改该目录，集成验证仍在 Vivy 中进行 |
+| `/local/<包名>` | 本机独立 Android 项目 | 保存在本应用数据中，可构建 APK 或导出 ZIP |
+| `/shared/<包名>` | 共享目录中的 Android 项目 | 固定共享空间身份，按版本同步 |
+
+子目录采用相同规则。工具可以读取同一源码树内的依赖，提交文件修改时检查整批路径。需要跨目录修改时在共同的父目录开始会话。工具接入和目录选择独立，调用 Git 不会把当前目录切换到 Git 的源码。
+
+## 技能空间
+
+从侧栏打开「技能空间」，左右翻页，上下滚动。点技能查看用途，打开「接入当前会话」即可让 Vivy 在后续相关请求中优先使用它。点输入框上方的技能标签即可移除。提供试用示例的应用可点「在对话中试用」，会保留已有输入，空白时填入可编辑示例。「创建技能」会准备一条需求，等用户补充并发送。
+
+[应用架构与技能扩展](ARCHITECTURE.md) 说明了会话绑定、自动检查和自定义 SVG 的支持范围。每个技能都是独立组织的应用，可直接使用主 Agent 和系统服务，按需提供交互、工具和原生实现。Git 登录页和网页浏览器分别由各自的应用包提供。技能目录以 `application/skills/<id>/skill.json` 为入口，声明版本、动作、脚本、校验规则、工具及可注入的源码映射。运行时按当前生效版本发现技能。可在草稿中检查、测试脚本和注入文件，经过验证与应用后生效。添加原生执行器需要重新编译。
+
+- **网页访问** Agent 可以直接读取公开资料，也可以在独立进程的 WebView 中打开 HTTPS 页面。需要用户在网站登录或验证时，当前消息显示具体步骤。完成后继续该轮任务。用户点击完成只代表操作反馈，授权结果仍需向服务核实。可清除本地站点数据。网页的密码、Cookie 和页面内容不作为工具回执交给模型。
+- **Git 管理** 首个远端适配器为 GitHub。连接时可输入细粒度令牌，或使用开启设备授权的 OAuth 应用的公开 Client ID，在浏览器中完成授权。网站登录和仓库 API 授权分别管理。断开连接会清除本机的 GitHub 凭据。远端授权可在 GitHub 账号设置中撤销。
+
+### 从手机发布当前项目
+
+先核对工作目录。发布快照按该目录截取生效文件，以目录内相对路径提交。未应用的 Vivy 草稿不参与发布。要提交完整项目，请在项目根目录发起。
+
+可以说明要新建仓库或给出已有的 `owner/repo`。Git 应用提供服务查询、单次写入、差异预览和快照发布。Agent 根据账号、目标和服务端返回决定使用哪些操作。新建仓库时检查所有者、名称和可见性。没有要求公开时优先私有。请只在登录页授权，勿向会话发送凭据。
+
+远端写入前检查卡片中的账号、目标与实际内容。快照发布会保留远端独有文件，并按本地版本更新同路径文件。服务接受请求后仍应读取结果。网络中断、空仓库初始化中断或权限不足时，先确认远端现状。参见 [GitHub 仓库接口及权限](https://docs.github.com/en/rest/repos/repos)。
+
+本版本支持基于快照的预览与提交。克隆、拉取、交互式冲突合并与其他 Git 服务尚未提供。Git 快照只取项目文件，排除运行时数据库、会话、模型配置、登录信息、生成的密钥及编译器二进制。内容扫描只能辅助检查，公开发布前仍需审阅源文件。
+
+## 开发构建
+
+开发包以 ARM64 Android 设备为目标，最低 API 28。Vivy 和按需生成的 WAW 可分别作为设备上构建和更新的执行方。当前开发身份随测试包分发，任何持有者都可能签出同身份的包。仅在可信测试环境安装，请勿将开发身份用于正式发行。
+
+桌面端从源码复现包需要 JDK 17、Gradle 8.13、Android SDK 36、Build Tools 36.0.0、Node.js 和 Python 3。依赖版本见 `build.gradle`。在独立工作副本构建，外部路径均使用绝对路径。
+
+1. 准备工具链时，将 `VIVY_KIT` 与 `VIVY_OUT` 分别指向两个独立的项目外目录。运行 `gradle -I services/mobile-builder/kit.gradle exportMobileKit` 导出运行库。依赖缓存需包含 `package.py` 中指定的 Kotlin 和 Android 构件。
+2. 准备 Android ARM64 OpenJDK 17、NDK 的 API 28 编译器、Android ARM64 aapt2 及其 NOTICE、XZ for Java 1.10。使用 `CC` 指定 NDK clang，执行 `sh services/mobile-builder/launch-build.sh "$JRE" "$BIN"`。使用 `python3 services/mobile-builder/package.py --kit "$BIN/kit.xz" --libraries "$VIVY_KIT" --java "$JRE" --launcher "$BIN/libjrun.so" --aapt "$AAPT2" --xz "$XZ_JAR" --out "$EMBEDDED"` 装配。
+3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。已有工具链可从这里开始。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
+
+仓库发布与验收要求见 [贡献与仓库规范](CONTRIBUTING.md)。

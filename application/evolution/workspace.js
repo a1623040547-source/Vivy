@@ -1,0 +1,197 @@
+const editable = (path) =>
+  typeof path === "string" &&
+  path !== "application/tests/conversation.json" &&
+  (/^application\/(?:[\w-]{1,48}\/){0,5}[\w-]{1,48}\.(js|json)$/.test(path) ||
+    /^application\/skills\/[a-z][a-z0-9_]{0,30}\/[\w-]{1,48}\.svg$/.test(path) ||
+    /^application\/skills\/[a-z][a-z0-9_]{0,30}\/native\/(?:[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](?:java|kt)|AndroidManifest[.]xml)$/.test(path) ||
+    /^android\/(?:[a-zA-Z0-9_]{1,48}\/){1,6}[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](java|kt)$/.test(path) ||
+    /^android\/app\/res\/[a-z][a-zA-Z0-9_-]{0,63}\/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)$/.test(path) ||
+    /^application\/presentation\/[a-zA-Z0-9_-]{1,48}\.compose$/.test(path) ||
+    path === "android/app/AndroidManifest.xml");
+
+function files() {
+  return call("list").filter(editable);
+}
+function readSource(path) {
+  return call("read", { path });
+}
+
+function installLocal(env, source) {
+  installTools(env);
+  toolset(new Map(Object.entries(source))).install(env);
+}
+function localCatalog(source = {}) {
+  return transaction(
+    { source: {}, original: {}, facts: {} },
+    editable,
+    env => installLocal(env, source),
+    (env) => env.discover(),
+    {},
+    [],
+  ).result;
+}
+function batchSnapshot(actions) {
+  const reads = actions.every(a =>
+    ["read", "filesystem.read", "stat", "filesystem.stat"].includes(a?.op) &&
+    a.side === undefined && typeof a.path === "string");
+  if (!reads) return call("snapshot");
+  // The regular transaction still owns line validation, full-read tracking and
+  // result limits. Only file contents needed by these operations cross the bridge.
+  const source = Object.create(null);
+  for (const {path} of actions) {
+    if (path in source) continue;
+    try {
+      source[path] = readSource(path);
+    } catch {
+      // A missing path or a snapshot-only host still uses the original errors.
+      return call("snapshot");
+    }
+    if (typeof source[path] !== "string") return call("snapshot");
+  }
+  return {source, original: {}, facts: {}};
+}
+function runBatch(actions) {
+  if (!Array.isArray(actions) || !actions.length || actions.length > 64)
+    throw Error("Use 1 to 64 operations.");
+  const snapshot = batchSnapshot(actions);
+  const memory = JSON.parse(JSON.stringify(session.memory));
+  return transaction(
+    snapshot,
+    editable,
+    env => {
+      installTools(env);
+      // Core edits must still work when an unfinished tool is malformed.
+      if (actions.some(a => a?.op === "discover" || a?.op?.startsWith?.("local.")))
+        toolset(new Map(Object.entries(snapshot.source))).install(env);
+    },
+    (env) =>
+      actions.map((a) => {
+        if (typeof a?.op !== "string") throw Error("Each action needs op.");
+        if (a.side !== undefined && ["read","filesystem.read"].includes(a.op)) {
+          const value = conflictSource(a);
+          if (a.side === "current" && value !== null && !a.end && (!a.start || a.start === 1))
+            env.fs.read(a.path);
+          return value;
+        }
+        const name = Object.prototype.hasOwnProperty.call(env.fs, a.op)
+          ? "filesystem." + a.op
+          : a.op;
+        return env.execute(name, a);
+      }),
+    memory,
+    session.seen,
+  );
+}
+function runProgram(code) {
+  if (typeof code !== "string" || !code.trim() || code.length > 64000)
+    throw Error("Use a short JavaScript function body.");
+  // Only the Android sandbox compiles the supplied code. No eval in the agent.
+  const program =
+    "input=>JSON.stringify((" +
+    transaction +
+    ")(input,(" +
+    editable +
+    "),env=>{(" +
+    installTools +
+    ")(env);(" + toolset + ")(new Map(Object.entries(input.source))).install(env)},function(env){\n" +
+    code +
+    "\n},JSON.parse(" +
+    JSON.stringify(JSON.stringify(session.memory)) +
+    ")," +
+    JSON.stringify([...session.seen]) +
+    "))";
+  call("program", { program });
+}
+function commit(outcome) {
+  if (
+    !outcome ||
+    typeof outcome !== "object" ||
+    !outcome.edits ||
+    !Array.isArray(outcome.seen) ||
+    !outcome.memory ||
+    typeof outcome.memory !== "object" ||
+    Array.isArray(outcome.memory)
+  )
+    throw Error("Invalid transaction result.");
+  const saved = Object.keys(outcome.edits);
+  if (JSON.stringify(outcome.memory).length > 110000)
+    throw Error("Keep temporary data below 110k characters.");
+  if (saved.length) {
+    if (
+      !saved.every(editable) ||
+      saved.some(
+        (k) =>
+          outcome.edits[k] !== null && typeof outcome.edits[k] !== "string",
+      )
+    )
+      throw Error("Changes include a protected or invalid file.");
+    if (!saved.every(path => inTarget(path)))
+      throw Error("Keep every edit under the working directory. Use complete source paths.");
+    if (session.readOnly)
+      throw Error("Inspection only. Return findings without changing the project.");
+    call("apply", { edits: outcome.edits });
+    session.conflicts = session.conflicts.filter(path => !saved.includes(path));
+    session.tested = false;
+    session.files = files();
+  }
+  session.seen = new Set(outcome.seen.filter(editable));
+  session.memory = outcome.memory;
+  const value = JSON.stringify(outcome.result ?? null);
+  const result =
+    value.length > 48000
+      ? {
+          partial: value.slice(0, 46000),
+          characters: value.length,
+          tip: "Return a smaller result or read specific lines.",
+        }
+      : outcome.result;
+  return { result, saved, changes: call("info").changes };
+}
+function conflictSource({path, side, start = 1, end}) {
+  if (!session.conflicts.includes(path) || !["base", "current", "branch"].includes(side))
+    throw Error("Read a reported conflict path using side base, current or branch.");
+  if (!Number.isInteger(start) || start < 1 ||
+      end != null && (!Number.isInteger(end) || end < start)) throw Error("Use 1-based line numbers.");
+  const source = call("read", {path, side});
+  if (source === null) return null;
+  if (typeof source !== "string") throw Error("This conflict version is unavailable.");
+  return source.split("\n").slice(start - 1, end).join("\n");
+}
+function workspaceAction(a) {
+  if (a.op === "list" && !a.root) return { files: files() };
+  const outcome = commit(runBatch(a.op === "batch" ? a.actions : [a]));
+  if (a.op !== "batch" && Array.isArray(outcome.result))
+    outcome.result = outcome.result[0];
+  if (a.op === "read") return { path: a.path, side: a.side, source: outcome.result };
+  return outcome;
+}
+for (const [op, args, description] of [
+  ["list", {}, "Editable files. Use filesystem.list with root for all files."],
+  ["inspect", { area: "state" }, "Read environment facts"],
+  ["discover", {}, "Discover local operations"],
+  [
+    "read",
+    { path: "application/presentation/screen.json" },
+    "Read draft, optional start/end lines. For unresolved conflicts set side to base, branch or current.",
+  ],
+  ["stat", {path: "application/worker.json"}, "Get draft file size, lines and worker editability."],
+  ["search", { pattern: "literal" }, "Find lines across Android and runtime code. Optional root and limit."],
+  [
+    "patch",
+    { path: "...", find: "unique literal", replace: "text" },
+    "Edit draft",
+  ],
+  ["write", { path: "...", value: "text" }, "Create or replace after reading"],
+  ["observe", {}, "Inspect current checks and changes"],
+  [
+    "batch",
+    {
+      actions: [
+        { op: "inspect", area: "app" },
+        { op: "read", path: "application/presentation/screen.json" },
+      ],
+    },
+    "Execute a sequence of local operations atomically",
+  ],
+])
+  environment.register(op, args, description, workspaceAction);

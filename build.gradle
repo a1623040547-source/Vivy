@@ -1,0 +1,236 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.21'
+}
+// Every installed generation carries its compiler. The dependency export omits it.
+def embedded = System.getenv('VIVY_COMPILER_INPUTS')?.with { file(it) }
+def withCompiler = embedded != null && !System.getenv('VIVY_KIT')
+if (withCompiler && (!new File(embedded, 'assets/kit.xz').isFile() ||
+        !new File(embedded, 'assets/kit.id').isFile() ||
+        !new File(embedded, 'jniLibs/arm64-v8a/libjrun.so').isFile() ||
+        !new File(embedded, 'jniLibs/arm64-v8a/libaapt2.so').isFile())) {
+    throw new GradleException('Prepare embedded compiler inputs with services/mobile-builder/package.py')
+}
+if (!withCompiler && !System.getenv("VIVY_KIT")) throw new GradleException("Set VIVY_COMPILER_INPUTS to package.py output")
+dependencies {
+    if (withCompiler) implementation files(new File(embedded, 'apksig.jar'), new File(embedded,'xz.jar'))
+    implementation 'androidx.javascriptengine:javascriptengine:1.1.1'
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation platform('androidx.compose:compose-bom:2025.05.00')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.ui:ui'
+}
+def outDir = file(System.getenv('VIVY_OUT') ?: "${System.properties['user.home']}/.codex/task-artifacts/vivy/1.0.0/local")
+layout.buildDirectory.set(outDir)
+def seed = new File(outDir, 'seed')
+def modules = new File(outDir, 'installed-apps')
+def developmentAssets = new File(outDir, 'signer-assets')
+def developmentKey = new File(developmentAssets, 'vivy-open-test.p12')
+def testIdentity = new File(outDir.parentFile, 'signing/vivy.p12')
+def identity = tasks.register('createDevelopmentIdentity') {
+    doLast {
+        if (testIdentity.isFile()) return
+        testIdentity.parentFile.mkdirs()
+        def command = [new File(System.getProperty('java.home'), 'bin/keytool').absolutePath,
+            '-J-Dkeystore.pkcs12.legacy','-genkeypair', '-alias', 'vivy', '-keyalg', 'EC',
+            '-groupname', 'secp256r1', '-dname', 'CN=Vivy Development Only',
+            '-validity', '9000', '-storetype', 'PKCS12', '-keystore', testIdentity.absolutePath,
+            '-storepass', 'vivy-open-test', '-noprompt']
+        if (new ProcessBuilder(command).inheritIO().start().waitFor() != 0)
+            throw new GradleException('Could not prepare the isolated development identity')
+    }
+}
+def stageIdentity = tasks.register('stageIdentity', Sync) {
+    dependsOn identity
+    from testIdentity
+    rename { developmentKey.name }
+    into developmentAssets
+}
+// Keep application entry points stable across native upgrades and device checks.
+def rules = layout.buildDirectory.file('generated/r8/host.pro')
+def hostRules = tasks.register('writeHostRules') {
+    inputs.property('rules', '''-keep class app.vivy.android.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+''')
+    outputs.file(rules)
+    doLast {
+        rules.get().asFile.setText(inputs.properties.rules, 'UTF-8')
+    }
+}
+android {
+    namespace 'app.vivy.android'
+    compileSdk 36
+    defaultConfig {
+        applicationId = 'app.vivy.android.dev'
+        minSdk 28
+        targetSdk 36
+        versionCode = (System.getenv('VIVY_CODE') ?: '54').toInteger()
+        versionName '1.0.0'
+    }
+    sourceSets.main {
+        manifest.srcFile new File(modules, 'AndroidManifest.xml')
+        java.srcDirs = ['android', new File(modules, 'sources')]
+        res.srcDirs = ['android/app/res']
+        assets.srcDirs = [seed]
+    }
+    sourceSets.main.assets.srcDir(developmentAssets)
+    signingConfigs {
+        development {
+            storeFile developmentKey
+            storePassword 'vivy-open-test'
+            keyAlias 'vivy'
+            keyPassword 'vivy-open-test'
+        }
+    }
+    buildTypes.release.signingConfig signingConfigs.development
+    if (withCompiler) {
+        sourceSets.release {
+            assets.srcDir new File(embedded, 'assets')
+            jniLibs.srcDir new File(embedded, 'jniLibs')
+        }
+        androidResources { noCompress += 'xz' }
+    }
+    packaging {
+        dex { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libjrun.so', '**/libaapt2.so']
+        }
+    }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes.release {
+        minifyEnabled true
+        shrinkResources true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), rules
+    }
+}
+// Keep the Android project in the same snapshot as the live UI and agent.
+def sources = fileTree('.') {
+    include 'README.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'services/verification/agent.cjs'
+    include 'services/mobile-builder/*.py', 'services/mobile-builder/*.sh',
+        'services/mobile-builder/*.gradle', 'services/mobile-builder/*.c'
+    include 'build.gradle', 'settings.gradle', 'gradle.properties'
+    include 'application/skills/*/native/*.kt', 'application/skills/*/native/*.java',
+            'application/skills/*/native/AndroidManifest.xml'
+    include 'application/skills/*/*.svg', 'application/**/*.js', 'application/**/*.json', 'application/presentation/*.compose'
+    include 'android/**/*.java', 'android/**/*.kt', 'android/app/AndroidManifest.xml'
+    include 'android/app/res/**/*.xml', 'android/app/res/**/*.png',
+            'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
+}
+tasks.register('packSeed') {
+    inputs.files(sources)
+    def snapshot = new File(seed, 'source.json')
+    outputs.file(snapshot)
+    doLast {
+        seed.mkdirs()
+        def files = new TreeMap<String,String>()
+        sources.files.each { f ->
+            def path = relativePath(f).replace(File.separator, '/')
+            files[path] = path ==~ /.*\.(png|jpg|webp)/ ?
+                    'base64:' + f.bytes.encodeBase64().toString() : f.getText('UTF-8')
+        }
+        snapshot.setText(groovy.json.JsonOutput.toJson(files), 'UTF-8')
+    }
+}
+preBuild.dependsOn packSeed, hostRules
+preBuild.dependsOn stageIdentity
+tasks.matching { it.name.startsWith('validateSigning') }.configureEach { dependsOn stageIdentity }
+
+// Treat all Java supplied by a candidate as source only.
+tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-proc:none'] }
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+def productClasses = layout.buildDirectory.dir('contract-classes')
+def compileContract = tasks.register('compileProductContract', JavaCompile) {
+    source = files('android/compiler/AppIdentity.java', 'android/quality/ProductContract.java',
+            'android/quality/ArchitectureContract.java', 'android/compiler/SkillAssembly.java')
+    classpath = files()
+    destinationDirectory = productClasses
+    options.release.set(17)
+}
+def assembleSkills = tasks.register('assembleSkills') {
+    dependsOn compileContract, 'packSeed'
+    inputs.file(new File(seed, 'source.json'))
+    inputs.files(compileContract.map { it.destinationDirectory })
+    outputs.dir(modules)
+    doLast {
+        def json = new groovy.json.JsonSlurper()
+        def files = json.parse(new File(seed, 'source.json'))
+        def compiled = productClasses.get().asFile.toURI().toURL()
+        new URLClassLoader([compiled] as URL[], ClassLoader.platformClassLoader).withCloseable { loader ->
+            def type = loader.loadClass('app.vivy.android.SkillAssembly')
+            def entries = [:]
+            files.each { path, text ->
+                def id = type.appId(path)
+                if (id != null) {
+                    def app = json.parseText(text)
+                    if (app.runtime == 'compiled') {
+                        if (app.schema != 2 || app.hostApi != 1 || app.id != id || !app.nativeEntry)
+                            throw new GradleException("Invalid compiled skill " + id)
+                        entries[id] = app.nativeEntry
+                    }
+                }
+            }
+            def plan = type.getConstructor(Map, Map).newInstance(files, entries)
+            project.delete(modules)
+            modules.mkdirs()
+            new File(modules, 'AndroidManifest.xml').setText(plan.manifest,'UTF-8')
+            plan.sources.each { path, text ->
+                def out = new File(modules, 'sources/' + path)
+                out.parentFile.mkdirs()
+                out.setText(text,'UTF-8')
+            }
+        }
+    }
+}
+preBuild.dependsOn assembleSkills
+def verifyArchitecture = tasks.register('verifyArchitecture') {
+    group = 'verification'
+    dependsOn compileContract, 'packSeed'
+    doLast {
+        def snapshot = new groovy.json.JsonSlurper().parse(new File(seed, 'source.json'))
+        def compiled = productClasses.get().asFile.toURI().toURL()
+        new URLClassLoader([compiled] as URL[], ClassLoader.platformClassLoader).withCloseable { loader ->
+            def contract = loader.loadClass('app.vivy.android.ArchitectureContract')
+            contract.selfCheck()
+            def access = [:]
+            def json = new groovy.json.JsonSlurper()
+            snapshot.each { path, body ->
+                def id = loader.loadClass('app.vivy.android.SkillAssembly').appId(path)
+                if (id != null) json.parseText(body).nativeAccess?.each { name, owners ->
+                    access[id + '/' + name] = owners
+                }
+            }
+            contract.verify(snapshot,access)
+        }
+    }
+}
+preBuild.dependsOn verifyArchitecture
+def verifyProduct = tasks.register('verifyProduct') {
+    group = 'verification'
+    dependsOn compileContract, 'packSeed'
+    doLast {
+        def snapshot = new groovy.json.JsonSlurper().parse(new File(seed, 'source.json'))
+        def projectClasses = productClasses.get().asFile.toURI().toURL()
+        new URLClassLoader([projectClasses] as URL[], ClassLoader.platformClassLoader).withCloseable { loader ->
+            def contract = loader.loadClass('app.vivy.android.ProductContract')
+            contract.verifyRelease(android.defaultConfig.applicationId, snapshot['android/app/AndroidManifest.xml'])
+        }
+    }
+}
+def verifyAgent = tasks.register('verifyAgent', Exec) {
+    group = 'verification'
+    dependsOn 'packSeed'
+    commandLine 'node', 'services/verification/agent.cjs', new File(seed, 'source.json')
+}
+if (withCompiler) preBuild.dependsOn verifyAgent, verifyProduct

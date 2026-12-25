@@ -1,0 +1,85 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "runtime": "compiled",
+  "nativeEntry": "WebModule",
+  "requires": [
+    "browser.session",
+    "storage.private"
+  ],
+  "id": "web",
+  "version": "2.0.0",
+  "name": "Web browser",
+  "nameZh": "网页访问",
+  "icon": "icon.svg",
+  "starter": "Read this page and summarize the key points. Let me know if I need to sign in.",
+  "starterZh": "帮我阅读这个网页，整理要点。需要登录时让我来操作。",
+  "description": "Browse websites and return to the conversation after a sign-in or verification step.",
+  "descriptionZh": "打开网页，在网站完成登录或验证后回到对话继续。",
+  "actions": [
+    "status",
+    "open",
+    "guide"
+  ],
+  "tools": {
+    "origin": "tools/origin.json"
+  },
+  "scripts": {
+    "inspect": "scripts/inspect.json"
+  },
+  "rules": [
+    "rules.json"
+  ],
+  "sources": {
+    "application/tools/web_origin.json": "tools/origin.json",
+    "application/quality/web_origin.json": "rules.json"
+  },
+  "agentGuide": "Use open with url for requested browsing. Only for a human login or verification call {\"op\":\"skill\",\"namespace\":\"web\",\"action\":\"guide\",\"url\":\"https://example.org/\",\"brief\":\"Sign in on the site.\"}. After the person returns, check authorization with the relevant service before continuing.",
+  "agentGuideZh": "浏览网页时用 open，传入 url。需要用户登录或验证时调用 {\"op\":\"skill\",\"namespace\":\"web\",\"action\":\"guide\",\"url\":\"https://example.org/\",\"brief\":\"请在网站上完成登录。\"}。返回后向对应服务独立核实授权结果。",
+  "actionSpecs": {
+    "status": {
+      "description": "Inspect browser availability.",
+      "effect": "read",
+      "fields": [],
+      "outputs": {
+        "https": "boolean",
+        "isolated": "boolean"
+      }
+    },
+    "open": {
+      "description": "Open an HTTPS page.",
+      "effect": "localWrite",
+      "fields": [
+        "url"
+      ],
+      "outputs": {
+        "origin": "origin"
+      },
+      "required": [
+        "url"
+      ],
+      "format": {
+        "url": "https"
+      },
+      "hint": "Opening a page does not grant access to its content or sign-in state."
+    },
+    "guide": {
+      "description": "Guide one human step on a website.",
+      "effect": "localWrite",
+      "fields": [
+        "url",
+        "brief"
+      ],
+      "outputs": {},
+      "required": [
+        "url",
+        "brief"
+      ],
+      "format": {
+        "url": "https",
+        "brief": "instruction"
+      },
+      "evidence": "userReported"
+    }
+  }
+}

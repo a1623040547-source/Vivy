@@ -1,0 +1,27 @@
+{
+  "description": "Show the destination origin before opening the isolated browser.",
+  "inputs": {
+    "url": "string"
+  },
+  "steps": [
+    {
+      "tool": "origin",
+      "args": {
+        "url": {
+          "$arg": "url"
+        }
+      },
+      "as": "origin"
+    }
+  ],
+  "tests": [
+    {
+      "args": {
+        "url": "https://Example.org:8443/start#sign-in"
+      },
+      "expect": {
+        "origin": "https://example.org:8443"
+      }
+    }
+  ]
+}

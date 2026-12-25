@@ -1,0 +1,148 @@
+package app.vivy.android
+
+import androidx.compose.runtime.mutableStateMapOf
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The installed revision owns the catalog. A draft can stage skills but cannot activate a host action. */
+internal class SkillSpace(private val host: Main) {
+    companion object {
+        @JvmStatic fun catalog(host: Main): JSONArray = host.skills.library.catalog()
+
+        fun failure(code: String) = JSONObject().put("ok", false).put("code", code).put("error", code)
+    }
+
+    val library = SkillLibrary(host)
+    val workspace = SkillWorkspace(host)
+    val text = TextService(host)
+    private val modules = mutableMapOf<String, SkillModule>().apply {
+        installModules { id, module ->
+            require(id == module.id && put(id, module) == null)
+        }
+    }
+
+    fun module(id: String): SkillModule? = modules[id]
+    fun onResult(code: Int, result: Int) = modules.values.any { it.onResult(host,code,result) }
+    private inline fun <reified T> service(): T? = library.installed().asSequence()
+        .mapNotNull { module(it.id) as? T }.singleOrNull()
+
+    fun browserIntent(url: String, brief: String) =
+        service<BrowserService>()?.browserIntent(host,url,brief)
+    fun browse(url: String, brief: String, done: (Boolean) -> Unit) =
+        service<BrowserService>()?.browse(host,url,brief,done) == true
+
+    fun checkpoint(phase: String) {
+        val call = host.task.optJSONObject("skillCall") ?: return
+        if (call.optBoolean("ended")) return
+        call.put("phase",phase).put("seq",call.optInt("seq") + 1)
+        host.versions.put("task",host.task.toString())
+    }
+
+    private val steps = mutableStateMapOf<String, SkillStep>()
+    fun step(thread: String): SkillStep? = steps[thread]
+    fun abandon(thread: String) { steps.remove(thread) }
+
+    fun hold(step: SkillStep) {
+        host.requests.holdForUser()
+        steps[host.thread] = step
+        checkpoint("awaitUser")
+        TaskActivity.mark(host,"handoff")
+    }
+
+    fun release() {
+        checkpoint("resumed")
+        host.requests.releaseUserStep()
+        steps.remove(host.thread)
+    }
+
+    fun choose(step: SkillStep, choice: String) {
+        if (steps[host.thread] === step && step.taskId == host.task.optString("taskId") &&
+            host.requests.waitingForUser() && !step.opening && host.running) step.choose(choice)
+    }
+
+    fun publicRequest(search: Boolean, value: String, resume: java.util.function.Consumer<Boolean>) {
+        val zh = host.resources.configuration.locales[0].language == "zh"
+        val title = if (search) { if (zh) "搜索公开资料" else "Search the web" }
+            else if (zh) "读取公开网页" else "Read public page"
+        val hint = if (zh) "只读取公开内容，结果将提供给当前模型。" else
+            "Public results will be shared with the current model."
+        hold(SkillStep(host.task.getString("taskId"),title,"$value\n$hint",
+            if (zh) "继续" else "Continue",emptyList(),false,false) {
+            release()
+            resume.accept(it == ":action")
+        })
+    }
+
+    fun request(request: JSONObject): JSONObject {
+        val namespace = request.optString("namespace")
+        val action = request.optString("action")
+        fun reply(result: JSONObject) = result.put("namespace", namespace).put("action", action)
+        val active = library.forTurn().firstOrNull { it.id == namespace }
+            ?: return reply(failure("unavailable"))
+        if (action == "fingerprint") {
+            val text = request.optString("value")
+            if (text.isBlank() || text.length > 65536) return reply(failure("invalid"))
+            return reply(JSONObject().put("id",EnvironmentStore.hash(text).take(32)))
+        }
+        if (action == "resource") {
+            val name = request.optString("name")
+            if (request.optString("scope") != "active" || name !in active.resources) return reply(failure("invalid"))
+            val live = host.versions.live
+            val root = "application/skills/$namespace/"
+            val file = JSONObject(live.getString(root+"skill.json")).getJSONObject("resources").getString(name)
+            return reply(JSONObject().put("ok",true).put("resource",JSONObject(live.getString(root+file))))
+        }
+        if (action == "assets") {
+            if (request.optString("scope") != "active") return reply(failure("invalid"))
+            val live = host.versions.live
+            val root = "application/skills/$namespace/"
+            val assets = JSONObject()
+            for (path in live.keys()) {
+                if (path.startsWith(root) && !path.startsWith(root + "native/"))
+                    assets.put(path, live.getString(path))
+            }
+            val source = host.space.snapshot()
+            return reply(JSONObject().put("ok", true).put("scope", "active")
+                .put("assets", assets).put("source", source))
+        }
+        val module = module(namespace)
+        if (module == null || action !in active.actions) return reply(failure("unavailable"))
+        if (action == "status") return reply(module.status(host))
+        val call = JSONObject().put("callId",java.util.UUID.randomUUID().toString())
+            .put("namespace",namespace).put("action",action).put("binding",active.binding)
+            .put("taskId",host.task.getString("taskId")).put("thread",host.thread)
+        val effectId = request.optString("effectId")
+        val read = active.actionSpecs.getJSONObject(action).getString("effect") == "read"
+        if (!read && !effectId.matches(Regex("[0-9a-f]{32}"))) return reply(failure("invalid"))
+        val operation = "skill.$namespace.$action" + if (read) "" else ".$effectId"
+        host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
+        checkpoint("started")
+        val guide = SkillGuide(host) { result ->
+            if (host.task.optJSONObject("skillCall") === call) {
+                val code = result.optString("code")
+                val state = when {
+                    code == "unconfirmed" || code == "partial" -> "uncertain"
+                    code == "declined" -> "cancelled"
+                    result.optBoolean("ok") -> "completed"
+                    else -> "failed"
+                }
+                call.put("phase",state).put("ended",true).put("seq",call.getInt("seq")+1)
+                host.versions.put("task",host.task.toString())
+                host.busy = false
+                host.agent.event("skill", reply(result).put("callId",call.getString("callId")))
+            }
+        }
+        host.busy = true
+        host.frame.post {
+            if (!guide.current()) return@post
+            try {
+                if (library.forTurn().none { it.id == namespace && it.binding == active.binding })
+                    guide.fail("stale")
+                else module.execute(guide,request)
+            } catch (_: Exception) {
+                guide.fail("unavailable")
+            }
+        }
+        return JSONObject().put("accepted", true).put("callId",call.getString("callId"))
+    }
+}

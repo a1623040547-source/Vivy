@@ -1,0 +1,443 @@
+package app.vivy.android;
+
+import android.content.Context;
+import android.net.Uri;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.*;
+import org.json.JSONObject;
+
+final class Engine {
+  interface Progress {
+    void show(int n, String en, String cn);
+  }
+
+  private final Context context;
+  private final File home, bin, job;
+  private File kit;
+  private final Progress progress;
+  private volatile boolean cancelled;
+  private volatile Process active;
+
+  Engine(Context ctx, Progress listener) {
+    context = ctx;
+    bin = new File(ctx.getApplicationInfo().nativeLibraryDir);
+    home = new File(ctx.getCacheDir(), "compiler");
+    job = new File(ctx.getNoBackupFilesDir(), "compiler/current");
+    progress = listener;
+  }
+
+  void cancel() {
+    cancelled = true;
+    Process p = active;
+    if (p != null) p.destroyForcibly();
+  }
+
+  private void check() throws IOException {
+    if (cancelled || Thread.currentThread().isInterrupted())
+      throw new InterruptedIOException("Cancelled");
+  }
+
+  private static File directory(File file) throws IOException {
+    if (!file.isDirectory() && !file.mkdirs())
+      throw new IOException("Not enough space to create " + file.getName());
+    return file;
+  }
+
+  private static void remove(File f) {
+    if (!f.exists()) return;
+    if (f.isDirectory() && !Files.isSymbolicLink(f.toPath())) {
+      File[] list = f.listFiles();
+      if (list != null) for (File child : list) remove(child);
+    }
+    f.delete();
+  }
+
+  private void copy(InputStream in, OutputStream out, int limit) throws IOException {
+    byte[] buffer = new byte[65536];
+    int n;
+    while ((n = in.read(buffer)) != -1) {
+      check();
+      if ((limit -= n) < 0) throw new IOException("Input too large");
+      out.write(buffer, 0, n);
+    }
+  }
+
+  private static String text(File f) throws IOException {
+    return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+  }
+
+  private void restoreJar(InputStream raw, OutputStream target) throws Exception {
+    // Close only the nested stream, leaving the surrounding kit readable.
+    try (ZipInputStream entries =
+            new ZipInputStream(
+                new FilterInputStream(raw) {
+                  @Override
+                  public void close() {}
+                });
+        ZipOutputStream jar = new ZipOutputStream(new BufferedOutputStream(target, 131072))) {
+      jar.setLevel(3);
+      byte[] buffer = new byte[32768];
+      ZipEntry e;
+      while ((e = entries.getNextEntry()) != null) {
+        check();
+        ZipEntry dest = new ZipEntry(e.getName());
+        dest.setTime(946684800000L);
+        if (e.getName().equals("resources.arsc")) {
+          dest.setMethod(ZipEntry.STORED);
+          dest.setSize(e.getSize());
+          dest.setCrc(e.getCrc());
+        }
+        jar.putNextEntry(dest);
+        int n;
+        while ((n = entries.read(buffer)) != -1) jar.write(buffer, 0, n);
+        jar.closeEntry();
+      }
+    }
+  }
+
+  private void removeTools(File directory, File keep) {
+    File[] saved = directory.listFiles();
+    if (saved == null) return;
+    for (File f : saved)
+      if (!f.equals(keep) && (f.getName().startsWith("kit-") || f.getName().equals("unpacking")))
+        remove(f);
+  }
+
+  private void unpack() throws Exception {
+    String id;
+    try (InputStream i = context.getAssets().open("kit.id")) {
+      byte[] hash = new byte[64];
+      new DataInputStream(i).readFully(hash);
+      id = new String(hash, StandardCharsets.US_ASCII);
+    }
+    kit = new File(home, "kit-" + id);
+    directory(home);
+    removeTools(home, kit);
+    if (new File(kit, "ready").isFile()
+        && new File(kit, "jre/lib/modules").length() > 0
+        && new File(kit, "android/android.jar").length() > 0) return;
+    remove(kit);
+    progress.show(1, "Preparing compiler cache", "正在初始化编译缓存");
+    if (home.getUsableSpace() < 450L * 1024 * 1024)
+      throw new IOException("Free at least 450 MiB before installing the compiler tools.");
+    File staging = new File(home, "unpacking");
+    remove(staging);
+    directory(staging);
+    // Keep all the compiler inputs together when Android evicts a cache.
+    try {
+      context
+          .getSystemService(android.os.storage.StorageManager.class)
+          .setCacheBehaviorGroup(staging, true);
+    } catch (IOException | UnsupportedOperationException unavailable) {
+      // File systems without cache grouping still support manual cache clearing.
+    }
+    try (ZipInputStream in =
+        new ZipInputStream(
+            new BufferedInputStream(
+                new org.tukaani.xz.XZInputStream(
+                    new BufferedInputStream(context.getAssets().open("kit.xz"), 131072), 24576),
+                131072))) {
+      ZipEntry entry;
+      while ((entry = in.getNextEntry()) != null) {
+        String name = entry.getName();
+        boolean flat = name.endsWith(".jar.flat");
+        File next = new File(staging, flat ? name.substring(0, name.length() - 5) : name);
+        if (!next.getCanonicalPath().startsWith(staging.getCanonicalPath() + "/"))
+          throw new IOException("Invalid tool path");
+        if (entry.isDirectory()) continue;
+        directory(next.getParentFile());
+        try (OutputStream out = new FileOutputStream(next)) {
+          if (!next.setReadOnly()) throw new IOException("Cannot protect tool files");
+          if (flat) restoreJar(in, out);
+          else copy(in, out, 170000000);
+        }
+      }
+    } catch (Exception failure) {
+      remove(staging);
+      throw failure;
+    }
+    Files.createFile(new File(staging, "ready").toPath());
+    Files.move(staging.toPath(), kit.toPath(), StandardCopyOption.ATOMIC_MOVE);
+  }
+
+  private static String jars(File folder) throws IOException {
+    File[] names = folder.listFiles((d, s) -> s.endsWith(".jar"));
+    if (names == null || names.length == 0) throw new IOException("Missing dependencies");
+    Arrays.sort(names);
+    List<String> paths = new ArrayList<>();
+    for (File p : names) paths.add(p.getAbsolutePath());
+    return String.join(":", paths);
+  }
+
+  private static List<String> args(String... values) {
+    return new ArrayList<>(Arrays.asList(values));
+  }
+
+  private void run(List<String> command) throws Exception {
+    check();
+    File log = new File(job, "diagnostics");
+    ProcessBuilder pb =
+        new ProcessBuilder(command).directory(job).redirectErrorStream(true).redirectOutput(log);
+    Map<String, String> env = pb.environment();
+    String java = new File(kit, "jre").toString();
+    env.put("HOME", job.toString());
+    env.put("TMPDIR", job.toString());
+    env.put("JAVA_HOME", java);
+    env.put("LD_LIBRARY_PATH", java + "/lib/server:" + java + "/lib");
+    Process p = pb.start();
+    active = p;
+    try {
+      check();
+      if (!p.waitFor(200, TimeUnit.SECONDS)) throw new IOException("Compiler time limit reached");
+      if (p.exitValue() != 0) {
+        StringBuilder error = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new FileReader(log))) {
+          String line;
+          while ((line = reader.readLine()) != null && error.length() < 1500) {
+            if (line.contains("warning:") || line.startsWith("Note:")) continue;
+            error
+                .append(
+                    line.replace(job.toString() + "/", "").replace(home.toString(), "<compiler>"))
+                .append('\n');
+          }
+        }
+        throw new IOException("Compiler exit " + p.exitValue() + ". " + error.toString().trim());
+      }
+    } finally {
+      active = null;
+      if (p.isAlive()) p.destroyForcibly();
+    }
+  }
+
+  private List<String> java(String... parameters) {
+    List<String> list =
+        args(
+            bin + "/libjrun.so",
+            "-XX:+UseSerialGC",
+            "-XX:TieredStopAtLevel=1",
+            "-Xms96m",
+            "-Xmx960m",
+            "-XX:ActiveProcessorCount=3",
+            "-Djava.io.tmpdir=" + job,
+            "-Duser.home=" + job,
+            "-Dfile.encoding=UTF-8",
+            "-Dkotlin.colors.enabled=false",
+            "-Djava.awt.headless=true",
+            "-Didea.io.use.nio2=true",
+            "-Dkotlin.cli.jvm.useFastJarFileSystem=false");
+    Collections.addAll(list, parameters);
+    return list;
+  }
+
+  private static void files(File root, String suffix, List<String> out) throws IOException {
+    File[] list = root.listFiles();
+    if (list == null) throw new IOException("Missing compiler outputs");
+    Arrays.sort(list);
+    for (File f : list) {
+      if (f.isDirectory()) files(f, suffix, out);
+      else if (f.getName().endsWith(suffix)) out.add(f.getAbsolutePath());
+    }
+  }
+
+  private static boolean sourcePath(String path) {
+    return path.matches(
+            "android/(?:[a-zA-Z0-9_]{1,48}/){1,6}[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](java|kt)")
+        || path.equals("android/app/AndroidManifest.xml")
+        || path.matches(
+            "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)");
+  }
+
+  void build(Uri uri) throws Exception {
+    if (android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) != 4096)
+      throw new IOException("This compiler needs ARM64 Android with 4 KiB memory pages.");
+    progress.show(1, "Preparing the workspace", "准备构建环境");
+    remove(job);
+    directory(job);
+    try {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+        copy(in, bytes, 2300000);
+      }
+      JSONObject request = new JSONObject(bytes.toString("UTF-8")),
+          source = request.getJSONObject("source");
+      long version = request.getLong("code");
+      boolean peer = !request.has("project");
+      String target = peer ? Pairing.target(context) : request.getString("project");
+      if (!peer && !ProjectBuild.validId(target)) throw new IOException("Invalid project package");
+      if (version < 1
+          || (peer
+              && version
+                  != LocalBuild.nextCode(context))
+          || version > 2100000000
+          || source.length() > 512
+          || source.length() == 0) throw new IOException("Unexpected project size or version");
+      File assets = directory(new File(job, "assets"));
+      if (peer) {
+        List<String> violations = ProjectVerifier.architecture(source);
+        if (!violations.isEmpty()) throw new IOException(violations.get(0));
+        Files.write(
+            new File(assets, "source.json").toPath(),
+            source.toString().getBytes(StandardCharsets.UTF_8));
+        DeviceSigner.copyIdentity(context, assets);
+        Upstream.pack(context, request, assets);
+        byte[] init = request.getJSONObject("initial").toString().getBytes(StandardCharsets.UTF_8);
+        if (init.length > 65536) throw new IOException("Reduce the initial test suite");
+        Files.write(new File(assets, "initial-checks.json").toPath(), init);
+      }
+      File src = directory(new File(job, "src"));
+      for (Iterator<String> keys = source.keys(); keys.hasNext(); ) {
+        String path = keys.next();
+        if (!path.startsWith("android/")) continue;
+        if (!sourcePath(path)) throw new IOException("Unsupported input " + path);
+        File next = new File(src, path);
+        directory(next.getParentFile());
+        String body = source.getString(path);
+        byte[] data =
+            path.matches(".*[.](webp|png|jpg)")
+                ? Base64.getDecoder().decode(body.substring(7))
+                : body.getBytes(StandardCharsets.UTF_8);
+        Files.write(next.toPath(), data, StandardOpenOption.CREATE_NEW);
+      }
+      if (peer) {
+        SkillAssembly plan = ProjectVerifier.assembly(source);
+        Files.write(new File(src, "android/app/AndroidManifest.xml").toPath(),
+            plan.manifest.getBytes(StandardCharsets.UTF_8));
+        for (Map.Entry<String,String> module : plan.sources.entrySet()) {
+          File dest = new File(src, "installed/" + module.getKey());
+          directory(dest.getParentFile());
+          Files.write(dest.toPath(), module.getValue().getBytes(StandardCharsets.UTF_8),
+              StandardOpenOption.CREATE_NEW);
+        }
+      }
+      directory(new File(src, "android/app/res"));
+      unpack();
+      progress.show(2, "Linking resources", "编译 Android 资源");
+      File manifest = new File(job, "AndroidManifest.xml");
+      PersonalPackage.manifest(
+          new File(src, "android/app/AndroidManifest.xml"), manifest, version, target);
+      File r = directory(new File(job, "generated"));
+      String sdk = kit + "/android/android.jar", aapt = bin + "/libaapt2.so";
+      run(args(aapt, "compile", "--dir", src + "/android/app/res", "-o", "resources.zip"));
+      run(
+          args(
+              aapt,
+              "link",
+              "--manifest",
+              manifest.toString(),
+              "-I",
+              sdk,
+              "--auto-add-overlay",
+              "--java",
+              r.toString(),
+              "--custom-package",
+              peer ? AppIdentity.NAMESPACE : target,
+              "--extra-packages",
+              text(new File(kit, "packages.txt")).trim().replace('\n', ':'),
+              "-A",
+              assets.toString(),
+              "-o",
+              "linked.apk",
+              kit + "/libs.zip",
+              "-R",
+              "resources.zip"));
+      progress.show(3, "Compiling Kotlin and Compose", "编译 Kotlin 和 Compose");
+      String cp = sdk + ":" + jars(new File(kit, "api"));
+      if (peer)
+        for (String jar : new String[] {"apksig.jar", "xz.jar"}) {
+          File f = new File(job, jar);
+          try (InputStream in = context.getAssets().open(jar)) {
+            Files.copy(in, f.toPath());
+          }
+          cp += ":" + f;
+        }
+      File classes = directory(new File(job, "classes"));
+      List<String> kt =
+          java(
+              "-cp",
+              jars(new File(kit, "compiler")),
+              "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+              "-no-reflect",
+              "-no-stdlib",
+              "-no-jdk",
+              "-jvm-target",
+              "17",
+              "-Xplugin=" + kit + "/compiler/plugin.jar",
+              "-cp",
+              cp,
+              "-d",
+              classes.toString());
+      int options = kt.size();
+      files(src, ".kt", kt);
+      boolean hasKotlin = kt.size() > options;
+      List<String> inputs = new ArrayList<>();
+      files(src, ".java", inputs);
+      if (!hasKotlin && inputs.isEmpty()) throw new IOException("Missing Java or Kotlin files");
+      files(r, ".java", inputs);
+      kt.addAll(inputs);
+      if (hasKotlin) run(kt);
+      progress.show(4, "Compiling Java", "编译 Java");
+      List<String> javac =
+          java(
+              "-m",
+              "jdk.compiler/com.sun.tools.javac.Main",
+              "-proc:none",
+              "-encoding",
+              "UTF-8",
+              "-source",
+              "17",
+              "-target",
+              "17",
+              "-cp",
+              classes + ":" + cp,
+              "-d",
+              classes.toString());
+      javac.addAll(inputs);
+      if (!inputs.isEmpty()) run(javac);
+      progress.show(5, "Creating Android bytecode", "生成 Android 字节码");
+      File dex = directory(new File(job, "dex"));
+      List<String> d8 =
+          java(
+              "-cp",
+              kit + "/android/d8.jar",
+              "com.android.tools.r8.D8",
+              "--release",
+              "--min-api",
+              "28",
+              "--thread-count",
+              "3",
+              "--lib",
+              sdk,
+              "--output",
+              dex.toString());
+      files(classes, ".class", d8);
+      run(d8);
+      String name = peer ? Pairing.label(context) : target;
+      progress.show(6, "Packaging " + name, "打包 " + name);
+      File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "personal.apk");
+      PersonalPackage.pack(
+          peer ? new File(context.getApplicationInfo().sourceDir) : null,
+          new File(job, "linked.apk"),
+          dex,
+          kit,
+          unsigned);
+      progress.show(7, "Signing and checking this build", "签名并核验安装包");
+      check();
+      if (peer) DeviceSigner.sign(context, unsigned, signed);
+      else DeviceSigner.signProject(context, unsigned, signed, target);
+      check();
+      try (InputStream input = new FileInputStream(signed);
+          OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
+        copy(input, out, 120000000);
+      }
+    } catch (Exception problem) {
+      if (kit != null && !new File(kit, "jre/lib/server/libjvm.so").isFile()) remove(kit);
+      throw problem;
+    } finally {
+      remove(job);
+    }
+  }
+}

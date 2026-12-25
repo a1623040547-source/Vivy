@@ -1,0 +1,555 @@
+package app.vivy.android;
+
+import android.app.Activity;
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
+import androidx.compose.runtime.MutableState;
+import androidx.compose.runtime.SnapshotStateKt;
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+import org.json.*;
+
+final class SharedSpace {
+  private static final int FOLDER = 45, IMPORT = 46, EXPORT = 47;
+  private static final int ACCESS =
+      Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+  private final Main a;
+  private final MutableState<Integer> tick =
+      SnapshotStateKt.mutableStateOf(0, SnapshotStateKt.structuralEqualityPolicy());
+  private SharedPreferences prefs;
+  private SQLiteDatabase db;
+  private Uri uri;
+  private SpaceHistory history;
+  private SpaceHistory.Entry output;
+  private JSONObject cachedInfo;
+  private String operationScope = "";
+  String name = "", status = "";
+  boolean syncing;
+  private boolean again, closed;
+  private final Runnable publish = () -> sync(false);
+
+  SharedSpace(Main main) {
+    a = main;
+  }
+
+  private String msg(String en, String zh) {
+    return "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage())
+        ? zh
+        : en;
+  }
+
+  private void changed() {
+    tick.setValue(tick.getValue() + 1);
+  }
+
+  int observe() {
+    return tick.getValue();
+  }
+
+  boolean connected() {
+    return history != null;
+  }
+
+  private boolean granted(Uri u) {
+    for (UriPermission p : a.getContentResolver().getPersistedUriPermissions())
+      if (p.getUri().equals(u) && p.isReadPermission() && p.isWritePermission()) return true;
+    return false;
+  }
+
+  void open() {
+    db = a.versions.db;
+    SpaceHistory.prepare(db);
+    prefs = a.getSharedPreferences("shared.space", 0);
+    String id = prefs.getString("id", "");
+    if (!id.isEmpty()) {
+      uri = Uri.parse(prefs.getString("tree", ""));
+      if (granted(uri)) {
+        history = new SpaceHistory(db, id);
+        name = prefs.getString("name", "Vivy");
+        sync(false);
+      } else status = msg("Access expired. Choose the folder again.", "目录授权失效，请重新选择。");
+    }
+  }
+
+  void close() {
+    closed = true;
+    a.frame.removeCallbacks(publish);
+  }
+
+  String project(String thread) {
+    if (db == null || thread == null) return "";
+    try (Cursor c =
+        db.rawQuery("SELECT project FROM space_context WHERE thread=?", new String[] {thread})) {
+      return c.moveToFirst() ? c.getString(0) : "";
+    }
+  }
+
+  String currentProject() {
+    return project(a.thread);
+  }
+
+  private String bound() {
+    try (Cursor c =
+        db.rawQuery("SELECT scope FROM space_context WHERE thread=?", new String[] {a.thread})) {
+      return c.moveToFirst() ? c.getString(0) : "";
+    }
+  }
+
+  private WorkspacePath cwd() throws IOException {
+    return WorkspacePath.resolve(currentProject());
+  }
+
+  private SpaceHistory local() { return new SpaceHistory(db, WorkspacePath.DEVICE); }
+
+  private SpaceHistory historyFor(WorkspacePath path) throws IOException {
+    return path.local() ? local() : active();
+  }
+
+  private JSONObject filesAt(WorkspacePath path) throws Exception {
+    if (path.host()) return a.versions.live;
+    SpaceHistory h = historyFor(path);
+    return h.data(h.one("app/" + path.project));
+  }
+
+  List<String> folders(String directory) throws Exception {
+    WorkspacePath path = WorkspacePath.resolve(directory);
+    return path.folders(filesAt(path));
+  }
+
+  String inheritProject() throws Exception {
+    WorkspacePath path = cwd();
+    if (!path.host() && !historyFor(path).scope.equals(bound()))
+      throw new IOException("Reconnect original workspace.");
+    return path.stored();
+  }
+
+  void bind(String thread, String project) throws Exception {
+    WorkspacePath path = WorkspacePath.resolve(project);
+    if (path.stored().isEmpty()) return;
+    String scope = path.host() ? WorkspacePath.HOST : historyFor(path).scope;
+    path.snapshot(filesAt(path));
+    db.execSQL("INSERT INTO space_context VALUES(?,?,?)", new Object[] {thread, scope, path.stored()});
+  }
+
+  String title(String fallback) {
+    try {
+      WorkspacePath path = cwd();
+      if (!path.root.isEmpty()) return path.leaf();
+      return path.host() ? fallback : projectInfo().optString("name", path.project);
+    } catch (Exception e) {
+      return currentProject();
+    }
+  }
+
+  JSONObject target() throws Exception {
+    WorkspacePath path = cwd();
+    JSONObject app = projectInfo();
+    String repo = path.host() ? WorkspacePath.HOST : app.getString("id");
+    String label = path.host() ? "Vivy" : app.optString("name",path.project);
+    JSONObject target = new JSONObject().put("path",path.path).put("root",path.root)
+        .put("id",repo + (path.root.isEmpty() ? "" : "/" + path.root.substring(0,path.root.length()-1)))
+        .put("name",path.root.isEmpty() ? label : path.leaf())
+        .put("revision",path.host() ? Long.toString(a.versions.id) : app.optString("revision"));
+    if (app.optBoolean("unavailable")) return target.put("unavailable",true);
+    if (!path.root.isEmpty()) {
+      boolean found = false;
+      if (path.host()) {
+        for (Iterator<String> it = a.versions.live.keys(); it.hasNext();)
+          if (it.next().startsWith(path.root)) { found = true; break; }
+      } else {
+        JSONArray all = app.getJSONArray("files");
+        for (int i=0; i<all.length(); i++) if (all.getString(i).startsWith(path.root)) { found = true; break; }
+      }
+      if (!found) target.put("unavailable",true);
+    }
+    return target;
+  }
+
+  JSONObject snapshot() throws Exception {
+    WorkspacePath path = cwd();
+    return path.snapshot(path.host() ? a.versions.live : projectSnapshot());
+  }
+
+  void checkEdits(JSONObject edits) throws Exception {
+    WorkspacePath path = cwd();
+    for (Iterator<String> it=edits.keys(); it.hasNext();) path.check(it.next());
+  }
+
+  private SpaceHistory active() throws IOException {
+    if (history == null || !granted(uri)) throw new IOException("Reconnect the workspace.");
+    return history;
+  }
+
+  JSONObject projectInfo() throws Exception {
+    WorkspacePath path = cwd();
+    if (path.host()) return new JSONObject();
+    String pkg = path.project;
+    String scope = bound(), id = scope + "/" + pkg;
+    try {
+      SpaceHistory h = historyFor(path);
+      if (!h.scope.equals(scope)) throw new IOException();
+      SpaceHistory.Entry entry = h.one("app/" + pkg);
+      if (cachedInfo == null
+          || !id.equals(cachedInfo.optString("id"))
+          || !entry.rev.equals(cachedInfo.optString("revision")))
+        cachedInfo = ProjectFiles.info(pkg, entry, h.data(entry)).put("id", id);
+      return new JSONObject(cachedInfo.toString());
+    } catch (Exception detached) {
+      return new JSONObject().put("id", id).put("packageId", pkg).put("unavailable", true);
+    }
+  }
+
+  JSONObject projectSnapshot() throws Exception {
+    WorkspacePath path = cwd();
+    SpaceHistory h = historyFor(path);
+    String pkg = path.project;
+    if (pkg.isEmpty() || !h.scope.equals(bound())) throw new IOException("Wrong project.");
+    JSONObject files = h.data(h.one("app/" + pkg));
+    ProjectFiles.validate(files);
+    return files;
+  }
+
+  JSONObject projectTool(JSONObject q) throws Exception {
+    WorkspacePath path = cwd();
+    SpaceHistory h = historyFor(path);
+    String pkg = path.project;
+    if (pkg.isEmpty() || !h.scope.equals(bound())) throw new IOException("Wrong project.");
+    if ("list".equals(q.optString("action"))) return projectInfo();
+    if ("edit".equals(q.optString("action"))) {
+      JSONArray edits = q.getJSONArray("changes");
+      for (int i=0;i<edits.length();i++) path.check(edits.getJSONObject(i).getString("path"));
+    }
+    db.beginTransaction();
+    JSONObject reply;
+    try {
+      reply = ProjectFiles.run(h, h.one("app/" + pkg), q);
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
+    if (reply.optBoolean("saved")) {
+      changed();
+      if (!path.local()) {
+        a.frame.removeCallbacks(publish);
+        a.frame.postDelayed(publish, 900);
+      }
+    }
+    return reply;
+  }
+
+  private void release(Uri path) {
+    if (path == null) return;
+    try {
+      a.getContentResolver().releasePersistableUriPermission(path, ACCESS);
+    } catch (Exception ignored) {
+    }
+  }
+
+  // A parked request may continue to edit its own project on return.
+  private boolean inUse(String project) {
+    if (history == null) return false;
+    try (Cursor c = db.rawQuery(
+        "SELECT thread,project FROM space_context WHERE scope=?", new String[] {history.scope})) {
+      while (c.moveToNext()) {
+        String id = c.getString(0), key = c.getString(1);
+        if (!project.isEmpty() && !key.equals(project) && !key.startsWith("/shared/"+project+"/")) continue;
+        if ((id.equals(a.thread) && (a.running || a.busy)) || a.requests.state(id) != null) {
+          a.message(msg("A task is still using this project.", "仍有任务在使用这个项目。"));
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void disconnect() {
+    if (syncing || inUse("")) return;
+    a.frame.removeCallbacks(publish);
+    prefs.edit().clear().commit();
+    release(uri);
+    uri = null;
+    history = null;
+    name = "";
+    status = "";
+    changed();
+  }
+
+  List<SpaceHistory.Entry> rows(String item, boolean past) {
+    return connected() && granted(uri) ? history.list(item, past) : Collections.emptyList();
+  }
+
+  void sync(boolean notify) {
+    if (!connected() || closed) return;
+    if (syncing) {
+      again = true;
+      return;
+    }
+    syncWith(uri, false, notify);
+  }
+
+  private void syncWith(Uri next, boolean attach, boolean notify) {
+    if (syncing || closed) return;
+    syncing = true;
+    changed();
+    String scope = attach ? "" : history.scope;
+    a.io.execute(
+        () -> {
+          try {
+            if (!granted(next)) throw new SecurityException();
+            WorkspaceTree tree = WorkspaceTree.open(a, next, attach);
+            if (!attach && !tree.id.equals(scope)) throw new IOException("Workspace changed");
+            SharedPreferences known = a.getSharedPreferences("space.roots", 0);
+            String location = tree.location();
+            if (!known.getString(tree.id, location).equals(location))
+              throw new IOException("Duplicate workspace identity");
+            if (!known.contains(tree.id) && !known.edit().putString(tree.id, location).commit())
+              throw new IOException();
+            SpaceHistory log = new SpaceHistory(db, tree.id);
+            int skipped = log.sync(tree);
+            a.runOnUiThread(
+                () -> {
+                  if (closed) return;
+                  if (attach) {
+                    if (uri != null && !uri.equals(next)) release(uri);
+                    uri = next;
+                    history = log;
+                    name = tree.name;
+                    prefs
+                        .edit()
+                        .putString("id", tree.id)
+                        .putString("name", name)
+                        .putString("tree", next.toString())
+                        .apply();
+                  }
+                  status =
+                      skipped == 0
+                          ? msg("Synced", "已同步")
+                          : msg(
+                              "Skipped " + skipped + " incomplete records",
+                              "已跳过 " + skipped + " 条不完整记录");
+                  done(notify);
+                });
+          } catch (Exception error) {
+            a.runOnUiThread(
+                () -> {
+                  if (closed) return;
+                  if (attach && !next.equals(uri)) release(next);
+                  status =
+                      msg(
+                          "Sync failed. Check folder access and capacity. Local changes kept.",
+                          "同步失败，请检查目录授权与容量。本机修改已保留。");
+                  if (!attach && !granted(next)) history = null;
+                  done(true);
+                });
+          }
+        });
+  }
+
+  private void done(boolean notify) {
+    syncing = false;
+    changed();
+    if (notify) a.message(status);
+    if (again) {
+      again = false;
+      sync(false);
+    }
+  }
+
+  boolean handles(int code) {
+    return code == FOLDER || code == IMPORT || code == EXPORT;
+  }
+
+  void pick(boolean folder) {
+    if (syncing || closed) return;
+    operationScope = history == null ? "" : history.scope;
+    Intent i =
+        folder
+            ? new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(
+                    ACCESS
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+            : new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+    try {
+      a.startActivityForResult(i, folder ? FOLDER : IMPORT);
+    } catch (Exception error) {
+      a.message(msg("Picker unavailable", "无法打开系统选择器"));
+    }
+  }
+
+  void exportLocal(SpaceHistory.Entry e) { export(e, true); }
+
+  void export(SpaceHistory.Entry e) { export(e, false); }
+
+  private void export(SpaceHistory.Entry e, boolean device) {
+    if ((!device && (!connected() || !granted(uri))) || syncing) {
+      a.message(msg("Wait for sync or reconnect the folder.", "请等待同步完成或重新连接目录。"));
+      return;
+    }
+    output = e;
+    operationScope = device ? WorkspacePath.DEVICE : history.scope;
+    boolean file = e.item.startsWith("file/");
+    Intent intent =
+        new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(file ? "application/octet-stream" : "application/zip")
+            .putExtra(
+                Intent.EXTRA_TITLE, e.title.replaceAll("[/\\\\]", "_") + (file ? "" : ".zip"));
+    try {
+      a.startActivityForResult(intent, EXPORT);
+    } catch (Exception failed) {
+      output = null;
+      a.message(msg("Picker unavailable", "无法打开系统选择器"));
+    }
+  }
+
+  void result(int request, int code, Intent data) {
+    SpaceHistory.Entry selected = output;
+    output = null;
+    Uri u = data == null ? null : data.getData();
+    if (code != Activity.RESULT_OK || u == null || !"content".equals(u.getScheme())) return;
+    try {
+      if (request == FOLDER) {
+        if (syncing) throw new IOException();
+        a.getContentResolver().takePersistableUriPermission(u, ACCESS);
+        syncWith(u, true, true);
+        return;
+      }
+      SpaceHistory h = request == EXPORT && WorkspacePath.DEVICE.equals(operationScope) ? local() : active();
+      if (!h.scope.equals(operationScope) || syncing || request == EXPORT && selected == null)
+        throw new IOException();
+      syncing = true;
+      changed();
+      a.io.execute(
+          () -> {
+            try {
+              if (request == IMPORT) SpaceFiles.add(a, h, u);
+              else SpaceFiles.write(a, h, selected, u);
+              a.runOnUiThread(
+                  () -> {
+                    if (closed) return;
+                    status = msg("Saved", "已保存");
+                    if (request == IMPORT) again = true;
+                    done(true);
+                  });
+            } catch (Exception failed) {
+              a.runOnUiThread(
+                  () -> {
+                    if (!closed) {
+                      status =
+                          msg(
+                              "File operation failed. Import limit is 1 MiB.",
+                              "文件操作失败，导入上限为 1 MiB。");
+                      done(true);
+                    }
+                  });
+            }
+          });
+    } catch (Exception denied) {
+      a.message(msg("Unable to access that location.", "无法访问该位置。"));
+    }
+  }
+
+  List<SpaceHistory.Entry> localProjects() { return local().list(null,false); }
+
+  void buildLocal(SpaceHistory.Entry e) throws Exception { build(local(),e); }
+
+  void createLocal(String title,String pkg) throws Exception { create(local(),title,pkg); }
+
+  void create(String title, String pkg) throws Exception { create(active(),title,pkg); }
+
+  private void create(SpaceHistory h,String title,String pkg) throws Exception {
+    if (title.trim().isEmpty()
+        || title.length() > 48
+        || !ProjectBuild.validId(pkg)
+        || !h.list("app/" + pkg, false).isEmpty())
+      throw new IOException("Invalid or duplicate project.");
+    h.save("app/" + pkg, title.trim(), ProjectBuild.starter(pkg, title), "", "");
+    changed();
+    if (h == history) sync(false);
+  }
+
+  boolean choose(SpaceHistory.Entry e) throws Exception {
+    if (inUse(e.item.substring(4))) return false;
+    active().choose(e);
+    changed();
+    sync(false);
+    return true;
+  }
+
+  boolean restore(SpaceHistory.Entry e) throws Exception {
+    if (inUse(e.item.substring(4))) return false;
+    SpaceHistory h = active();
+    SpaceHistory.Entry tip = h.one(e.item);
+    h.save(e.item, e.title, h.data(e), tip.rev, "");
+    changed();
+    sync(true);
+    return true;
+  }
+
+  void build(SpaceHistory.Entry e) throws Exception { build(active(),e); }
+
+  private void build(SpaceHistory h, SpaceHistory.Entry e) throws Exception {
+    if (!e.item.startsWith("app/") || !h.one(e.item).rev.equals(e.rev)) throw new IOException();
+    a.projectBuild.start(h.scope, e.item.substring(4), e.title, h.data(e));
+  }
+
+  void shareApp() throws Exception {
+    SpaceHistory h = active();
+    String key = "space.vivy." + h.scope;
+    String last = a.versions.get(key, "");
+    SpaceHistory.Entry e = h.save("vivy", "Vivy", a.versions.live, last, "");
+    a.versions.put(key, e.rev);
+    changed();
+    sync(true);
+  }
+
+  void shareChat() throws Exception {
+    SpaceHistory h = active();
+    if (!cwd().host() && !bound().equals(h.scope)) throw new IOException();
+    SpaceChats.publish(a, h);
+    changed();
+    sync(true);
+  }
+
+  List<JSONObject> localAcceptance() throws Exception {
+    if (!currentProject().isEmpty()) throw new IOException("Not a Vivy workspace");
+    String scope = connected() && granted(uri) ? history.scope : "";
+    JSONArray local = AcceptanceLedger.list(a, 20);
+    List<JSONObject> summaries = new ArrayList<>();
+    for (int i = 0; i < local.length(); i++)
+      summaries.add(SpaceAcceptance.snapshot(local.getJSONObject(i)).put("workspace", scope));
+    return summaries;
+  }
+
+  void shareAcceptance(JSONObject receipt) throws Exception {
+    SpaceHistory h = active();
+    if (syncing || !h.scope.equals(receipt.optString("workspace")))
+      throw new IOException("Workspace changed");
+    for (JSONObject latest : localAcceptance()) {
+      if (latest.toString().equals(receipt.toString())) {
+        SpaceAcceptance.publish(h, latest);
+        changed();
+        sync(true);
+        return;
+      }
+    }
+    throw new IOException("Acceptance record changed");
+  }
+
+  JSONObject sharedAcceptance(SpaceHistory.Entry entry) throws Exception {
+    if (!currentProject().isEmpty()) throw new IOException("Not a Vivy workspace");
+    return SpaceAcceptance.read(active(), entry);
+  }
+
+  boolean chat(SpaceHistory.Entry e) throws Exception {
+    if (!a.sessions.available()) return false;
+    SpaceChats.open(a, active(), e);
+    return true;
+  }
+}

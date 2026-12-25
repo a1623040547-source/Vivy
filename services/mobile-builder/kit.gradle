@@ -1,0 +1,71 @@
+// VIVY_OUT and VIVY_KIT must be external directories. Run Gradle offline with
+// -I services/mobile-builder/kit.gradle exportMobileKit on a clean project copy.
+import groovy.json.JsonOutput
+
+def prepare = new File(gradle.startParameter.initScripts.find { it.name == 'kit.gradle' }.parentFile, 'prepare.py')
+allprojects { p ->
+    p.pluginManager.withPlugin('com.android.application') {
+        if (!System.getenv('VIVY_KIT') || !System.getenv('VIVY_OUT')) {
+            throw new GradleException('Set VIVY_KIT and VIVY_OUT to separate absolute paths')
+        }
+        def kit = new File(System.getenv('VIVY_KIT')).canonicalFile
+        def build = new File(System.getenv('VIVY_OUT')).canonicalFile
+        if ([kit, build].any { it.toPath().startsWith(p.rootDir.canonicalFile.toPath()) } ||
+                kit.toPath().startsWith(build.toPath()) || build.toPath().startsWith(kit.toPath())) {
+            throw new GradleException('Keep toolchain, project and build directories separate')
+        }
+        def placeholder = new File(build, 'mobile/AndroidManifest.xml')
+        def blank = p.tasks.register('mobileManifest') {
+            outputs.file(placeholder)
+            doLast {
+                placeholder.setText('<manifest><application/></manifest>', 'UTF-8')
+            }
+        }
+        p.androidComponents.finalizeDsl { android ->
+            // R8 would optimize against the current source and discard future API calls.
+            android.buildTypes.release.shrinkResources = false
+            android.buildTypes.release.minifyEnabled = false
+            android.sourceSets.main.manifest.srcFile(placeholder)
+            android.sourceSets.main.res.srcDirs = []
+            android.sourceSets.main.java.srcDirs = []
+            android.sourceSets.main.assets.srcDirs = []
+            p.tasks.named('preBuild').configure { dependsOn blank }
+        }
+
+        p.tasks.register('exportMobileKit') {
+            dependsOn 'processReleaseResources', 'mergeReleaseJavaResource',
+                    'mergeExtDexRelease', 'mergeReleaseNativeLibs'
+            doLast {
+                def link = p.tasks.named('processReleaseResources').get()
+                def outputs = { name -> p.tasks.named(name).get().outputs.files.files }
+                def jars = p.tasks.named('compileReleaseJavaWithJavac').get().classpath.files.findAll {
+                    it.name.endsWith('.jar') && !['android.jar','R.jar','core-lambda-stubs.jar'].contains(it.name)
+                }
+                def dex = outputs('mergeExtDexRelease').collectMany { p.fileTree(it).matching { include '*.dex' }.files.toList() }
+                def nativeLibs = outputs('mergeReleaseNativeLibs').collectMany {
+                    p.fileTree(it).matching { include 'lib/arm64-v8a/*.so' }.files.toList()
+                }
+                def flats = link.inputs.files.files.findAll { it.isDirectory() }.collectMany {
+                    p.fileTree(it).matching { include '**/*.flat' }.files.toList()
+                }
+                def raw = p.tasks.named('mergeReleaseResources').get().inputs.files.files.findAll {
+                    it.isDirectory() && it.name == 'res'
+                }.collectMany {
+                    p.fileTree(it).matching { include '*/*'; exclude 'values*/*' }.files.toList()
+                }
+                def inputsFile = new File(build, 'mobile/inputs.json')
+                inputsFile.text = JsonOutput.toJson([
+                    api: jars*.path, runtime: dex*.path, libs: flats*.path, nativeLibs: nativeLibs*.path,
+                    raw: raw*.path,
+                    aapt: new File(p.android.sdkDirectory, "build-tools/${p.android.buildToolsVersion}/aapt2").path,
+                    symbols: link.outputs.files.files.find { it.name == 'R.jar' }.path,
+                    resources: outputs('mergeReleaseJavaResource').find { it.name == 'base.jar' }.path,
+                    namespace: p.android.namespace
+                ])
+                p.providers.exec {
+                    commandLine 'python3', prepare, inputsFile, kit
+                }.standardOutput.asText.get().eachLine { println it }
+            }
+        }
+    }
+}

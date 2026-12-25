@@ -1,0 +1,20 @@
+{
+  "rules": [
+    {"id":"local.operations","op":"tool","name":"discover"},
+    {"id":"local.patch","op":"tool","name":"filesystem.patch"},
+    {"id":"review.check","op":"tool","name":"execute"},
+    {"id":"agent.replay","op":"tool","name":"agent_test"},
+    {"id":"policy.modules","op":"requires","path":"application/intelligence/policy.js","requires":"application/intelligence/prompts.js"},
+    {"id":"local.contracts","op":"requires","path":"application/evolution/workspace.js","requires":"application/evolution/toolkit.js"},
+    {"id":"agent.replay.module","op":"requires","path":"application/intelligence/actions.js","requires":"application/intelligence/replay.js"},
+    {"id":"agent.goal","op":"tool","name":"goal"},
+    {"id":"agent.delivery","op":"tool","name":"deliver"},
+    {"id":"agent.history","op":"tool","name":"history"},
+    {"id":"delivery.goals","op":"requires","path":"application/intelligence/actions.js","requires":"application/intelligence/goals.js"},
+    {"id":"delivery.host","op":"requires","path":"android/mobile/Delivery.java","requires":"android/compiler/AppIdentity.java"},
+    {"id":"receipt.handoff","op":"requires","path":"android/recovery/UpgradeJournal.java","requires":"android/recovery/AcceptanceHandoff.java"},
+    {"id":"skill.resources","op":"requires","path":"application/intelligence/skills.js","requires":"application/intelligence/resources.js"},
+    {"id":"agent.quality","op":"requires","path":"android/bridge/Verification.java","requires":"android/quality/AgentReplay.java"},
+    {"id":"product.quality","op":"requires","path":"android/bridge/ProjectVerifier.java","requires":"android/quality/ProductContract.java"}
+  ]
+}

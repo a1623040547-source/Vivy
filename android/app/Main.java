@@ -1,0 +1,452 @@
+package app.vivy.android;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+public class Main extends androidx.activity.ComponentActivity {
+  File pending;
+  final Features features = new Features(this);
+
+  protected void onActivityResult(int code, int result, Intent intent) {
+    super.onActivityResult(code, result, intent);
+    if (skills.onResult(code, result)) return;
+    if (code == Delivery.SAVE) {
+      Delivery.result(this, result, intent);
+      return;
+    }
+    if (projectBuild.handles(code)) {
+      projectBuild.result(code, result, intent);
+      return;
+    }
+    if (space.handles(code)) {
+      space.result(code, result, intent);
+      return;
+    }
+    if (code == LocalBuild.REQUEST) {
+      builder.device.result(result, intent);
+      return;
+    }
+    if (code == Attachments.REQUEST_CODE) {
+      attachments.result(result, intent);
+      return;
+    }
+    if (code == Images.REQUEST_CODE) {
+      images.result(result, intent);
+      return;
+    }
+    if (code >= 20000 && code < 30000) {
+      features.result(code, result, intent);
+      return;
+    }
+    if (code >= 100) {
+      documents.result(code, result, intent);
+      return;
+    }
+    if (code != 20 || pending == null) return;
+    File apk = pending;
+    pending = null;
+    if (apk != builder.ready || !"Installing".equals(task.optString("status"))) return;
+    if (!valid || !getPackageManager().canRequestPackageInstalls()) {
+      UpgradeJournal.declined(this);
+      clearCandidate();
+      return;
+    }
+    install(apk);
+  }
+
+  private void install(File apk) {
+    workspaces.reset();
+    try {
+      Updates.install(this, apk);
+    } catch (Exception e) {
+      UpgradeJournal.status(this, -1, "failed");
+      builder.pause(
+          "zh".equals(getResources().getConfiguration().getLocales().get(0).getLanguage())
+              ? "无法安装，草稿已保留。"
+              : "Android could not install the update. Your draft was saved.");
+    }
+  }
+
+  Versions versions;
+  LocalRuntime local;
+  CandidateChecks checks;
+  Gateway gateway;
+  FrameLayout frame;
+  ChatScreen live, preview;
+  AgentWorker agent, probe;
+  String thread;
+  final Providers providers = new Providers(this);
+  final Knowledge knowledge = new Knowledge(this);
+  final Attachments attachments = new Attachments(this);
+  final Outcomes outcomes = new Outcomes(this);
+  final TaskScheduler scheduler = new TaskScheduler(this);
+  final Images images = new Images(this);
+  final Settings settings = new Settings(this);
+  final Commands bridge = new Commands(this);
+  final Documents documents = new Documents(this);
+  final PreviewHost previews = new PreviewHost(this);
+  final WorkspaceLedger workspaces = new WorkspaceLedger(this);
+
+  JSONObject previewCard(int seq) {
+    return workspaces.card(seq);
+  }
+
+  JSONObject editingCard() {
+    return workspaces.editing();
+  }
+
+  void stopEditing() {
+    workspaces.unselect();
+  }
+
+  void previewAction(String id, String action) {
+    workspaces.action(id, action);
+  }
+
+  final SharedSpace space = new SharedSpace(this);
+  final ProjectBuild projectBuild = new ProjectBuild(this);
+  final Sessions sessions = new Sessions(this);
+  final Dialogue dialogue = new Dialogue(this);
+  final ChatRequests requests = new ChatRequests(this);
+  final SkillSpace skills = new SkillSpace(this);
+  final Tasks tasks = new Tasks(this);
+  final Connections connections = new Connections(this);
+  final BuildClient builder = new BuildClient(this);
+  JSONArray conversation = new JSONArray();
+  boolean authorized;
+  String evidence = "Unchecked";
+  volatile boolean running;
+  boolean valid, busy;
+  final Verification verification = new Verification(this);
+  final Activation activation = new Activation(this);
+  volatile int generation;
+  int steps;
+
+  String title = "Local edit";
+  long deadline;
+  JSONObject task;
+  final ExecutorService io = Executors.newSingleThreadExecutor();
+
+  public void onCreate(Bundle state) {
+    super.onCreate(state);
+    getOnBackPressedDispatcher()
+        .addCallback(
+            this,
+            new androidx.activity.OnBackPressedCallback(true) {
+              @Override
+              public void handleOnBackPressed() {
+                if (previews.close()) return;
+                if (hasCandidate() && !running) {
+                  if (workspaces.busy()) workspaces.abort();
+                  else discardPreview();
+                } else {
+                  setEnabled(false);
+                  try {
+                    getOnBackPressedDispatcher().onBackPressed();
+                  } finally {
+                    setEnabled(true);
+                  }
+                }
+              }
+            });
+    frame = new FrameLayout(this);
+    frame.setBackgroundColor(Color.WHITE);
+    getWindow().setStatusBarColor(Color.WHITE);
+    getWindow().setNavigationBarColor(Color.WHITE);
+    getWindow()
+        .getDecorView()
+        .setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    frame.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          v.setPadding(
+              i.getSystemWindowInsetLeft(),
+              i.getSystemWindowInsetTop(),
+              i.getSystemWindowInsetRight(),
+              i.getSystemWindowInsetBottom());
+          return i.consumeSystemWindowInsets();
+        });
+    setContentView(frame);
+    try {
+      versions = new Versions(this);
+      scheduler.open();
+      attachments.open();
+      sessions.restore();
+      space.open();
+      gateway = new Gateway(this);
+      local = new LocalRuntime(this);
+      UpgradeJournal.firstLaunch(this);
+      if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
+      restart();
+    } catch (Exception e) {
+      if (versions == null) message("Cannot open local storage");
+      else {
+        message("Vivy could not start this version. Choose a recovery snapshot.");
+        recover();
+      }
+    }
+  }
+
+  void message(String s) {
+    Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+  }
+
+  void remove(ChatScreen screen) {
+    if (screen != null) {
+      frame.removeView(screen.view);
+      screen.dispose();
+    }
+  }
+
+  void remove(AgentWorker view) {
+    if (view != null) {
+      view.destroy();
+    }
+  }
+
+  void clearCandidate() {
+    builder.clear();
+    if (checks != null && !valid) busy = false;
+    checks = null;
+    valid = false;
+    remove(preview);
+    preview = null;
+    remove(probe);
+    probe = null;
+  }
+
+  void discardPreview() {
+    if ("Review required".equals(task.optString("status"))) tasks.finishTask("Declined");
+    generation++;
+    pending = null;
+    if (running || busy) tasks.cancel();
+    clearCandidate();
+
+    if (live != null) {
+      live.event("discarded", true);
+    }
+  }
+
+  void restart() throws Exception {
+    previews.close();
+    workspaces.reset();
+    pending = null;
+    tasks.cancel();
+    clearCandidate();
+    remove(agent);
+    agent = null;
+    remove(live);
+
+    title = "Local edit";
+    evidence = "Unchecked";
+    live = new ChatScreen(this, versions.live, false);
+    agent = requests.rejoin();
+    if (agent == null) {
+      agent = new AgentWorker(this, versions.live, false);
+      agent.start();
+    }
+    live.start();
+  }
+
+  void execute(JSONArray selectors, JSONArray actions) {
+    if (busy || preview != null) throw new IllegalStateException();
+    try {
+      DialogStyle.read(versions.draft);
+      checks = new CandidateChecks(this, actions);
+      versions.trial = new JSONObject(versions.data.toString());
+      valid = false;
+      busy = true;
+      evidence = "Testing";
+      preview = new ChatScreen(this, versions.draft, true);
+      preview.expected = selectors;
+      probe = new AgentWorker(this, versions.draft, true);
+      probe.start();
+      preview.start();
+    } catch (Exception invalid) {
+      evidence =
+          "Preview failed. "
+              + (invalid.getMessage() == null
+                  ? "Check screen, dialog and worker definitions."
+                  : invalid.getMessage());
+      clearCandidate();
+      tasks.tested();
+    }
+  }
+
+  void health(AgentWorker view) {
+    if (view.current()) health(view.trial, view.checked, view.fault);
+  }
+
+  void health(boolean trial, boolean checked, String fault) {
+    boolean ok = checked && fault.isEmpty();
+    if (!trial) {
+      if (!ok) {
+        if (activation.failed(fault)) return;
+        long safe = Long.parseLong(versions.get("healthy", "0"));
+        if (safe != 0 && safe != versions.id) {
+          dialog(
+              "Startup check failed",
+              "Restore working version #" + safe + " and its data?",
+              () -> {
+                try {
+                  versions.restore(safe);
+                  restart();
+                } catch (Exception e) {
+                  message("Open Recover to choose a snapshot");
+                }
+              });
+        } else recover();
+      } else if (live.checked && agent.checked && live.fault.isEmpty() && agent.fault.isEmpty()) {
+        if (activation.ready()) return;
+        versions.put("healthy", "" + versions.id);
+        tasks.ready();
+      }
+      return;
+    }
+    if (ok) {
+      if (preview.checked && probe.checked && checks != null) checks.ready();
+      return;
+    }
+    evidence = fault;
+    if (running && !valid) {
+      clearCandidate();
+      tasks.tested();
+    } else {
+      message(evidence);
+      discardPreview();
+    }
+  }
+
+  void dialog(String title, String detail, Runnable yes) {
+    dialog(title, detail, yes, () -> {});
+  }
+
+  void dialog(String title, String detail, Runnable yes, Runnable no) {
+    DialogStyle.builder(this)
+        .setTitle(title)
+        .setMessage(detail)
+        .setNegativeButton("Cancel", (d, w) -> no.run())
+        .setOnCancelListener(d -> no.run())
+        .setPositiveButton("Continue", (d, w) -> yes.run())
+        .show();
+  }
+
+  boolean hasCandidate() {
+    return preview != null || builder.ready != null;
+  }
+
+  boolean buildsApk() {
+    return (task != null && task.optBoolean("distribute")) || versions.nativeChange();
+  }
+
+  void approve() {
+    if (!valid || !hasCandidate() || running || busy) return;
+    if (live.pending()) {
+      frame.postDelayed(this::approve, 100);
+      return;
+    }
+    if (versions.nativeChange() || builder.ready != null) {
+      if (builder.ready == null) {
+        discardPreview();
+        return;
+      }
+      install(builder.ready);
+      return;
+    }
+    try {
+      activation.commit();
+    } catch (Exception ex) {
+      message(outcomes.chinese() ? "无法应用该修订，请重新检查。" : "Could not apply changes");
+      workspaces.abort();
+    }
+  }
+
+  void restore(long id) {
+    dialog(
+        "Recover application and data?",
+        "A new version will be created. The installed native build stays in place. Draft edits will"
+            + " be cleared.",
+        () -> {
+          try {
+            versions.restore(id);
+            restart();
+          } catch (Exception e) {
+            message("Recovery failed");
+          }
+        });
+  }
+
+  void recover() {
+    try {
+      JSONArray rows = versions.history();
+      String[] items = new String[rows.length() + 1];
+      items[0] = "Start fresh with the installed app";
+      for (int i = 0; i < rows.length(); i++) {
+        JSONObject r = rows.getJSONObject(i);
+        items[i + 1] = "#" + r.getLong("id") + "   " + r.getString("title");
+      }
+      DialogStyle.builder(this)
+          .setTitle("Recover Vivy")
+          .setItems(items, (d, i) -> restore(i == 0 ? 0 : rows.optJSONObject(i - 1).optLong("id")))
+          .show();
+    } catch (Exception e) {
+      message("No snapshots available");
+    }
+  }
+
+  @Override
+  public boolean onKeyDown(int code, KeyEvent e) {
+    if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN
+        && e.getAction() == KeyEvent.ACTION_DOWN
+        && e.getRepeatCount() == 8) {
+      recover();
+      return true;
+    }
+    return super.onKeyDown(code, e);
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    Updates.watch(this);
+  }
+
+  @Override
+  protected void onPause() {
+    Updates.unwatch(this);
+    super.onPause();
+  }
+
+  @Override
+  protected void onStop() {
+    if (versions != null) sessions.saveInput();
+    super.onStop();
+  }
+
+  @Override
+  protected void onDestroy() {
+    previews.close();
+    if (gateway != null) {
+      if (running) tasks.finishTask("Interrupted");
+      tasks.cancel();
+    }
+    remove(agent);
+    agent = null;
+    remove(live);
+    live = null;
+    clearCandidate();
+    requests.close();
+    projectBuild.clear();
+    space.close();
+    io.shutdownNow();
+    if (versions != null) versions.db.close();
+    super.onDestroy();
+  }
+}

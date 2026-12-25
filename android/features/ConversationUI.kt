@@ -1,0 +1,548 @@
+package app.vivy.android
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+
+internal fun Modifier.control(s:ChatScreen, id:String): Modifier = composed {
+    DisposableEffect(id) { onDispose { s.rendered.remove(id) } }
+    this.onGloballyPositioned {
+        if (it.size.width > 0 && it.size.height > 0) s.rendered.add(id)
+        else s.rendered.remove(id)
+    }
+        .semantics { testTag = id }
+}
+
+@Composable
+internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
+    Canvas(modifier.size(24.dp)) {
+        val u = size.width / 24f
+        val w = 1.8f*u
+        fun point(x:Int,y:Int) = Offset(x*u,y*u)
+        fun line(x:Int,y:Int,a:Int,b:Int) = drawLine(color,point(x,y),point(a,b),w,StrokeCap.Round)
+        fun box(x:Int,y:Int,width:Int,height:Int,fill:Boolean=false) =
+            drawRoundRect(color,point(x,y),Size(width*u,height*u),CornerRadius(3*u),
+                style=if(fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(w))
+        when(name) {
+            "skills" -> {
+                for (x in listOf(3, 14)) for (y in listOf(3, 14)) {
+                    if (x == 14 && y == 3) {
+                        line(14,6,21,6); line(17,3,17,10)
+                    } else {
+                        line(x,y,x+7,y); line(x+7,y,x+7,y+7)
+                        line(x+7,y+7,x,y+7); line(x,y+7,x,y)
+                    }
+                }
+            }
+            "layers" -> {
+                line(2,8,12,3); line(12,3,22,8); line(22,8,12,13); line(12,13,2,8)
+                line(2,12,12,17); line(12,17,22,12)
+                line(2,16,12,21); line(12,21,22,16)
+            }
+            "sidebar" -> { line(3,8,21,8); line(3,16,15,16) }
+            "arrow" -> { line(6,9,12,15); line(12,15,18,9) }
+            "add" -> { line(4,12,20,12); line(12,4,12,20) }
+            "search" -> {
+                drawCircle(color,7*u,point(10,10),style=Stroke(w))
+                line(15,15,21,21)
+            }
+            "options" -> for (x in listOf(4,12,20)) drawCircle(color,1.55f*u,point(x,12))
+            "delete" -> {
+                line(3,6,21,6); line(9,3,15,3)
+                line(5,6,6,21); line(6,21,18,21); line(18,21,19,6)
+                line(10,10,10,17); line(14,10,14,17)
+            }
+            "photo" -> {
+                box(2,3,20,18)
+                drawCircle(color,1.7f*u,point(8,9))
+                line(3,18,9,12); line(9,12,13,16)
+                line(12,15,17,10); line(17,10,22,15)
+            }
+            "file" -> {
+                val path=Path().apply {
+                    moveTo(14*u,2*u); lineTo(6*u,2*u); quadraticTo(4*u,2*u,4*u,4*u)
+                    lineTo(4*u,20*u); quadraticTo(4*u,22*u,6*u,22*u)
+                    lineTo(18*u,22*u); quadraticTo(20*u,22*u,20*u,20*u)
+                    lineTo(20*u,8*u); close()
+                }
+                drawPath(path,color,style=Stroke(w,join=StrokeJoin.Round))
+                line(14,2,14,8); line(14,8,20,8)
+                line(8,13,16,13); line(8,17,13,17)
+            }
+            "new" -> {
+                val path=Path().apply {
+                    moveTo(13*u,4*u); lineTo(6*u,4*u); quadraticTo(3*u,4*u,3*u,7*u)
+                    lineTo(3*u,17*u); quadraticTo(3*u,20*u,6*u,20*u)
+                    lineTo(17*u,20*u); quadraticTo(20*u,20*u,20*u,17*u); lineTo(20*u,11*u)
+                }
+                drawPath(path,color,style=Stroke(w,cap=StrokeCap.Round))
+                line(10,12,19,3); line(19,3,21,5); line(21,5,12,14); line(10,12,9,15); line(9,15,12,14)
+            }
+            "send" -> { line(12,5,12,19); line(5,12,12,5); line(19,12,12,5) }
+            "stop" -> box(6,6,12,12,true)
+            "close" -> { line(6,6,18,18); line(18,6,6,18) }
+            "connection" -> {
+                line(3,8,8,8);line(14,8,21,8);line(3,16,12,16);line(18,16,21,16)
+                for(p in listOf(point(11,8),point(15,16))) drawCircle(color,3*u,p,style=Stroke(w))
+            }
+            else -> { line(5,12,19,12);line(13,6,19,12);line(13,18,19,12) }
+        }
+    }
+}
+internal fun ChatScreen.click(id:String, value:String="") {
+    try { action(id,value) } catch(error:Exception) {
+        if (trial && !interactivePreview) throw error
+        if (interactivePreview) previewRestriction()
+        else host.message("This action isn’t available")
+    }
+}
+
+@Composable
+internal fun ConversationUI(s:ChatScreen) {
+    val spec=s.spec
+    val paper=Color(spec.paper)
+    val ink=Color(spec.ink)
+    val focus=LocalFocusManager.current
+    val panel=spec.panels.firstOrNull { it.id==s.bindings.optString("panel") }
+    if (!s.trial || s.interactivePreview) BackHandler(enabled=panel!=null) { s.close() }
+    LaunchedEffect(panel) { if (panel!=null) focus.clearFocus() }
+    MaterialTheme(colorScheme=lightColorScheme(
+        surface=paper, background=paper, onSurface=ink, onBackground=ink, primary=Color(spec.accent),
+        surfaceContainer=paper, onSurfaceVariant=ink.copy(alpha=.68f))) {
+        Surface(Modifier.fillMaxSize(), color=paper, contentColor=ink) {
+            ChatNavigation(s, panel!=null) { openSidebar ->
+                Box(Modifier.fillMaxSize()) {
+                    ChatBody(s, openSidebar)
+                    if(panel!=null) Panel(s,panel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
+    val spec = s.spec
+    val zh = LocalConfiguration.current.locales[0].language == "zh"
+    val focus = LocalFocusManager.current
+    val hasPending = !s.trial && s.host.attachments.hasPending()
+    val skills = chatSkills(s, zh)
+    val extensions = rememberTextExtensions(s, zh)
+    var add by remember(s) { mutableStateOf(false) }
+    fun choose(image: Boolean) {
+        add = false
+        focus.clearFocus()
+        if (s.interactivePreview) return s.previewRestriction()
+        if (s.trial || !s.current()) return
+        if (image) s.host.attachments.pick("attach") else s.host.attachments.pickFile()
+    }
+    if (add && !s.trial) AttachmentSheet(s, zh, extensions, { add = false }, ::choose)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 380.dp
+        val strips = listOf(spec.top,spec.bottom).count { it.isNotEmpty() }
+        val extraRows = (if (skills.isEmpty()) 0 else 1) + (if (hasPending) 1 else 0) + (if (spec.composerAbove.isEmpty()) 0 else 1)
+        val free = (maxHeight - (if (compact) 150.dp else 228.dp)).coerceAtLeast(0.dp)
+        val share = free / (strips + extraRows).coerceAtLeast(1)
+        val extraLimit = share.coerceAtMost(78.dp) * extraRows
+        val stripLimit = ((free - extraLimit) / strips.coerceAtLeast(1)).coerceAtMost(218.dp)
+        Column(Modifier.fillMaxSize()) {
+            Toolbar(s, zh, openSidebar)
+            Strip(s,spec.top,"top",stripLimit)
+            Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                if (s.messages.length()==0 && (s.trial || !s.working)) {
+                    Column(Modifier.control(s,"home").verticalScroll(rememberScrollState())
+                        .padding(horizontal=spec.gutter.dp,vertical=14.dp),
+                        horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.spacedBy(18.dp)) {
+                        for (id in spec.home) if(id=="welcome") {
+                            val greeting = if (zh && spec.welcome == "What’s on your mind?") "有什么可以帮你？"
+                                else spec.welcome
+                            Text(greeting, Modifier.control(s, id), fontSize=26.sp,
+                                letterSpacing=(-.6).sp, lineHeight=34.sp, textAlign=TextAlign.Center,
+                                fontWeight=FontWeight.SemiBold)
+                        } else Component(s,id)
+                        // Keep an app-defined Home free of extra suggestions.
+                        if (!compact && spec.home == listOf("welcome") && !hasPending &&
+                            s.draft.isBlank() && !s.working && spec.top.isEmpty() && spec.bottom.isEmpty())
+                            Shortcuts(s, zh, ::choose)
+                    }
+                } else Thread(s, extensions)
+            }
+            Strip(s,spec.bottom,"bottom",stripLimit)
+            EditingStrip(s, zh)
+            if (extensions.result(0) != null) Box(Modifier.padding(horizontal = 12.dp)) {
+                TextExtensionResult(extensions, 0, s.draft)
+            }
+            Composer(s,compact,extraLimit,hasPending,skills,extensions,zh) {
+                focus.clearFocus()
+                if (s.interactivePreview) s.previewRestriction()
+                if (!s.trial && s.current()) add = true
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
+    val ink = Color(s.spec.ink)
+    val focus = LocalFocusManager.current
+    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        for (slot in s.spec.header) when (slot) {
+            "connection" -> IconButton(
+                onClick = { if (s.interactivePreview) s.previewRestriction() else openSidebar() },
+                modifier = Modifier.control(s, "@sidebar").semantics {
+                    contentDescription = if (zh) "打开侧边栏" else "Open sidebar"
+                }
+            ) { Glyph("sidebar", ink) }
+            "title" -> Box(Modifier.weight(1f)) {
+                Row(Modifier.control(s,"connection").clip(CircleShape)
+                    .semantics { contentDescription = if (zh) "模型连接" else "Connection" }
+                    .clickable(role=Role.Button) {
+                        focus.clearFocus()
+                        s.click("connection")
+                    }.heightIn(min=48.dp).padding(horizontal=8.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Text(if (s.trial) s.spec.title else remember(s) { s.host.space.title(s.spec.title) }, Modifier.weight(1f, fill=false).control(s,"title"),
+                        fontSize=20.sp, fontWeight=FontWeight.SemiBold, letterSpacing=(-.4).sp,
+                        maxLines=1, overflow=TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(3.dp))
+                    Glyph("arrow", ink.copy(alpha=.55f), Modifier.size(17.dp))
+                }
+            }
+            "new" -> IconButton(
+                onClick = {
+                    focus.clearFocus()
+                    s.click("new")
+                },
+                modifier = Modifier.control(s, "new").semantics {
+                    contentDescription = if (zh) "新对话" else "New chat"
+                }
+            ) { Glyph("new", ink, Modifier.size(23.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Shortcuts(s: ChatScreen, zh: Boolean, choose: (Boolean) -> Unit) {
+    val ink = Color(s.spec.ink)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (photo in listOf(true, false)) {
+            val label = if (photo) (if (zh) "添加照片" else "Add photo")
+                else (if (zh) "添加文件" else "Add file")
+            Row(Modifier.clip(CircleShape).border(1.dp, ink.copy(alpha=.13f), CircleShape)
+                .clickable(role = Role.Button) { choose(photo) }
+                .heightIn(min=44.dp).padding(horizontal=16.dp),
+                verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Glyph(if (photo) "photo" else "file",
+                    if (photo) Color(0xFF15966D) else Color(0xFF487BD6), Modifier.size(18.dp))
+                Text(label, color=ink.copy(alpha=.79f), fontSize=14.sp, fontWeight=FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensions, close: () -> Unit, choose: (Boolean) -> Unit) {
+    val ink = Color(s.spec.ink)
+    ModalBottomSheet(onDismissRequest = close,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(s.spec.paper), contentColor = ink,
+        scrimColor = Color.Black.copy(alpha = .28f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        if (extensions.drafts.isNotEmpty() && s.draft.isNotBlank()) {
+            Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
+                DraftTextActions(extensions, close)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (photo in listOf(true, false)) {
+                val label = if (photo) (if (zh) "照片" else "Photos")
+                    else (if (zh) "文件" else "Files")
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                    .background(ink.copy(alpha=.05f))
+                    .clickable(role=Role.Button) { choose(photo) }
+                    .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Glyph(if (photo) "photo" else "file", ink)
+                    Text(label, fontSize=16.sp, fontWeight=FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Thread(s:ChatScreen, extensions:TextExtensions) {
+    val state=rememberLazyListState()
+    val items=s.messages
+    val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
+    val first=total-items.length()+1
+    // Keep pages already on screen when an incoming reply shifts the bounded live window.
+    var history by remember(s) { mutableStateOf(emptyList<JSONObject>()) }
+    var start by remember(s) { mutableIntStateOf(first) }
+    val earlier=remember(history,first,start) {
+        if (first-start in 1..history.size) history.take(first-start) else emptyList()
+    }
+    val count=earlier.size+items.length()
+    val more=count<total
+    val zh=LocalConfiguration.current.locales[0].language=="zh"
+    val spec=s.spec
+    val activities=if (s.trial) emptyMap() else s.turnActivities
+    val handoff = if (s.trial) null else s.host.skills.step(s.host.thread)
+    val unbound=s.working && !s.trial && activities.values.none { it.optString("status")=="Running" }
+    var follow by remember(s) { mutableStateOf(true) }
+    var previous by remember(s) { mutableIntStateOf(0) }
+    val dragging by state.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(state,dragging) {
+        if (dragging) follow=false
+        else if (!follow) {
+            withFrameNanos { }
+            snapshotFlow { state.isScrollInProgress }.first { !it }
+            follow = !state.canScrollForward
+        }
+    }
+    LaunchedEffect(items,unbound,handoff) {
+        if (total>previous && items.optJSONObject(items.length()-1)?.optString("role")=="user") follow=true
+        previous=total
+        val last=count-1+(if(more) 1 else 0)+(if(unbound) 1 else 0)
+        if (follow && last>=0) state.scrollToItem(last)
+    }
+    LazyColumn(Modifier.fillMaxSize().control(s,"messages"),state,
+        contentPadding=PaddingValues(horizontal=spec.gutter.dp,vertical=18.dp),
+        verticalArrangement=Arrangement.spacedBy(spec.spacing.dp)) {
+        if (more) item(key="earlier") {
+            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                TextButton(onClick={
+                    if (s.trial || !s.current() || items!==s.messages) return@TextButton
+                    try {
+                        val page=s.host.sessions.older(count,40)
+                        val added=page.length()
+                        if (added>0) {
+                            val top=state.layoutInfo.visibleItemsInfo.firstOrNull { it.index==1 }?.offset ?: 0
+                            val from=total-count-added+1
+                            s.loadActivities(from,from+added-1)
+                            follow=false
+                            start=from
+                            history=List(added) { page.getJSONObject(it) }+earlier+
+                                List(items.length()) { items.getJSONObject(it) }
+                            state.requestScrollToItem(added+(if (count+added<total) 1 else 0),-top)
+                        }
+                    } catch (_: Exception) {
+                        s.host.message(if (zh) "无法载入更早消息" else "Couldn't load earlier messages")
+                    }
+                }) { Text(if (zh) "查看更早消息" else "Earlier messages",fontSize=14.sp) }
+            }
+        }
+        // Use the same stable sequence as the attachment store. Loading an
+        // earlier page must never reuse another message's thumbnail state.
+        items(count, key = { total - count + it + 1 }) { index ->
+            val seq=total-count+index+1
+            val row=if (index<earlier.size) earlier[index] else items.getJSONObject(index-earlier.size)
+            val mine=row.optString("role")=="user"
+            val original=row.optString("text")
+            val text=if (mine || s.trial) original else InstallReceipts.display(activities[seq-1], original)
+            val card = if (!mine) revisionFor(s, seq, text) else null
+            val showText = card == null || text.length > 40 || text != card.optString("title")
+            Column(Modifier.fillMaxWidth(),
+                horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
+                verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
+                if (showText && text.isNotBlank()) MessageTextActions(extensions, seq, text) {
+                    if (!mine) AssistantMessage(text, spec)
+                    else Text(text,
+                        Modifier.widthIn(max=310.dp).background(Color(spec.bubble),RoundedCornerShape(spec.radius.dp))
+                            .padding(horizontal=16.dp,vertical=10.dp),
+                        fontSize=spec.body.sp,lineHeight=(spec.body+8).sp,
+                        letterSpacing=(-.12).sp, color=Color(spec.ink))
+                }
+                if (card != null) PreviewCard(s, card, zh)
+                if (mine && !s.trial) activities[seq]?.let {
+                    ActivityTimeline(s, zh, it, follow && seq==total) { opened ->
+                        follow = !opened && !state.canScrollForward
+                    }
+                    if (handoff != null && handoff.taskId == it.optString("taskId"))
+                        SkillPanel(s, handoff, zh)
+                }
+            }
+        }
+        if (unbound) item(key="activity") { ActivityTimeline(s,zh,null,follow) }
+    }
+}
+
+@Composable
+private fun Composer(
+    s:ChatScreen, compact:Boolean, extraLimit:Dp, hasPending:Boolean, skills:List<InstalledSkill>,
+    extensions:TextExtensions, zh:Boolean, onAdd:()->Unit
+) {
+    val shape=RoundedCornerShape((s.spec.radius+6).dp)
+    val ink=Color(s.spec.ink)
+    val ready = s.working || s.draft.isNotBlank() || hasPending
+    val focus=LocalFocusManager.current
+    fun visible(id:String):Boolean {
+        val condition=s.spec.custom.getValue(id).visibleWhen
+        return condition.isEmpty() || s.bindings.optBoolean(condition)
+    }
+    val start=s.spec.composerStart.filter(::visible)
+    val end=s.spec.composerEnd.filter(::visible)
+    val above=s.spec.composerAbove.filter(::visible)
+    Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=12.dp)
+        .control(s,"@composer")
+        .shadow(6.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
+        .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
+        .padding(horizontal=4.dp,vertical=5.dp)) {
+        if (extraLimit > 0.dp) {
+            Column(Modifier.fillMaxWidth().heightIn(max=extraLimit).verticalScroll(rememberScrollState())) {
+                if (!s.trial) {
+                    AttachedSkills(s, skills, zh)
+                    AttachmentPreview(s)
+                }
+                if (above.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    ComposerSlot(s,above,"composerAbove",maxWidth,72.dp)
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Reserve the send button, typing space and gaps before dividing
+            // the remaining width between independently scrollable side slots.
+            val sides = listOf(start,end).count { it.isNotEmpty() }.coerceAtLeast(1)
+            val sideWidth = ((maxWidth - 48.dp - 48.dp - 68.dp) / sides - 6.dp).coerceIn(0.dp,96.dp)
+            val sideHeight = if (compact) 44.dp else 56.dp
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                IconButton(onClick = onAdd,
+                    modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
+                        contentDescription=if(zh) "添加附件" else "Add attachments"
+                    }) { Glyph("add", ink) }
+                Spacer(Modifier.width(3.dp))
+                if (start.isNotEmpty()) {
+                    ComposerSlot(s,start,"composerStart",sideWidth,sideHeight)
+                    Spacer(Modifier.width(6.dp))
+                }
+                val hint = if (zh && s.spec.placeholder == "Message Vivy") "给 Vivy 发送消息" else s.spec.placeholder
+                val inputModifier = Modifier.weight(1f).control(s,"requirement")
+                    .padding(end=8.dp,top=6.dp,bottom=6.dp).semantics { contentDescription=hint }
+                val style = TextStyle(color=ink,fontSize=s.spec.body.sp,lineHeight=24.sp)
+                val lines = if (compact) 1 else 5
+                val decorate: @Composable (@Composable () -> Unit) -> Unit = { input ->
+                    if (s.draft.isEmpty()) Text(hint,color=ink.copy(alpha=.48f),
+                        fontSize=s.spec.body.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    input()
+                }
+                if (extensions.selected.isEmpty()) {
+                    BasicTextField(s.draft, { if (it.length <= 4000) s.draft = it }, inputModifier,
+                        textStyle = style, cursorBrush = SolidColor(ink), maxLines = lines, decorationBox = decorate)
+                } else {
+                    var field by remember(s) { mutableStateOf(TextFieldValue(s.draft, TextRange(s.draft.length))) }
+                    val value = if (field.text == s.draft) field else TextFieldValue(s.draft, TextRange(s.draft.length))
+                    SideEffect { if (field != value) field = value }
+                    DraftSelectionActions(extensions, value) {
+                        BasicTextField(value, { next ->
+                            if (next.text.length <= 4000) {
+                                field = next
+                                s.draft = next.text
+                            }
+                        }, inputModifier, textStyle = style, cursorBrush = SolidColor(ink),
+                            maxLines = lines, decorationBox = decorate)
+                    }
+                }
+                if (end.isNotEmpty()) {
+                    ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
+                    .semantics { contentDescription=if(zh) (if(s.working) "停止" else "发送") else s.label("run") }
+                    .clickable(enabled=ready,role=Role.Button) { focus.clearFocus();s.click("run") },
+                    contentAlignment=Alignment.Center) {
+                    val background = if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f)
+                    Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
+                        Glyph(if(s.working) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerSlot(s:ChatScreen,ids:List<String>,placement:String,width:Dp,height:Dp) {
+    Row(Modifier.widthIn(max=width).heightIn(max=height).control(s,"@$placement")
+        .horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        for (id in ids) key(id) {
+            Box(Modifier.widthIn(max=width)) { Component(s,id) }
+        }
+    }
+}
+
+@Composable
+private fun Strip(s:ChatScreen,ids:List<String>,placement:String,heightLimit:Dp) {
+    if(ids.isEmpty()) return
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max=heightLimit).control(s,"@$placement")) {
+        val available = (maxWidth - s.spec.gutter.dp * 2).coerceAtLeast(48.dp)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal=s.spec.gutter.dp,vertical=4.dp),
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            for (id in ids) Box(Modifier.widthIn(max=available)) { Component(s,id) }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.Panel(s:ChatScreen,panel:ScreenSpec.Panel) {
+    val side = panel.edge=="start" || panel.edge=="end"
+    val align = when(panel.edge) {
+        "start" -> Alignment.CenterStart
+        "end" -> Alignment.CenterEnd
+        "bottom" -> Alignment.BottomCenter
+        else -> Alignment.Center
+    }
+    val shape = when(panel.edge) {
+        "start" -> RoundedCornerShape(topEnd=22.dp,bottomEnd=22.dp)
+        "end" -> RoundedCornerShape(topStart=22.dp,bottomStart=22.dp)
+        "bottom" -> RoundedCornerShape(topStart=22.dp,topEnd=22.dp)
+        else -> RoundedCornerShape(22.dp)
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.23f)).clickable { s.close() })
+    val size = if(side) Modifier.fillMaxHeight().fillMaxWidth(.86f)
+        else Modifier.fillMaxHeight(.75f).fillMaxWidth(if(panel.edge=="center") .9f else 1f)
+    Surface(Modifier.align(align).then(size).control(s,panel.id),
+        color=Color(s.spec.paper),shape=shape) {
+        Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)) {
+            IconButton({s.close()},Modifier.align(Alignment.End).control(s,"close")
+                .semantics { contentDescription="Close" }) { Glyph("close",Color(s.spec.ink)) }
+            Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth(),
+                verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                for(id in panel.children) Component(s,id)
+            }
+        }
+    }
+}

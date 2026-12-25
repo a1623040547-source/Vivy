@@ -1,0 +1,194 @@
+package app.vivy.android;
+
+import android.net.Uri;
+import android.webkit.*;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+
+final class AgentWorker extends WebView {
+  final Main host;
+  final boolean trial;
+  final String entry;
+  final String origin;
+  final Map<String, String> files = new HashMap<>();
+
+  String fault = "";
+  boolean checked;
+  private final StringBuilder incoming = new StringBuilder();
+
+  @SuppressWarnings("SetJavaScriptEnabled")
+  AgentWorker(Main h, JSONObject src, boolean candidate) throws Exception {
+    super(h);
+    host = h;
+    trial = candidate;
+    // The worker runs local scripts only. It never joins the Android view tree.
+    entry = "worker";
+    origin = "https://agent-" + (trial ? "trial" : "live") + ".vivy.invalid/";
+    JSONArray modules = new JSONArray(src.getString("application/worker.json"));
+    StringBuilder loader = new StringBuilder();
+    if (modules.length() > 48) throw new IOException("Too many modules");
+    for (int i = 0; i < modules.length(); i++) {
+      String module = modules.getString(i);
+      if (!module.matches("(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]js"))
+        throw new IOException("Invalid module path");
+      files.put(origin + module, src.getString("application/" + module));
+      loader.append("<script defer src='").append(module).append("'></script>");
+    }
+    files.put(origin + entry, loader.toString());
+    WebSettings s = getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setBlockNetworkLoads(true);
+    s.setGeolocationEnabled(false);
+    android.webkit.CookieManager.getInstance().setAcceptCookie(false);
+    s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+    s.setSupportMultipleWindows(true);
+    setWebViewClient(
+        new WebViewClient() {
+          public void onReceivedSslError(
+              WebView view, SslErrorHandler handler, android.net.http.SslError error) {
+            handler.cancel();
+          }
+
+          public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
+            return true;
+          }
+
+          public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
+            String path = req.getUrl().toString();
+            String content = files.get(path);
+            String mime = path.endsWith(".js") ? "application/javascript" : "text/html";
+            Map<String, String> headers = new HashMap<>();
+            headers.put(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'");
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse(
+                mime,
+                "UTF-8",
+                content == null ? 404 : 200,
+                content == null ? "Missing" : "OK",
+                headers,
+                new ByteArrayInputStream(
+                    (content == null ? "" : content)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+          }
+
+          public void onPageFinished(WebView w, String url) {
+            if (!url.equals(origin + entry)) return;
+            host.frame.postDelayed(
+                () -> {
+                  if (!current()) return;
+                  evaluateJavascript(
+                      "(()=>{try{if(typeof window.receive!=='function'||typeof"
+                          + " window.iterate!=='function'||window.selfTest()!==true) return 'Agent"
+                          + " contract failed';return true}catch(e){return"
+                          + " String(e.message).slice(0,180)}})()",
+                      v -> {
+                        if (!current()) return;
+                        checked = true;
+                        if (!"true".equals(v) && fault.isEmpty())
+                          fault = "Agent startup or self-test failed. " + v;
+                        host.health(AgentWorker.this);
+                      });
+                },
+                450);
+          }
+
+          public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) {
+            if (current()) {
+              fault = "Renderer stopped";
+              host.frame.post(() -> host.health(AgentWorker.this));
+            }
+            return true;
+          }
+        });
+    setWebChromeClient(
+        new WebChromeClient() {
+          public boolean onConsoleMessage(ConsoleMessage m) {
+            if (current() && m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+              fault =
+                  "Script error at "
+                      + Uri.parse(m.sourceId()).getLastPathSegment()
+                      + " line "
+                      + m.lineNumber();
+              if (checked) host.frame.post(() -> host.health(AgentWorker.this));
+            }
+            return true;
+          }
+
+          public boolean onJsPrompt(
+              WebView w, String url, String msg, String def, JsPromptResult reply) {
+            try {
+              if (!current() || !url.equals(origin + entry) || msg.length() > 400000)
+                throw new Exception();
+              // Frames are scoped to this WebView. Only dispatch a complete JSON
+              // object, through the same origin, role and operation checks.
+              if (msg.startsWith("+") || msg.startsWith("=")) {
+                int colon = msg.indexOf(':');
+                if (colon < 2 || colon > 7 || msg.length() > 6100) throw new IOException();
+                int position = Integer.parseInt(msg.substring(1, colon));
+                boolean more = msg.startsWith("+");
+                if (more && position == 0) incoming.setLength(0);
+                if (more && incoming.length() != position) throw new IOException();
+                incoming.append(msg, colon + 1, msg.length());
+                if (incoming.length() > 400000) throw new IOException();
+                if (more) {
+                  reply.confirm(String.valueOf(incoming.length()));
+                  return true;
+                }
+                if (incoming.length() != position) throw new IOException();
+                msg = incoming.toString();
+              }
+              incoming.setLength(0);
+              JSONObject q = new JSONObject(msg);
+              Object result = host.bridge.call(trial, q);
+              reply.confirm(new JSONObject().put("value", result).toString());
+            } catch (Exception e) {
+              incoming.setLength(0);
+              reply.confirm("{\"error\":\"Operation denied or invalid\"}");
+            }
+            return true;
+          }
+
+          public boolean onJsAlert(WebView w, String u, String m, JsResult r) {
+            r.cancel();
+            return true;
+          }
+
+          public boolean onJsConfirm(WebView w, String u, String m, JsResult r) {
+            r.cancel();
+            return true;
+          }
+        });
+  }
+
+  boolean current() {
+    return this == (trial ? host.probe : host.agent);
+  }
+
+  void start() {
+    loadUrl(origin + entry);
+    host.frame.postDelayed(
+        () -> {
+          if (current() && !checked) {
+            fault = "Startup timeout";
+            host.health(this);
+          }
+        },
+        8000);
+  }
+
+  void event(String name, Object payload) {
+    if (current())
+      evaluateJavascript(
+          "window.receive?.("
+              + JSONObject.quote(name)
+              + ","
+              + (payload instanceof String ? JSONObject.quote((String) payload) : payload)
+              + ")",
+          null);
+  }
+}

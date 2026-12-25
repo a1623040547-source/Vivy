@@ -1,0 +1,9 @@
+{
+  "surface": "#FFFFFF",
+  "ink": "#191919",
+  "accent": "#191919",
+  "radius": 24,
+  "buttonRadius": 24,
+  "titleSize": 20,
+  "bodySize": 16
+}

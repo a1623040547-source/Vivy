@@ -1,0 +1,245 @@
+package app.vivy.android;
+
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import org.json.*;
+
+/** The user's original row owns the timeline. Only unfinished turns retain a continuation. */
+final class TurnStore {
+  private TurnStore() {}
+
+  static void open(SQLiteDatabase db) {
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS turn_runs(thread TEXT,seq INTEGER,job TEXT,owner TEXT,"
+            + "base INTEGER,status TEXT,activity TEXT,context TEXT,head TEXT,branch TEXT,"
+            + "PRIMARY KEY(thread,seq),UNIQUE(thread,job))");
+    db.execSQL(
+        "CREATE INDEX IF NOT EXISTS turn_owner ON turn_runs(thread,owner) WHERE context IS NOT"
+            + " NULL");
+  }
+
+  static void status(SQLiteDatabase db, String thread, String job, String status) {
+    db.execSQL(
+        "UPDATE turn_runs SET status=? WHERE thread=? AND job=?",
+        new Object[] {status, thread, job});
+  }
+
+  private static String owner(JSONObject t) {
+    return t.optString("originTaskId", t.optString("taskId"));
+  }
+
+  static int seq(JSONObject t) {
+    return t.optInt("historyEnd", -1) + 1;
+  }
+
+  private static boolean matches(SQLiteDatabase db, String thread, JSONObject t) {
+    if (seq(t) <= 0
+        || !thread.equals(t.optString("thread"))
+        || t.optString("taskId").isEmpty()
+        || t.optBoolean("reviewOnly")
+        || t.has("reviewOf")) return false;
+    try (Cursor c =
+        db.rawQuery(
+            "SELECT body FROM turns WHERE thread=? AND seq=? AND role='user'",
+            new String[] {thread, "" + seq(t)})) {
+      return c.moveToFirst() && c.getString(0).equals(t.optString("requirement"));
+    }
+  }
+
+  private static boolean recoverable(JSONObject t) {
+    if (t.optBoolean("manual")
+        || t.has("transfer")
+        || t.has("distributionTarget")
+        || t.has("distributionPin")
+        || t.has("deliveryStarted")
+        || t.has("saveApk")) return false;
+    String status = t.optString("status");
+    return status.matches("Interrupted|Provider failed|Paused|Failed")
+        || ("Cancelled".equals(status) && t.optBoolean("userStopped"));
+  }
+
+  private static JSONObject continuation(JSONObject task) throws Exception {
+    JSONObject out = new JSONObject();
+    // Never copy authorization, intents, decisions, response bodies or candidate handles.
+    for (String key :
+        new String[] {
+          "thread",
+          "taskId",
+          "attachedSkills",
+          "targetId",
+          "skillBindings",
+          "skillCall",
+          "originTaskId",
+          "historyEnd",
+          "requirement",
+          "objective",
+          "base",
+          "status",
+          "userStopped",
+          "deliveryUnattempted",
+          "projectId",
+          "pending",
+          "replying",
+          "contracts",
+          "sentMedia",
+          "draftQuestion",
+          "sideQuestion",
+          "startedOnDraft",
+          "selectedDraft",
+          "goalId",
+          "goalText",
+          "goalKind",
+          "acceptanceParent",
+          "checkpoint",
+          "inFlightOp",
+          "verification",
+          "checks",
+          "selectors",
+          "requestLiveChecks",
+          "turnDialogue",
+          "turnProposal",
+          "offeredDraft"
+        }) {
+      if (task.has(key)) out.put(key, task.get(key));
+    }
+    WorkspaceLedger.inherit(out, task);
+    return out;
+  }
+
+  static void record(Versions v, String thread, JSONObject task, String draft) throws Exception {
+    SQLiteDatabase db = v.db;
+    if (!matches(db, thread, task)) return;
+    JSONArray log = task.optJSONArray("activity");
+    if (log == null) log = new JSONArray();
+    JSONObject last = log.optJSONObject(log.length() - 1);
+    if (last != null && !last.has("ms")) last.put("ms", 0);
+    boolean keep = recoverable(task) && task.optLong("base", -1) == v.id;
+    String head = keep && draft.startsWith(EnvironmentStore.PREFIX) ? draft.substring(4) : null;
+    String branch = keep && task.has("mergeHead") ? task.getString("mergeHead") : null;
+    db.execSQL(
+        "INSERT OR REPLACE INTO turn_runs VALUES(?,?,?,?,?,?,?,?,?,?)",
+        new Object[] {
+          thread,
+          seq(task),
+          task.getString("taskId"),
+          owner(task),
+          task.optLong("base"),
+          task.optString("status"),
+          log.toString(),
+          keep ? continuation(task).toString() : null,
+          head,
+          branch
+        });
+  }
+
+  static String draft(SQLiteDatabase db, String thread) {
+    try (Cursor c =
+        db.rawQuery(
+            "SELECT v FROM chat_state WHERE thread=? AND k='draft'", new String[] {thread})) {
+      return c.moveToFirst() ? c.getString(0) : "";
+    }
+  }
+
+  static void interrupted(Versions v, String thread, JSONObject task) throws Exception {
+    if (!"Running".equals(task.optString("status"))) return;
+    task.put("status", "Interrupted");
+    v.db.beginTransaction();
+    try {
+      record(v, thread, task, v.get("draft", ""));
+      TaskHistory.record(v.db, thread, task);
+      v.put("task", task.toString());
+      v.db.setTransactionSuccessful();
+    } finally {
+      v.db.endTransaction();
+    }
+  }
+
+  static void start(Main a) {
+    JSONObject t = a.task;
+    if (t.optBoolean("draftQuestion") || !a.thread.equals(t.optString("thread"))) return;
+    a.versions.db.execSQL(
+        "UPDATE turn_runs SET context=NULL,head=NULL,branch=NULL WHERE thread=? AND owner=?"
+            + " AND context IS NOT NULL",
+        new Object[] {a.thread, owner(t)});
+  }
+
+  static JSONObject presentation(JSONObject t) throws JSONException {
+    return new JSONObject()
+        .put("taskId", t.getString("taskId"))
+        .put("status", t.getString("status"))
+        .put("activity", new JSONArray(t.optString("activity", "[]")));
+  }
+
+  static Map<Integer, JSONObject> page(Main a, int first, int last) throws JSONException {
+    Map<Integer, JSONObject> rows = new HashMap<>();
+    try (Cursor c =
+        a.versions.db.rawQuery(
+            "SELECT seq,job,status,activity,context IS NOT NULL AND base=? FROM turn_runs"
+                + " WHERE thread=? AND seq BETWEEN ? AND ?",
+            new String[] {"" + a.versions.id, a.thread, "" + first, "" + last})) {
+      while (c.moveToNext())
+        rows.put(
+            c.getInt(0),
+            new JSONObject()
+                .put("taskId", c.getString(1))
+                .put("status", c.getString(2))
+                .put("activity", new JSONArray(c.getString(3)))
+                .put("resumable", c.getInt(4) != 0));
+    }
+    JSONObject t = a.task;
+    int seq = seq(t);
+    if (seq >= first
+        && seq <= last
+        && (a.running || !rows.containsKey(seq))
+        && matches(a.versions.db, a.thread, t)) rows.put(seq, presentation(t));
+    for (Map.Entry<Integer, JSONObject> row : rows.entrySet())
+      InstallReceipts.present(a, row.getKey(), row.getValue());
+    return rows;
+  }
+
+  static boolean latestInterrupted(Main a) {
+    if (!a.task.optString("status").matches("Interrupted|Provider failed|Cancelled")) return false;
+    try (Cursor c =
+        a.versions.db.rawQuery(
+            "SELECT 1 FROM turn_runs r WHERE thread=? AND job=? AND base=? AND context IS NOT NULL"
+                + " AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.thread=r.thread AND t.role='user'"
+                + " AND t.seq>r.seq)",
+            new String[] {a.thread, a.task.optString("taskId"), "" + a.versions.id})) {
+      return c.moveToFirst();
+    }
+  }
+
+  static JSONObject restore(Main a, String job, String project) throws Exception {
+    Versions v = a.versions;
+    try (Cursor c =
+        v.db.rawQuery(
+            "SELECT seq,context,activity,head,EXISTS(SELECT 1 FROM chat_attachments m"
+                + " WHERE m.thread=r.thread AND m.seq=r.seq) FROM turn_runs r"
+                + " WHERE thread=? AND job=? AND context IS NOT NULL AND base=?",
+            new String[] {a.thread, job, "" + v.id})) {
+      if (!c.moveToFirst()) throw new IOException();
+      JSONObject t = new JSONObject(c.getString(1));
+      if (!job.equals(t.optString("taskId"))
+          || c.getInt(0) != seq(t)
+          || !matches(v.db, a.thread, t)
+          || !project.equals(t.optString("projectId"))
+          || !recoverable(t)
+          || t.optLong("base") != v.id) throw new IOException();
+      if (c.getInt(4) != 0) t.put("sentMedia", true);
+      t.put("activity", new JSONArray(c.getString(2)))
+          .put("limit", a.settings.limit())
+          .put("seconds", 600);
+      String ref = EnvironmentStore.PREFIX + (c.isNull(3) ? v.store.ref(v.id) : c.getString(3));
+      if (!ref.equals(v.get("draft", ""))) {
+        if (a.workspaces.editing() != null || v.changes().length() > 0) throw new IOException();
+        JSONObject restored = v.store.read(ref.substring(4));
+        v.put("draft", ref);
+        v.draft = restored;
+      }
+      return t;
+    }
+  }
+}

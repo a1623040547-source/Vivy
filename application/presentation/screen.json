@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "title": "Vivy",
+  "welcome": "What’s on your mind?",
+  "placeholder": "Message Vivy",
+  "paper": "#FFFFFF",
+  "ink": "#191919",
+  "accent": "#191919",
+  "bubble": "#F3F3F3",
+  "bodySize": 17,
+  "gutter": 20,
+  "radius": 23,
+  "spacing": 20,
+  "header": ["connection", "title", "new"],
+  "top": [],
+  "bottom": [],
+  "panels": [],
+  "home": ["welcome"],
+  "components": []
+}

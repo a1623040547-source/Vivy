@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
+    <queries>
+        <package android:name="app.vivy.android.dev"/>
+        <package android:name="app.vivy.android.dev.alpha"/>
+    </queries>
+    <application android:label="Vivy" android:icon="@drawable/vivy" android:allowBackup="false"
+        android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>
+        </provider>
+        <provider android:name=".Pairing" android:authorities="${applicationId}.pair" android:exported="true"/>
+        <activity android:name=".CompileActivity" android:exported="false" android:process=":compiler"
+            android:theme="@style/BuildTipTheme"
+            android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
+        <service android:name=".NativeProbeService" android:exported="false"
+            android:process=":probe" android:isolatedProcess="true" android:stopWithTask="true"/>
+        <receiver android:name=".Updates" android:exported="false"/>
+        <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

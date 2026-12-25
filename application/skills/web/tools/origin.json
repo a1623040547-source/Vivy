@@ -1,0 +1,22 @@
+{
+  "description": "Extract the HTTPS origin without the page path, query or fragment.",
+  "inputs": {
+    "url": "string"
+  },
+  "steps": [
+    {
+      "op": "url.origin",
+      "value": {
+        "$arg": "url"
+      }
+    }
+  ],
+  "tests": [
+    {
+      "args": {
+        "url": "https://Example.org/login?from=home"
+      },
+      "expect": "https://example.org"
+    }
+  ]
+}

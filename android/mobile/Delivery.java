@@ -1,0 +1,200 @@
+package app.vivy.android;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.regex.Pattern;
+import org.json.*;
+
+/** One host transaction shared by the conversation and the offline command path. */
+final class Delivery {
+  static final int SAVE = 44;
+  private Delivery() {}
+
+  static JSONObject describe(Main a, BuildClient.Capabilities cap) throws JSONException {
+    return new JSONObject().put("target", cap.target).put("label", Pairing.label(a))
+        .put("host", cap.host).put("installedBuild", cap.targetCode)
+        .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
+        .put("source", "current").put("export", cap.localReady())
+        .put("exported", ExportedBuild.describe(a))
+        .put("installExcluded", excludesInstall(a.task.optString("requirement")))
+        .put("sync", Upstream.canMerge(a))
+        .put("canBuildCurrent", cap.localReady());
+  }
+
+  private static JSONObject error(String msg) throws JSONException {
+    return new JSONObject().put("ok",false).put("error",msg).put("installerInvoked",false);
+  }
+
+  private static boolean changesScope(JSONObject prior, String target, boolean install) {
+    return prior != null && (!target.equals(prior.optString("target",target))
+        || install && !prior.optBoolean("install",true));
+  }
+
+  // Match direct commands, not reported speech such as "I asked why it wasn't installed".
+  private static final Pattern NO_INSTALL = Pattern.compile(
+      "(?:^|[，,。；;!！\\n])\\s*(?:"
+          + "(?:请你?|你|帮我|给我|先|我|这次|现在|就|暂时|但(?:是)?){0,4}"
+          + "(?:(?:不要|禁止|无需|不必|不用|不需要|切勿|暂不|不许|不允许|别)"
+          + "(?:再|自动|直接|帮我|给我|现在|进行|\\s){0,4}(?:安装|装上|部署)"
+          + "(?:它|这个包|apk|waw|vivy|了|吧)?|不安装(?:了|吧)?"
+          + "|(?:只|仅)(?:需|要|想|需要)?(?:重新)?(?:编译|构建|打包|导出|保存)(?:安装包|包|apk)?)"
+          + "|(?:please )?(?:(?:do not|don['’]t|never|without|no|skip)\\s+"
+          + "(?:auto[- ]?|automatically\\s+)?(?:install(?:ation|ing)?|deploy(?:ment|ing)?)(?: it)?"
+          + "|(?:build|export|apk) only|only (?:build|export)(?: (?:an? |the )?apk)?))"
+          + "\\s*(?:$|[，,。；;!！.\\n])", Pattern.CASE_INSENSITIVE);
+
+  static boolean excludesInstall(String text) {
+    return NO_INSTALL.matcher(text).find();
+  }
+
+  static JSONObject request(Main a, JSONObject q) throws Exception {
+    String action = q.optString("action", "build");
+    if (action.equals("inspect")) return describe(a, a.builder.capabilities());
+    if (!action.equals("build") && !action.equals("sync")) return error("Unknown delivery action");
+    JSONObject task = a.task;
+    if (!a.running || !a.authorized || a.steps < 1 || !a.thread.equals(task.optString("thread"))
+        || task.optLong("base") != a.versions.id)
+      return error("The request no longer belongs to the active turn and source.");
+    if (a.busy || a.hasCandidate() || a.workspaces.busy() || task.optBoolean("deliveryStarted"))
+      return error("A delivery or review is already running.");
+    if (task.optBoolean("sentMedia") || task.has("projectId") || task.optBoolean("manual")
+        || task.optBoolean("draftQuestion") || task.optBoolean("reviewOnly"))
+      return error("This turn is handling media, another project, or a draft review.");
+    if (a.versions.changes().length() != 0 || a.workspaces.editing() != null ||
+        task.has("merge") || task.has("reviewOf") || task.has("mergeHead") ||
+        task.optBoolean("startedOnDraft"))
+      return error("An active draft must follow its own verification path.");
+    if (!(q.opt("install") instanceof Boolean) || !"current".equals(q.optString("source","current")))
+      return error("Specify current source and whether installation was requested.");
+    String target = Pairing.target(a);
+    if (!target.equals(q.optString("target"))) return error("Wrong package. Read delivery.target on this device.");
+    boolean install = q.getBoolean("install");
+    if (action.equals("sync") && !install) return error("Sync includes installation.");
+    JSONObject previous = UpgradeJournal.latest(a);
+    if (previous != null && target.equals(previous.optString("target"))
+        && previous.optString("status").matches("Installing|Awaiting install|Checking update"))
+      return error("A matching installation is still pending. Read lastInstall.");
+    String goal = q.optString("goal").trim();
+    if (goal.isEmpty()) return error("Missing delivery goal");
+    String intent = action + "/" + target + "/" + install;
+    if (intent.equals(task.optString("lastDelivery")))
+      return error("This attempt already ran. Use its evidence or another route.");
+    String resume = q.optString("resumeId");
+    if (q.has("fresh") && !(q.opt("fresh") instanceof Boolean)) return error("Use a boolean fresh flag.");
+    boolean fresh = q.optBoolean("fresh");
+    if (fresh && !resume.isEmpty()) return error("A new request cannot resume an old transaction.");
+    String text = task.optString("requirement").trim();
+    if (!text.matches("(?s).*[\\p{L}\\p{N}].*"))
+      return error("No request in the current turn. Nothing was submitted.");
+    if (install && excludesInstall(text))
+      return error("The user excluded installation. No Android installer request was made.");
+
+    JSONObject origin = task.optJSONObject("deliveryOrigin");
+    JSONObject prior = TaskGoals.pending(a);
+    if (origin == null && prior != null && "delivery".equals(prior.optString("kind"))) origin = prior;
+    if (!fresh && changesScope(origin, target, install))
+      return error("This previous delivery has a different target or was export only. For an independently requested new operation use fresh:true without resumeId.");
+    if (!resume.isEmpty()) {
+      if (prior == null || !"delivery".equals(prior.optString("kind")) ||
+          !resume.equals(prior.optString("id")) || changesScope(prior,target,install) ||
+          (origin != null && !resume.equals(origin.optString("id"))))
+        return error("This transaction no longer matches the requested effect.");
+      JSONObject receipt = UpgradeJournal.receipt(a, (origin == null ? prior : origin).optString("taskId"));
+      if (receipt != null && !receipt.optBoolean("retryable"))
+        return error("Read the existing installation result before starting a new delivery.");
+    } else if (fresh) {
+      task.put("goalId", task.getString("taskId")).put("goalTarget",target).put("goalInstall",install);
+    }
+    TaskGoals.bind(a,goal,"delivery",resume);
+    task.put("distributionTarget",target).put("exportOnly",!install)
+        .put("lastDelivery",intent).put("deliveryStarted",true);
+    TaskGoals.save(a,"Running");
+    a.versions.put("task",task.toString());
+    int generation = a.generation;
+    a.frame.post(() -> {
+      if (a.isDestroyed() || a.generation != generation || task != a.task || !a.running) return;
+      try {
+        if (install && action.equals("build") && ExportedBuild.install(a)) return;
+        Distribution.begin(a,action);
+      } catch (Exception failure) {
+        Distribution.stop(a,a.outcomes.chinese() ? "构建未启动，当前版本未变。" :
+            "The build did not start. The installed version is unchanged.",false);
+      }
+    });
+    return new JSONObject().put("ok",true).put("accepted",true);
+  }
+
+  static boolean reconsider(Main a, String message) {
+    if (!a.task.optBoolean("deliveryStarted") || !a.running ||
+        a.steps >= a.task.optInt("limit") || a.versions.changes().length() != 0 ||
+        a.task.optBoolean("distribute") || a.task.optBoolean("deliveryReviewed")) return false;
+    try {
+      a.task.put("deliveryReviewed",true).put("deliveryStarted",false);
+      a.task.remove("distribution");
+      a.task.remove("distributionPin");
+      a.task.remove("distributionTarget");
+      a.task.remove("exportOnly");
+      a.busy = false;
+      a.agent.event("deliveryFailure", new JSONObject().put("error",message)
+          .put("delivery",describe(a,a.builder.capabilities())));
+      return true;
+    } catch (Exception invalid) { return false; }
+  }
+
+  static void export(Main a) {
+    try {
+      String name = Pairing.label(a) + "-" + a.task.getJSONObject("transfer").getLong("build") + ".apk";
+      a.task.put("saveApk",name);
+      a.busy = true;
+      a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE).setType("application/vnd.android.package-archive")
+          .putExtra(Intent.EXTRA_TITLE,name), SAVE);
+    } catch (Exception e) {
+      finish(a, false, false);
+    }
+  }
+
+  static void result(Main a, int code, Intent data) {
+    Uri uri = data == null ? null : data.getData();
+    File file = a.builder.ready;
+    int generation = a.generation;
+    if (!a.running || !a.task.has("saveApk") || !a.task.optBoolean("exportOnly")) return;
+    if (code != Activity.RESULT_OK || uri == null || !"content".equals(uri.getScheme()) || file == null) {
+      finish(a, false, code == Activity.RESULT_CANCELED);
+      return;
+    }
+    a.io.execute(() -> {
+      boolean copied = false;
+      try (OutputStream out = a.getContentResolver().openOutputStream(uri,"wt")) {
+        if (out == null || file.length() <= 0 || Files.copy(file.toPath(),out) != file.length())
+          throw new IOException();
+        copied = true;
+      } catch (Exception error) { copied = false; }
+      boolean ok = copied;
+      a.runOnUiThread(() -> {
+        if (a.generation == generation && a.running && a.builder.ready == file && !a.isDestroyed())
+          finish(a,ok,false);
+      });
+    });
+  }
+
+  private static void finish(Main a, boolean saved, boolean cancelled) {
+    boolean zh = a.outcomes.chinese();
+    String name = a.task.optString("saveApk");
+    String text = saved ? (zh ? "已导出 " + name + "，未安装。" : "Exported " + name + " without installing.")
+        : cancelled ? (zh ? "已取消导出，未安装。" : "Export cancelled. No installation.")
+        : (zh ? "APK 导出失败，未安装。" : "Could not save APK. No installation.");
+    a.task.remove("saveApk");
+    a.busy = false;
+    a.evidence = text;
+    if (saved) ExportedBuild.retain(a);
+    a.clearCandidate();
+    a.tasks.finishTask(saved ? "Exported" : cancelled ? "Cancelled" : "Paused");
+    a.live.event(saved ? "answer" : "failed",text);
+  }
+}
