@@ -74,7 +74,7 @@ function selfTest() {
     qualityCatalog().includes("agent_test") &&
     localCatalog().some((t) => t.name === "filesystem.patch") &&
     typeof modelPrompt === "function" &&
-    modelProfile().format === "text" &&
+    modelProfile().format === "turns" &&
     typeof decisionPrompt === "function" &&
     hostOperations.every(([name]) => environment.example(name).op === name) &&
     editable("application/presentation/screen.json") &&

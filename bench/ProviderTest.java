@@ -110,6 +110,18 @@ final class ProviderTest {
     JSONObject read = new ModelAdapter.Dialogue().decision(
         ModelAdapter.stream(new ByteArrayInputStream(typed.getBytes(StandardCharsets.UTF_8)),false),"synthetic");
     check(read.getString("op").equals("read") && read.getString("path").equals("目录/a"));
+    ModelAdapter.Dialogue single = new ModelAdapter.Dialogue();
+    JSONObject initial = new JSONObject();
+    ModelAdapter.encode("openai","o1-mini",initial,"original task");
+    single.encode(initial,"");
+    single.decision(parse(typed),"synthetic");
+    JSONObject next = new JSONObject();
+    ModelAdapter.encode("openai","o1-mini",next,"worker copy");
+    single.encode(next,"checked");
+    JSONArray sentSingle = next.getJSONArray("messages");
+    check(sentSingle.length()==3 && sentSingle.getJSONObject(0).getString("content").equals("original task")
+        && sentSingle.getJSONObject(1).has("tool_calls")
+        && sentSingle.getJSONObject(2).getString("content").equals("checked"));
     // Past conversation rows are not worker calls. Preserve them when a
     // structured function/result pair replaces its worker representation.
     ModelAdapter.Dialogue history = new ModelAdapter.Dialogue();

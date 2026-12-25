@@ -1,11 +1,11 @@
 // Profiles are part of the editable agent. Exact model overrides are scoped to
-// a provider family. Unknown Chat Completions endpoints keep a single user turn.
+// a provider family. Keep Chat Completions roles intact across tool calls.
 function modelProfile({ family, model } = {}) {
   const defaults = {
     deepseek: { format: "turns", window: 132000 },
     gemini: { format: "turns", window: 120000 },
     openai: { format: "turns", window: 120000 },
-    compatible: { format: "text", window: 90000 },
+    compatible: { format: "turns", window: 90000 },
   };
   const overrides = {
     "deepseek/deepseek-flash": { window: 144000 },
