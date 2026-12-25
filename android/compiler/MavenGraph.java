@@ -25,32 +25,57 @@ final class MavenGraph {
   private final File cache;
   private final JSONObject pins;
   private final boolean frozen;
-  private int remaining = 32 * 1024 * 1024;
+  private static final int MIB=1024*1024;
+  private final int maxFile, maxModels;
+  private int remaining;
+  private int network;
 
-  private MavenGraph(File home, JSONObject pins, boolean frozen) throws Exception {
+  static int bounded(JSONObject budget,String field,int fallback,int ceiling) throws Exception {
+    if (!budget.has(field)) return fallback;
+    Object value=budget.get(field);
+    if (!(value instanceof Integer) || (Integer)value<1 || (Integer)value>ceiling)
+      throw new IOException("Invalid dependency budget: "+field+" (1.."+ceiling+")");
+    return (Integer)value;
+  }
+
+  private MavenGraph(File home, JSONObject pins, boolean frozen, JSONObject spec, int count) throws Exception {
+    JSONObject b=spec.has("budget") ? spec.getJSONObject("budget") : new JSONObject();
+    for (Iterator<String> it=b.keys();it.hasNext();)
+      if (!it.next().matches("roots|fileMiB|inputMiB|networkMiB"))
+        throw new IOException("Unknown dependency budget option");
+    int roots=bounded(b,"roots",24,48);
+    if (count>roots) throw new IOException("Too many direct libraries; budget.roots="+roots);
+    maxModels=Math.max(32,roots+8);
+    maxFile=bounded(b,"fileMiB",16,32)*MIB;
+    remaining=bounded(b,"inputMiB",32,64)*MIB;
+    network=bounded(b,"networkMiB",32,64)*MIB;
+    if (remaining>32*MIB && Runtime.getRuntime().maxMemory()<256L*MIB)
+      throw new IOException("Extended graph needs a 256 MiB heap. Lower budget.inputMiB.");
     cache = new File(home, "maven-v1");
     Files.createDirectories(cache.toPath());
     this.pins = pins;
     this.frozen = frozen;
   }
 
-  static String resolve(File home,String prior,JSONArray roots) throws Exception {
-    if (roots.length()>24) throw new IOException("Too many root libraries");
+  static String resolve(File home,String prior,JSONObject spec) throws Exception {
+    JSONArray roots=spec.getJSONArray("roots");
+    if (roots.length()>512) throw new IOException("Too many root entries");
     Set<String> unique = new LinkedHashSet<>();
     for (int i=0;i<roots.length();i++) unique.add(roots.getString(i));
     JSONObject old = prior.isEmpty() ? new JSONObject() : new JSONObject(prior);
-    MavenGraph graph = new MavenGraph(home, old.optJSONObject("sha256"), false);
+    MavenGraph graph = new MavenGraph(home, old.optJSONObject("sha256"), false,spec,unique.size());
     try {
       for (String root : unique) graph.visit(root);
     } finally { graph.prune(); }
-    return new JSONObject().put("roots", new JSONArray(unique)).put("sha256", graph.hashes).toString();
+    JSONObject result=new JSONObject().put("roots",new JSONArray(unique)).put("sha256",graph.hashes);
+    if (spec.has("budget")) result.put("budget",spec.getJSONObject("budget"));
+    return result.toString();
   }
 
   static MavenGraph load(File home, String body) throws Exception {
     JSONObject lock = new JSONObject(body);
     JSONArray roots = lock.getJSONArray("roots");
-    MavenGraph graph = new MavenGraph(home, lock.getJSONObject("sha256"), true);
-    if (roots.length()>24) throw new IOException("Too many root libraries");
+    MavenGraph graph = new MavenGraph(home, lock.getJSONObject("sha256"), true,lock,roots.length());
     try {
       for (int i=0; i<roots.length(); i++) graph.visit(roots.getString(i));
     } finally { graph.prune(); }
@@ -105,8 +130,12 @@ final class MavenGraph {
     boolean hit = !expected.isEmpty() && existing.isFile();
     File tmp = hit ? null : File.createTempFile("lib-", ".tmp", cache);
     HttpsURLConnection http = null;
+    int limit=ext.equals("pom") ? 524288 : maxFile;
     try {
       if (!hit) {
+        if (cache.getUsableSpace()<Math.min(limit,remaining)+128L*MIB)
+          throw new IOException("Free storage for library download and 128 MiB reserve");
+        if (network<=0) throw new IOException("Dependency network budget exhausted");
         String repo = p[0].startsWith("androidx.") || p[0].startsWith("com.android.") ||
             p[0].startsWith("com.google.android.") ? GOOGLE : CENTRAL;
         String path = p[0].replace('.', '/')+"/"+p[1]+"/"+p[2]+"/"+p[1]+"-"+p[2]+"."+ext;
@@ -118,13 +147,15 @@ final class MavenGraph {
         if (http.getResponseCode()!=200) throw new IOException(key+" HTTP "+http.getResponseCode());
       }
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      int limit = ext.equals("pom") ? 524288 : 16 * 1024 * 1024;
+      long length=hit ? existing.length() : http.getContentLengthLong();
+      if (length>limit || length>remaining || (!hit && length>network))
+        throw new IOException("Dependency size exceeds budget: "+key);
       try (InputStream in = hit ? new FileInputStream(existing) : http.getInputStream();
           OutputStream out = hit ? null : new FileOutputStream(tmp)) {
         byte[] bytes = new byte[32768];
         int n;
         while ((n=in.read(bytes))!=-1) {
-          if ((remaining-=n)<0 || (limit-=n)<0 || Thread.currentThread().isInterrupted())
+          if ((remaining-=n)<0 || (limit-=n)<0 || (!hit && (network-=n)<0) || Thread.currentThread().isInterrupted())
             throw new IOException("Dependency download budget exceeded");
           if (!hit) out.write(bytes,0,n);
           digest.update(bytes,0,n);
@@ -196,7 +227,7 @@ final class MavenGraph {
 
   private Model model(String id) throws Exception {
     if (models.containsKey(id)) return models.get(id);
-    if (models.size()+active.size()>=32 || active.size()>16 || !active.add(id))
+    if (models.size()+active.size()>=maxModels || active.size()>16 || !active.add(id))
       throw new IOException("Parent cycle or library graph too large");
     String[] p = parts(id);
     Element root = xml(new String(Files.readAllBytes(fetch(id,"pom").toPath()), StandardCharsets.UTF_8));

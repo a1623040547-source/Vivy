@@ -189,7 +189,7 @@ final class Verification {
   }
 
   // Resolve before planning tests so the immutable, reviewed revision includes every hash.
-  private void lockLibraries(JSONArray roots, JSONArray selectors, JSONArray actions, JSONArray live) {
+  private void lockLibraries(JSONObject spec, JSONArray selectors, JSONArray actions, JSONArray live) {
     int generation = a.generation;
     JSONObject draft = source, task = a.task;
     String prior = a.versions.live.optString(MavenGraph.PATH);
@@ -197,7 +197,7 @@ final class Verification {
     a.io.execute(() -> {
       String lock = null, problem = null;
       try {
-        lock = MavenGraph.resolve(a.getNoBackupFilesDir(),prior,roots);
+        lock = MavenGraph.resolve(a.getNoBackupFilesDir(),prior,spec);
       } catch (Exception error) {
         problem = error.getClass().getSimpleName() + ": " + error.getMessage();
       }
@@ -234,7 +234,7 @@ final class Verification {
           && !draft.getString(MavenGraph.PATH).equals(a.versions.live.optString(MavenGraph.PATH))) {
         JSONObject spec = new JSONObject(draft.getString(MavenGraph.PATH));
         if (!spec.has("sha256")) {
-          lockLibraries(spec.getJSONArray("roots"),selectors,actions,live);
+          lockLibraries(spec,selectors,actions,live);
           return;
         }
       }

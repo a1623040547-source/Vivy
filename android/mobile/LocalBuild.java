@@ -21,25 +21,48 @@ final class LocalBuild {
     a = host;
   }
 
-  static boolean supported() {
-    return android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) == 4096
-        && Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains("arm64-v8a");
+  static long pageSize() {
+    try { return android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE); }
+    catch (RuntimeException unavailable) { return -1; }
   }
 
-  enum Status {
-    READY("ready", "Vivy’s built-in compiler is available."),
-    SIGNING_MISMATCH(
-        "signingMismatch",
-        "The signing key does not match this installation. Your data is unchanged."),
-    UNSUPPORTED(
-        "unsupportedDevice", "The built-in compiler requires ARM64 and 4 KiB memory pages."),
-    UNVERIFIED("unverifiedCompiler", "Android could not verify the local build environment.");
-    final String code, detail;
+  static String deviceProblem() {
+    return AppIdentity.deviceProblem(android.os.Process.is64Bit()
+        && Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains("arm64-v8a"), pageSize());
+  }
 
-    Status(String code, String detail) {
+  static boolean supported() { return deviceProblem().isEmpty(); }
+
+  enum Status {
+    READY("ready", "Preflight passed. Use /build export to compile and verify without installing.",
+        "预检通过。发送 /build export 可实际编译并验签，不安装。"),
+    MIGRATION("migrationRequired", "Local signing identity not imported. Send /build, choose your original Build 59 APK (do not install it), then retry. Keep app data.",
+        "本机尚未导入开发签名。发送 /build，选择自己保存的原版 Build 59 APK（无需安装旧版），导入成功后重发构建命令。请勿卸载或清除数据。"),
+    SIGNING_MISMATCH("signingMismatch", "Signing identity differs or is absent. Check the installed build and signer. Do not uninstall.",
+        "签名缺失或不匹配。核对安装版本和签名来源，请勿卸载或清除数据。"),
+    KEYSTORE("keystoreUnavailable", "Unlock the device and retry /build status. If it persists, report this code. Do not clear data.",
+        "无法访问本机密钥库。请解锁设备后重试 /build status，仍失败请反馈状态码，不要清除数据。"),
+    ABI("unsupportedAbi", "This compiler needs a 64-bit ARM64 process. Use an ARM64 device.",
+        "当前工具链需要 ARM64 的 64 位进程，请使用兼容设备。"),
+    PAGE("unsupportedPageSize", "Compiler requires 4 KiB pages. Use a compatible device or wait for a compatible toolchain.",
+        "当前工具链仅支持 4 KiB 内存页。请使用兼容设备或等待适配，不要修改系统设置。"),
+    UNKNOWN_PAGE("pageSizeUnknown", "Cannot read memory page size. Restart and retry /build status.",
+        "无法获取内存页大小。重启后请重试 /build status。"),
+    COMPONENT("compilerComponentUnavailable", "Private compiler activity unavailable. Check the installed build and use a complete same-signed update.",
+        "编译组件未启用或隔离配置异常。请核对版本并使用完整同签更新包。"),
+    PAYLOAD("compilerPayloadMissing", "Compiler payload missing or unreadable. Use a complete same-signed update.",
+        "编译工具不完整或无法执行。请使用完整同签更新包，无需卸载。"),
+    STORAGE("compilerStorageLow", "Free at least 450 MiB for initial compiler extraction and retry. Keep app data.",
+        "首次解压编译工具需至少 450 MiB 可用空间。请释放空间后重试，不要清除应用数据。"),
+    HOST("invalidBuildIdentity", "Check installed app ID and version. Do not uninstall.",
+        "应用身份或版本号无效，请核对安装版本，不要卸载。");
+    final String code, detail, chinese;
+    Status(String code, String detail, String chinese) {
       this.code = code;
       this.detail = detail;
+      this.chinese = chinese;
     }
+    String describe(boolean zh) { return zh ? chinese : detail; }
   }
 
   static boolean available(Context c) {
@@ -62,14 +85,40 @@ final class LocalBuild {
   }
 
   Status status() {
-    if (!supported()) return Status.UNSUPPORTED;
-    if (!available(a)) return Status.UNVERIFIED;
-    try {
-      if (DeviceSigner.ownsInstall(a)) return Status.READY;
-      return Status.SIGNING_MISMATCH;
-    } catch (Exception e) {
-      return Status.UNVERIFIED;
+    switch (deviceProblem()) {
+      case "unsupportedAbi": return Status.ABI;
+      case "unsupportedPageSize": return Status.PAGE;
+      case "pageSizeUnknown": return Status.UNKNOWN_PAGE;
+      default: break;
     }
+    if (!available(a)) return Status.COMPONENT;
+    try {
+      File bin = new File(a.getApplicationInfo().nativeLibraryDir);
+      for (String tool : new String[]{"libaapt2.so", "libjrun.so"}) {
+        File file = new File(bin, tool);
+        if (!file.isFile() || !file.canExecute()) return Status.PAYLOAD;
+      }
+      String id;
+      try (DataInputStream in = new DataInputStream(a.getAssets().open("kit.id"))) {
+        byte[] bytes = new byte[64];
+        in.readFully(bytes);
+        id = new String(bytes, StandardCharsets.US_ASCII);
+        if (!id.matches("[0-9a-f]{64}") || in.read()!=-1) return Status.PAYLOAD;
+      }
+      try (InputStream in = a.getAssets().open("kit.xz")) {
+        if (in.read()!=0xfd) return Status.PAYLOAD;
+      }
+      File cache = new File(a.getCacheDir(),"compiler/kit-"+id);
+      if ((!new File(cache,"ready").isFile() || !Engine.complete(cache))
+          && a.getCacheDir().getUsableSpace()<450L*1024*1024) return Status.STORAGE;
+    } catch (Exception error) { return Status.PAYLOAD; }
+    try {
+      if (DeviceSigner.needsMigration(a)) return Status.MIGRATION;
+      return DeviceSigner.ownsInstall(a) ? Status.READY : Status.SIGNING_MISMATCH;
+
+    } catch (SecurityException mismatch) {
+      return Status.SIGNING_MISMATCH;
+    } catch (Exception e) { return Status.KEYSTORE; }
   }
 
   private boolean zh() {
@@ -110,9 +159,7 @@ final class LocalBuild {
     try {
       Status current = status();
       if (current != Status.READY) {
-        if (zh() && current == Status.SIGNING_MISMATCH) a.builder.pause("当前应用签名不符，已保留原数据和草稿。");
-        else if (zh()) a.builder.pause("本机编译环境已变化，草稿已保留。");
-        else a.builder.pause(current.detail + " Draft saved.");
+        a.builder.pause(current.code + " · " + current.describe(zh()));
         return;
       }
       exchange = CompileActivity.createJob(a);

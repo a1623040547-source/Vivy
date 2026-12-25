@@ -55,3 +55,23 @@ assert.ok(result.passed && required.length && new Set(required).size === require
 assert.deepEqual(result.cases, required, 'Incomplete agent replay');
 assert.ok(required.every(label => label.length <= 80), 'Replay label exceeds the Android limit');
 console.log('Verified %d worker modules, %d bridge calls and %d scenarios', list.length, used.size, required.length);
+
+// Exercise actual transaction and fallback snapshot, including the reported wrong path.
+const workspaceProbe = run('(()=>{' + script + '\n' + `
+  const right = "android/compiler/DeviceSigner.java", wrong = "android/mobile/DeviceSigner.java";
+  const sample = {[right]:"class DeviceSigner {}"};
+  call = op => {
+    if (op === "snapshot") return {source:sample,original:{},facts:{}};
+    if (op === "info") return {changes:[]};
+    throw Error("Unavailable");
+  };
+  session = {state:{},memory:{},seen:new Set(),conflicts:[]};
+  const first=workspaceAction({op:"read",path:wrong});
+  if(first.path!==right || first.source!==sample[right] || !session.seen.has(right) || session.seen.has(wrong)) return false;
+  if(workspaceAction({op:"read",paths:[wrong]}).files[0].path!==right) return false;
+  if(workspaceAction({op:"batch",actions:[{op:"read",path:wrong,start:1}]}).correctedPaths[0]!==right) return false;
+  try {runBatch([{op:"remove",path:wrong}]);return false;} catch {}
+  sample["android/other/DeviceSigner.java"]="other";
+  try {workspaceAction({op:"read",path:wrong});return false;} catch (e) {return String(e).includes(right);}
+})()`);
+assert.equal(workspaceProbe,true);

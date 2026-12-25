@@ -89,6 +89,8 @@ final class AndroidLibraries {
     File manifest=new File(dir,"AndroidManifest.xml");
     if (manifest.length()>524288) throw new IOException("Library manifest too large");
     String xml=new String(Files.readAllBytes(manifest.toPath()),StandardCharsets.UTF_8);
+    // This graph is used only for same-package Vivy updates.
+    xml=xml.replace("${applicationId}",AppIdentity.VIVY);
     if (xml.contains("${") || xml.contains("tools:")) throw new IOException("Manifest requires Gradle merger");
     Element root=MavenGraph.xml(xml);
     String pkg=root.getAttribute("package");

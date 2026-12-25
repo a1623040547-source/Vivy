@@ -187,6 +187,10 @@ final class Tasks {
     if (project.isEmpty() && !a.attachments.hasPending()
         && Distribution.requested(requirement)) {
       if (a.workspaces.editing() != null || a.versions.changes().length() > 0) {
+        if (AppIdentity.diagnostic(requirement)) {
+          a.message(a.builder.capabilities().report(zh || requirement.matches(".*[一-龥].*")));
+          return;
+        }
         a.message(zh ? "已有草稿。请先处理草稿，或在新会话构建当前版本。" :
             "Draft preserved. Build the active version in a new chat.");
         return;
@@ -409,7 +413,7 @@ final class Tasks {
         a.live.event("begin", requirement);
         try {
           a.task.put("distributionTarget", AppIdentity.VIVY);
-          TaskGoals.bind(a, "Build " + AppIdentity.LABEL, "delivery", "");
+          if (!AppIdentity.diagnostic(requirement)) TaskGoals.bind(a, "Build " + AppIdentity.LABEL, "delivery", "");
           Distribution.begin(a);
         } catch (Exception error) {
           Distribution.stop(a, a.outcomes.chinese() ? "无法完成本次构建，已保留当前版本。" :

@@ -12,7 +12,12 @@ function transaction(input, editable, install, work, memory, seen) {
       .filter((p) => p.startsWith(root))
       .sort();
   function requireFile(path) {
-    if (!source.has(path)) throw Error("No file at " + path);
+    if (!source.has(path)) {
+      const name = String(path).split("/").pop();
+      const matches = paths().filter(p => p.endsWith("/" + name)).slice(0,5);
+      throw Error("No file at " + path + (matches.length ? ". Exact paths: " + matches.join(", ")
+        : ". List the parent or search for the class before retrying. Do not repeat this path."));
+    }
     return source.get(path);
   }
   function stage(path, text) {

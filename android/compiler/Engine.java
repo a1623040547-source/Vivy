@@ -106,6 +106,17 @@ final class Engine {
         remove(f);
   }
 
+  static boolean complete(File dir) {
+    for (String name : new String[]{"jre/lib/modules","jre/lib/server/libjvm.so","android/android.jar",
+        "android/d8.jar","compiler/plugin.jar","packages.txt","libs.zip","resources.jar"})
+      if (new File(dir,name).length()<=0) return false;
+    for (String name : new String[]{"runtime","api"}) {
+      String[] files=new File(dir,name).list();
+      if (files==null || files.length==0) return false;
+    }
+    return true;
+  }
+
   private void unpack() throws Exception {
     String id;
     try (InputStream i = context.getAssets().open("kit.id")) {
@@ -113,16 +124,25 @@ final class Engine {
       new DataInputStream(i).readFully(hash);
       id = new String(hash, StandardCharsets.US_ASCII);
     }
+    if (!id.matches("[0-9a-f]{64}")) throw new IOException("Invalid compiler tool ID");
     kit = new File(home, "kit-" + id);
     directory(home);
     removeTools(home, kit);
     if (new File(kit, "ready").isFile()
-        && new File(kit, "jre/lib/modules").length() > 0
-        && new File(kit, "android/android.jar").length() > 0) return;
+        && complete(kit)) return;
     remove(kit);
     progress.show(1, "Preparing compiler cache", "正在初始化编译缓存");
     if (home.getUsableSpace() < 450L * 1024 * 1024)
       throw new IOException("Free at least 450 MiB before installing the compiler tools.");
+    // Validate the signed package's compressed toolset before rebuilding an evicted cache.
+    try (InputStream raw=context.getAssets().open("kit.xz")) {
+      java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
+      byte[] chunk=new byte[131072];
+      for (int n; (n=raw.read(chunk))!=-1;) { check(); sha.update(chunk,0,n); }
+      StringBuilder actual=new StringBuilder();
+      for (byte b : sha.digest()) actual.append(String.format(Locale.ROOT,"%02x",b));
+      if (!id.contentEquals(actual)) throw new IOException("Compiler checksum failed. Use a complete same-signed update.");
+    }
     File staging = new File(home, "unpacking");
     remove(staging);
     directory(staging);
@@ -159,6 +179,7 @@ final class Engine {
       remove(staging);
       throw failure;
     }
+    if (!complete(staging)) throw new IOException("Incomplete compiler extraction. Check storage and retry.");
     Files.createFile(new File(staging, "ready").toPath());
     Files.move(staging.toPath(), kit.toPath(), StandardCopyOption.ATOMIC_MOVE);
   }

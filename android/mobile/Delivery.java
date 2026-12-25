@@ -19,7 +19,7 @@ final class Delivery {
     return new JSONObject().put("target", cap.target).put("label", AppIdentity.LABEL)
         .put("installedBuild", cap.targetCode)
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
-        .put("source", "current").put("export", cap.localReady())
+        .put("detail", cap.detail).put("source", "current").put("export", cap.localReady())
         .put("exported", ExportedBuild.describe(a))
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
         .put("canBuildCurrent", cap.localReady());

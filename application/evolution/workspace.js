@@ -55,7 +55,24 @@ function runBatch(actions) {
     throw Error("Use 1 to 64 operations.");
   const snapshot = batchSnapshot(actions);
   const memory = JSON.parse(JSON.stringify(session.memory));
-  return transaction(
+  // Recover only read-only native source lookups against this exact revision.
+  // Never redirect writes, conflict reads, external projects or ambiguous basenames.
+  const corrected = {};
+  if (!session.projectId && actions.every(a => ["read","filesystem.read","stat","filesystem.stat"].includes(a?.op)
+      && a.side === undefined)) {
+    actions = actions.map((a,i) => {
+      const path = a.path;
+      if (typeof path !== "string" || Object.prototype.hasOwnProperty.call(snapshot.source,path) ||
+          !/^(?:android\/(?:[A-Za-z0-9_]+\/)*)?[A-Za-z0-9_]+\.(?:kt|java)$/.test(path)) return a;
+      const suffix = "/" + path.split("/").pop();
+      const matches = Object.keys(snapshot.source).filter(p => p.startsWith("android/") &&
+          p.endsWith(suffix) && editable(p) && inTarget(p));
+      if (matches.length !== 1) return a;
+      corrected[i] = matches[0];
+      return {...a,path:matches[0]};
+    });
+  }
+  const outcome = transaction(
     snapshot,
     editable,
     env => {
@@ -81,6 +98,8 @@ function runBatch(actions) {
     memory,
     session.seen,
   );
+  if (Object.keys(corrected).length) outcome.corrected = corrected;
+  return outcome;
 }
 function runProgram(code) {
   if (typeof code !== "string" || !code.trim() || code.length > 64000)
@@ -179,7 +198,7 @@ function readGroup(a) {
     }
   }
   const outcome = runBatch(unique.map(path => ({op:"read",path})));
-  const rows = unique.map((path,i) => ({path,source:outcome.result[i]}));
+  const rows = unique.map((path,i) => ({path:outcome.corrected?.[i] || path,source:outcome.result[i]}));
   if (JSON.stringify(rows).length > 40000) throw Error("Use batch with smaller line ranges.");
   commit(outcome);
   return {files:rows};
@@ -187,10 +206,12 @@ function readGroup(a) {
 function workspaceAction(a) {
   if (a.op === "read" && a.paths !== undefined) return readGroup(a);
   if (a.op === "list" && !a.root) return { files: files() };
-  const outcome = commit(runBatch(a.op === "batch" ? a.actions : [a]));
+  const raw = runBatch(a.op === "batch" ? a.actions : [a]);
+  const outcome = commit(raw);
+  if (raw.corrected) outcome.correctedPaths = raw.corrected;
   if (a.op !== "batch" && Array.isArray(outcome.result))
     outcome.result = outcome.result[0];
-  if (a.op === "read") return { path: a.path, side: a.side, source: outcome.result };
+  if (a.op === "read") return { path: raw.corrected?.[0] || a.path, side: a.side, source: outcome.result };
   return outcome;
 }
 for (const [op, args, description] of [

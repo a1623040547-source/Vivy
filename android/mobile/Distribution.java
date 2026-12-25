@@ -11,7 +11,7 @@ final class Distribution {
 
   static boolean requested(String text) {
     String command = text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    return command.equals("/build") || command.equals("/build vivy")
+    return AppIdentity.diagnostic(command) || command.equals("/build") || command.equals("/build vivy")
         || command.equals("/build export") || command.startsWith("/build add ")
         || command.startsWith("/build export add ");
   }
@@ -21,6 +21,10 @@ final class Distribution {
     boolean export = a.task.optBoolean("exportOnly");
     String command = a.task.optBoolean("manual")
         ? a.task.optString("requirement").trim().replaceAll("\\s+", " ") : "";
+    if (AppIdentity.diagnostic(command)) {
+      finish(a, a.builder.capabilities().report(zh || command.matches(".*[一-龥].*")), "Answered");
+      return;
+    }
     if (command.matches("(?i)/build export( add .+)?")) {
       export = true;
       a.task.put("exportOnly", true);
@@ -37,15 +41,11 @@ final class Distribution {
     }
     JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a));
     a.task.put("distributionPin", pin).put("distributionTarget", id);
-    if (!command.isEmpty() && LocalBuild.supported() && DeviceSigner.needsMigration(a)) {
-      stop(a, zh ? "请先从旧版 Vivy 安装包迁移本机开发签名，再重试构建。" :
-          "Import the local development identity from your previous Vivy APK, then retry.");
-      SigningMigration.offer(a, zh);
-      return;
-    }
     BuildClient.Capabilities build = a.builder.capabilities();
     if (!build.localReady()) {
       stop(a, build.detail);
+      if (!command.isEmpty() && build.local == LocalBuild.Status.MIGRATION)
+        SigningMigration.offer(a, zh);
       return;
     }
     try {
@@ -59,9 +59,11 @@ final class Distribution {
       String idToAdd = command.replaceFirst("(?i)^/build (export )?add ","");
       MavenGraph.parts(idToAdd);
       String body = a.versions.draft.optString(MavenGraph.PATH);
-      JSONArray roots = body.isEmpty() ? new JSONArray() : new JSONObject(body).getJSONArray("roots");
+      JSONObject spec = body.isEmpty() ? new JSONObject().put("roots", new JSONArray()) : new JSONObject(body);
+      JSONArray roots = spec.getJSONArray("roots");
+      spec.remove("sha256");
       a.versions.apply(new JSONObject().put(MavenGraph.PATH,
-          new JSONObject().put("roots",roots.put(idToAdd)).toString()));
+          spec.put("roots",roots.put(idToAdd)).toString()));
     }
     String goal = export ? (zh ? "编译并导出 Vivy" : "Build and export Vivy")
         : (zh ? "编译并更新 Vivy" : "Build and update Vivy");

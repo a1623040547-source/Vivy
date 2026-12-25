@@ -5,8 +5,6 @@ import org.json.*;
 
 final class BuildClient {
   private final Main a;
-  private int observedGeneration = -1;
-  private boolean available;
   File ready;
   final LocalBuild device;
 
@@ -19,6 +17,15 @@ final class BuildClient {
     final LocalBuild.Status local;
     final String route, detail;
     final String target;
+    final long page = LocalBuild.pageSize();
+    final String abi = android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0];
+    final int sdk = android.os.Build.VERSION.SDK_INT;
+    final boolean is64 = android.os.Process.is64Bit();
+
+    String report(boolean zh) {
+      return "Build " + targetCode + " · API " + sdk + " · " + abi + (is64 ? " (64)" : " (32)")
+          + " · " + page + " B · " + local.code + "\n" + local.describe(zh);
+    }
     final long targetCode, next;
 
     Capabilities(LocalBuild.Status status, Main a) {
@@ -29,7 +36,7 @@ final class BuildClient {
         ProductContract.verifyHost(target);
         code = AppIdentity.nextCode(targetCode);
       } catch (RuntimeException unavailable) {
-        status = LocalBuild.Status.UNVERIFIED;
+        status = LocalBuild.Status.HOST;
       }
       next = code;
       local = status;
@@ -39,7 +46,7 @@ final class BuildClient {
             + " New runtime permissions require separate authorization.";
       } else {
         route = "unavailable";
-        detail = local.detail;
+        detail = report(a.outcomes.chinese());
       }
     }
 
@@ -51,6 +58,8 @@ final class BuildClient {
       return new JSONObject()
           .put("route", route)
           .put("reason", local.code)
+          .put("pageBytes", page).put("abi", abi).put("api", sdk).put("process64", is64)
+          .put("diagnose", "/build status")
           .put("detail", detail)
           .put("currentPackage", target)
           .put("installedBuild", targetCode)
@@ -60,13 +69,11 @@ final class BuildClient {
 
   Capabilities capabilities() {
     Capabilities result = new Capabilities(device.status(), a);
-    observedGeneration = a.generation;
-    available = result.localReady();
     return result;
   }
 
   boolean localReady() {
-    return observedGeneration == a.generation ? available : capabilities().localReady();
+    return capabilities().localReady();
   }
 
   void clear() {
@@ -82,13 +89,7 @@ final class BuildClient {
       return;
     }
     a.valid = false;
-    if (a.outcomes.chinese()) {
-      if (result.local == LocalBuild.Status.SIGNING_MISMATCH)
-        a.evidence = "当前应用签名不匹配，无法安装更新。草稿已保留。";
-      else if (result.local == LocalBuild.Status.UNSUPPORTED)
-        a.evidence = "本机编译需要 ARM64 和 4 KiB 内存页。草稿已保留。";
-      else a.evidence = "未能验证本机编译环境，草稿已保留。";
-    } else a.evidence = result.detail + " Native draft retained. No installation occurred.";
+    a.evidence = result.detail;
     a.clearCandidate();
     a.tasks.tested();
   }

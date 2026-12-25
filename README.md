@@ -67,6 +67,8 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 
 开发包以 ARM64 Android 设备为目标，最低 API 28。在空闲的 Vivy 会话输入 `/build`，手机会用内置工具链重新编译当前应用，包名和签名保持一致，版本号加一。从 Build 60 起，安装包不再附带签名文件。升级无需卸载。首次自编译请先输入 `/build`，按提示选择自己保存的原版 Build 59 APK（无需安装），验证包名和证书后导入本机 Android Keystore，再重发命令。取消或缺少旧包时无法签出同身份更新。不要清除数据或卸载。迁移仅支持原公开开发证书，不适用于另行生成的隔离签名。旧版已公开的开发身份仍可能被其他持有者用于签名。仅在可信测试环境安装，请勿将开发身份用于正式发行。
 
+在空闲会话发送 `/build status` 可离线查看当前 API、ABI、进程位数、内存页字节数和预检原因。当前仅支持 ARM64 64 位进程和 4096 字节页。遇到 `migrationRequired` 时按上面的迁移步骤操作。密钥库异常请先解锁再重新检查。预检通过后可用 `/build export` 实际编译验签，不安装。编译器缓存缺少关键文件时，下一次编译会校验内置压缩包摘要并重建缓存，不删除会话、源码或签名。
+
 系统可能要求允许该来源安装应用，用户仍需确认更新。Manifest 中新声明的危险权限需按功能单独申请。拒绝或中断后可在原会话查看状态并重试。升级后重新打开 Vivy，恢复逻辑核对版本、签名、验收标识与源码，在原会话执行保存的检查，不重放外部操作。失败时可从源码历史修复后发布更高版本，历史记录不能替换已安装的原生二进制。
 
 ### 手机原生依赖
@@ -77,9 +79,9 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 - `/build export add com.journeyapps:zxing-android-embedded:4.3.0` 在候选源码加入扫码库并导出。该库声明相机权限，使用前仍需单独授权。导出不会激活修改。
 - `/build add group:artifact:version` 加入固定版本的库并走 Android 更新流程。需要同时修改 Java、Kotlin 或调用代码时，可让 Agent 一起编辑 `application/native-libraries.json`，例如 `{"roots":["com.journeyapps:zxing-android-embedded:4.3.0"]}`。保留仍需要的直接依赖，改动 roots 后移除旧的 sha256 字段。验收开始前会写回锁文件。
 
-首次解析使用 HTTPS 访问 Maven Central，androidx、com.android 和 com.google.android 组走 Google Maven。只支持固定版本 Maven POM 中可解析的直接与传递依赖。首次下载信任所选仓库，之后对照源码快照中的 SHA-256 校验每份 POM、JAR 和 AAR。已有锁和缓存时可离线重编。私有缓存按摘要去重，常规清理目标 64 MiB，单次输入最多 32 MiB、单件最多 16 MiB。APK 只保留锁文件、编译结果和既有工具链。导出回执显示包体、解压工具链和依赖缓存的文件字节数。
+首次解析使用 HTTPS 访问 Maven Central，androidx、com.android 和 com.google.android 组走 Google Maven。只支持固定版本 Maven POM 中可解析的直接与传递依赖。首次下载信任所选仓库，之后对照源码快照中的 SHA-256 校验每份 POM、JAR 和 AAR。已有锁和缓存时可离线重编。私有缓存按摘要去重，常规清理目标 64 MiB。默认 24 个直接依赖、单件 16 MiB、累计输入和下载各 32 MiB。可在 `application/native-libraries.json` 与 `roots` 同级加 `"budget":{"roots":32,"fileMiB":20,"inputMiB":48,"networkMiB":32}`。四项均为正整数，上限分别为 48、32、64、64。命中缓存计入输入，不计下载。扩大输入预算需要至少 256 MiB 堆，下载保留 128 MiB 存储余量。归档内单条目、解压总量仍受 16 和 96 MiB 限制。APK 只保留锁文件、编译结果和既有工具链。导出回执显示包体、解压工具链和依赖缓存的文件字节数。
 
-手机端沿用 Kotlin、javac、AAPT2 和 D8，支持普通 JAR、AAR 的 classes.jar、libs、res、非导出组件、权限和硬件特性。版本冲突、复杂 Manifest、带 assets 或 JNI 的 AAR、BOM、动态版本、自定义插件和部分 Java 资源仍需桌面 Gradle。手机解析器不执行 Gradle 脚本，也不保证与 Gradle 的变体、条件配置、依赖管理和 Manifest 合并结果等价。发布前需另行检查许可证与 NOTICE。
+手机端沿用 Kotlin、javac、AAPT2 和 D8，支持普通 JAR、AAR 的 classes.jar、libs、res、非导出组件、`${applicationId}` 占位符、权限和硬件特性。版本冲突、复杂 Manifest、带 assets 或 JNI 的 AAR、BOM、动态版本、自定义插件和部分 Java 资源仍需桌面 Gradle。手机解析器不执行 Gradle 脚本，也不保证与 Gradle 的变体、条件配置、依赖管理和 Manifest 合并结果等价。发布前需另行检查许可证与 NOTICE。
 
 可在同一宿主上分别用上述前两条命令导出 APK，使用 Android SDK Build Tools 中的 apksigner 和 aapt2 运行 `python3 services/verification/mobile_dependencies.py 基线.apk 新增库.apk`。离线回归测试使用 JDK 17 和 org.json 20240303，将 `android/compiler/MavenGraph.java` 和 `services/verification/MavenGraphTest.java` 编译到项目外并运行 `app.vivy.android.MavenGraphTest`。
 
