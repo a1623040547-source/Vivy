@@ -84,7 +84,8 @@ public class Main extends androidx.activity.ComponentActivity {
   Gateway gateway;
   FrameLayout frame;
   ChatScreen live, preview;
-  AgentWorker agent, probe;
+  AgentRuntime.Factory runtimeFactory = AgentWorker::new;
+  AgentRuntime agent, probe;
   String thread;
   final AgentAccess access = new AgentAccess(this);
   final Providers providers = new Providers(this);
@@ -209,7 +210,7 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  void remove(AgentWorker view) {
+  void remove(AgentRuntime view) {
     if (view != null) {
       view.destroy();
     }
@@ -254,7 +255,7 @@ public class Main extends androidx.activity.ComponentActivity {
     live = new ChatScreen(this, versions.live, false);
     agent = requests.rejoin();
     if (agent == null) {
-      agent = new AgentWorker(this, versions.live, false);
+      agent = runtimeFactory.create(this, versions.live, false);
       agent.start();
     }
     live.start();
@@ -271,7 +272,7 @@ public class Main extends androidx.activity.ComponentActivity {
       evidence = "Testing";
       preview = new ChatScreen(this, versions.draft, true);
       preview.expected = selectors;
-      probe = new AgentWorker(this, versions.draft, true);
+      probe = runtimeFactory.create(this, versions.draft, true);
       probe.start();
       preview.start();
     } catch (Exception invalid) {
@@ -285,8 +286,8 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  void health(AgentWorker view) {
-    if (view.current()) health(view.trial, view.checked, view.fault);
+  void health(AgentRuntime view) {
+    if (view.current()) health(view.trial(), view.checked(), view.fault());
   }
 
   void health(boolean trial, boolean checked, String fault) {
@@ -308,7 +309,7 @@ public class Main extends androidx.activity.ComponentActivity {
                 }
               });
         } else recover();
-      } else if (live.checked && agent.checked && live.fault.isEmpty() && agent.fault.isEmpty()) {
+      } else if (live.checked && agent.checked() && live.fault.isEmpty() && agent.fault().isEmpty()) {
         if (activation.ready()) return;
         versions.put("healthy", "" + versions.id);
         tasks.ready();
@@ -316,7 +317,7 @@ public class Main extends androidx.activity.ComponentActivity {
       return;
     }
     if (ok) {
-      if (preview.checked && probe.checked && checks != null) checks.ready();
+      if (preview.checked && probe.checked() && checks != null) checks.ready();
       return;
     }
     evidence = fault;

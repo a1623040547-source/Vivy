@@ -6,7 +6,7 @@ import java.io.*;
 import java.util.*;
 import org.json.*;
 
-final class AgentWorker extends WebView {
+final class AgentWorker extends WebView implements AgentRuntime {
   final Main host;
   final boolean trial;
   final String entry;
@@ -165,11 +165,20 @@ final class AgentWorker extends WebView {
         });
   }
 
-  boolean current() {
+  public boolean trial() { return trial; }
+  public boolean checked() { return checked; }
+  public String fault() { return fault; }
+
+  public void checkTools(String contract, java.util.function.Consumer<String> done) {
+    if (!trial || !current()) throw new IllegalStateException();
+    evaluateJavascript(contract, done::accept);
+  }
+
+  public boolean current() {
     return this == (trial ? host.probe : host.agent);
   }
 
-  void start() {
+  public void start() {
     loadUrl(origin + entry);
     host.frame.postDelayed(
         () -> {
@@ -181,7 +190,7 @@ final class AgentWorker extends WebView {
         8000);
   }
 
-  void event(String name, Object payload) {
+  public void event(String name, Object payload) {
     if (current())
       evaluateJavascript(
           "window.receive?.("

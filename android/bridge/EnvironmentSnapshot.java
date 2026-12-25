@@ -186,7 +186,7 @@ final class EnvironmentSnapshot {
     }
     JSONObject runtime =
         new JSONObject()
-            .put("agent", a.agent.checked && a.agent.fault.isEmpty())
+            .put("agent", a.agent.checked() && a.agent.fault().isEmpty())
             .put("screen", a.live.checked && a.live.fault.isEmpty())
             .put("checks", a.evidence)
             .put("changes", changed)

@@ -29,7 +29,7 @@ final class ChatRequests {
     final PromptCache profile = a.tasks.cache;
     final Gateway transport = a.gateway.transport();
     final String revision = a.gateway.modelRevision();
-    final AgentWorker worker = a.agent;
+    final AgentRuntime worker = a.agent;
     final boolean plain;
     final Images.Attachment media;
     int generation = a.generation;
@@ -140,7 +140,7 @@ final class ChatRequests {
     return c == null ? null : c.waitingForUser ? "Waiting" : c.ready ? "Ready" : "Running";
   }
 
-  AgentWorker rejoin() throws Exception {
+  AgentRuntime rejoin() throws Exception {
     Call c = calls.get(a.thread);
     if (c == null || !c.parked) return null;
     if (!c.taskId.equals(a.task.optString("taskId"))

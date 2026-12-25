@@ -298,7 +298,7 @@ final class Sessions {
             && a.live != null
             && !a.live.pending()
             && a.live.checked
-            && a.agent.checked
+            && a.agent.checked()
             && !"Installing".equals(a.task.optString("status"));
   }
 

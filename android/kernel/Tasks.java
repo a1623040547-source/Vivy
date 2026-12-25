@@ -169,11 +169,11 @@ final class Tasks {
   }
 
   void begin(String requirement) {
-    if (!a.agent.checked || !a.live.checked) {
+    if (!a.agent.checked() || !a.live.checked) {
       queued = requirement;
       return;
     }
-    if (!a.agent.fault.isEmpty()) {
+    if (!a.agent.fault().isEmpty()) {
       a.message("The agent failed to start. Open recovery.");
       return;
     }
@@ -240,7 +240,7 @@ final class Tasks {
           "Remove pending attachments before resuming. They will not be sent automatically.");
       return;
     }
-    if (a.agent==null || !a.agent.checked || !a.live.checked || !a.agent.fault.isEmpty()) {
+    if (a.agent==null || !a.agent.checked() || !a.live.checked || !a.agent.fault().isEmpty()) {
       a.message(zh ? "请等助手启动后再继续。" : "Wait for the agent to start before resuming.");
       return;
     }

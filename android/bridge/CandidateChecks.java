@@ -276,7 +276,7 @@ final class CandidateChecks {
   }
 
   private void checkTools(QualityPlan plan) {
-    AgentWorker worker = a.probe;
+    AgentRuntime worker = a.probe;
     probing = true;
     Runnable expired =
         () -> {
@@ -284,7 +284,7 @@ final class CandidateChecks {
             fail("Tool contract probe timed out");
         };
     a.frame.postDelayed(expired, 5000);
-    worker.evaluateJavascript(
+    worker.checkTools(
         plan.probeScript(),
         result -> {
           a.frame.removeCallbacks(expired);
