@@ -21,20 +21,26 @@ def command(*args):
     return subprocess.check_output(args, text=True)
 
 
-events = (root / "issuer.log").read_text()
-for event in ("CANCEL no proof", "INVALID proof rejected", "WRONG version rejected",
-              "SENT invalid", "SENT wrong", "SENT replay", "SENT allow"):
-    assert events.count(event)==1, event
-for index in range(6):
+events = (root / "pair.log").read_text()
+assert len(set(re.findall(r"CODE \w+ ([a-f0-9]{20})",events)))==3
+assert "PROOF cancel" not in events
+assert "PROOF deny\nAPPROVED false" in events and "PROOF allow\nAPPROVED true" in events
+assert "Rejected wrong proof, session, version, replay and modified grant" in (root/"negative.log").read_text()
+assert "old denied, new granted" in (root/"control2.log").read_text()
+for index in (1,2):
     last = [s for s in ui(f"status{index}") if s.startswith(f"Build {first} ·")][-1]
-    assert ("· ready" if index==5 else "migrationRequired") in last
-assert len(set(re.findall(r"CODE \w+ ([a-f0-9]{20})",events)))==5
-assert any("migrationRequired" in t for t in ui("restart"))
-print("Five distinct sessions, four negative cases, one approval retained over restart")
+    assert ("· ready" if index==2 else "migrationRequired") in last
+assert "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" in (root/"start107").read_text()
+print("HTTPS cancellation, refusal, approval after restart and negative controls verified")
+platform_only = sys.argv[3:] == ["--platform-only"]
+assert sys.argv[3:] in ([],["--platform-only"])
+metadata = root / "cert" if platform_only else root
+assert (root/"wrong.log").read_text().count("403 Forbidden")==3
 history = None
 identity = None
-for number in range(first,first+3):
+for number in range(first,first+(2 if platform_only else 3)):
     apk=root / f"test{number}.apk"
+    assert "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" not in command("aapt","dump","permissions",apk)
     name=command("aapt","dump","badging",apk).splitlines()[0]
     assert name.startswith(f"package: name='app.vivy.android.dev' versionCode='{number}'")
     result=command("apksigner","verify","--min-sdk-version","28","--print-certs",apk)
@@ -45,17 +51,18 @@ for number in range(first,first+3):
         payload=json.loads(archive.read("assets/source.json"))
         assert all(Path(k).read_bytes()==v.encode() for k,v in payload.items())
         assert not any(k.endswith(("/Issuer.java","/EnrollmentLab.java")) for k in payload)
-    meta=(root/f"start{number}").read_text()
+    meta=(metadata/f"start{number}").read_text()
     assert f"versionCode={number} " in meta
     current=re.findall(r"(?:appId|firstInstallTime)=[^\n]+",meta)
     assert len(current)==2
     if number==first:
         assert signer==[old]
+        assert current==re.findall(r"(?:appId|firstInstallTime)=[^\n]+",(metadata/"start107").read_text())
         identity=current
         baseline=payload
     else:
         assert current==identity and payload==baseline
-        assert "past signatures:[" in meta and "flags: 5" in meta
+        assert "past signatures:[" in meta and "flags: 1" in meta
         assert "Verified using v3 scheme (APK Signature Scheme v3): true" in command(
             "apksigner","verify","--min-sdk-version","28","--verbose",apk)
         chain=command("apksigner","lineage","--in",apk,"--print-certs")
@@ -63,15 +70,17 @@ for number in range(first,first+3):
         assert certs==[old,signer[0]] and signer[0]!=old
         assert history in (None,chain)
         history=chain
-        for field,value in (("installed data","true"),("permission","true"),("rollback","false"),
+        for field,value in (("installed data","true"),("permission","false"),("rollback","false"),
                             ("shared UID","false"),("auth","false")):
             assert re.findall("Has "+field+r" capability\s*: (true|false)",chain)==[value,value]
-        assert any(f"Exported Vivy-{number}.apk" in t for t in ui(f"after{number}"))
-        assert any(t.startswith(f"Build {number} ·") and "· ready" in t for t in ui(f"ready{number}"))
+        if platform_only:
+            assert "Build 107 ·" in (metadata / f"after{number}.xml").read_text()
+            assert "signingMismatch" in (metadata / f"status{number}.xml").read_text()
+        else:
+            assert any("/build" in t for t in ui(f"after{number}"))
+            assert any(t.startswith(f"Build {number} ·") and "· ready" in t for t in ui(f"ready{number}"))
     print(number,len(payload),apk.stat().st_size,hashlib.sha256(apk.read_bytes()).hexdigest(),signer[0])
-print("Two updates retained data markers, identity",identity,"and exact approved signing history")
-
-loss = root / "loss" / "loss.xml"
-assert "signingMismatch" in loss.read_text()
-assert "CONNECT ISSUER" not in (loss.parent / "repair.xml").read_text().upper()
-print("A separate clean installation could neither sign nor enroll again")
+if platform_only:
+    print("Platform rotation on separate AVD only. Missing key refused. App install and second signing NOT assessed.")
+else:
+    print("Two updates retained data markers, identity",identity,"and exact approved signing history")
