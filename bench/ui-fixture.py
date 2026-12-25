@@ -25,4 +25,4 @@ p=Path("android/kernel/NativeCodex.java")
 p.write_text(p.read_text().replace('if (invoking) throw error;', 'android.util.Log.i("VivyTest","failure "+error.getClass().getSimpleName()+" "+java.util.Arrays.toString(error.getStackTrace())); if (invoking) throw error;').replace('return reply;', 'android.util.Log.i("VivyTest","approved "+step+" "+reply.action.getString("op")); return reply;'))
 
 p=next(Path('android').rglob("Versions.java"))
-p.write_text(p.read_text().replace("    draft = next;",'    draft = next; android.util.Log.i("VivyTest","persisted="+new JSONObject(get("draft","{}")).getString("application/presentation/screen.json").contains("Message Lab"));'))
+p.write_text(p.read_text().replace("    draft = next;",'    draft = next; android.util.Log.i("VivyTest","persisted="+store.read(get("draft","").substring(EnvironmentStore.PREFIX.length())).getString("application/presentation/screen.json").contains("Message Lab"));'))
