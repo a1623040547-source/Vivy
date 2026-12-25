@@ -11,6 +11,7 @@ import org.json.*;
 final class PlatformExecutor {
   static final String NAME="space.execute";
   private static final String HELP="/exec <skill> put <key> <text> | get <key> | words/bytes/upper/sort <key> | define <fn> <JS expression using input> | run <fn> <key> | policy ask/private | info | wait 1..15 | status | resume";
+  private static final String ZH_HELP="/exec git put note hello 保存文本，/exec git upper note 转大写，/exec git get note 读取。用 define 注册表达式，run 调用。status 查询，resume 重新执行中断的只读任务。命令和结果保留在聊天中，勿输入凭据。";
   private static final Map<String,String> TOOLS=new LinkedHashMap<>();
   static {
     for(String op:new String[]{"words","bytes","upper","sort","wait"}) register(op,"system");
@@ -81,7 +82,7 @@ final class PlatformExecutor {
     try {
       JSONObject bindings=host.skills.getLibrary().bindings();
       if(!agent && skill.isEmpty()) {
-        complete(t,"ok",bindings.names()+"\n"+HELP+"\nChat history is retained. Do not enter credentials.");
+        complete(t,"ok",bindings.names()+"\n"+(host.outcomes.chinese()?ZH_HELP:HELP+"\nChat history is retained. Do not enter credentials."));
         return;
       }
       String pin=bindings.optString(skill);
@@ -89,9 +90,8 @@ final class PlatformExecutor {
         throw new SecurityException();
       ExecutionStore store=new ExecutionStore(host.getNoBackupFilesDir(),skill,pin,t.thread);
       if(agent) {
-        if(!host.authorized || !op.matches("words|bytes|upper|sort")
-            || !attached(host.task.optJSONArray("attachedSkills"),skill)
-            || !attached(host.skills.getLibrary().attached(),skill) || !store.ask())
+        if(!ToolPolicy.canAsk(op,host.authorized,attached(host.task.optJSONArray("attachedSkills"),skill),
+            attached(host.skills.getLibrary().attached(),skill),store.ask()))
           throw new SecurityException();
         key(arg);
         host.dialog("Share one result with the model?",
@@ -130,8 +130,8 @@ final class PlatformExecutor {
       if(job.optString("status").equals("running")) store.checkpoint(job,"interrupted",0);
       if(op.equals("status")) return job.optString("tool")+" · "+job.optString("status")
           +" · "+job.optLong("durationMs")+" ms · "+job.optString("id");
-      if(!job.optString("status").equals("interrupted") || !job.optBoolean("replay")
-          || !store.binding.equals(job.optString("binding"))) throw new SecurityException();
+      if(!ToolPolicy.canReplay(job.optString("tool"),job.optBoolean("replay"),
+          job.optString("status"),store.binding,job.optString("binding"))) throw new SecurityException();
       op=job.getString("tool");
       arg=job.getString("key");
       value=job.optString("inputKey");
@@ -143,17 +143,17 @@ final class PlatformExecutor {
       if(op.equals("run")) job.put("inputKey",key(value));
     }
     String input="",script="";
-    if(op.matches("get|words|bytes|upper|sort|run")) {
-      input=store.get("data",key(op.equals("run") ? value : arg));
-      if(op.equals("run")) script=store.get("tools",key(arg));
-      String digest=EnvironmentStore.hash(new JSONArray().put(input).put(script).toString());
-      if(job.has("digest") && !digest.equals(job.getString("digest"))) throw new SecurityException();
-      job.put("digest",digest);
-    }
-    if(t.cancelled) throw new InterruptedException();
-    store.checkpoint(job.put("attempt",job.optInt("attempt")+1),"running",0);
     String status="ok";
     try {
+      if(op.matches("get|words|bytes|upper|sort|run")) {
+        input=store.get("data",key(op.equals("run") ? value : arg));
+        if(op.equals("run")) script=store.get("tools",key(arg));
+        String digest=EnvironmentStore.hash(new JSONArray().put(input).put(script).toString());
+        if(job.has("digest") && !digest.equals(job.getString("digest"))) throw new SecurityException();
+        job.put("digest",digest);
+      }
+      if(t.cancelled) throw new InterruptedException();
+      store.checkpoint(job.put("attempt",job.optInt("attempt")+1),"running",0);
       String result;
       switch(TOOLS.get(op)) {
         case "system": result=t.filter.execute(op,op.equals("wait")?arg:input); break;
@@ -208,7 +208,12 @@ final class PlatformExecutor {
       } catch(JSONException invalid) { host.agent.event("operationError","Invalid result"); }
       return;
     }
-    String text=status+" · "+time+" ms\n"+(status.equals("invalid") ? HELP : result);
+    boolean zh=host.outcomes.chinese();
+    if(status.equals("invalid")) result=zh?ZH_HELP:HELP;
+    if(status.equals("missing")) result=zh?"当前 Skill 中没有该条目。":"No such entry in this skill.";
+    if(status.equals("denied")) result=zh?"请核对已安装的 Skill、授权或中断状态。":"Check the installed skill, authorization or interrupted session.";
+    if(status.equals("timeout")) result=zh?"执行超时，已停止。":"Execution timed out and stopped.";
+    String text=status+" · "+time+" ms\n"+result;
     host.evidence=text;
     host.tasks.finishTask("Answered");
     host.live.event("answer",text);

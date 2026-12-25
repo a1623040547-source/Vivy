@@ -75,3 +75,6 @@ const workspaceProbe = run('(()=>{' + script + '\n' + `
   try {workspaceAction({op:"read",path:wrong});return false;} catch (e) {return String(e).includes(right);}
 })()`);
 assert.equal(workspaceProbe,true);
+
+const scoped = run('(()=>{' + script + '\n;return scopedSkillFiles({"application/skills/git/a":1,"application/skills/web/b":2,"src/c":3},"git")})()');
+assert.deepEqual(Object.keys(scoped).sort(),["application/skills/git/a","src/c"]);

@@ -72,3 +72,17 @@ UI 是人对具体对象采取操作的方式。只有需要交互时才选择�
 - 手机上 `ProjectVerifier` 检查候选，`Engine` 在编译 Vivy APK 前复查架构。独立 Android 项目使用自己的规范。修改检查器时，现有手机用当前实现检验候选。新规则需在新构建中验证。
 - `verifyProduct` 核对应用身份和清单，`verifyAgent` 检查 Agent 回放与技能协议，`lintRelease` 执行 Android 静态检查。新增边界应先加入一组允许与违规用例，确保规则能区分两者。
 - 运行验收覆盖实际行为。新技能需检查分页、长名称、搜索、会话切换、删除与恢复、无图标回退、草稿隔离和取消。涉及外部操作时单独记录服务端回执。静态通过不能证明网页登录、推送或安装成功。
+
+## 本机执行与恢复
+
+`AgentRuntime.Factory` 创建正式或候选循环。当前适配器 `AgentWorker` 负责 WebView 与本机消息通道。候选工具契约只在当前候选上执行。模型、提示缓存、历史压缩、停驻请求和已验证 Skill 动作仍用既有 Gateway、ChatRequests 和 JS worker。更换适配器需实现启动健康、事件顺序、候选检查、销毁与恢复协议。
+
+`PlatformExecutor` 供聊天命令和 Agent 的 `invoke/space.execute` 共用。每次只运行一个任务。已安装 Skill 的规范来自 skill.json 和内容摘要。私有数据、用户注册的表达式和访问策略保存在 noBackupFilesDir 下，按 Skill ID 隔离。每个 Skill 的每个聊天各有一份最近任务记录。原子替换保存 ID、任务、输入摘要、绑定、状态、尝试次数和耗时。恢复会重新执行可复现的只读操作，不能恢复进程内存。取消、已完成、授权调用和写入均不可续跑。执行记录不含原始数据或脚本。用户在聊天输入的命令与显示的结果属于会话历史。
+
+系统过滤器只启动固定的 /system/bin/sh 和 toybox，限制 stdin、输出、运行时长。文本不能变成命令或文件路径。子进程仍是宿主 UID，不能开放任意 shell。动态表达式交给 AndroidX JavaScriptSandbox 的空隔离实例，仅注入所选文本。脚本没有宿主桥。包内受信任原生模块仍共享应用 UID，工作区访问由既有授权管理。可编程 Skill 的文件视图剔除其他 Skill 的包目录。独立工具数据不参与项目快照。模型访问自动拒绝未附加、未开启询问或绑定已改变的 Skill，即使开启询问也需针对具体键和过滤器确认。默认不开放原始读取、写入或执行用户脚本给模型。
+
+### 取舍与来源
+
+- [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 的 session、client、compact、tools/registry 和 exec 展示会话与轮次、压缩、工具分发和输出控制的分工。Apache-2.0。当前未引入 Rust core、Tokio、桌面沙箱或其模型协议。
+- [Termux](https://github.com/termux/termux-app/tree/e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d) 主仓 GPLv3-only，部分库有例外。TerminalSession 与 JNI 依赖 PTY、fork、exec 和 waitpid。其构建按架构准备 bootstrap。这里不复制其实现或分发环境。
+- [Android 10 执行限制](https://developer.android.com/about/versions/10/behavior-changes-10) 限制从可写应用目录直接执行文件。使用系统二进制和现有 APK 工具链，未下载可执行文件或捆绑 Python。WASM 能力取决于本机 JavaScript 引擎，不含 WASI。

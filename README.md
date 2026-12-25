@@ -94,3 +94,19 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。已有工具链可从这里开始。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
 
 仓库发布与验收要求见 [贡献与仓库规范](CONTRIBUTING.md)。
+
+### 本地工具
+
+在没有项目或草稿的空闲会话输入 `/exec` 查看已安装的 Skill。以下命令逐条发送，命令和结果保留在聊天中，请勿输入私钥、密码、令牌或其他敏感数据。
+
+```text
+/exec git put note hello world
+/exec git upper note
+/exec git define size input.length
+/exec git run size note
+/exec git status
+```
+
+第一条写入 Git 名下的独立文本，不修改 Git 仓库。第二条返回 HELLO WORLD，第四条返回 11。用 `get note` 读取，`bytes`、`words`、`sort` 处理文本，`info` 查看策略和工具名。文本和脚本各最多 64 个，每条不超过 3072 字节，单个空间文件最多 96 KiB。不要运行来源不明的表达式。系统进程限时 8 秒，JS 求值限时 3 秒。
+
+应用意外退出后，在原会话发送 `/exec git status`，若为 interrupted 可用 `/exec git resume` 尝试重跑最近一次只读任务。对话中的停止按钮可取消执行。`/exec git policy ask` 开启模型逐次确认，须同时在当前聊天附加相应 Skill。过滤器会把结果返回模型，可能包含整段文本。默认 private，用 `/exec git policy private` 恢复。

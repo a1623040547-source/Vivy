@@ -43,6 +43,18 @@ public final class SelfUpdateTest {
         || !"unsupportedPageSize".equals(AppIdentity.deviceProblem(true,16384))
         || !"unsupportedAbi".equals(AppIdentity.deviceProblem(false,4096))
         || !"pageSizeUnknown".equals(AppIdentity.deviceProblem(true,-1))) throw new AssertionError();
+    for (int mask=0;mask<16;mask++) {
+      boolean ask=ToolPolicy.canAsk("upper",(mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0);
+      if (ask!=(mask==15)) throw new AssertionError("Consent prerequisites");
+    }
+    for (String unsafe : new String[]{"put","get","define","run","policy","wait","../key","sh"})
+      if (ToolPolicy.canAsk(unsafe,true,true,true,true)) throw new AssertionError("Agent access");
+    if (!ToolPolicy.canReplay("words",true,"interrupted","a","a")
+        || ToolPolicy.canReplay("put",true,"interrupted","a","a")
+        || ToolPolicy.canReplay("words",false,"interrupted","a","a")
+        || ToolPolicy.canReplay("words",true,"cancelled","a","a")
+        || ToolPolicy.canReplay("words",true,"interrupted","b","a"))
+      throw new AssertionError("Unsafe replay");
     checkPayload(false);
     checkPayload(true);
     String host = AppIdentity.VIVY;

@@ -107,6 +107,12 @@ function skillDestinations(source) {
   }
 }
 
+function scopedSkillFiles(source,id) {
+  const root = skillRoot + id + "/";
+  return Object.fromEntries(Object.entries(source).filter(([path]) =>
+    !path.startsWith(skillRoot) || path.startsWith(root)));
+}
+
 function skillPackage(source, id) {
   if (!skillName(id)) throw Error("Choose a registered skill namespace.");
   const root = skillRoot + id + "/";
@@ -205,7 +211,7 @@ function skillPackage(source, id) {
   function run(name, args, snapshot) {
     const script = scripts.get(name);
     if (!script && !names.has(name)) fail("Choose a listed entry.");
-    const result = transaction({source:snapshot,original:{},facts:{}}, editable, () => {}, env => {
+    const result = transaction({source:scopedSkillFiles(snapshot,id),original:{},facts:{}}, editable, () => {}, env => {
       const invoke = (key, input) => tools.run("local." + key, input, env.fs);
       if (!script) return invoke(name, args);
       if (!plain(args) || Object.keys(args).length !== Object.keys(script.inputs).length)

@@ -105,7 +105,12 @@ internal class SkillSpace(private val host: Main) {
                 if (path.startsWith(root) && !path.startsWith(root + "native/"))
                     assets.put(path, live.getString(path))
             }
-            val source = host.space.snapshot()
+            val snapshot = host.space.snapshot()
+            val source = JSONObject()
+            for (path in snapshot.keys()) {
+                if (!path.startsWith("application/skills/") || path.startsWith(root))
+                    source.put(path, snapshot.get(path))
+            }
             return reply(JSONObject().put("ok", true).put("scope", "active")
                 .put("assets", assets).put("source", source))
         }

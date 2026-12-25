@@ -75,7 +75,7 @@ android {
         applicationId = 'app.vivy.android.dev'
         minSdk 28
         targetSdk 36
-        versionCode = (System.getenv('VIVY_CODE') ?: '63').toInteger()
+        versionCode = (System.getenv('VIVY_CODE') ?: '64').toInteger()
         versionName '1.0.0'
     }
     sourceSets.main {
@@ -160,7 +160,7 @@ kotlin {
 
 def productClasses = layout.buildDirectory.dir('contract-classes')
 def compileContract = tasks.register('compileProductContract', JavaCompile) {
-    source = files('android/compiler/AppIdentity.java', 'android/quality/ProductContract.java',
+    source = files('android/kernel/ToolPolicy.java', 'android/compiler/AppIdentity.java', 'android/quality/ProductContract.java',
             'services/verification/SelfUpdateTest.java',
             'android/quality/ArchitectureContract.java', 'android/compiler/SkillAssembly.java')
     classpath = files()
