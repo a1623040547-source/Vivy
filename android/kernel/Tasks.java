@@ -202,7 +202,8 @@ final class Tasks {
     // Explicit local transactions use the same tools and checks without a model round trip.
     if (project.isEmpty() && !a.attachments.hasPending()
         && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement))) {
-      if (a.workspaces.editing() != null || a.versions.changes().length() > 0) {
+      if (a.workspaces.editing() != null || (!Distribution.exportsDraft(requirement)
+          && a.versions.changes().length() > 0)) {
         if (AppIdentity.diagnostic(requirement)) {
           a.message(a.builder.capabilities().report(zh));
           return;
@@ -311,7 +312,18 @@ final class Tasks {
               && project.equals(a.task.optString("projectId"));
       JSONObject proposal = !manual && sameChat ? a.task.optJSONObject("nextPlan") : null;
       if (!resume) {
-        if (project.isEmpty()) previous = a.workspaces.selected();
+        if (delivery && Distribution.exportsDraft(requirement)) {
+          previous = a.scheduler.reference();
+          if (!sameChat || !"Draft saved".equals(a.task.optString("status")) ||
+              previous == null || previous.optBoolean("planning") || previous.optBoolean("cancelled") ||
+              !a.task.optString("originTaskId",a.task.optString("taskId")).equals(previous.optString("taskId")) ||
+              previous.has("merge") || a.task.has("merge") || a.task.has("mergeHead")) {
+            a.message(a.outcomes.chinese() ? "当前会话没有可导出的同版本草稿。" :
+                "No matching draft for this chat and installed revision.");
+            return;
+          }
+          previous = WorkspaceLedger.rebase(a.versions, previous);
+        } else if (project.isEmpty()) previous = a.workspaces.selected();
         continuing = previous != null;
         if (!continuing && !manual && project.equals(a.task.optString("projectId")))
           dialogue = a.dialogue.reply(requirement);

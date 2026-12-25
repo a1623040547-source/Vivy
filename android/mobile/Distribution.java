@@ -9,9 +9,13 @@ import org.json.*;
 final class Distribution {
   private Distribution() {}
 
+  static boolean exportsDraft(String text) {
+    return text.trim().equalsIgnoreCase("/build export draft");
+  }
+
   static boolean requested(String text) {
     String command = text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    return command.equals("/build check") || AppIdentity.diagnostic(command) || command.equals("/build") || command.equals("/build vivy")
+    return exportsDraft(text) || command.equals("/build check") || AppIdentity.diagnostic(command) || command.equals("/build") || command.equals("/build vivy")
         || command.equals("/build export") || command.startsWith("/build add ")
         || command.startsWith("/build export add ");
   }
@@ -25,7 +29,8 @@ final class Distribution {
       finish(a, a.builder.capabilities().report(zh), "Answered");
       return;
     }
-    if (command.matches("(?i)/build export( add .+)?")) {
+    boolean draft = exportsDraft(command);
+    if (draft || command.matches("(?i)/build export( add .+)?")) {
       export = true;
       a.task.put("exportOnly", true);
     }
@@ -34,7 +39,8 @@ final class Distribution {
       throw new SecurityException();
     a.task.put("distribution", "build");
     if (a.task.has("projectId") || a.space.projectInfo().length() != 0
-        || a.hasCandidate() || a.versions.changes().length() != 0) {
+        || a.hasCandidate() || draft != (a.versions.changes().length() > 0)
+        || draft && (!a.task.optBoolean("startedOnDraft") || !export || a.task.has("merge"))) {
       stop(a, zh ? "已保留当前项目或草稿。请在空闲的 Vivy 会话中构建。" :
           "Current project or draft preserved. Build in an idle Vivy chat.");
       return;
