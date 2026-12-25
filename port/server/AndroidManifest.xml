@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.termux.terminal.vivyport">
+<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<application android:label="Vivy Port Lab" android:allowBackup="false" android:extractNativeLibs="true">
+<activity android:name="com.termux.terminal.ServerLab" android:exported="true"/>
+</application></manifest>

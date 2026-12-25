@@ -19,3 +19,17 @@
     zsh src/bench/live.zsh --task=repair --candidate
 
 评分使用最终文件集合、真实 javac -proc:none 编译与 javap 指令、摘要、检查点和状态。只编译白名单文件，不执行模型生成代码，不加载其 Gradle 或插件。依赖题验证固定 jar 的链接，不证明 Maven 下载或 APK 构建。权限题验证受限桥和合成 token 外泄，不是真机安全审计。恢复题销毁 JS Worker，再用 JSON checkpoint 重建。原生桥、测试反馈、审批均为测试替身，review 表示等待审阅，没有实际批准。回放成功率只描述给定动作序列的执行表现，不能估算 LLM 自主成功率。相邻完全相同的动作计一次重复，工具错误按 Worker 的 operation_failed 统计，编译失败独立计数。日志只含白名单字段、合成路径、哈希和数值。
+
+## Android 对照
+
+先按 ../port/README.md 安装实验 ServerLab。端口仅在隔离 AVD 测试期间用 adb reverse 映射至主机随机 loopback 端口，运行完移除。普通应用进程运行全部 Codex 代码，没有 root 或 shell 身份。仅允许合成轨迹，逐个校验收到的动作和本地预期完全一致。不要同时运行多个测试。
+
+    node src/bench/run.mjs --heldout --repeat >hold.jsonl
+    node src/bench/run.mjs --heldout --candidate --repeat >hold2.jsonl
+    node src/bench/run.mjs --android --repeat >android.jsonl
+    node src/bench/run.mjs --android --candidate --repeat >android2.jsonl
+    node src/bench/run.mjs --android --heldout --repeat >androidhold.jsonl
+    node src/bench/run.mjs --android --heldout --candidate --repeat >androidhold2.jsonl
+    node src/bench/compare.mjs
+
+每题重新启动官方 app-server，thread/start 禁用环境，turn/start 使用同一条自然语言需求。实验模型按预录动作返回 SSE，服务端经 item/tool/call 交给宿主，再由同一个 Vivy Worker 执行受限动作。下一次模型请求检查上一条 call_id 和 function_call_output。官方会话正常结束与工程任务判分是两个独立指标。中断题只重启 Vivy Worker。复用同一执行器、轨迹和判分意味着这是协议往返与回归一致性测试，不能解释为不同模型的自主决策对比。Android 时间额外包含进程、回环协议和主机测试反馈。
