@@ -57,3 +57,7 @@ challenge 从数字 seed 生成三文件约束、显示文本、整型比例与�
     ANDROID_SERIAL=emulator-5586 zsh src/bench/live.zsh --android --codex-context --task=repair
 
 三个入口分别是 Vivy 原始 Worker 上下文、经 Android Codex 调用且仍使用相同 Worker 上下文、经 Android Codex 调用且仅使用官方请求保留的工具历史。后两者都要求实际经过 item/tool/call 和回送结果，并不把未经授权的原始设备消息上传给外部服务。重放测试测执行一致性，真实自主成功率必须另行统计。
+
+## 跨版本回归
+
+分别在 1d7db1c 的 application 目录和新版本上以同一套 runner 生成 --repeat 结果，在实验目录执行 node src/bench/compare-worker.mjs base.jsonl real66.jsonl。脚本要求不同 Worker 摘要、相同任务及轮次，单列 incident。原有 check.mjs 只比较同一基线的参数适配实验。ui-fixture.py 在独立隔离的 fixture 副本上替换模型传输，仅接受匹配测试证书指纹的源码。测试安装只用于空白模拟器。以聊天发送 /codex Change the chat placeholder to Message Lab 检查错误路径、单元素范围、读取、修改与预览。脚本是离线回放，不是自然语言能力评分。交付包必须与测试副本分目录构建，检查不得含 VivyTest 或测试证书指纹。
