@@ -9,8 +9,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Runs only code shipped in this installed APK. Fixture exceptions never cross the process
- * boundary.
+ * Single-use isolated UID. Only an explicit shell transaction can start a child.
  */
 public final class NativeProbeService extends Service {
   private final AtomicBoolean used = new AtomicBoolean();
@@ -22,15 +21,53 @@ public final class NativeProbeService extends Service {
       @Override
       protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
           throws RemoteException {
-        if (code != NativeProbe.RUN) return super.onTransact(code, in, out, flags);
+        if (code != NativeProbe.RUN && code != NativeProbe.SHELL) return super.onTransact(code, in, out, flags);
         String name = in.readString(), input = in.readString();
         IBinder sink = in.readStrongBinder();
         if (sink == null || !NativeProbe.valid(name, input) || !used.compareAndSet(false, true))
           return false;
-        execute(name, input, sink);
+        execute(code, name, input, sink);
         return true;
       }
     };
+  }
+
+  private volatile java.lang.Process child;
+
+  private String shell(String command) throws Exception {
+    if (!Process.isIsolated() || command.length()>1024) throw new SecurityException();
+    ProcessBuilder builder=new ProcessBuilder("/system/bin/sh","-c",command)
+        .directory(new java.io.File("/")).redirectErrorStream(true);
+    builder.environment().clear();
+    builder.environment().put("PATH","/system/bin");
+    java.lang.Process p=child=builder.start();
+    try {
+      p.getOutputStream().close();
+      java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+      Thread reader=new Thread(()->{
+        try (java.io.InputStream stream=p.getInputStream()) {
+          byte[] buffer=new byte[1024];
+          for (int n;(n=stream.read(buffer))!=-1;) {
+            if (out.size()+n>4096) { out.write(buffer,0,4097-out.size()); p.destroyForcibly(); break; }
+            out.write(buffer,0,n);
+          }
+        } catch (java.io.IOException ignored) {}
+      });
+      reader.start();
+      boolean done=p.waitFor(3,TimeUnit.SECONDS);
+      if (!done) p.destroyForcibly();
+      reader.join(200);
+      String status=!done || reader.isAlive() ? "timeout" : out.size()>4096 ? "quota"
+          : p.exitValue()==0 ? "ok" : "exit_"+p.exitValue();
+      String value=out.toString("UTF-8");
+      org.json.JSONObject result=new org.json.JSONObject().put("status",status).put("output",value);
+      if (result.toString().length()>NativeProbe.LIMIT)
+        return result.put("status","quota").put("output","").toString();
+      return result.toString();
+    } finally {
+      if (p.isAlive()) p.destroyForcibly();
+      child=null;
+    }
   }
 
   private String call(String name, String input) throws Exception {
@@ -42,8 +79,8 @@ public final class NativeProbeService extends Service {
     return (String) method.invoke(null, input);
   }
 
-  private void execute(String name, String input, IBinder sink) throws RemoteException {
-    FutureTask<String> task = new FutureTask<>(() -> call(name, input));
+  private void execute(int operation, String name, String input, IBinder sink) throws RemoteException {
+    FutureTask<String> task = new FutureTask<>(() -> operation == NativeProbe.SHELL ? shell(input) : call(name, input));
     new Thread(task, "VivyProbe").start();
     String value = null;
     int status;
@@ -79,6 +116,8 @@ public final class NativeProbeService extends Service {
 
   @Override
   public void onDestroy() {
+    java.lang.Process p=child;
+    if (p!=null) p.destroyForcibly();
     super.onDestroy();
     // The last caller has unbound. Discard any spawned threads and fixture static state.
     if (Process.isIsolated()) Process.killProcess(Process.myPid());

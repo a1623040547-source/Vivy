@@ -103,10 +103,15 @@ async fn session() -> Result<()> {
     ensure!(start["params"]["environments"] == json!([]));
     let specs: Vec<DynamicToolSpec> =
         serde_json::from_value(start["params"]["dynamicTools"].clone())?;
-    let allowed = ["vivy_action", "search_source", "read_source", "edit_source", "export_apk", "workspace_patch"];
-    ensure!(specs.len() == allowed.len());
-    for name in allowed {
-        ensure!(specs.iter().any(|spec| matches!(spec, DynamicToolSpec::Function(f) if f.name == name)));
+    // Only the Android host registers tools, before model input. Reject duplicate
+    // or non-function registrations and dispatch only names in this thread.
+    ensure!(!specs.is_empty() && specs.len() <= 64);
+    let mut allowed = std::collections::HashSet::new();
+    for spec in &specs {
+        let DynamicToolSpec::Function(f) = spec else {
+            anyhow::bail!("function tools required");
+        };
+        ensure!(!f.name.is_empty() && allowed.insert(f.name.to_string()));
     }
     let mut opts = StartThreadOptions::new(config);
     opts.environments = Some(vec![]);
@@ -135,7 +140,7 @@ async fn session() -> Result<()> {
         match thread.next_event().await?.msg {
             EventMsg::DynamicToolCallRequest(call) => {
                 n += 1;
-                ensure!(n <= 96 && allowed.contains(&call.tool.as_str()));
+                ensure!(n <= 96 && allowed.contains(call.tool.as_str()));
                 println!(
                     "{}",
                     json!({"method":"item/tool/call","id":n+10,"params":{"tool":call.tool,"callId":call.call_id,"arguments":call.arguments}})

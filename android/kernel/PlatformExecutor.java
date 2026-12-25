@@ -72,6 +72,31 @@ final class PlatformExecutor {
 
   void invoke(JSONObject args) {
     if(args==null) args=new JSONObject();
+    if ("exec_command".equals(args.optString("tool"))) {
+      if (current!=null || host.busy || !host.authorized || host.task.optBoolean("manual") ||
+          host.workspaces.editing()!=null) throw new SecurityException();
+      String cmd=args.optString("cmd","");
+      if (cmd.trim().isEmpty() || cmd.length()>1024 || cmd.matches("(?s).*[\\p{Cf}\\p{Cc}].*"))
+        throw new IllegalArgumentException();
+      Ticket t=current=new Ticket(true);
+      host.busy=true;
+      host.dialog("Run in isolated Android shell?",
+          cmd+"\n\nNo workspace mount. Command output will be sent to the model.",
+          ()->{
+            if (!t.live()) return;
+            t.future=host.io.submit(()->{
+              try {
+                JSONObject result=new JSONObject(NativeProbe.shell(host,cmd));
+                String output=result.getString("output");
+                String status=result.getString("status");
+                host.runOnUiThread(()->complete(t,status,output));
+              } catch(Exception failure) {
+                host.runOnUiThread(()->complete(t,code(failure),""));
+              }
+            });
+          },()->complete(t,"denied",""));
+      return;
+    }
     submit(true,args.optString("skill"),args.optString("tool"),args.optString("key"),"");
   }
 
