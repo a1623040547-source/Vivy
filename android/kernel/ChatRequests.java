@@ -12,6 +12,12 @@ import org.json.*;
 // may change ownership or publish a result.
 final class ChatRequests {
   private final Main a;
+  private final Map<String,NativeCodex> engines = new HashMap<>();
+
+  void stopEngine(String thread) {
+    NativeCodex core = engines.remove(thread);
+    if (core != null) core.close();
+  }
   private final ExecutorService pool = Executors.newFixedThreadPool(3);
   private final Map<String, Call> calls = new HashMap<>();
   private static final int MAX_PARKED = 4;
@@ -23,6 +29,8 @@ final class ChatRequests {
 
   private final class Call {
     final String thread = a.thread, taskId = a.task.optString("taskId");
+    final String receipt;
+    final String goal = a.task.optString("requirement");
     final long base = a.versions.id;
     final long started = SystemClock.elapsedRealtime();
     final int step = a.steps;
@@ -47,6 +55,8 @@ final class ChatRequests {
       media = attachment;
       if (a.task.optInt("lastContextStep", -1) == step) firstIssue = "context_limit";
       JSONObject cp = a.task.optJSONObject("checkpoint");
+      JSONArray results = cp == null ? null : cp.optJSONArray("results");
+      receipt = results == null || results.length() == 0 ? "{}" : results.optString(results.length()-1, "{}");
       JSONObject work = cp == null ? null : cp.optJSONObject("work");
       plain =
           work != null
@@ -81,11 +91,17 @@ final class ChatRequests {
     c.attempts++;
     if (c.owns()) TaskActivity.request(a, c.attempts, c.prompt.toString().length(), SystemClock.elapsedRealtime());
     else c.detachedAttempt = SystemClock.elapsedRealtime();
+    String goal = c.goal;
+    NativeCodex current = engines.get(c.thread);
+    if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
+    NativeCodex core = goal.startsWith("/codex ") ?
+        engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId)) : null;
     pool.execute(
         () -> {
           if (c.cancelled) return;
           try {
-            Gateway.Reply reply = c.transport.decide(c.prompt, c.profile, c.media, c.revision);
+            Callable<Gateway.Reply> model = () -> c.transport.decide(c.prompt, c.profile, c.media, c.revision);
+            Gateway.Reply reply = core == null ? model.call() : core.decide(goal.substring(7),c.receipt,model);
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
             a.runOnUiThread(() -> receive(c, null, error));
@@ -328,6 +344,7 @@ final class ChatRequests {
   }
 
   void drop(String thread) {
+    stopEngine(thread);
     Call c = calls.remove(thread);
     if (c == null) return;
     if (c.waitingForUser) a.skills.abandon(thread);
@@ -355,6 +372,7 @@ final class ChatRequests {
 
   void close() {
     for (String id : new ArrayList<>(calls.keySet())) drop(id);
+    for (String id : new ArrayList<>(engines.keySet())) stopEngine(id);
     pool.shutdownNow();
   }
 }

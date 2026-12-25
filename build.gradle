@@ -75,7 +75,7 @@ android {
         applicationId = 'app.vivy.android.dev'
         minSdk 28
         targetSdk 36
-        versionCode = (System.getenv('VIVY_CODE') ?: '64').toInteger()
+        versionCode = (System.getenv('VIVY_CODE') ?: '66').toInteger()
         versionName '1.0.0'
     }
     sourceSets.main {
@@ -95,6 +95,13 @@ android {
     buildTypes.release.signingConfig signingConfigs.development
     if (withCompiler) {
         sourceSets.release {
+            def core = System.getenv("VIVY_CODEX_INPUTS")
+            if (core) {
+                if (!file("$core/jniLibs/arm64-v8a/libvivycore.so").isFile() || !file("$core/assets/CODEX-NOTICES.txt").isFile())
+                    throw new GradleException("Incomplete Codex runtime")
+                jniLibs.srcDir file("$core/jniLibs")
+                assets.srcDir file("$core/assets")
+            }
             assets.srcDir new File(embedded, 'assets')
             jniLibs.srcDir new File(embedded, 'jniLibs')
         }

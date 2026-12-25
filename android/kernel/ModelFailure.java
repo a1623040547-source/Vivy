@@ -102,6 +102,7 @@ final class ModelFailure extends IOException {
               zh
                   ? "模型连接已变更，已丢弃旧结果。"
                   : "The model connection changed. Its old response was discarded.";
+          case "native_core" -> zh ? "原生 Codex 会话已停止。请检查已执行的操作，或去掉 /codex 使用默认引擎。" : "Native Codex stopped. Check completed actions or omit /codex to use the default engine.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";
           case "rate_limit" -> zh ? "模型服务已限流。" : "The model service is rate limiting requests.";
           case "response_limit" -> zh ? "模型响应过大，已停止读取。" : "The response exceeded the size limit.";

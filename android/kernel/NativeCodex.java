@@ -1,0 +1,185 @@
+package app.vivy.android;
+
+import java.io.*;
+import java.net.*;
+import java.nio.file.Files;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+// One ephemeral official core turn per task. No token, project path, environment or
+// tool authority crosses the process boundary. Only ChatRequests can dispatch.
+final class NativeCodex {
+  final String task;
+  private final File home, binary;
+  private final String route = "/" + UUID.randomUUID() + "/v1";
+  private volatile ServerSocket listener;
+  private volatile Process child;
+  private volatile Socket peer;
+  private volatile boolean closed;
+  private PrintWriter writer;
+  private BufferedReader reader;
+  private int step;
+  private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+  private ScheduledFuture<?> timeout;
+
+  NativeCodex(Main a, String id) {
+    task = id;
+    home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
+    binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
+  }
+
+  synchronized void close() {
+    if (timeout != null) timeout.cancel(false);
+    closed = true;
+    try { if (listener != null) listener.close(); } catch (IOException ignored) {}
+    try { if (peer != null) peer.close(); } catch (IOException ignored) {}
+    Process p = child;
+    if (p != null) {
+      child = null;
+      p.destroyForcibly();
+      timer.execute(() -> {
+        try { p.waitFor(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        clean(home);
+      });
+    } else if (home.exists()) timer.execute(() -> clean(home));
+  }
+
+  private static void clean(File dir) {
+    File[] files = Files.isSymbolicLink(dir.toPath()) ? null : dir.listFiles();
+    if (files != null) for (File f : files) clean(f);
+    dir.delete();
+  }
+
+  private static void check(boolean valid) throws IOException {
+    if (!valid) throw new IOException();
+  }
+
+  private synchronized void arm() throws Exception {
+    check(!closed);
+    if (timeout != null) timeout.cancel(false);
+    timeout = timer.schedule(this::close, 180, TimeUnit.SECONDS);
+  }
+
+  private JSONObject event() throws Exception {
+    String line = reader.readLine();
+    check(line != null && line.length() <= 524288);
+    return new JSONObject(line);
+  }
+
+  private void start(String requirement) throws Exception {
+    check(binary.canExecute() && home.mkdir());
+    listener = new ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"));
+    listener.setSoTimeout(15000);
+    String config="model = 'gpt-5.4'\nmodel_provider = 'vivy'\nsandbox_mode = 'read-only'\napproval_policy = 'never'\ncheck_for_update_on_startup = false\n[analytics]\nenabled = false\n[model_providers.vivy]\nname = 'Vivy'\nbase_url = 'http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api = 'responses'\nrequest_max_retries = 0\nstream_max_retries = 0\n";
+    Files.write(new File(home,"config.toml").toPath(), config.getBytes("UTF-8"));
+    ProcessBuilder pb = new ProcessBuilder(binary.getPath()).directory(home);
+    pb.environment().clear();
+    for (String k : new String[]{"HOME","TMPDIR","CODEX_HOME"}) pb.environment().put(k,home.getPath());
+    pb.environment().put("PATH","/system/bin");
+    pb.environment().put("SHELL","/system/bin/sh");
+    pb.redirectError(new File("/dev/null"));
+    child = pb.start();
+    check(!closed);
+    writer = new PrintWriter(child.getOutputStream(),true);
+    reader = new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
+    writer.println(new JSONObject("{id:1,method:'initialize'}"));
+    check(event().getInt("id")==1);
+    writer.println(new JSONObject("{method:'initialized'}"));
+    writer.println(new JSONObject("{id:2,method:'thread/start',params:{environments:[],dynamicTools:[{type:'function',name:'vivy_action',description:'Submit a Vivy action for authorization',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}}]}}"));
+    String id = event().getJSONObject("result").getJSONObject("thread").getString("id");
+    JSONObject turn = new JSONObject("{id:3,method:'turn/start',params:{input:[{type:'text'}]}}");
+    turn.getJSONObject("params").put("threadId",id).getJSONArray("input").getJSONObject(0).put("text",requirement);
+    writer.println(turn);
+    check(event().getInt("id")==3);
+  }
+
+  private void request(Socket s) throws Exception {
+    s.setSoTimeout(5000);
+    InputStream in = new BufferedInputStream(s.getInputStream());
+    StringBuilder header = new StringBuilder();
+    int tail = 0;
+    while (tail != 0x0d0a0d0a) {
+      int b = in.read();
+      check(b >= 0 && header.length() < 16384);
+      header.append((char)b);
+      tail = (tail << 8) | b;
+    }
+    check(header.toString().startsWith("POST "+route+"/responses HTTP/1.1\r\n"));
+    int size = 0;
+    for (String h : header.toString().split("\r\n"))
+      if (h.toLowerCase(Locale.ROOT).startsWith("content-length:")) size = Integer.parseInt(h.substring(15).trim());
+    check(size > 0 && size <= 4194304);
+    byte[] bytes = new byte[size];
+    new DataInputStream(in).readFully(bytes);
+    JSONObject req = new JSONObject(new String(bytes,"UTF-8"));
+    JSONArray tools = req.getJSONArray("tools");
+    boolean found = false;
+    for (int i=0;i<tools.length();i++) found |= "vivy_action".equals(tools.getJSONObject(i).optString("name"));
+    check(found);
+    if (step > 0) {
+      JSONArray items = req.getJSONArray("input");
+      JSONObject last = items.getJSONObject(items.length()-1);
+      check("function_call_output".equals(last.optString("type")) && ("call_"+step).equals(last.optString("call_id")));
+    }
+  }
+
+  Gateway.Reply decide(String goal, String receipt, Callable<Gateway.Reply> model) throws Exception {
+    boolean invoking = false;
+    try {
+      arm();
+      if (step == 0) start(goal);
+      else {
+        String text = receipt;
+        JSONObject result = new JSONObject("{success:true,contentItems:[{type:'inputText'}]}");
+        JSONObject observation = new JSONObject(receipt);
+        result.put("success", !observation.has("error") && observation.optBoolean("passed", true));
+        result.getJSONArray("contentItems").getJSONObject(0).put("text",text.substring(Math.max(0,text.length()-6000)));
+        writer.println(new JSONObject().put("id",10+step).put("result",result));
+      }
+      try (Socket s = listener.accept()) {
+        peer = s;
+        request(s);
+        check(!closed);
+        invoking = true;
+        Gateway.Reply reply = model.call();
+        invoking = false;
+        check(!closed);
+        String action = reply.action.toString();
+        boolean done = reply.action.getString("op").matches("answer|chat");
+        step++;
+        JSONObject item = new JSONObject();
+        if (done) {
+          item = new JSONObject("{type:'message',role:'assistant',id:'msg_last',content:[{type:'output_text'}]}");
+          item.getJSONArray("content").getJSONObject(0).put("text",action);
+        } else item.put("type","function_call").put("name","vivy_action").put("call_id","call_"+step)
+            .put("arguments",new JSONObject().put("text",action).toString());
+        JSONObject rsp = new JSONObject().put("id","response_"+step);
+        String payload="data: "+new JSONObject().put("type","response.created").put("response",rsp)+"\n\ndata: "+new JSONObject().put("type","response.output_item.done").put("item",item)+"\n\ndata: "+new JSONObject().put("type","response.completed").put("response",rsp)+"\n\n";
+        byte[] bytes = payload.getBytes("UTF-8");
+        OutputStream out = s.getOutputStream();
+        out.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nContent-Length: "+bytes.length+"\r\n\r\n").getBytes("UTF-8"));
+        out.write(bytes);
+        out.flush();
+        JSONObject e = event();
+        if (done) {
+          check("turn/completed".equals(e.getString("method")));
+          close();
+        } else {
+          JSONObject p = e.getJSONObject("params");
+          check(e.getInt("id")==10+step && "item/tool/call".equals(e.getString("method"))
+              && "vivy_action".equals(p.getString("tool")) && ("call_"+step).equals(p.getString("callId"))
+              && action.equals(p.getJSONObject("arguments").getString("text")));
+          arm();
+        }
+        return reply;
+      }
+    } catch (Exception error) {
+      close();
+      if (invoking) throw error;
+      throw new ModelFailure("native_core");
+    }
+  }
+
+  boolean active() { return !closed; }
+}

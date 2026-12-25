@@ -19,6 +19,7 @@ final class Tasks {
   }
 
   void finishTask(String result) {
+    a.requests.stopEngine(a.thread);
     TaskActivity.finish(a, result);
     a.knowledge.cancel();
     a.bridge.ui.cancel();
@@ -184,6 +185,17 @@ final class Tasks {
     boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
     String project = selectedProject();
     if (project == null) return;
+    if (requirement.trim().equals("/codex") || requirement.startsWith("/codex ")) {
+      if (!new java.io.File(a.getApplicationInfo().nativeLibraryDir,"libvivycore.so").canExecute()) {
+        a.message(zh ? "此安装包没有可用的原生 Codex 核心。" : "Native Codex is unavailable in this installation.");
+        return;
+      }
+      if (requirement.trim().equals("/codex")) {
+        a.message(zh ? "原生 Codex 核心已安装（实验）。输入 /codex 加空格和任务，使用当前模型连接和 Vivy 工具授权。普通消息继续使用默认引擎。"
+            : "Native Codex installed (experimental). Use /codex followed by a task with your current model and Vivy tool permissions. Other messages use the default engine.");
+        return;
+      }
+    }
     // Explicit local transactions use the same tools and checks without a model round trip.
     if (project.isEmpty() && !a.attachments.hasPending()
         && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement))) {

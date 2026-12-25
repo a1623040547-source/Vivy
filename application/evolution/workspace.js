@@ -204,6 +204,13 @@ function readGroup(a) {
   return {files:rows};
 }
 function workspaceAction(a) {
+  // A single range never grants multi-file access.
+  if (a.op === "read" && Array.isArray(a.paths) && a.paths.length === 1 &&
+      a.path === undefined && a.side === undefined && a.offset === undefined &&
+      (a.start != null || a.end != null)) {
+    const {paths, ...range} = a;
+    a = {...range, path: paths[0]};
+  }
   if (a.op === "read" && a.paths !== undefined) return readGroup(a);
   if (a.op === "list" && !a.root) return { files: files() };
   const raw = runBatch(a.op === "batch" ? a.actions : [a]);

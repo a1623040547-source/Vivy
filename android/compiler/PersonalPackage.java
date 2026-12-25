@@ -237,6 +237,13 @@ public final class PersonalPackage {
         archive.resources(new File(kit, "resources.jar"), false);
         if (host != null)
           try (ZipFile parent = new ZipFile(host)) {
+            if (parent.getEntry("lib/arm64-v8a/libvivycore.so") != null) {
+              for (String path : new String[]{"lib/arm64-v8a/libvivycore.so", "assets/CODEX-NOTICES.txt"}) {
+                ZipEntry entry = parent.getEntry(path);
+                if (entry == null) throw new IOException("Incomplete Codex runtime");
+                try (InputStream in = parent.getInputStream(entry)) { archive.add(path, in, null); }
+              }
+            }
             for (String path :
                 new String[] {
                   "assets/kit.xz",
