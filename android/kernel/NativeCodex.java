@@ -86,7 +86,9 @@ final class NativeCodex {
     writer.println(new JSONObject("{id:1,method:'initialize'}"));
     check(event().getInt("id")==1);
     writer.println(new JSONObject("{method:'initialized'}"));
-    writer.println(new JSONObject("{id:2,method:'thread/start',params:{environments:[],dynamicTools:[{type:'function',name:'vivy_action',description:'Submit a Vivy action for authorization',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}}]}}"));
+    JSONObject start = new JSONObject("{id:2,method:'thread/start',params:{environments:[]}}");
+    start.getJSONObject("params").put("dynamicTools",ModelAdapter.Tool.specs(true));
+    writer.println(start);
     String id = event().getJSONObject("result").getJSONObject("thread").getString("id");
     JSONObject turn = new JSONObject("{id:3,method:'turn/start',params:{input:[{type:'text'}]}}");
     turn.getJSONObject("params").put("threadId",id).getJSONArray("input").getJSONObject(0).put("text",requirement);
@@ -130,6 +132,24 @@ final class NativeCodex {
     return "";
   }
 
+  // serde_json may reorder object keys. Never execute a substituted argument.
+  private static boolean same(Object left, Object right) throws JSONException {
+    if (left instanceof JSONObject a && right instanceof JSONObject b) {
+      if (a.length()!=b.length()) return false;
+      for (java.util.Iterator<String> it=a.keys();it.hasNext();) {
+        String k=it.next();
+        if (!b.has(k) || !same(a.get(k), b.get(k))) return false;
+      }
+      return true;
+    }
+    if (left instanceof JSONArray a && right instanceof JSONArray b) {
+      if (a.length()!=b.length()) return false;
+      for (int i=0;i<a.length();i++) if (!same(a.get(i),b.get(i))) return false;
+      return true;
+    }
+    return left.equals(right);
+  }
+
   Gateway.Reply decide(String goal, String receipt, Provider model) throws Exception {
     boolean invoking = false;
     try {
@@ -153,8 +173,10 @@ final class NativeCodex {
         Gateway.Reply reply = model.request(observation);
         invoking = false;
         check(!closed);
-        String action = reply.action.toString();
+        JSONObject args = new JSONObject(reply.action.toString());
         String op = reply.action.getString("op");
+        ModelAdapter.Tool tool = ModelAdapter.Tool.forOperation(op);
+        if (tool.op != null) args.remove("op");
         boolean done = op.matches("answer|chat|clarify|blocked")
             && !reply.action.optString("blocked".equals(op) ? "reason" : "text").trim().isEmpty();
         step++;
@@ -162,8 +184,8 @@ final class NativeCodex {
         if (done) {
           item = new JSONObject("{type:'message',role:'assistant',id:'msg_last',content:[{type:'output_text'}]}");
           item.getJSONArray("content").getJSONObject(0).put("text",reply.action.getString("blocked".equals(op) ? "reason" : "text"));
-        } else item.put("type","function_call").put("name","vivy_action").put("call_id","call_"+step)
-            .put("arguments",new JSONObject().put("text",action).toString());
+        } else item.put("type","function_call").put("name",tool.name()).put("call_id","call_"+step)
+            .put("arguments",args.toString());
         JSONObject rsp = new JSONObject().put("id","response_"+step);
         String payload="data: "+new JSONObject().put("type","response.created").put("response",rsp)+"\n\ndata: "+new JSONObject().put("type","response.output_item.done").put("item",item)+"\n\ndata: "+new JSONObject().put("type","response.completed").put("response",rsp)+"\n\n";
         byte[] bytes = payload.getBytes("UTF-8");
@@ -178,8 +200,8 @@ final class NativeCodex {
         } else {
           JSONObject p = e.getJSONObject("params");
           check(e.getInt("id")==10+step && "item/tool/call".equals(e.getString("method"))
-              && "vivy_action".equals(p.getString("tool")) && ("call_"+step).equals(p.getString("callId"))
-              && action.equals(p.getJSONObject("arguments").getString("text")));
+              && tool.name().equals(p.getString("tool")) && ("call_"+step).equals(p.getString("callId"))
+              && same(args,p.getJSONObject("arguments")));
           arm();
         }
         return reply;

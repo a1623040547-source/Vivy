@@ -52,12 +52,18 @@ function deliverCurrent(a) {
       (s.restored && (!s.interruption?.firstDelivery || s.deliveryAttempted)) ||
       !/[\p{L}\p{N}]/u.test(s.requirement))
     throw Error("This request cannot initiate a delivery. Preserve the current task.");
-  if (a.source && a.source !== "current") throw Error("For a draft use build with checks.");
+  const draft = a.source === "draft";
+  if (draft) {
+    if (a.install !== false || !s.editedRevision || !call("info").changes.length ||
+        s.deliveryAttempted || a.resumeId || a.fresh || s.restored)
+      throw Error("Export only edits made in this turn. No installation was requested.");
+  } else if (a.source && a.source !== "current") throw Error("Unknown delivery source.");
   if (a.target !== live.delivery.target || typeof a.install !== "boolean")
     throw Error("Use the exact package in delivery.target and explicit install=true for requested installation or false to export.");
   deliveryReference(s,a,live);
-  const plan = setGoal(a, "delivery");
-  const request = {action, source:"current", target:a.target, install:a.install, goal:plan.goal,
+  if (draft) s.work.outcome = {kind:"delivery",resumeId:""};
+  else setGoal(a, "delivery");
+  const request = {action, source:draft ? "draft" : "current", target:a.target, install:a.install, goal:s.goal,
     resumeId:s.work.outcome.resumeId, ...(a.fresh ? {fresh:true} : {})};
   s.work.outcome.target = request.target;
   s.work.outcome.install = request.install;

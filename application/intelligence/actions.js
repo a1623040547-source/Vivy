@@ -94,12 +94,16 @@ for (const [op, args, help, run] of [
   ["history", { limit: 8 },
     "List linked history, search and read messages, inspect tasks or recover a tool observation.", historyPage],
   ["resume", {goal:"exact unloaded draft goal"}, "Load an explicitly requested draft before editing or external actions.", resumeDraft],
+  ["export_apk", {}, "Verify, sign and export the edited draft via Android Save. Never install.",
+    () => deliverCurrent({source:"draft",target:call("state").delivery?.target,install:false})],
   [
     "build",
     { checks: [], summary: "..." },
     "Request a signed native draft build. Use compileOnly:true to test packaging without signing. Without edits specify target and install like deliver.",
     (a) => {
       if (!call("info").changes.length) return deliverCurrent(a);
+      if (a.install === false && !a.compileOnly && !a.checks && !a.liveChecks)
+        return deliverCurrent({...a,source:"draft",target:a.target ?? call("state").delivery?.target});
       verify(a);
       return waiting;
     },

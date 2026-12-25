@@ -64,12 +64,17 @@ final class Delivery {
     if (task.optBoolean("sentMedia") || task.has("projectId") || task.optBoolean("manual")
         || task.optBoolean("draftQuestion") || task.optBoolean("reviewOnly"))
       return error("This turn is handling media, another project, or a draft review.");
-    if (a.versions.changes().length() != 0 || a.workspaces.editing() != null ||
+    String source = q.optString("source","current");
+    boolean draft = "draft".equals(source);
+    if (!(q.opt("install") instanceof Boolean) || !(draft || "current".equals(source)))
+      return error("Specify source and whether installation was requested.");
+    if (draft && (q.getBoolean("install") || q.optBoolean("fresh") || !q.optString("resumeId").isEmpty()))
+      return error("Draft export cannot install or resume another delivery.");
+    if (draft != (a.versions.changes().length() != 0) || a.workspaces.editing() != null ||
         task.has("merge") || task.has("reviewOf") || task.has("mergeHead") ||
         task.optBoolean("startedOnDraft"))
       return error("An active draft must follow its own verification path.");
-    if (!(q.opt("install") instanceof Boolean) || !"current".equals(q.optString("source","current")))
-      return error("Specify current source and whether installation was requested.");
+
     String target = AppIdentity.VIVY;
     if (!target.equals(q.optString("target"))) return error("Wrong package. Read delivery.target on this device.");
     boolean install = q.getBoolean("install");
@@ -108,6 +113,7 @@ final class Delivery {
     } else if (fresh) {
       task.put("goalId", task.getString("taskId")).put("goalTarget",target).put("goalInstall",install);
     }
+    if (draft) task.put("exportRevision",Distribution.revision(a));
     TaskGoals.bind(a,goal,"delivery",resume);
     task.put("distributionTarget",target).put("exportOnly",!install)
         .put("lastDelivery",intent).put("deliveryStarted",true);
@@ -166,6 +172,8 @@ final class Delivery {
       finish(a, false, code == Activity.RESULT_CANCELED);
       return;
     }
+    try { Distribution.checkTarget(a); }
+    catch (Exception stale) { finish(a,false,false); return; }
     a.io.execute(() -> {
       boolean copied = false;
       try (OutputStream out = a.getContentResolver().openOutputStream(uri,"wt")) {

@@ -10,7 +10,7 @@ final class Distribution {
   private Distribution() {}
 
   static boolean exportsDraft(String text) {
-    return text.trim().equalsIgnoreCase("/build export draft");
+    return text.trim().replaceAll("\\s+", " ").equalsIgnoreCase("/build export draft");
   }
 
   static boolean requested(String text) {
@@ -29,7 +29,8 @@ final class Distribution {
       finish(a, a.builder.capabilities().report(zh), "Answered");
       return;
     }
-    boolean draft = exportsDraft(command);
+    boolean fromTurn = !a.task.optBoolean("manual") && a.task.has("exportRevision");
+    boolean draft = exportsDraft(command) || fromTurn;
     if (draft || command.matches("(?i)/build export( add .+)?")) {
       export = true;
       a.task.put("exportOnly", true);
@@ -40,7 +41,7 @@ final class Distribution {
     a.task.put("distribution", "build");
     if (a.task.has("projectId") || a.space.projectInfo().length() != 0
         || a.hasCandidate() || draft != (a.versions.changes().length() > 0)
-        || draft && (!a.task.optBoolean("startedOnDraft") || !export || a.task.has("merge"))) {
+        || draft && (fromTurn == a.task.optBoolean("startedOnDraft") || !export || a.task.has("merge"))) {
       stop(a, zh ? "已保留当前项目或草稿。请在空闲的 Vivy 会话中构建。" :
           "Current project or draft preserved. Build in an idle Vivy chat.");
       return;
@@ -92,7 +93,15 @@ final class Distribution {
     return app.getLongVersionCode() + ":" + Updates.certificate(app) + ":" + app.lastUpdateTime;
   }
 
+  static String revision(Main a) throws Exception {
+    return Gateway.hash(a.versions.draft.toString().getBytes("UTF-8"));
+  }
+
   static void checkTarget(Main a) throws Exception {
+    if (a.task != null && a.task.has("exportRevision") &&
+        (!a.running || !a.task.optBoolean("exportOnly") || !a.task.optBoolean("deliveryStarted") ||
+         !a.thread.equals(a.task.optString("thread")) || a.versions.id != a.task.optLong("base") ||
+         !a.task.getString("exportRevision").equals(revision(a)))) throw new SecurityException();
     if (a.task == null || !a.task.has("distributionPin")) return;
     JSONObject pin = a.task.getJSONObject("distributionPin");
     String id = AppIdentity.VIVY;

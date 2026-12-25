@@ -555,6 +555,22 @@ function replayCandidate(snapshot) {
   delete state.delivery.installExcluded;
   expect(deliveries.length === beforeFresh+1, "fresh delivery cannot reuse an old goal reference");
   delete state.pendingGoal;
+  const beforeDraft = deliveries.length;
+  start("Inspect");
+  choose({op:"export_apk"});
+  expect(deliveries.length === beforeDraft,"no draft cannot export");
+  const originalFile = files[fixture];
+  start("Edit and export");
+  choose({op:"patch",path:fixture,find:originalFile,replace:"edited fixture"});
+  expect(deliveries.length === beforeDraft && files[fixture]==="edited fixture","edit alone never exports");
+  choose({...ship,source:"draft"});
+  expect(deliveries.length === beforeDraft,"draft cannot request installation");
+  choose({op:"export_apk"});
+  choose({op:"export_apk"});
+  expect(deliveries.length === beforeDraft+1 && deliveries[beforeDraft].source==="draft" &&
+    deliveries[beforeDraft].install===false,"one export for current turn edits");
+  files[fixture]=originalFile;
+  changes.length=0;
   // Fixtures are complete on their own, even in a build with no preinstalled apps.
   const read = {description:"Inspect",effect:"read",fields:[]};
   const write = {description:"Request",effect:"localWrite",fields:[]};

@@ -91,7 +91,11 @@ async fn session() -> Result<()> {
     ensure!(start["params"]["environments"] == json!([]));
     let specs: Vec<DynamicToolSpec> =
         serde_json::from_value(start["params"]["dynamicTools"].clone())?;
-    ensure!(matches!(specs.as_slice(),[DynamicToolSpec::Function(f)] if f.name=="vivy_action"));
+    let allowed = ["vivy_action", "search_source", "read_source", "edit_source", "export_apk"];
+    ensure!(specs.len() == allowed.len());
+    for name in allowed {
+        ensure!(specs.iter().any(|spec| matches!(spec, DynamicToolSpec::Function(f) if f.name == name)));
+    }
     let mut opts = StartThreadOptions::new(config);
     opts.environments = Some(vec![]);
     opts.dynamic_tools = specs;
@@ -119,7 +123,7 @@ async fn session() -> Result<()> {
         match thread.next_event().await?.msg {
             EventMsg::DynamicToolCallRequest(call) => {
                 n += 1;
-                ensure!(n <= 96 && call.tool == "vivy_action");
+                ensure!(n <= 96 && allowed.contains(&call.tool.as_str()));
                 println!(
                     "{}",
                     json!({"method":"item/tool/call","id":n+10,"params":{"tool":call.tool,"callId":call.call_id,"arguments":call.arguments}})

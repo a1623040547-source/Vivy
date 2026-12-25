@@ -33,6 +33,16 @@ final class ProviderTest {
     String arguments=new JSONObject().put("action", new JSONObject().put("op","read").put("path","目录/a").toString()).toString();
     String prefix=": heartbeat\n\ndata: {}\n\n"+event(new JSONObject().put("content",JSONObject.NULL).put("reasoning_content","r"),null);
     String end=event(new JSONObject(),"tool_calls")+"data: {\"choices\":[],\"usage\":{\"completion_tokens\":12}}\n\n"+done;
+    check(ModelAdapter.Tool.specs(true).length()==ModelAdapter.Tool.specs(false).length());
+    for (ModelAdapter.Tool tool: ModelAdapter.Tool.values()) {
+      if (tool.op==null) continue;
+      JSONObject args=new JSONObject();
+      for(String key:tool.fields) args.put(key,"example");
+      String wire=prefix+event(delta(0,tool.name(),args.toString()),null)+end;
+      check(new ModelAdapter.Dialogue().decision(parse(wire),"synthetic").getString("op").equals(tool.op));
+      args.put("op","deliver");
+      reject(prefix+event(delta(0,tool.name(),args.toString()),null)+end,"invalid_decision");
+    }
     String flat = new JSONObject().put("op","read").put("path","目录/a").toString();
     String typed = prefix+event(delta(0,"vivy_action",flat),null)+end;
     JSONObject read = new ModelAdapter.Dialogue().decision(
@@ -52,7 +62,7 @@ final class ProviderTest {
       .put(new JSONObject().put("role","user").put("content","current")));
     history.encode(secondBody,"ok");
     JSONArray encoded = secondBody.getJSONArray("messages");
-    check(encoded.length()==8 && encoded.getJSONObject(3).getString("content").equals("turn3")
+    check(encoded.length()==7 && encoded.getJSONObject(3).getString("content").equals("turn3")
       && encoded.getJSONObject(4).getString("content").equals("turn4"));
     check(encoded.getJSONObject(5).has("tool_calls") && "tool".equals(encoded.getJSONObject(6).getString("role"))
       && !encoded.toString().contains("worker copy"));

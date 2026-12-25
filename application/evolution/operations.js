@@ -105,6 +105,10 @@ function transaction(input, editable, install, work, memory, seen) {
       return stage(path, value);
     },
     patch(path, find, replace) {
+      if (!source.has(path) && typeof find === "string" && find.length && find.length <= 1000) {
+        const matches = fs.search(find, "", 6).map(({path,line}) => ({path,line}));
+        if (matches.length) throw Error(JSON.stringify({missingPath:path,literalMatches:matches}));
+      }
       const text = requireFile(path);
       if (
         typeof find !== "string" ||
