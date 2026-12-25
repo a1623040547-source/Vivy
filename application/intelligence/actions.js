@@ -94,10 +94,10 @@ for (const [op, args, help, run] of [
   ["history", { limit: 8 },
     "List linked history, search and read messages, inspect tasks or recover a tool observation.", historyPage],
   ["resume", {goal:"exact unloaded draft goal"}, "Load an explicitly requested draft before editing or external actions.", resumeDraft],
-  ["exec_command", {cmd:"..."}, "Isolated Android shell, user approval required. No access to private files.",
+  ["android_shell", {cmd:"..."}, "Isolated Android shell, user approval required. No access to private files.",
     a => {
       if (session.readOnly || session.manual || session.projectId) throw Error("Shell unavailable in this context.");
-      call("invoke",{name:"space.execute",args:{tool:"exec_command",cmd:a.cmd}});
+      call("invoke",{name:"space.execute",args:{tool:"android_shell",cmd:a.cmd}});
       return waiting;
     }],
   ["export_apk", {expected:{"<setting>":"<value>"}}, "Export the edited draft via Android Save. Supply every changed preview field and exact requested value. Use {sourceOnly:true} for source edits without preview changes. Never install.",

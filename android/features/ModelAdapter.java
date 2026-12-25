@@ -99,7 +99,7 @@ final class ModelAdapter {
     read_source("read", "Read the file at a workspace path before editing.", "path"),
     edit_source("patch", "Replace a unique literal at an exact path returned by search_source. Saves a draft only.", "path", "find", "replace"),
     workspace_patch("workspace_patch","Official Codex apply_patch. Supply path and a complete *** Begin Patch, *** Update File: path, @@, lines with +/- or space, *** End Patch block. One existing file.", "path","input"),
-    exec_command("exec_command","Run an Android shell command after user approval in a fresh isolated UID with system utilities. No workspace mount, credentials, network, or persistent files. Three seconds. Use file tools for source.","cmd"),
+    android_shell("android_shell","Run an Android shell command after user approval in a fresh isolated UID with system utilities. No workspace mount, credentials, network, or persistent files. Three seconds. Use file tools for source.","cmd"),
     git_diff("git_diff","Show Git diff against the installed version of a previously read file.","path"),
     git_grep("git_grep","Run Git grep with a literal pattern and line numbers in one previously read file.","path","pattern"),
     export_apk("export_apk", "Export this edited draft via Android Save, never install. expected is an object containing every changed preview setting by name and its exact requested value. Use sourceOnly true only if the preview is unchanged.", "expected"),

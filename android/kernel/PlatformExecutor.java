@@ -72,7 +72,7 @@ final class PlatformExecutor {
 
   void invoke(JSONObject args) {
     if(args==null) args=new JSONObject();
-    if ("exec_command".equals(args.optString("tool"))) {
+    if ("android_shell".equals(args.optString("tool"))) {
       if (current!=null || host.busy || !host.authorized || host.task.optBoolean("manual") ||
           host.workspaces.editing()!=null) throw new SecurityException();
       String cmd=args.optString("cmd","");
