@@ -571,6 +571,19 @@ function replayCandidate(snapshot) {
     deliveries[beforeDraft].install===false,"one export for current turn edits");
   files[fixture]=originalFile;
   changes.length=0;
+  files[fixture]="ambient luminosity";
+  state.runtimeUI=fixture;
+  start("Find a definition");
+  choose({op:"search",pattern:"ambient"});
+  expect(observation().result[0].kind==="screen setting definition","use mounted screen metadata");
+  choose({op:"search",pattern:"sensor luminosity",root:"application/"});
+  const alternatives=observation();
+  expect(!alternatives.result.length && alternatives.search.alternatives[0].matched==="luminosity" &&
+    alternatives.search.alternatives[0].path===fixture && !changes.length,"literal miss returns scoped terms without edits");
+  choose({op:"search",pattern:"sensor luminosity",root:"android/"});
+  expect(!observation().search.alternatives.length,"term results respect root");
+  files[fixture]=originalFile;
+  delete state.runtimeUI;
   // Fixtures are complete on their own, even in a build with no preinstalled apps.
   const read = {description:"Inspect",effect:"read",fields:[]};
   const write = {description:"Request",effect:"localWrite",fields:[]};

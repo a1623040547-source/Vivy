@@ -93,7 +93,26 @@ function runBatch(actions) {
         const name = Object.prototype.hasOwnProperty.call(env.fs, a.op)
           ? "filesystem." + a.op
           : a.op;
-        return env.execute(name, a);
+        const result = env.execute(name, a);
+        if (a.op !== "search" || actions.length !== 1) return result;
+        // Exact results remain distinct from bounded suggestions. Search never
+        // authorizes a write and does not silently redirect any edit.
+        const hits = result.slice();
+        const settings = session.state.runtimeUI;
+        const order = (x,y)=> Number(y.path===settings)-Number(x.path===settings);
+        if (!hits.length && typeof a.pattern === "string") {
+          const terms = [...new Set(a.pattern.trim().split(/\s+/))];
+          if (terms.length > 1) {
+            for (const term of terms.filter(t=>t.length>=2).slice(0,4)) {
+              for (const hit of env.fs.search(term, a.root, 120).sort(order).slice(0,6)) {
+                if (!hits.some(row => row.path===hit.path && row.line===hit.line))
+                  hits.push({...hit, matched:term});
+              }
+            }
+          }
+        }
+        for (const row of hits) if (row.path === settings) row.kind = "screen setting definition";
+        return hits.sort(order);
       }),
     memory,
     session.seen,
@@ -226,8 +245,10 @@ function workspaceAction(a) {
   if (a.op !== "batch" && Array.isArray(outcome.result))
     outcome.result = outcome.result[0];
   if (a.op === "read") return { path: raw.corrected?.[0] || a.path, side: a.side, source: outcome.result };
-  if (a.op === "search" && !outcome.result?.length)
-    outcome.search = {literal:a.pattern, matches:0, syntax:"one exact substring; try a shorter literal"};
+  if (a.op === "search" && (!outcome.result?.length || outcome.result[0]?.matched)) {
+    outcome.search = {literal:a.pattern, matches:0, alternatives:outcome.result};
+    outcome.result = [];
+  }
   return outcome;
 }
 for (const [op, args, description] of [
