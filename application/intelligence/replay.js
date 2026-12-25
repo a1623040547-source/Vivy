@@ -568,16 +568,16 @@ function replayCandidate(snapshot) {
   expect(deliveries.length === beforeDraft && files[fixture]==="edited fixture","edit alone never exports");
   choose({...ship,source:"draft"});
   expect(deliveries.length === beforeDraft,"draft cannot request installation");
-  deliveryFailure={error:"mismatch",validation:{argument:"expected",received:"missing",changedPreviewSettings:{title:"revised"}}};
-  choose({op:"export_apk",expected:"missing"});
+  deliveryFailure={error:"mismatch",validation:{argument:"expected",received:{title:"missing"},changedPreviewSettings:{title:"revised"}}};
+  choose({op:"export_apk",expected:{title:"missing"}});
   expect(observation().validation?.changedPreviewSettings?.title==="revised" &&
-    observation().validation.received==="missing" && deliveries.length===beforeDraft,
+    observation().validation.received.title==="missing" && deliveries.length===beforeDraft,
     "return validation without handoff");
   deliveryFailure=null;
-  choose({op:"export_apk",expected:"revised"});
+  choose({op:"export_apk",expected:{title:"revised"}});
   choose({op:"export_apk"});
   expect(deliveries.length === beforeDraft+1 && deliveries[beforeDraft].source==="draft" &&
-    deliveries[beforeDraft].install===false,"one export for current turn edits");
+    deliveries[beforeDraft].expected.title==="revised" && deliveries[beforeDraft].install===false,"one export for current turn edits");
   files[fixture]=originalFile;
   changes.length=0;
   files[fixture]="ambient luminosity";

@@ -123,6 +123,16 @@ final class Commands {
       case "list":
         return v.draft.names();
       case "read":
+        if (q.has("git")) {
+          String path=q.getString("path");
+          if (!Versions.editable(path) || a.task.optBoolean("manual") || q.has("side")) throw new IOException();
+          String body=v.draft.getString(path);
+          switch (q.getString("git")) {
+            case "git_diff": return NativeCodex.diff(a,v.live.optString(path,""),body);
+            case "git_grep": return NativeCodex.grep(a,body,q.getString("pattern"));
+            default: throw new IOException();
+          }
+        }
         if (q.has("patch")) {
           String path=q.getString("path");
           if (!Versions.editable(path) || a.task.optBoolean("manual") || q.has("side")) throw new IOException();
@@ -304,6 +314,7 @@ final class Commands {
         String first=edits.keys().next();
         String previousBody=v.draft.optString(first,"");
         v.apply(edits);
+        a.task.put("writtenRevision",Distribution.revision(a));
         a.workspaces.resolved(edits);
         if (a.hasCandidate()) a.clearCandidate();
         a.verification.invalidate();

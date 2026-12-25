@@ -37,12 +37,35 @@ final class ProviderTest {
     for (ModelAdapter.Tool tool: ModelAdapter.Tool.values()) {
       if (tool.op==null) continue;
       JSONObject args=new JSONObject();
-      for(String key:tool.fields) args.put(key,"example");
+      for(String key:tool.fields) args.put(key,tool==ModelAdapter.Tool.export_apk ? new JSONObject("{size:17}") : "example");
       String wire=prefix+event(delta(0,tool.name(),args.toString()),null)+end;
       check(new ModelAdapter.Dialogue().decision(parse(wire),"synthetic").getString("op").equals(tool.op));
       args.put("op","deliver");
       reject(prefix+event(delta(0,tool.name(),args.toString()),null)+end,"invalid_decision");
     }
+    JSONObject changed = new JSONObject("{size:17,label:'new'}");
+    for (Object bad : new Object[]{null, JSONObject.NULL, "", "new", new JSONObject(),
+        new JSONObject("{size:17}"), new JSONObject("{size:'17',label:'new'}"),
+        new JSONObject("{size:17,label:' '}"),new JSONObject("{size:17,title:'new'}"),
+        new JSONObject("{size:17,label:'new',extra:0}"),new JSONObject("{sourceOnly:true}")})
+      check(!DraftExport.matches("r","r",true,changed,bad));
+    JSONObject sourceOnly = new JSONObject("{sourceOnly:true}");
+    check(!DraftExport.matches("r","r",true,new JSONObject(),sourceOnly));
+    check(DraftExport.matches("r","r",false,new JSONObject(),sourceOnly));
+    check(!DraftExport.matches("r","new",true,changed,changed));
+    check(!DraftExport.matches("","",true,changed,changed));
+    for (String entry : new String[]{"export_apk","vivy_action"}) {
+      for (int attempt=0;attempt<2;attempt++) {
+        JSONObject args = new JSONObject().put("expected",attempt==0 ? sourceOnly : changed);
+        if (entry.equals("vivy_action")) args.put("op","export_apk");
+        String wire=prefix+event(delta(0,entry,args.toString()),null)+end;
+        JSONObject operation=new ModelAdapter.Dialogue().decision(parse(wire),"synthetic");
+        check(operation.getString("op").equals("export_apk"));
+        check(DraftExport.matches("r","r",true,changed,operation.opt("expected"))==(attempt==1));
+      }
+    }
+    reject(prefix+event(delta(0,"export_apk","{}"),null)+end,"invalid_decision");
+    reject(prefix+event(delta(0,"export_apk","{\"expected\":\"\"}"),null)+end,"invalid_decision");
     // Raw local Qwen fixtures from the isolated Android runs, never dispatched.
     ModelAdapter.Dialogue multi=new ModelAdapter.Dialogue();
     for (String sample:new String[]{"mixed","search"}) {

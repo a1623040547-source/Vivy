@@ -233,6 +233,11 @@ function workspaceAction(a) {
   }
   if (a.op === "read" && a.paths !== undefined) return readGroup(a);
   if (a.op === "list" && !a.root) return { files: files() };
+  if (a.op === "git_diff" || a.op === "git_grep") {
+    if (!editable(a.path) || !inTarget(a.path) || !session.seen.has(a.path))
+      throw Error("Read the file in this workspace first.");
+    return {path:a.path,output:call("read",{path:a.path,git:a.op,pattern:a.pattern})};
+  }
   if (a.op === "workspace_patch") {
     if (session.readOnly || !editable(a.path) || !inTarget(a.path) || !session.seen.has(a.path))
       throw Error("Read an editable file in the current workspace before patching it.");
@@ -267,6 +272,8 @@ for (const [op, args, description] of [
     { path: "...", find: "unique literal", replace: "text" },
     "Edit draft",
   ],
+  ["git_diff", {path:"..."}, "Git diff of a previously read source file."],
+  ["git_grep", {path:"...",pattern:"literal"}, "Git grep in a previously read source file."],
   ["workspace_patch", {path:"...",input:"..."}, "Apply one Codex Update File patch after reading."],
   ["write", { path: "...", value: "text" }, "Create or replace after reading"],
   ["observe", {}, "Inspect current checks and changes"],

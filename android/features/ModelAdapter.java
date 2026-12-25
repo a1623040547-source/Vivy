@@ -99,7 +99,9 @@ final class ModelAdapter {
     read_source("read", "Read the file at a workspace path before editing.", "path"),
     edit_source("patch", "Replace a unique literal at an exact path returned by search_source. Saves a draft only.", "path", "find", "replace"),
     workspace_patch("workspace_patch","Official Codex apply_patch. Supply path and a complete *** Begin Patch, *** Update File: path, @@, lines with +/- or space, *** End Patch block. One existing file.", "path","input"),
-    export_apk("export_apk", "Verify and export this turn's draft via Android Save. expected is the exact new visible setting value, or empty for non-visual work. Never installs.", "expected"),
+    git_diff("git_diff","Show Git diff against the installed version of a previously read file.","path"),
+    git_grep("git_grep","Run Git grep with a literal pattern and line numbers in one previously read file.","path","pattern"),
+    export_apk("export_apk", "Export this edited draft via Android Save, never install. expected is an object containing every changed preview setting by name and its exact requested value. For source changes without preview changes use {\"sourceOnly\":true}.", "expected"),
     vivy_action(null, "Other available operations. Supply op and operation parameters at top level.", "op");
 
     final String op;
@@ -124,7 +126,7 @@ final class ModelAdapter {
         JSONObject properties=new JSONObject();
         JSONArray required=new JSONArray();
         for (String field:tool.fields) {
-          properties.put(field,new JSONObject().put("type","string"));
+          properties.put(field,new JSONObject().put("type",tool==export_apk ? "object" : "string"));
           required.put(field);
         }
         JSONObject schema=new JSONObject().put("type","object").put("properties",properties)
@@ -220,7 +222,8 @@ final class ModelAdapter {
             action=object(raw);
             if (action.length()!=tool.fields.length) throw new ModelFailure("invalid_decision");
             for (String field:tool.fields)
-              if (!(action.opt(field) instanceof String)) throw new ModelFailure("invalid_decision");
+              if (!(tool==Tool.export_apk ? action.opt(field) instanceof JSONObject : action.opt(field) instanceof String))
+                throw new ModelFailure("invalid_decision");
             action.put("op",tool.op);
           }
           actions.put(action);

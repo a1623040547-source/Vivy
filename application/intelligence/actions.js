@@ -94,7 +94,7 @@ for (const [op, args, help, run] of [
   ["history", { limit: 8 },
     "List linked history, search and read messages, inspect tasks or recover a tool observation.", historyPage],
   ["resume", {goal:"exact unloaded draft goal"}, "Load an explicitly requested draft before editing or external actions.", resumeDraft],
-  ["export_apk", {}, "Verify, sign and export the edited draft via Android Save. Never install.",
+  ["export_apk", {expected:{"<setting>":"<value>"}}, "Export the edited draft via Android Save. Supply every changed preview field and exact requested value. Use {sourceOnly:true} for source edits without preview changes. Never install.",
     a => deliverCurrent({source:"draft",expected:a.expected,target:call("state").delivery?.target,install:false})],
   [
     "build",
@@ -103,7 +103,7 @@ for (const [op, args, help, run] of [
     (a) => {
       if (!call("info").changes.length) return deliverCurrent(a);
       if (a.install === false && !a.compileOnly && !a.checks && !a.liveChecks)
-        return deliverCurrent({...a,source:"draft",target:a.target ?? call("state").delivery?.target});
+        throw Error("Use export_apk with expected settings to export edits.");
       verify(a);
       return waiting;
     },

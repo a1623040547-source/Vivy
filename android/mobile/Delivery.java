@@ -114,18 +114,23 @@ final class Delivery {
       task.put("goalId", task.getString("taskId")).put("goalTarget",target).put("goalInstall",install);
     }
     if (draft) {
-      String expected = q.optString("expected","");
-      if (!expected.isEmpty()) {
-        JSONObject settings = new ScreenSpec(a.versions.draft).changedSettings(new ScreenSpec(a.versions.live));
-        boolean match=false;
-        for (java.util.Iterator<String> keys=settings.keys(); keys.hasNext();) {
-          if (expected.equals(settings.optString(keys.next()))) match=true;
-        }
-        if (!match) return error("export_apk argument mismatch. Draft unchanged, no export.")
-            .put("validation",new JSONObject().put("argument","expected").put("received",expected)
-                .put("changedPreviewSettings",settings));
+      String revision = Distribution.revision(a);
+      if (!revision.equals(task.optString("writtenRevision")))
+        return error("Draft changed since the last edit in this turn. Read it again before editing.");
+      JSONObject settings;
+      try {
+        settings = new ScreenSpec(a.versions.draft).changedSettings(new ScreenSpec(a.versions.live));
+      } catch (Exception invalid) {
+        return error("Invalid preview. Repair the draft before export.");
       }
-      task.put("exportRevision",Distribution.revision(a));
+      boolean screenEdited = !a.versions.live.getString(ScreenSpec.PATH)
+          .equals(a.versions.draft.getString(ScreenSpec.PATH));
+      if (!DraftExport.matches(task.optString("writtenRevision"),revision,screenEdited,settings,q.opt("expected")))
+        return error("No export. Compare the requested changes with changedPreviewSettings. Retry export_apk with the exact expected object only if they agree.")
+            .put("validation",new JSONObject().put("argument","expected")
+                .put("received",q.opt("expected")).put("changedPreviewSettings",settings)
+                .put("screenEdited",screenEdited));
+      task.put("exportRevision",revision);
     }
     TaskGoals.bind(a,goal,"delivery",resume);
     task.put("distributionTarget",target).put("exportOnly",!install)

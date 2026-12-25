@@ -71,6 +71,13 @@ final class NativeCodex {
     return answer.getString("source");
   }
 
+  static String grep(Main a,String source,String pattern) throws Exception {
+    if (pattern.trim().isEmpty() || pattern.length()>256 || pattern.indexOf(0)>=0 ||
+        pattern.contains("\n") || source.length()>256000) throw new IOException();
+    return run(a,"libgit.so",new String[]{"grep","--no-index","--no-color","--no-textconv",
+        "-n","-F","-e",pattern,"--","after"},"","",source,4096);
+  }
+
   static String diff(Main a,String before,String after) throws Exception {
     return run(a,"libgit.so",new String[]{"diff","--no-index","--no-ext-diff","--no-textconv",
         "--no-color","-U2","--","before","after"},"",before,after,1800);
