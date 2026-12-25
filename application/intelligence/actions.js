@@ -1,5 +1,5 @@
 // The loop and the model discover these operations from the same registry.
-// Privileged operations cross the bridge. The host enforces consent and scope.
+// Privileged operations cross the bridge. The host enforces the active access mode and scope.
 const waiting = Symbol("waiting");
 const hostOperations = [
   ["skill", {action:"list"}, "Discover active apps with list, describe a namespace or specific action by name. Read resources by name, compose declared actions, run(name,args) for app tools, or validate and inject in a draft."],
@@ -7,25 +7,25 @@ const hostOperations = [
   [
     "provider",
     { action: "list" },
-    "list (refresh?,filter?), validate or set (model), rollback. set and rollback require approval and verify before saving.",
+    "list (refresh?,filter?), validate or set (model), rollback. set and rollback verify before saving.",
   ],
   [
     "config",
     { action: "list" },
-    "list, get(path), validate or set(path,value), rollback(path). provider.model, agent.stepLimit 6-60, agent.language auto or language tag, context.recentMessages 1-30, cache.historyChars 0 or 16000-144000. Changes require approval.",
+    "list, get(path), validate or set(path,value), rollback(path). provider.model, agent.stepLimit 6-60, agent.language auto or language tag, context.recentMessages 1-30, cache.historyChars 0 or 16000-144000.",
   ],
   [
     "memory",
     { action: "list" },
-    "list, put(key,value) or forget(key) for an explicitly requested, non-sensitive preference, confirmed on device.",
+    "list, put(key,value) or forget(key) for an explicitly requested, non-sensitive preference.",
   ],
   [
     "knowledge",
     { action: "search", query: "public terms" },
-    "search or read(url) public HTTPS with approval. Cite observed source URLs for external facts.",
+    "search or read(url) public HTTPS. Cite observed source URLs for external facts.",
   ],
-  ["screenshot", {}, "Ask before sharing the live Vivy chat, or the verified candidate using scope preview when available. Optional selector for a crop. See state.uiTools."],
-  ["image", {}, "Ask for one JPEG or PNG via Android picker. Transmit once."],
+  ["screenshot", {}, "Capture the live Vivy chat or the verified candidate using scope preview when available. Optional selector for a crop. See state.uiTools."],
+  ["image", {}, "Open the Android picker for one JPEG or PNG. Transmit once."],
   [
     "document",
     { action: "open" },
@@ -132,7 +132,7 @@ for (const [op, args, help, run] of [
   [
     "finish",
     { summary: "..." },
-    "Submit a runnable candidate for review with any outstanding observations.",
+    "Submit a runnable candidate. With Full Access, use apply:true for requested, verified runtime updates.",
     (a) => {
       submit(a);
       return waiting;

@@ -4,7 +4,7 @@ import java.io.IOException;
 import org.json.*;
 
 // Shared application and agent operations. No provider configuration, image
-// bytes or credentials cross this boundary. Network calls require user consent.
+// bytes or credentials cross this boundary. Only live agent calls use the task access policy.
 final class Operations {
   static boolean supports(String name) {
     return "model.info".equals(name) || "model.request".equals(name) || isAttachment(name);
@@ -29,7 +29,7 @@ final class Operations {
             "Live Native tap only, no args. Select supported files with the system picker. Explicit"
                 + " consent before sending.")
         .put("attachment.clear", "Live Native tap only, no args. Remove all pending attachments.")
-        .put("model.request", "prompt, image? boolean. Ask before sending. No network in preview.");
+        .put("model.request", "prompt, image? boolean. Agent access policy applies. No network in preview.");
   }
 
   static Object invoke(Main host, String name, JSONObject args, boolean trial) throws Exception {
@@ -65,10 +65,11 @@ final class Operations {
     String revision = host.gateway.modelRevision();
     String model = host.providers.inspect().optString("model", "your model");
     int generation = host.generation;
-    boolean agent = host.running;
+    boolean agent = source == null && host.running;
+    if (host.running && !agent) throw new IOException("A task owns the model connection");
     boolean image = args.optBoolean("image");
     host.busy = true;
-    host.dialog(
+    host.access.review(
         image ? "Choose and send one image?" : "Send this request?",
         "To "
             + model

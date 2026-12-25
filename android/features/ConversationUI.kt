@@ -47,6 +47,17 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
             drawRoundRect(color,point(x,y),Size(width*u,height*u),CornerRadius(3*u),
                 style=if(fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(w))
         when(name) {
+            "access" -> {
+                val shield = Path().apply {
+                    moveTo(12*u,2*u)
+                    lineTo(21*u,6*u)
+                    quadraticTo(21*u,18*u,12*u,22*u)
+                    quadraticTo(3*u,18*u,3*u,6*u)
+                    close()
+                }
+                drawPath(shield,color,style=Stroke(w,join=StrokeJoin.Round))
+                line(8,12,11,15); line(11,15,16,9)
+            }
             "skills" -> {
                 for (x in listOf(3, 14)) for (y in listOf(3, 14)) {
                     if (x == 14 && y == 3) {

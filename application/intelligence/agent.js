@@ -235,7 +235,7 @@ function restoreTask(saved, start = {}) {
       session.work.criteria.length && Array.isArray(previous.checks)) {
     session.rechecking = true;
     try {
-      return verify({ ...previous, op: "execute" });
+      return verify({ ...previous, op: "execute", finish:true, apply:true });
     } catch (error) {
       session.rechecking = false;
       return operationError(error);
@@ -303,11 +303,11 @@ function answer(text, status = "Completed", options = {}) {
   if (status === "Completed") session.suggestion = options.proposal;
   end(text, false, status);
 }
-function end(text, propose = false, status = "Completed", preserveDialogue = false) {
+function end(text, proposal = false, status = "Completed", preserveDialogue = false) {
   if (session && !session.stop && (status === "Paused" || status === "Failed"))
     session.stop = { cause: "blocked", phase: session.work.phase, step: session.steps };
   call("end", {
-    summary: String(text), propose, status, preserveDialogue,
+    summary: String(text), propose:!!proposal, ...(proposal === "apply" ? {apply:true} : {}), status, preserveDialogue,
     effect:!!session?.effect, cancelGoal:session?.cancelGoal,
     suggestion: session?.suggestion,
     checkpoint: session && !session.manual ? checkpoint() : undefined,

@@ -83,6 +83,7 @@ final class Commands {
         a.task.put("draftQuestion", true).put("sideQuestion", true);
         return true;
       case "state":
+        if (q.optBoolean("accessOnly")) return new JSONObject().put("fullAccess", a.access.full());
         return EnvironmentSnapshot.current(a);
       case "info":
         return new JSONObject()
@@ -209,6 +210,8 @@ final class Commands {
             && !q.optBoolean("effect")) state = "Answered";
         boolean proposed = q.optBoolean("propose");
         boolean local = proposed && !v.nativeChange();
+        boolean activate = local && !pending && "Completed".equals(state) && Boolean.TRUE.equals(q.opt("apply"))
+            && !a.task.optBoolean("manual") && a.access.automatic();
         v.db.beginTransaction();
         try {
           a.task.remove("inFlightOp");
@@ -233,7 +236,8 @@ final class Commands {
         } finally {
           v.db.endTransaction();
         }
-        if (local) a.clearCandidate();
+        if (activate) a.applyVerified();
+        else if (local) a.clearCandidate();
         else if (proposed) a.frame.post(a::approve);
         else if (a.hasCandidate()) a.clearCandidate();
 

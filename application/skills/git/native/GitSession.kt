@@ -69,7 +69,7 @@ internal class GitSession(private val guide: SkillGuide, private val options: JS
         val account = GitHubAuth.login(host) ?: return guide.fail("auth")
         val detail = listOf("@$account", "${call.method} https://api.github.com${call.path}",
             call.body.ifEmpty { t("No request body", "无请求正文") }).joinToString("\n\n")
-        guide.ask(t("Review GitHub request", "核对 GitHub 请求"), detail, t("Send request", "发送请求")) { send() }
+        guide.confirm(t("Review GitHub request", "核对 GitHub 请求"), detail, t("Send request", "发送请求")) { send() }
     }
 
     private fun repositories(token: String) {
@@ -123,6 +123,6 @@ internal class GitSession(private val guide: SkillGuide, private val options: JS
         val destination = if (result.optBoolean("newBranch")) t("New branch","新建分支") else t("Branch","分支")
         val text = listOf(name,"$repository · $visibility","$destination $branchName · $location",stats,message,
             t("Files only on GitHub will be kept.","保留仅存在于远端的文件。")).joinToString("\n")
-        guide.ask(t("Publish these changes?", "要发布这些改动吗？"), text, t("Publish","发布")) { publish() }
+        guide.confirm(t("Publish these changes?", "要发布这些改动吗？"), text, t("Publish","发布")) { publish() }
     }
 }

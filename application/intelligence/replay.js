@@ -42,7 +42,7 @@ function replayCandidate(snapshot) {
         project.revision = "saved";
         return {revision:project.revision, paths:[path], saved:true};
       }
-      case "state": return state;
+      case "state": return q.accessOnly ? {fullAccess:state.fullAccess} : state;
       case "list": return Object.keys(files);
       case "info": return {changes, nativeChange: changes.includes(native), id:7, code:10};
       case "paths": return q.paths.map(path => ({path, exists:path in files, editable:path in files, native:path===native}));
@@ -470,6 +470,50 @@ function replayCandidate(snapshot) {
       op + " can plan, edit and verify in the same decision");
   }
   changes.length = 0;
+  const activated = () => answers[answers.length-1]?.apply === true;
+  const finalChange = () => choose({...modify(),checks:assertions,finish:true,apply:true,summary:"Greeting changed"});
+  beginEdit();
+  finalChange();
+  expect(last().prompt.includes("Full Access: off.") && testedGreeting().submitted && !activated(),
+    "missing access mode keeps runtime review");
+  state.fullAccess = true;
+  beginEdit();
+  const access = last().prompt.includes("Full Access: on.") && last().prompt.includes("apply:true");
+  emit("contextOverflow",{step:last().step,code:"context_limit"});
+  finalChange();
+  expect(access && last().prompt.includes("Full Access: on.") && testedGreeting().submitted && activated(),
+    "full access applies a final edit with complete runtime evidence");
+  beginEdit();
+  choose({...modify(),finish:true,checks:assertions});
+  expect(testedGreeting().submitted && !activated(), "a preview stays a preview under full access");
+  beginEdit();
+  choose(modify());
+  choose({op:"execute",checks:assertions});
+  const running = testedGreeting().continuing;
+  choose({op:"finish",summary:"Apply change",apply:true});
+  expect(running && activated(), "finish can apply a verified revision without a second test or prompt");
+  beginEdit();
+  finalChange();
+  const pending = testedGreeting(r => r.coverage.outcomes.pending.push("model.request")).continuing;
+  choose({op:"finish",summary:"Pending checks",apply:true});
+  expect(pending && !activated(), "pending external outcomes keep a revision in preview");
+  beginEdit();
+  finalChange();
+  state.fullAccess = false;
+  expect(testedGreeting().submitted && !activated(), "revoking full access during checks prevents activation");
+  changes.length = 0;
+  state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
+  state.fullAccess = true;
+  start("Inspect the project");
+  const projectAccess = last().prompt.includes("Full Access: on.") && !last().prompt.includes("apply:true");
+  const currentProject = last().checkpoint;
+  state.fullAccess = false;
+  restart("Inspect the project",currentProject);
+  expect(projectAccess && last().prompt.includes("Full Access: off.") &&
+    !last().prompt.includes("Full Access: on.") && !JSON.stringify(currentProject).includes("fullAccess"),
+    "project recovery reads current access instead of restoring approval");
+  delete state.project;
+  delete state.fullAccess;
   state.pendingGoal = {id:"retry",goal:ship.goal,kind:"delivery",target:successor,install:false};
   const freshRequest = {...ship,target:successor,fresh:true};
   const beforeFresh = deliveries.length;
@@ -929,6 +973,20 @@ function replayCandidate(snapshot) {
   choose({op:"answer",text:"Read only"});
   expect(skillCalls.length === countAfter+8 && !answers[answers.length-1].effect,
     "legacy write receipts remain protected and reads never claim a change");
+  start("新增两个远端标签并检查");
+  const beforeReadback = answers.length;
+  choose({...command,path:"labels"});
+  emit("skill",{...ack,ok:false,code:"unconfirmed",http:503});
+  choose({...lookup,path:"elsewhere"});
+  emit("skill",{...rows,data:[{name:"other"}]});
+  const stillEditing = last().checkpoint.work.active;
+  choose({...lookup,path:"labels?page=1"});
+  emit("skill",{...rows,data:[{name:"first"},{name:"second"}]});
+  const observed = last().checkpoint;
+  choose({op:"answer",text:"Both labels are present. The write response was uncertain."});
+  expect(stillEditing && observed.turn.uncertain.length === 1 && answers.length === beforeReadback + 1 &&
+    !answers[beforeReadback].effect && !answers[beforeReadback].propose,
+    "a matching readback ends inferred edits without confirming a write");
   // An uninstalled draft cannot silently substitute for a missing resource.
   files[mini+"skill.json"] = JSON.stringify({...tiny,resources:{manual:"manual.json"}});
   files[mini+"manual.json"] = JSON.stringify({description:"Handbook",entries:[
@@ -965,7 +1023,23 @@ function replayCandidate(snapshot) {
   expect(visibleTarget && samePath && answers.length === beforeFolder+1 &&
     answers[beforeFolder].status === "Paused",
     "compression and recovery pin the directory while accepting newer revisions");
-  delete state.target;
+  state.fullAccess = true;
+  state.delivery = {target,source:"current",canBuildCurrent:true};
+  state.attachedSkills = ["archive"];
+  start("Read public pages " + "x".repeat(1000));
+  let liveMode = true;
+  for (const mode of [false,true,false,true]) {
+    const step = last().step;
+    choose({op:"knowledge",action:"read",url:"https://example.org/" + step});
+    emit("knowledge",{ok:true,text:"Page " + step + "x".repeat(1600)});
+    state.fullAccess = mode;
+    const prior = last();
+    emit("contextOverflow",{step:step+1,code:"context_limit"});
+    const marker = on => on ? "Full Access: on." : "Full Access: off.";
+    liveMode &&= last() !== prior && last().step === step+1 && last().prompt.includes(marker(mode)) &&
+      !last().prompt.includes(marker(!mode)) && last().prompt.includes(state.target.path);
+  }
+  expect(liveMode,"access changes survive repeated context limits without stale grants");
   return JSON.stringify({passed:true, cases});
 }
 

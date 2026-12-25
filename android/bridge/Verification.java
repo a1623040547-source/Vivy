@@ -163,6 +163,13 @@ final class Verification {
         && criteria().toString().equals(a.task.optString("testedCriteria", ""));
   }
 
+  boolean readyForActivation() {
+    JSONObject result = a.task.optJSONObject("verification");
+    return coversPlan() && result != null && result.optBoolean("passed")
+        && result.optBoolean("targetTested") && !result.optBoolean("requiresInstall", true)
+        && "runtimePreview".equals(result.optString("stage")) && a.outcomes.notice().isEmpty();
+  }
+
   void missing(String item) throws JSONException {
     trials.missing(item);
     a.task.put("unobserved", trials.missing());

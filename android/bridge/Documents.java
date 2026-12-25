@@ -37,7 +37,7 @@ final class Documents {
     a.frame.post(
         () -> {
           if (!current(g)) return;
-          a.dialog(
+          a.access.review(
               save ? "Save a text file?" : "Open a text file?",
               save
                   ? "Choose where to save "

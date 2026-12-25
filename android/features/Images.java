@@ -79,7 +79,7 @@ public final class Images {
             finish(g, null, "Image sharing declined for this request.");
             return;
           }
-          a.dialog(
+          a.access.review(
               "Share an image with your model?",
               "Choose one JPEG or PNG up to 12 MB. Vivy sends a resized copy to your connected"
                   + " model ("

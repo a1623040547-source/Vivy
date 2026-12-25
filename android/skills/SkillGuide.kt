@@ -29,6 +29,12 @@ internal class SkillGuide(val host: Main, private val completed: (JSONObject) ->
     }
     fun fail(code: String) = finish(SkillSpace.failure(code))
 
+    fun confirm(title: String, detail: String, button: String, execute: () -> Unit) {
+        if (!current()) return
+        if (host.access.automatic()) execute()
+        else ask(title, detail, button) { execute() }
+    }
+
     fun ask(title: String, detail: String, button: String, options: List<SkillChoice> = emptyList(),
             next: Boolean = false, previous: Boolean = false, onAnswer: (String) -> Unit) {
         if (!current()) return

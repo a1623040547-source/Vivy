@@ -44,7 +44,7 @@ function route(s, changes) {
       return { next: "review", action: "Finish for installation review. Execution on the new APK is pending." };
     if (needsObservation(s.verification))
       return { next: "observe", action: "One chance to add meaningful checks. Otherwise finish for preview with these outcomes pending." };
-    return { next: "review", action: "Compare the evidence and finish for review." };
+    return { next: "review", action: "Compare the evidence and finish according to the requested outcome." };
   }
   if (!s.work.criteria.length)
     return { next: "plan", action: "Set observable criteria and map the affected modules. Keep the existing draft." };

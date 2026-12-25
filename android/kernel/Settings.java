@@ -147,7 +147,7 @@ final class Settings {
               error(g, op, "The user declined a change. Do not ask again in this task.");
               return;
             }
-            a.dialog(
+            a.access.review(
                 op.equals("config")
                     ? "Change this setting?"
                     : action.equals("forget")

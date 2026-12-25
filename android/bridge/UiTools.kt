@@ -99,7 +99,8 @@ internal class UiTools(private val host: Main) {
                     return@postOnAnimation
                 }
                 val pixels=render(g.screen.view,area)
-                confirm(g,pixels,area,selector)
+                if (host.access.automatic()) encode(g,pixels,area,selector)
+                else confirm(g,pixels,area,selector)
             } catch (_: Exception) {
                 finish(g,failure("capture_failed","Could not render this view. Use ui_inspect."))
             } catch (_: OutOfMemoryError) {

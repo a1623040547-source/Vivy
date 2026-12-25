@@ -73,7 +73,8 @@ final class EnvironmentSnapshot {
     if (selected.length() != 0) {
       return new JSONObject()
           .put("config", a.settings.inspect().getJSONObject("config"))
-          .put("target", a.space.target()).put("skills", SkillSpace.catalog(a))
+          .put("fullAccess", a.access.full()).put("target", a.space.target())
+          .put("skills", SkillSpace.catalog(a))
           .put("attachedSkills", attached)
           .put("activity", TaskActivity.summary(a.task))
           .put("provider", a.providers.inspect())
@@ -87,7 +88,8 @@ final class EnvironmentSnapshot {
     BuildClient.Capabilities build = a.builder.capabilities();
     return a.settings
         .inspect()
-        .put("target", a.space.target()).put("skills", SkillSpace.catalog(a))
+        .put("fullAccess", a.access.full()).put("target", a.space.target())
+        .put("skills", SkillSpace.catalog(a))
         .put("attachedSkills", attached)
         .put("activity", TaskActivity.summary(a.task))
         .put("provider", a.providers.inspect())
@@ -119,7 +121,7 @@ final class EnvironmentSnapshot {
         .put("localPrograms", a.local.available())
         .put(
             "imageInput",
-            "Composer attachments or approved screenshot, one request. Vision support depends on"
+            "Composer attachments or an in-app screenshot, one request. Vision support depends on"
                 + " provider.")
         .put(
             "context",

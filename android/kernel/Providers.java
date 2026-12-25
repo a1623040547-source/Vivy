@@ -128,7 +128,7 @@ final class Providers {
               return;
             }
             String label = target.isEmpty() ? "the provider default" : target;
-            a.dialog(
+            a.access.review(
                 "Switch model?",
                 "Test "
                     + label

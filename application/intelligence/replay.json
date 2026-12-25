@@ -70,6 +70,13 @@
   "patch can plan, edit and verify in the same decision",
   "write can plan, edit and verify in the same decision",
   "batch can plan, edit and verify in the same decision",
+  "missing access mode keeps runtime review",
+  "full access applies a final edit with complete runtime evidence",
+  "a preview stays a preview under full access",
+  "finish can apply a verified revision without a second test or prompt",
+  "pending external outcomes keep a revision in preview",
+  "revoking full access during checks prevents activation",
+  "project recovery reads current access instead of restoring approval",
   "a fresh install request is distinct from an earlier export",
   "fresh delivery still respects a denial or export only request",
   "fresh delivery cannot reuse an old goal reference",
@@ -135,7 +142,9 @@
   "repeated reads observe changing state without a per-action retry cap",
   "after cancellation inspection remains available without replaying a write",
   "legacy write receipts remain protected and reads never claim a change",
+  "a matching readback ends inferred edits without confirming a write",
   "uninstalled resources require explicit draft scope and support lookup",
   "working directory filters edit targets without hiding dependencies",
-  "compression and recovery pin the directory while accepting newer revisions"
+  "compression and recovery pin the directory while accepting newer revisions",
+  "access changes survive repeated context limits without stale grants"
 ]

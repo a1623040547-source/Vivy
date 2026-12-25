@@ -61,6 +61,10 @@ internal class SkillSpace(private val host: Main) {
     }
 
     fun publicRequest(search: Boolean, value: String, resume: java.util.function.Consumer<Boolean>) {
+        if (host.access.automatic()) {
+            resume.accept(true)
+            return
+        }
         val zh = host.resources.configuration.locales[0].language == "zh"
         val title = if (search) { if (zh) "搜索公开资料" else "Search the web" }
             else if (zh) "读取公开网页" else "Read public page"
@@ -118,7 +122,12 @@ internal class SkillSpace(private val host: Main) {
         host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
         checkpoint("started")
         val guide = SkillGuide(host) { result ->
-            if (host.task.optJSONObject("skillCall") === call) {
+            val activeCall = host.task.optJSONObject("skillCall")
+            if (activeCall != null && !activeCall.optBoolean("ended") &&
+                activeCall.optString("callId") == call.getString("callId") &&
+                activeCall.optString("binding") == active.binding &&
+                activeCall.optString("thread") == host.thread &&
+                activeCall.optString("taskId") == host.task.optString("taskId")) {
                 val code = result.optString("code")
                 val state = when {
                     code == "unconfirmed" || code == "partial" -> "uncertain"
@@ -126,7 +135,7 @@ internal class SkillSpace(private val host: Main) {
                     result.optBoolean("ok") -> "completed"
                     else -> "failed"
                 }
-                call.put("phase",state).put("ended",true).put("seq",call.getInt("seq")+1)
+                activeCall.put("phase",state).put("ended",true).put("seq",activeCall.getInt("seq")+1)
                 host.versions.put("task",host.task.toString())
                 host.busy = false
                 host.agent.event("skill", reply(result).put("callId",call.getString("callId")))

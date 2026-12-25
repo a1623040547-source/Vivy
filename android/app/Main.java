@@ -82,6 +82,7 @@ public class Main extends androidx.activity.ComponentActivity {
   ChatScreen live, preview;
   AgentWorker agent, probe;
   String thread;
+  final AgentAccess access = new AgentAccess(this);
   final Providers providers = new Providers(this);
   final Knowledge knowledge = new Knowledge(this);
   final Attachments attachments = new Attachments(this);
@@ -346,10 +347,26 @@ public class Main extends androidx.activity.ComponentActivity {
     return (task != null && task.optBoolean("distribute")) || versions.nativeChange();
   }
 
+  void applyVerified() {
+    JSONObject job = task;
+    int turn = generation;
+    frame.post(() -> approve(job, turn, true));
+  }
+
   void approve() {
-    if (!valid || !hasCandidate() || running || busy) return;
+    approve(task, generation, false);
+  }
+
+  private void approve(JSONObject job, int turn, boolean automatic) {
+    if (isFinishing() || isDestroyed() || task != job || turn != generation
+        || !valid || !hasCandidate() || running || busy) return;
+    if (automatic && (!authorized || !access.full() || !"Review required".equals(job.optString("status"))
+        || preview == null || builder.ready != null || !verification.readyForActivation())) {
+      clearCandidate();
+      return;
+    }
     if (live.pending()) {
-      frame.postDelayed(this::approve, 100);
+      frame.postDelayed(() -> approve(job, turn, automatic), 100);
       return;
     }
     if (versions.nativeChange() || builder.ready != null) {

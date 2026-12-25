@@ -20,7 +20,7 @@ public final class ArchitectureContract {
       "android/kernel/Providers.java", "android/kernel/Settings.java");
   private static final String APPS = "application/skills/";
   private static final Set<String> HOST_INTERNALS = names(
-      "gateway", "versions", "task", "space", "sessions", "agent", "settings", "live", "conversation");
+      "gateway", "versions", "task", "space", "sessions", "agent", "access", "settings", "live", "conversation");
   private static final Set<String> HOST_TYPES = names("Main", "Context", "LocalContext", "ChatScreen",
       "Activity", "ComponentActivity", "SkillSpace", "SkillGuide", "SkillStep", "Gateway",
       "Versions", "AgentWorker", "SharedSpace");
@@ -118,6 +118,9 @@ public final class ArchitectureContract {
         {"app-owner", APPS + "other/native/Rogue.kt", "DemoEngine.run()"},
         {"app-owner", "android/kernel/Bad.java", "DemoEntry.start()"},
         {"app-boundary", APPS + "demo/native/View.kt", "host.versions.live"},
+        {"app-boundary", APPS + "demo/native/Access.kt", "guide.host.access.full()"},
+        {"access-owner", APPS + "demo/native/Access.kt", "ctx.getSharedPreferences(\"agent_access\", 0)"},
+        {"access-owner", "android/bridge/Bad.kt", "a.access.setFull(true)"},
         {"app-access", APPS + "demo/native/View.kt", "DemoEngine.run()"},
         {"script-network", "application/extra.js", "globalThis['fetch'](url)"},
         {"script-network", "application/extra.js", "const x = `value ${fetch(url)}`"},
@@ -226,6 +229,11 @@ public final class ArchitectureContract {
           if (backwards)
             issue(i, "skill-direction", "Pass values and callbacks down. Keep rendering and application services independent.");
         }
+        if ((t.equals("setFull") && method && (prev.equals(".") || prev.equals("::"))
+                && at(i-2).equals("access") && !path.equals("android/app/SessionMenu.kt"))
+            || (t.equals("getSharedPreferences") && at(i+2).equals("'agent_access")
+                && !path.equals("android/kernel/AgentAccess.java")))
+          issue(i, "access-owner", "Only the local user controls agent access. Use the host review interface.");
         if (!config && (t.equals("config") && method && model ||
             t.equals("getSharedPreferences") && at(i+2).equals("'vault")))
           issue(i, "model-vault", "Use provider metadata or gateway.ready(). Keep model secrets in the kernel.");

@@ -31,7 +31,7 @@ final class UiCatalog {
                 ? "Visible controls and pixel bounds. Optional exact selector or static caption/id"
                     + " query. Defaults to live, limit 20."
                 : "Capture the live page or verified preview, optionally cropped to one control."
-                      + " The user can send this image once to the current model.")
+                      + " Attach once to the current model under the active access policy.")
         .put(
             "inputSchema",
             new JSONObject()

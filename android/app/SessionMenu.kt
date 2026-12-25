@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -240,6 +241,7 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
         MenuRow("connection", if (zh) "模型连接" else "Connection", ink) {
             dismiss { s.click("connection") }
         }
+        AgentAccessRow(s, zh, ink)
         Spacer(Modifier.height(6.dp))
     }
 
@@ -333,6 +335,39 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
             }
         }
     )
+}
+
+@Composable
+private fun AgentAccessRow(s: ChatScreen, zh: Boolean, ink: Color) {
+    val access = s.host.access
+    var enabled by remember(access) { mutableStateOf(access.full()) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .toggleable(enabled, role = Role.Switch) { value ->
+                if (s.current()) {
+                    access.setFull(value)
+                    enabled = access.full()
+                }
+            }
+            .heightIn(min = 62.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Glyph("access", ink, Modifier.size(22.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(if (zh) "完全访问" else "Full Access", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ink)
+            val detail = if (enabled) {
+                if (zh) "所有会话可自动执行和远端写入" else "All chats can act and write remotely"
+            } else {
+                if (zh) "所有会话在写入远端前询问" else "Ask before remote writes in all chats"
+            }
+            Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .62f))
+        }
+        Switch(checked = enabled, onCheckedChange = null,
+            colors = SwitchDefaults.colors(checkedTrackColor = ink, checkedThumbColor = Color(s.spec.paper),
+                uncheckedTrackColor = ink.copy(alpha = .08f), uncheckedBorderColor = ink.copy(alpha = .32f),
+                uncheckedThumbColor = ink.copy(alpha = .52f)))
+    }
 }
 
 @Composable

@@ -9,7 +9,7 @@ import java.util.regex.*;
 import javax.net.ssl.*;
 import org.json.*;
 
-// Public, user-approved HTTPS only. No browser session, arbitrary headers, provider
+// Public HTTPS only. No browser session, arbitrary headers, provider
 // credentials, cookies or file access. The response crosses the bridge as untrusted data.
 final class Knowledge {
   private static final int MAX_BYTES = 384 * 1024, MAX_TEXT = 12000;

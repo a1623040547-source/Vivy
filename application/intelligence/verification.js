@@ -56,12 +56,11 @@ function needsObservation(proof) {
   return !!(proof?.gaps?.length || proof?.unobserved?.length);
 }
 
-// The preview proves only what ran against this draft. The active app and
-// any external effects are still subject to the host's separate review.
-function readyForPreview(run, result, audit) {
+// Evaluate the exact run independently of whether this action also requested submission.
+function verifiedRuntime(run, result, audit) {
   const s = session;
   const c = result.coverage;
-  if ((!run.submit && !run.finalEdit) || run.native || s.conflicts.length || s.declined.size ||
+  if (run.native || s.conflicts.length || s.declined.size ||
       !s.tested || s.testedRevision !== run.revision || s.revision !== run.revision ||
       result.stage !== "runtimePreview" || result.requiresInstall !== false || result.targetTested !== true ||
       !c?.revision || c.revision !== audit.verification?.coverage?.revision ||
@@ -91,8 +90,15 @@ function readyForPreview(run, result, audit) {
     ids.add(w.id);
     covered.add(w.criterion);
   }
-  return covered.size === criteria.length &&
-    (run.submit || s.work.targets.every(path => run.paths.includes(path)));
+  return covered.size === criteria.length;
+}
+
+function proposalMode(requested) {
+  const s = session;
+  if (requested !== true || s.state.fullAccess !== true || s.manual || s.readOnly || s.draftQuestion ||
+      !s.tested || s.verifiedRuntimeRevision !== s.revision || s.declined.size || s.conflicts.length ||
+      s.verification?.pending?.length || needsObservation(s.verification)) return "review";
+  return call("state", {accessOnly:true}).fullAccess === true ? "apply" : "review";
 }
 
 function verify(action) {
@@ -113,7 +119,8 @@ function verify(action) {
   const signature = JSON.stringify([session.revision, request]);
   if (signature === session.rejected)
     throw Error("These checks already failed on this revision. Repair the cause before retesting.");
-  if (session.tested && signature === session.accepted) return reviewVerified();
+  if (session.tested && signature === session.accepted)
+    return reviewVerified((action.finish === true || action.op === "finish") && action.apply);
   session.tested = false;
   session.proposal = String(action.summary || "").slice(0, 400);
   session.lastSuite = request;
@@ -123,6 +130,7 @@ function verify(action) {
     revision: session.revision, signature, native: info.nativeChange,
     base: info.id, build: info.code, paths: info.changes,
     submit: action.op === "finish" || action.finish === true,
+    apply: action.apply === true,
     finalEdit: ["patch","write","batch"].includes(action.op) && action.finish !== false &&
       session.editedRevision === session.revision && !!session.proposal.trim(),
   };
@@ -139,7 +147,7 @@ function submit(action) {
   if (proof?.requiresInstall || needsObservation(proof)) return reviewVerified();
   const text = String(action.summary || session.proposal || "").trim();
   if (!text) throw Error("Describe the change for review.");
-  end(text + pendingNotice(), true);
+  end(text + pendingNotice(), proposalMode(action.apply));
 }
 
 function pendingNotice() {
@@ -154,10 +162,13 @@ function pendingNotice() {
   return "";
 }
 
-function reviewVerified() {
+function reviewVerified(requested = false) {
   const proof = session.verification;
   if (!proof?.passed || proof.revision !== session.revision || !session.tested)
     throw Error("Missing verification for the current revision.");
+  const mode = proposalMode(requested);
+  if (mode === "apply") return end(session.proposal.trim() ||
+    localText("Checks passed. Applying the change.", "检查通过，正在应用修改。"), mode);
   const gaps = proof.gaps?.length || 0;
   const title = proof.requiresInstall
     ? localText("Build complete. Submitting for installation.", "构建已完成，正在提交安装。")
@@ -166,7 +177,7 @@ function reviewVerified() {
       : needsObservation(proof)
         ? localText("Preview ready. Some behavior remains unverified.", "可以预览。部分效果仍待实测。")
         : localText("Preview ready for review.", "已生成预览，请审核。");
-  end(title + pendingNotice(), true);
+  end(title + pendingNotice(), mode);
 }
 
 function tested(result) {
@@ -174,7 +185,7 @@ function tested(result) {
   if (!run || run.revision !== session.revision) return;
   session.runningCheck = null;
   if (session.manual) {
-    if (result.passed === true) return end(session.proposal, true);
+    if (result.passed === true) return end(session.proposal, "review");
     return next(result, true);
   }
   const audit = inspectProject();
@@ -215,10 +226,12 @@ function tested(result) {
   if (enrich && session.probeUntil != null) return reviewVerified();
   if (enrich) session.probeUntil = Math.min(session.limit, session.steps + 2);
   phase(!ok ? "repair" : enrich ? "observe" : "review", { test: result.stage, passed: ok, gaps });
-  if (ok && readyForPreview(run, result, audit)) {
+  const verified = ok && verifiedRuntime(run, result, audit);
+  session.verifiedRuntimeRevision = verified ? run.revision : null;
+  if (verified && (run.submit || run.finalEdit && session.work.targets.every(path => run.paths.includes(path)))) {
     observeStep(session, session.verification);
     session.history.push(session.verification);
-    return session.proposal.trim() ? submit({summary:session.proposal}) : reviewVerified();
+    return session.proposal.trim() ? submit({summary:session.proposal, apply:run.apply}) : reviewVerified(run.apply);
   }
   // Give the exact failing assertion and project diagnostics priority over
   // outlines, which can be clipped by the per-model context window.
@@ -236,7 +249,7 @@ function tested(result) {
         ? "The target has not run yet. Use finish to submit the requested installation. Leave probes for first launch. Do not claim success or recompile for pending installation."
         : enrich
           ? "The sandbox ran. Gaps are unknown outcomes. Add a meaningful fixture or observation to the existing checks and rerun once if feasible. Otherwise finish for preview with pending outcomes. Never substitute an unrelated assertion."
-          : "Review the observed results. Repair known defects or finish for review. State outstanding device checks.",
+          : "Compare the evidence with the goal. Repair defects or finish. State outstanding device checks.",
     project: audit.project,
     changes: result.changes,
     preview: audit.preview,
