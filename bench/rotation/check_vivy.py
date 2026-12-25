@@ -38,6 +38,7 @@ metadata = root / "cert" if platform_only else root
 assert (root/"wrong.log").read_text().count("403 Forbidden")==3
 history = None
 identity = None
+failed_checks = []
 for number in range(first,first+(2 if platform_only else 3)):
     apk=root / f"test{number}.apk"
     assert "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" not in command("aapt","dump","permissions",apk)
@@ -77,10 +78,19 @@ for number in range(first,first+(2 if platform_only else 3)):
             assert "Build 107 ·" in (metadata / f"after{number}.xml").read_text()
             assert "signingMismatch" in (metadata / f"status{number}.xml").read_text()
         else:
-            assert any("/build" in t for t in ui(f"after{number}"))
+            assert "installerPackageName=app.vivy.android.dev" in meta
+            texts=ui(f"after{number}")
+            # Prior successful turns can still be visible above the current update.
+            marker=f"Vivy {number} built and verified."
+            latest=max(i for i,t in enumerate(texts) if t.startswith(marker))
+            receipts=[t for t in texts[latest+1:] if "Installed" in t]
+            if not receipts or "Installed. Saved checks passed." not in receipts[-1]:
+                failed_checks.append((number,receipts[-1] if receipts else "missing receipt"))
             assert any(t.startswith(f"Build {number} ·") and "· ready" in t for t in ui(f"ready{number}"))
     print(number,len(payload),apk.stat().st_size,hashlib.sha256(apk.read_bytes()).hexdigest(),signer[0])
 if platform_only:
     print("Platform rotation on separate AVD only. Missing key refused. App install and second signing NOT assessed.")
 else:
+    if failed_checks:
+        raise SystemExit(f"Post-install checks failed: {failed_checks}")
     print("Two updates retained data markers, identity",identity,"and exact approved signing history")
