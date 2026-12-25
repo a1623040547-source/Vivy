@@ -186,7 +186,10 @@ function modelPrompt(s) {
       {role:"user",content:s.requirement}] : [];
   const keep = 60 - 2 * Math.ceil(dialogue.length / 2);
   const retained = s.turns ? s.turns.slice(2).slice(-keep) : [];
+  let history;
   while (true) {
+    history = level === 3 ? [] : !level ? dialogue : dialogue.slice(level === 1 ? -7 : -3)
+      .map(({role,content},i,rows) => ({role,content:excerpt(content,i===rows.length-1 ? 1600 : 560)}));
     let {instructions, task, update} = decisionPrompt(s, level);
     const observationLimit = [44000,9500,2200,960][level];
     const pairs = level === 0 ? retained.slice() : [];
@@ -236,14 +239,14 @@ function modelPrompt(s) {
     if (!tail.length) first.content = result.content + "\n" + task;
     else if (s.turns && !level && !s.compacted) first.content = s.turns[1].content;
     messages = [head,first,...pairs,...tail];
-    const rendered = level ? messages : [head,first,...dialogue,...messages.slice(2)];
-    if (wireSize(rendered) <= budget) break;
+    const rendered = () => [head,first,...history,...messages.slice(2)];
+    if (wireSize(rendered()) <= budget) break;
     if (pairs.length || (!level && s.turns && !s.compacted)) {
       s.compacted = true;
       first.content = task;
       result.content = "Earlier operations (summaries only): "+JSON.stringify(s.receipts.slice(-10))+"\n"+result.content;
       while (messages.length > 4 && wireSize(messages) > budget * .8) messages.splice(2,2);
-      if (wireSize(messages) <= budget) break;
+      if (wireSize(rendered()) <= budget) break;
     }
     if (level === 3) {
       if (tail.length) previous.content = JSON.stringify({op:s.lastOp, abbreviated:true});
@@ -272,7 +275,7 @@ function modelPrompt(s) {
     // The initial inspection may contain useful evidence too.
     s.turns[1] = {role:"user",content:taskBrief(s,0)+"\n"+historical.content};
   }
-  if (!level) messages.splice(2,0,...dialogue);
+  messages.splice(2,0,...history);
   if (level === 3) s.loaded = [];
   s.contextStats = {limit:budget, chars:wireSize(messages), compact:s.compacted, level};
   s.contextStep = s.steps;

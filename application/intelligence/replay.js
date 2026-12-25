@@ -219,6 +219,17 @@ function replayCandidate(snapshot) {
   const packed = last();
   emit("contextOverflow",{step:packed.step,code:"context_limit"});
   expect(last() === packed, "no recursive context retry");
+  state.provider.family = "deepseek";
+  const followUpText = "请具体说明上一条建议";
+  emit("start", {steps:0,profile:{family:"deepseek"},messages,requirement:followUpText});
+  for (const compact of [false,true]) {
+    if (compact) emit("contextOverflow",{step:last().step,code:"context_limit"});
+    const rows = last().prompt;
+    expect(rows.slice(-3).map(m=>m.role).join() === "user,assistant,user" &&
+      rows.at(-2).content === messages[1].text && rows.at(-1).content === followUpText &&
+      JSON.stringify(rows).split(followUpText).length === 2, compact ? "compressed follow-up roles" : "follow-up roles");
+  }
+  state.provider.family = "compatible";
   changes.splice(0,changes.length,fixture);
   const question = "我在沙盒里能测试什么，你改了什么";
   const selected = {steps:0,profile:state.provider,messages:[],feedback:true,continuation:true,
