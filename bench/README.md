@@ -60,4 +60,16 @@ challenge 从数字 seed 生成三文件约束、显示文本、整型比例与�
 
 ## 跨版本回归
 
-分别在 1d7db1c 的 application 目录和新版本上以同一套 runner 生成 --repeat 结果，在实验目录执行 node src/bench/compare-worker.mjs base.jsonl real66.jsonl。脚本要求不同 Worker 摘要、相同任务及轮次，单列 incident。原有 check.mjs 只比较同一基线的参数适配实验。ui-fixture.py 在独立隔离的 fixture 副本上替换模型传输，仅接受匹配测试证书指纹的源码。测试安装只用于空白模拟器。以聊天发送 Change the chat placeholder to Message Lab 检查错误路径、单元素范围、读取、修改与预览。脚本是离线回放，不是自然语言能力评分。交付包必须与测试副本分目录构建，检查不得含 VivyTest 或测试证书指纹。
+分别在 1d7db1c 的 application 目录和新版本上以同一套 runner 生成 --repeat 结果，在实验目录执行 node src/bench/compare-worker.mjs base.jsonl real66.jsonl。脚本要求不同 Worker 摘要、相同任务及轮次，单列 incident。原有 check.mjs 只比较同一基线的参数适配实验。
+## Android 协议回归
+
+用 `bash bench/protocol.sh /absolute/path/to/json.jar` 检查同一份 ModelAdapter 的普通响应、按字节读取的 SSE、工具参数每个可能的切点、拒绝、截断和空响应。测试使用 org.json，生产版使用 Android 平台实现。
+
+在仅含合成数据的隔离模拟器上，用独立测试证书建立名为 fixture 的项目副本。ui-fixture.py 只在匹配的测试副本中替换 HTTPS 传输和模型配置，实际解析、原生核心、工具分发、工作区和 UI 保持原样。运行 provider.py 时将 VIVY_FIXTURE_DIR 指向该副本，mode 文件中写入测试模式。将该测试模拟器的 TCP 38468 反向映射到本机同端口。结束后撤销该映射。
+
+- hello、question、plain 覆盖多轮普通消息、暂定操作目标和流式纯文本。
+- empty、recover、filter、cut 注入仅推理、空片段、内容拦截和截断。
+- tool、resume、second 验证工具结果与原调用编号配对，错误路径、规划、读取、修改和检查可连续进行。
+- dynamic 用新消息 Change welcome to Lab 加随机数字，依据读取到的文件构造修改，从实际运行诊断区分空白首页与已有对话的预览检查。
+
+测试模型没有网络凭据。按 UI 最终文本、预览内容、数据库恢复和 APK 产物判定，不以模型自述判定。不得将这些结果当作线上模型自主成功率。

@@ -1,0 +1,72 @@
+package app.vivy.android;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import org.json.*;
+
+final class ProviderTest {
+  static int checks;
+  static void check(boolean value) {
+    if(!value) throw new AssertionError("failed #"+checks);
+    checks++;
+  }
+  static JSONObject parse(String wire) throws Exception {
+    return ModelAdapter.response(wire.getBytes(StandardCharsets.UTF_8), false);
+  }
+  static String event(JSONObject delta, String finish) throws Exception {
+    JSONObject choice=new JSONObject().put("index",0).put("delta",delta).put("finish_reason",finish);
+    return "data: "+new JSONObject().put("choices",new JSONArray().put(choice))+"\r\n\r\n";
+  }
+  static JSONObject delta(int i, String name, String arg) throws Exception {
+    return new JSONObject().put("tool_calls",new JSONArray().put(new JSONObject().put("index",i)
+        .put("id","call_1").put("type","function").put("function",new JSONObject()
+        .put("name",name).put("arguments",arg))));
+  }
+  static void reject(String data,String code) throws Exception {
+    try {
+      new ModelAdapter.Dialogue().decision(parse(data),"synthetic");
+      throw new AssertionError("expected "+code);
+    } catch(ModelFailure f){check(f.code.equals(code));}
+  }
+  public static void main(String[] ignored) throws Exception {
+    String done="data: [DONE]\n\n";
+    String arguments=new JSONObject().put("action", new JSONObject().put("op","read").put("path","目录/a").toString()).toString();
+    String prefix=": heartbeat\n\ndata: {}\n\n"+event(new JSONObject().put("content",JSONObject.NULL).put("reasoning_content","r"),null);
+    String end=event(new JSONObject(),"tool_calls")+"data: {\"choices\":[],\"usage\":{\"completion_tokens\":12}}\n\n"+done;
+    for(int cut=0;cut<=arguments.length();cut++){
+      ModelAdapter.Dialogue d=new ModelAdapter.Dialogue();
+      String wire=prefix+event(delta(0,"vivy_",arguments.substring(0,cut)),null)
+        +event(delta(0,"action",arguments.substring(cut)).put("reasoning_content","2"),null)+end;
+      InputStream one=new ByteArrayInputStream(wire.getBytes(StandardCharsets.UTF_8)) {
+        public synchronized int read(byte[] b,int o,int n){return super.read(b,o,Math.min(1,n));}
+      };
+      JSONObject response=ModelAdapter.stream(one,false);
+      check(response.getJSONObject("usage").getInt("completion_tokens")==12);
+      JSONObject action=d.decision(response,"synthetic");
+      check(action.getString("path").equals("目录/a") && !action.has("reasoning_content"));
+      JSONObject body=new JSONObject();
+      ModelAdapter.encode("deepseek","model",body,"inspect");
+      d.encode(body,"checked");
+      JSONArray m=body.getJSONArray("messages");
+      check(m.getJSONObject(0).getString("reasoning_content").equals("r2"));
+      check(m.getJSONObject(1).getString("tool_call_id").equals("call_1"));
+      check(m.getJSONObject(1).getString("content").equals("checked"));
+    }
+    reject(prefix+event(new JSONObject(),"stop")+done,"reasoning_only");
+    reject(event(new JSONObject(),"stop")+done,"empty");
+    reject(prefix+event(delta(0,"vivy_action",arguments),"length")+done,"truncated");
+    reject(prefix+event(new JSONObject(),"content_filter")+done,"refusal");
+    reject(prefix+event(delta(1,"vivy_action",arguments),null)+end,"unsupported_tool");
+    reject(prefix+event(delta(0,"shell",arguments),null)+end,"unsupported_tool");
+    reject(prefix+event(delta(0,"vivy_action",arguments),null),"incomplete_stream");
+    reject(prefix+event(delta(0,"vivy_action",arguments),null)+done,"incomplete_stream");
+    reject(prefix+event(delta(0,"vivy_action","{"),null)+end,"invalid_decision");
+    JSONObject msg=delta(0,"vivy_action",arguments).put("content",JSONObject.NULL);
+    String regular=new JSONObject().put("choices",new JSONArray().put(new JSONObject()
+        .put("finish_reason","tool_calls").put("message",msg))).toString();
+    check(new ModelAdapter.Dialogue().decision(parse(regular),"synthetic").getString("op").equals("read"));
+    JSONObject answer=new ModelAdapter.Dialogue().decision(parse(prefix+event(new JSONObject().put("content","回答"),"stop")+done),"synthetic");
+    check(answer.getString("text").equals("回答"));
+    System.out.println("Protocol assertions: "+checks);
+  }
+}
