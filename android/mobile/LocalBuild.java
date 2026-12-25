@@ -156,6 +156,8 @@ final class LocalBuild {
             Updates.verifyFile(
                 a, file, new JSONObject().put("code", version).put("source", source));
             String digest = Updates.apkDigest(file);
+            long toolBytes = MavenGraph.bytes(new File(a.getCacheDir(),"compiler"));
+            long libraryBytes = MavenGraph.bytes(new File(a.getNoBackupFilesDir(),"maven-v1"));
             a.runOnUiThread(
                 () -> {
                   if (!current() || generation != expected || source != draft) {
@@ -163,7 +165,8 @@ final class LocalBuild {
                     return;
                   }
                   try {
-                    a.task.put("apkSha256", digest);
+                    a.task.put("apkSha256", digest).put("apkBytes",file.length())
+                        .put("compilerBytes",toolBytes).put("libraryBytes",libraryBytes);
                     AcceptanceLedger.built(a);
                   } catch (Exception error) {
                     file.delete();

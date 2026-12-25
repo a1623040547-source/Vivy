@@ -311,13 +311,15 @@ final class Engine {
       unpack();
       progress.show(2, "Linking resources", "编译 Android 资源");
       File manifest = new File(job, "AndroidManifest.xml");
+      MavenGraph graph = update && source.has(MavenGraph.PATH)
+          ? MavenGraph.load(context.getNoBackupFilesDir(),source.getString(MavenGraph.PATH)) : null;
+      AndroidLibraries libraries = new AndroidLibraries(job,kit,graph);
       PersonalPackage.manifest(
-          new File(src, "android/app/AndroidManifest.xml"), manifest, version, target);
+          new File(src, "android/app/AndroidManifest.xml"), manifest, version, target, libraries);
       File r = directory(new File(job, "generated"));
       String sdk = kit + "/android/android.jar", aapt = bin + "/libaapt2.so";
       run(args(aapt, "compile", "--dir", src + "/android/app/res", "-o", "resources.zip"));
-      run(
-          args(
+      List<String> link = args(
               aapt,
               "link",
               "--manifest",
@@ -330,14 +332,20 @@ final class Engine {
               "--custom-package",
               update ? AppIdentity.NAMESPACE : target,
               "--extra-packages",
-              text(new File(kit, "packages.txt")).trim().replace('\n', ':'),
+              text(new File(kit, "packages.txt")).trim().replace('\n', ':')
+                  + (libraries.packages.isEmpty() ? "" : ":" + String.join(":",libraries.packages)),
               "-A",
               assets.toString(),
               "-o",
               "linked.apk",
-              kit + "/libs.zip",
-              "-R",
-              "resources.zip"));
+              kit + "/libs.zip");
+      for (File res : libraries.resources) {
+        String flat = res.getParentFile()+"/compiled.zip";
+        run(args(aapt,"compile","--dir",res.toString(),"-o",flat));
+        link.addAll(args("-R",flat));
+      }
+      link.addAll(args("-R","resources.zip"));
+      run(link);
       progress.show(3, "Compiling Kotlin and Compose", "编译 Kotlin 和 Compose");
       String cp = sdk + ":" + jars(new File(kit, "api"));
       if (update)
@@ -348,6 +356,7 @@ final class Engine {
           }
           cp += ":" + f;
         }
+      for (String jar : libraries.jars) cp += ":" + jar;
       File classes = directory(new File(job, "classes"));
       List<String> kt =
           java(
@@ -408,6 +417,7 @@ final class Engine {
               "--output",
               dex.toString());
       files(classes, ".class", d8);
+      d8.addAll(libraries.jars);
       run(d8);
       String name = update ? AppIdentity.LABEL : target;
       progress.show(6, "Packaging " + name, "打包 " + name);

@@ -96,7 +96,7 @@ final class Versions {
     selected.keys().forEachRemaining(keys::add);
     JSONObject merged = null;
     for (String path : keys) {
-      if (!path.startsWith("application/") || !editable(path)
+      if (path.equals(MavenGraph.PATH) || !path.startsWith("application/") || !editable(path)
           || (!sameBuild && !portable(path))) continue;
       if (Objects.equals(base.opt(path), selected.opt(path))
           || Objects.equals(installed.opt(path), selected.opt(path))) continue;
@@ -345,7 +345,7 @@ final class Versions {
   }
 
   boolean nativePath(String path) {
-    if (path.startsWith("android/") || SkillAssembly.nativePath(path)) return true;
+    if (path.equals(MavenGraph.PATH) || path.startsWith("android/") || SkillAssembly.nativePath(path)) return true;
     if (SkillAssembly.appId(path) == null) return false;
     try {
       JSONObject from = new JSONObject(live.optString(path, "{}"));
