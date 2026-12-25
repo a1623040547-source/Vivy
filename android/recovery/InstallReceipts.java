@@ -22,6 +22,7 @@ final class InstallReceipts {
     JSONObject item = new JSONObject()
         .put("taskId", id).put("seq", task.optInt("historyEnd", -1) + 1)
         .put("action", task.optString("distribution"))
+        .put("apkSha256", task.optString("apkSha256"))
         .put("target", target).put("label", label).put("build", build)
         .put("state", state).put("status", status)
         .put("installed", installed).put("verified", "verified".equals(state))

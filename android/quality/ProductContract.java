@@ -18,20 +18,15 @@ public final class ProductContract {
   }
 
   public static void verifyHost(String host, String target, String label) {
-    String main = AppIdentity.VIVY, companion = AppIdentity.WAW;
-    require(!main.equals(companion) && AppIdentity.member(host), "Unknown application " + host);
-    require(companion.equals(AppIdentity.targetOf(main)) && main.equals(AppIdentity.targetOf(companion)),
-        "Both installed apps must build one another");
-    require("Vivy".equals(AppIdentity.nameOf(main)) && "WAW".equals(AppIdentity.nameOf(companion)),
-        "Unexpected launcher labels");
+    require(AppIdentity.member(host), "Unknown application " + host);
+    require(host.equals(target), "Self-update cannot change application ID");
     require(target.equals(AppIdentity.targetOf(host)) && label.equals(AppIdentity.nameOf(target)),
         "Delivery disagrees with the installed application identity");
   }
 
   public static void verifyRelease(String applicationId, String manifest) throws Exception {
     require(AppIdentity.VIVY.equals(applicationId), "Only Vivy can be the distribution entry point");
-    verifyHost(applicationId, AppIdentity.WAW, "WAW");
-    verifyHost(AppIdentity.WAW, applicationId, "Vivy");
+    verifyHost(applicationId, applicationId, "Vivy");
     require(!manifest.toUpperCase(Locale.ROOT).contains("<!DOCTYPE"), "Manifest DTD is unsupported");
     Manifest policy = new Manifest();
     SAXParserFactory factory = SAXParserFactory.newInstance();

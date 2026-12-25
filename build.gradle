@@ -45,6 +45,14 @@ def identity = tasks.register('createDevelopmentIdentity') {
 }
 def stageIdentity = tasks.register('stageIdentity', Sync) {
     dependsOn identity
+    // This APK deliberately exposes its development key. Never stage an unrelated keystore.
+    doFirst {
+        def store = java.security.KeyStore.getInstance('PKCS12')
+        testIdentity.withInputStream { store.load(it, 'vivy-open-test'.toCharArray()) }
+        if (store.size() != 1 || !store.isKeyEntry('vivy') ||
+                store.getCertificate('vivy').subjectX500Principal.name != 'CN=Vivy Development Only')
+            throw new GradleException('Use an isolated Vivy development identity only')
+    }
     from testIdentity
     rename { developmentKey.name }
     into developmentAssets
@@ -113,7 +121,8 @@ android {
 }
 // Keep the Android project in the same snapshot as the live UI and agent.
 def sources = fileTree('.') {
-    include 'README.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'services/verification/agent.cjs'
+    include 'README.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'services/verification/agent.cjs',
+        'services/verification/SelfUpdateTest.java'
     include 'services/mobile-builder/*.py', 'services/mobile-builder/*.sh',
         'services/mobile-builder/*.gradle', 'services/mobile-builder/*.c'
     include 'build.gradle', 'settings.gradle', 'gradle.properties'
@@ -153,6 +162,7 @@ kotlin {
 def productClasses = layout.buildDirectory.dir('contract-classes')
 def compileContract = tasks.register('compileProductContract', JavaCompile) {
     source = files('android/compiler/AppIdentity.java', 'android/quality/ProductContract.java',
+            'services/verification/SelfUpdateTest.java',
             'android/quality/ArchitectureContract.java', 'android/compiler/SkillAssembly.java')
     classpath = files()
     destinationDirectory = productClasses
@@ -224,6 +234,7 @@ def verifyProduct = tasks.register('verifyProduct') {
         def projectClasses = productClasses.get().asFile.toURI().toURL()
         new URLClassLoader([projectClasses] as URL[], ClassLoader.platformClassLoader).withCloseable { loader ->
             def contract = loader.loadClass('app.vivy.android.ProductContract')
+            loader.loadClass('app.vivy.android.SelfUpdateTest').main([] as String[])
             contract.verifyRelease(android.defaultConfig.applicationId, snapshot['android/app/AndroidManifest.xml'])
         }
     }

@@ -1,7 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <queries>
         <package android:name="app.vivy.android.dev"/>
         <package android:name="app.vivy.android.dev.alpha"/>
@@ -12,7 +11,7 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>
         </provider>
-        <provider android:name=".Pairing" android:authorities="${applicationId}.pair" android:exported="true"/>
+        <provider android:name=".Pairing" android:authorities="${applicationId}.pair" android:exported="false"/>
         <activity android:name=".CompileActivity" android:exported="false" android:process=":compiler"
             android:theme="@style/BuildTipTheme"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>

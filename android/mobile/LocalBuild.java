@@ -62,13 +62,7 @@ final class LocalBuild {
   static long nextCode(Context context) throws PackageManager.NameNotFoundException {
     PackageManager pm = context.getPackageManager();
     long current = pm.getPackageInfo(context.getPackageName(), 0).getLongVersionCode();
-    try {
-      current = Math.max(current, pm.getPackageInfo(Pairing.target(context), 0).getLongVersionCode());
-    } catch (PackageManager.NameNotFoundException firstInstall) {
-      // An absent peer starts after the source build.
-    }
-    if (current >= 2100000000L) throw new IllegalStateException("Version limit reached");
-    return current + 1;
+    return AppIdentity.nextCode(current);
   }
 
   Status status() {
@@ -79,7 +73,7 @@ final class LocalBuild {
       if (DeviceSigner.ownsInstall(a)) return Status.READY;
       return Status.PERSONAL_MISMATCH;
     } catch (PackageManager.NameNotFoundException absent) {
-      return Status.READY;
+      return Status.UNVERIFIED;
     } catch (Exception e) {
       return Status.UNVERIFIED;
     }
@@ -140,15 +134,8 @@ final class LocalBuild {
       JSONObject ticket = AcceptanceHandoff.issue(a, draft);
       JSONObject request = new JSONObject().put("source", draft).put("code", ticket.getLong("build"))
           .put("upstream", Upstream.ticket(a));
-      request.put(
-          "initial",
-          new JSONObject()
-              .put("transfer", ticket)
-              .put("plannedCount", a.task.getJSONArray("testedCriteria").length())
-              .put("contracts", a.task.optJSONArray("contracts"))
-              .put("checks", a.task.optJSONArray("checks"))
-              .put("liveChecks", a.task.optJSONArray("requestLiveChecks"))
-              .put("selectors", a.task.optJSONArray("selectors")));
+      // Keep assertions, user input and the acceptance brief in the private journal.
+      request.put("initial", new JSONObject().put("transfer", ticket).put("inPlace", true));
       a.task.put("recipeHash", Gateway.hash(request.getJSONObject("initial")
           .toString().getBytes(StandardCharsets.UTF_8)));
       Files.write(exchange.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
@@ -197,6 +184,7 @@ final class LocalBuild {
             Updates.verifyFile(
                 a, file, new JSONObject().put("code", version).put("source", source));
             AcceptanceHandoff.checkPackage(file, recipeHash);
+            String digest = Updates.apkDigest(file);
             a.runOnUiThread(
                 () -> {
                   if (!current() || generation != expected || source != draft) {
@@ -204,6 +192,7 @@ final class LocalBuild {
                     return;
                   }
                   try {
+                    a.task.put("apkSha256", digest);
                     AcceptanceLedger.built(a);
                   } catch (Exception error) {
                     file.delete();

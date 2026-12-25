@@ -37,9 +37,9 @@ final class BuildClient {
       next = code;
       local = status;
       if (localReady()) {
-        route = targetCode == 0 ? "localFork" : "localUpdate";
-        detail = "Build " + target + " on this device. Open the installed app for verification"
-            + " and the next build. Each app keeps its own data and credentials.";
+        route = "localUpdate";
+        detail = "Update this installation after Android confirmation. Reopen it to run saved checks."
+            + " New runtime permissions require separate authorization.";
       } else {
         route = "unavailable";
         detail = local.detail;

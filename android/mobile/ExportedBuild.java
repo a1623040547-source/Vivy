@@ -12,6 +12,7 @@ final class ExportedBuild {
     "transfer",
     "distributionPin",
     "recipeHash",
+    "apkSha256",
     "acceptance",
     "installedCriteria",
     "verification",
@@ -99,7 +100,7 @@ final class ExportedBuild {
           try {
             Updates.verifyFile(a, apk, new JSONObject().put("code", code).put("source", source));
             AcceptanceHandoff.checkPackage(apk, record.getString("recipeHash"));
-            valid = true;
+            valid = Updates.apkDigest(apk).equals(record.getString("apkSha256"));
           } catch (Exception ignored) {
           }
           boolean verified = valid;

@@ -130,7 +130,9 @@ public final class DeviceSigner {
 
   public static synchronized void sign(Context context, File unsigned, File output)
       throws Exception {
-    signTarget(context, unsigned, output, Pairing.target(context), installed(context),
+    PackageInfo prior = installed(context);
+    if (prior == null) throw new SecurityException("Missing installed host");
+    signTarget(context, unsigned, output, Pairing.target(context), prior,
         identity(context), KEY_ALIAS, KEY_PASSWORD.toCharArray());
   }
 

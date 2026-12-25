@@ -12,9 +12,27 @@ public final class AppIdentity {
   }
 
   public static String targetOf(String id) {
-    if (VIVY.equals(id)) return WAW;
-    if (WAW.equals(id)) return VIVY;
+    if (member(id)) return id;
     throw new SecurityException("Unknown build host");
+  }
+
+  static long nextCode(long installed) {
+    if (installed < 1 || installed >= 2100000000L)
+      throw new IllegalStateException("Invalid or exhausted version code");
+    return installed + 1;
+  }
+
+  static void requireUpdate(String host, String target, long current, long candidate,
+      String installedSigner, String candidateSigner) {
+    if (!targetOf(host).equals(target) || nextCode(current) != candidate
+        || installedSigner == null || installedSigner.isEmpty()
+        || !installedSigner.equals(candidateSigner)) throw new SecurityException("Invalid update");
+  }
+
+  static boolean canResume(String state, long expected, long installed,
+      String approvedSource, String installedSource) {
+    return installed == expected && state.matches("submitted|confirming|installed|checking")
+        && !approvedSource.isEmpty() && approvedSource.equals(installedSource);
   }
 
   public static String nameOf(String id) {

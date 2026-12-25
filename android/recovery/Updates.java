@@ -64,7 +64,10 @@ public class Updates extends BroadcastReceiver {
   }
 
   static boolean personalInstalled(Context context, JSONObject handoff) {
-    if (!handoff.optBoolean("fork")) return false;
+    return handoff.optBoolean("fork") && matchesInstalled(context, handoff);
+  }
+
+  static boolean matchesInstalled(Context context, JSONObject handoff) {
     try {
       String target = Pairing.target(context);
       if (!target.equals(handoff.optString("target", target))) return false;
@@ -115,6 +118,25 @@ public class Updates extends BroadcastReceiver {
     boolean zh = a.outcomes.chinese();
     BuildTip.finish(a, zh ? "安装未完成" : "Installation stopped",
         zh ? "已保留草稿" : "Draft saved", false);
+  }
+
+  static String apkDigest(File file) throws Exception {
+    try (InputStream in = new FileInputStream(file)) {
+      return transfer(in, null);
+    }
+  }
+
+  private static String transfer(InputStream in, OutputStream out) throws Exception {
+    java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+    byte[] buffer = new byte[65536];
+    int n;
+    while ((n = in.read(buffer)) != -1) {
+      digest.update(buffer, 0, n);
+      if (out != null) out.write(buffer, 0, n);
+    }
+    StringBuilder hex = new StringBuilder();
+    for (byte b : digest.digest()) hex.append(String.format(java.util.Locale.US, "%02x", b));
+    return hex.toString();
   }
 
   static void verifyFile(Context ctx, File apk, JSONObject request) throws Exception {
@@ -185,7 +207,7 @@ public class Updates extends BroadcastReceiver {
     params.setAppPackageName(Pairing.target(a));
     params.setSize(file.length());
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-      params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+      params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
     int id = p.createSession(params);
     try {
       // The system callback can outlive the activity. Freeze the task before handing off the APK.
@@ -195,7 +217,8 @@ public class Updates extends BroadcastReceiver {
       a.builder.ready = null;
       a.clearCandidate();
       a.busy = true;
-      new Thread(() -> submit(context, p, id, file), "Vivy-install").start();
+      String expected = a.task.getString("apkSha256");
+      new Thread(() -> submit(context, p, id, file, expected), "Vivy-install").start();
     } catch (Exception error) {
       writing = -1;
       UpgradeJournal.status(a, id, "failed");
@@ -224,13 +247,11 @@ public class Updates extends BroadcastReceiver {
     } catch (RuntimeException alreadyClosed) {}
   }
 
-  private static void submit(Context context, PackageInstaller p, int id, File file) {
+  private static void submit(Context context, PackageInstaller p, int id, File file, String expected) {
     try (PackageInstaller.Session s = p.openSession(id)) {
       try (InputStream in = new FileInputStream(file);
           OutputStream out = s.openWrite("base.apk", 0, file.length())) {
-        byte[] b = new byte[65536];
-        int n;
-        while ((n = in.read(b)) > 0) out.write(b, 0, n);
+        if (!expected.equals(transfer(in, out))) throw new SecurityException("APK changed");
         s.fsync(out);
       }
       Intent i = new Intent(context, Updates.class).putExtra("vivySession", id);

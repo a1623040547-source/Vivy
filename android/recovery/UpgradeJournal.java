@@ -60,7 +60,14 @@ final class UpgradeJournal {
 
   static boolean peerSeed(Context c) {
     try (java.io.InputStream input=c.getAssets().open("initial-checks.json")) {
-      return input.read()!=-1;
+      java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+      byte[] chunk = new byte[4096];
+      int n;
+      while ((n = input.read(chunk)) != -1) {
+        if (buffer.size() + n > 65536) return false;
+        buffer.write(chunk, 0, n);
+      }
+      return !new JSONObject(buffer.toString("UTF-8")).optBoolean("inPlace");
     } catch (Exception noRecipe) { return false; }
   }
 
@@ -79,6 +86,7 @@ final class UpgradeJournal {
     } catch (java.io.FileNotFoundException none) {
       return;
     }
+    if (recipe.optBoolean("inPlace")) return; // Never replace the original conversation.
     JSONObject ticket = recipe.optJSONObject("transfer");
     if (ticket!=null && (!a.getPackageName().equals(ticket.getString("target"))
         || ticket.getLong("build")!=a.versions.code
@@ -132,15 +140,28 @@ final class UpgradeJournal {
     long version = ticket.getLong("build");
     if (!target.equals(ticket.getString("target")) || version != LocalBuild.nextCode(a))
       throw new SecurityException("Target changed");
+    if (!a.getPackageName().equals(target) || !target.equals(ticket.getString("from"))
+        || !ticket.getString("source").equals(digest(v.draft)))
+      throw new SecurityException("Workspace changed");
+    JSONObject brief = a.task.getJSONObject("acceptance");
+    if (!ticket.getString("id").equals(brief.getString("id"))) throw new SecurityException();
+    JSONObject saved = new JSONObject(a.task.toString())
+        .put("installedCriteria", AcceptanceLedger.labels(brief))
+        .put("plannedCount", brief.getJSONArray("items").length())
+        .put("acceptanceId", brief.getString("id"))
+        .put("liveChecks", a.task.optJSONArray("requestLiveChecks"));
     JSONObject handoff =
         new JSONObject()
             .put("session", session)
-            .put("fork", true)
+            .put("fork", false)
+            .put("inPlace", true)
+            .put("apkSha256", a.task.getString("apkSha256"))
+            .put("base", v.id)
             .put("target", target)
             .put("label", Pairing.label(a))
             .put("state", session < 0 ? "permission" : "submitted")
             .put("taskId", a.task.getString("taskId"))
-            .put("task", new JSONObject(a.task.toString()))
+            .put("task", saved)
             .put("source", digest(v.draft))
             .put("version", version)
             .put("created", System.currentTimeMillis());
@@ -149,11 +170,14 @@ final class UpgradeJournal {
           a.builder.ready.toString(), PackageManager.GET_SIGNING_CERTIFICATES);
       if (candidate == null || !target.equals(candidate.packageName)
           || candidate.getLongVersionCode() != version) throw new SecurityException("Wrong APK");
-      handoff.put("signer", Updates.certificate(candidate));
+      String signer = Updates.certificate(candidate);
+      AppIdentity.requireUpdate(a.getPackageName(), candidate.packageName, v.code,
+          candidate.getLongVersionCode(), ticket.getString("signer"), signer);
+      handoff.put("signer", signer);
     }
     v.db.beginTransaction();
     try {
-      if (session >= 0) AcceptanceHandoff.grant(a, handoff);
+      if (session >= 0) AcceptanceLedger.save(v.db, a.thread, brief);
       v.put(KEY, handoff.toString());
       a.task.put("status", "Installing");
       v.put("task", a.task.toString());
@@ -301,9 +325,8 @@ final class UpgradeJournal {
     try {
       JSONObject h = read(v.db, KEY);
       return !h.optBoolean("fork")
-          && h.optLong("version") == v.code
-          && h.optString("state").matches("submitted|confirming|installed|checking")
-          && h.getString("source").equals(digest(incoming));
+          && AppIdentity.canResume(h.getString("state"), h.getLong("version"), v.code,
+              h.getString("source"), digest(incoming));
     } catch (Exception ignored) {
       return false;
     }
@@ -325,7 +348,8 @@ final class UpgradeJournal {
       if (h.optBoolean("fork") || v.code < h.getLong("version")) return false;
       JSONObject task = h.getJSONObject("task");
       if (!h.has("target")) h.put("target", a.getPackageName()).put("label", "Vivy");
-      if (!matches(v, v.live)
+      if (h.optBoolean("inPlace") && !Updates.matchesInstalled(a, h)
+          || !matches(v, v.live)
           || !matches(v, new JSONObject(v.seed))
           || !task.optString("thread").equals(a.thread)
           || v.changes().length() != 0) {
@@ -341,6 +365,8 @@ final class UpgradeJournal {
         return true;
       }
       a.task = new JSONObject(task.toString()).put("base", v.id).put("status", "Checking update");
+      // /build forced a native build on the previous version. Only run checks now.
+      a.task.remove("distribute");
       a.steps = task.optInt("steps", 0);
       a.task.remove("verification");
       v.put(KEY, h.put("state", "checking").toString());
@@ -476,8 +502,8 @@ final class UpgradeJournal {
             : pending
                 ? (zh ? "已安装并启动。" : "Installed and running. ") + a.outcomes.notice()
                 : (zh
-                        ? "已安装，但实测未通过。上一应用仍可使用。"
-                        : "Installed, but a check failed. The previous app is still available. ")
+                        ? "已安装，但实测未通过。可从历史源码修复后重新构建。"
+                        : "Installed, but a check failed. Rebuild from source history to recover. ")
                     + a.evidence;
     try {
       JSONObject brief=AcceptanceLedger.current(a);
