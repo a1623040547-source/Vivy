@@ -223,6 +223,10 @@ final class Sessions {
   }
 
   boolean finishDetached(String thread, String taskId, String status, String answer) {
+    return finishDetached(thread, taskId, status, answer, null);
+  }
+
+  boolean finishDetached(String thread, String taskId, String status, String answer, JSONObject usage) {
     if (thread.equals(a.thread) || !exists(thread)) return false;
     db.beginTransaction();
     try (Cursor row =
@@ -242,6 +246,7 @@ final class Sessions {
         task.getJSONArray("actions").put("answer");
       }
       task.put("status", status);
+      TaskActivity.detached(task, status, usage);
       TurnStore.record(a.versions,thread,task,TurnStore.draft(db,thread));
       TaskHistory.record(db, thread, task);
       db.execSQL(
