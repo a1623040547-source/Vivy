@@ -19,7 +19,7 @@ final class Tasks {
   }
 
   void finishTask(String result) {
-    TaskActivity.mark(a, "end");
+    TaskActivity.finish(a, result);
     a.knowledge.cancel();
     a.bridge.ui.cancel();
     a.images.cancel();
@@ -73,40 +73,6 @@ final class Tasks {
     }
   }
 
-  void scheduleDeadline() {
-    int generation = a.generation;
-    long due = a.deadline;
-    a.frame.postDelayed(
-        () -> {
-          if (generation == a.generation && due == a.deadline && a.running && !a.requests.waitingForUser())
-            expire();
-        },
-        Math.max(1, due - SystemClock.elapsedRealtime()));
-  }
-
-  void expire() {
-    if (!a.running) return;
-    boolean saved = a.scheduler.hasDraft();
-    JSONObject cp = a.task.optJSONObject("checkpoint");
-    JSONObject error = cp == null ? null : cp.optJSONObject("failure");
-    JSONObject test = cp == null ? null : cp.optJSONObject("verification");
-    boolean zh = a.task.optString("objective").matches("(?s).*[\\u3400-\\u9fff].*");
-    String reason = error == null ? "" : error.optString("reason");
-    if (reason.isEmpty() && test != null && !test.optBoolean("passed"))
-      reason = test.optString("evidence");
-    if (cp != null)
-      try {
-        cp.put("stop", new JSONObject().put("cause", "deadline").put("step", a.steps));
-      } catch (JSONException ignored) {
-      }
-    finishTask(saved ? "Paused" : "Failed");
-    String message = zh ? "本轮已达到 10 分钟时限。" : "The 10-minute task limit was reached.";
-    if (saved) message += zh ? "草稿已保留，未应用。" : " The draft remains unapplied.";
-    if (!reason.isEmpty()) message += " " + reason.substring(0, Math.min(180, reason.length()));
-    a.live.event("failed", message);
-    cancel();
-  }
-
   void cancel() {
     if (a.workspaces.busy()) a.workspaces.reset();
     a.requests.cancelCurrent();
@@ -129,13 +95,12 @@ final class Tasks {
     }
   }
 
-  // Continue an already-authorized repair only inside the original time and step budget.
+  // Repairs share the originating task's remaining decision budget.
   void repair() {
     if (!a.authorized
         || !a.gateway.ready()
         || a.task.optBoolean("manual")
         || a.steps >= a.task.optInt("limit")
-        || SystemClock.elapsedRealtime() >= a.deadline
         || !a.thread.equals(a.task.optString("thread"))) {
       finishTask("Interrupted");
       return;
@@ -378,9 +343,7 @@ final class Tasks {
                 .put("turnDialogue", dialogue)
                 .put("replying", dialogue != null)
                 .put("pending", dialogue == null ? "" : dialogue.optString("goal"))
-                .put("actions", new JSONArray())
-                .put("limit", a.settings.limit())
-                .put("seconds", 600);
+                .put("actions", new JSONArray());
         if (!project.isEmpty()) a.task.put("projectId", project);
         else if (!manual) {
           JSONObject prior = TaskGoals.pending(a);
@@ -409,7 +372,15 @@ final class Tasks {
       boolean interrupted = resume && !repair;
       String interruptedStatus = a.task.optString("status");
       JSONObject previousChecks = interrupted ? a.scheduler.previousChecks() : null;
-      if (!repair) a.steps = 0;
+      if (!repair) {
+        a.steps = 0;
+        // A user-set ceiling is absolute. Otherwise each new observation or
+        // persisted change can renew the inactivity allowance for this run.
+        int ceiling = a.settings.limit();
+        int window = ceiling == 0 ? 30 : 0;
+        a.task.put("idleWindow", window).put("limit", window + ceiling);
+        a.task.remove("seconds");
+      }
       a.task.remove("cache");
       if (resume && !repair) {
         a.task.put("steps", 0).put("actions", new JSONArray());
@@ -431,11 +402,9 @@ final class Tasks {
       a.generation++;
       a.running = true;
       a.evidence = "Unchecked";
-      if (!repair) a.deadline = SystemClock.elapsedRealtime() + 600000;
       a.task.put("status", "Running").put("manual", manual);
       if (manual) a.task.put("checkpoint", new JSONObject().put("goal", "Local edit"));
       if (resume || (manual && delivery.isEmpty())) a.versions.put("task", a.task.toString());
-      scheduleDeadline();
       if (!delivery.isEmpty()) {
         a.live.event("begin", requirement);
         try {
@@ -511,10 +480,17 @@ final class Tasks {
         step > 0 && step == a.steps && !a.busy && a.task.optInt("retryContextStep", -1) == step;
     if (!repack && step == a.steps && step > 0 && a.running) return;
     if (!repack && step != a.steps + 1) throw new IOException();
+    int window = a.task.optInt("idleWindow");
+    int limit = a.task.optInt("limit", 30);
+    JSONObject budget = checkpoint.optJSONObject("budget");
+    // Only the worker's receipt for this completed decision may advance the
+    // window. Retry and context repack cannot buy additional calls.
+    if (!repack && window > 0 && a.steps > 0 && budget != null
+        && budget.optInt("progressStep") == a.steps)
+      limit = a.steps + window;
     if (!a.running
         || a.busy
-        || (!repack && a.steps >= a.task.optInt("limit", 30))
-        || SystemClock.elapsedRealtime() >= a.deadline
+        || (!repack && a.steps >= limit)
         || (!(prompt instanceof String) && !(prompt instanceof JSONArray))
         || prompt.toString().length() > 180000) throw new IOException();
     int g = a.generation;
@@ -535,7 +511,7 @@ final class Tasks {
       a.task.remove("selectedDraft");
     }
     a.task.remove("inFlightOp");
-    a.task.put("steps", a.steps).put("checkpoint", checkpoint);
+    a.task.put("steps", a.steps).put("limit", limit).put("checkpoint", checkpoint);
     TaskGoals.checkpoint(a, checkpoint);
     if (!a.task.has("projectId") && step==1 && !checkpoint.optString("acceptanceParent").isEmpty()) {
       JSONObject prior=AcceptanceLedger.current(a);

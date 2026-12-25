@@ -23,7 +23,7 @@ final class ChatRequests {
 
   private final class Call {
     final String thread = a.thread, taskId = a.task.optString("taskId");
-    final long deadline = a.deadline, base = a.versions.id;
+    final long base = a.versions.id;
     final long started = SystemClock.elapsedRealtime();
     final int step = a.steps;
     final PromptCache profile = a.tasks.cache;
@@ -85,7 +85,6 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
-            if (SystemClock.elapsedRealtime() >= c.deadline) throw new ModelFailure("timeout");
             Gateway.Reply reply = c.transport.decide(c.prompt, c.profile, c.media, c.revision);
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
@@ -110,10 +109,8 @@ final class ChatRequests {
 
   void releaseUserStep() {
     if (!waitingForUser()) throw new IllegalStateException();
-    Call c = calls.remove(a.thread);
-    a.deadline = c.deadline + SystemClock.elapsedRealtime() - c.started;
+    calls.remove(a.thread);
     a.sessions.changed();
-    a.tasks.scheduleDeadline();
   }
 
   boolean canPark() {
@@ -136,15 +133,6 @@ final class ChatRequests {
     a.agent = null;
     a.running = false;
     a.busy = false;
-    if (c.waitingForUser) return;
-    a.frame.postDelayed(
-        () -> {
-          if (calls.get(c.thread) == c && c.parked) {
-            a.sessions.finishDetached(c.thread, c.taskId, "Interrupted", null);
-            drop(c.thread);
-          }
-        },
-        Math.max(1, c.deadline - SystemClock.elapsedRealtime()));
   }
 
   String state(String thread) {
@@ -157,8 +145,7 @@ final class ChatRequests {
     if (c == null || !c.parked) return null;
     if (!c.taskId.equals(a.task.optString("taskId"))
         || c.base != a.versions.id
-        || !c.revision.equals(c.transport.modelRevision())
-        || (!c.waitingForUser && SystemClock.elapsedRealtime() >= c.deadline)) {
+        || !c.revision.equals(c.transport.modelRevision())) {
       drop(a.thread);
       TurnStore.interrupted(a.versions, a.thread, a.task);
       return null;
@@ -169,13 +156,11 @@ final class ChatRequests {
     a.running = a.busy = a.authorized = true;
     a.steps = a.task.optInt("steps");
     a.tasks.cache = c.profile;
-    a.deadline = c.deadline;
     a.live.event("resumed", true);
     if (c.detachedAttempt != 0) {
       TaskActivity.request(a, c.attempts, c.prompt.toString().length(), c.detachedAttempt);
       c.detachedAttempt = 0;
     } else a.live.event("activity", a.task.optString("activity", "[]"));
-    if (!c.waitingForUser) a.tasks.scheduleDeadline();
     return c.worker;
   }
 
@@ -210,8 +195,7 @@ final class ChatRequests {
         && !action.optBoolean("unrelated")
         && c.revision.equals(c.transport.modelRevision())
         && c.base == a.versions.id
-        && SystemClock.elapsedRealtime() < c.deadline
-        && a.sessions.finishDetached(c.thread, c.taskId, "Answered", action.optString("text"))) {
+        && a.sessions.finishDetached(c.thread, c.taskId, "Answered", action.optString("text"), reply.usage)) {
       drop(c.thread);
     }
     a.sessions.changed();
@@ -242,7 +226,7 @@ final class ChatRequests {
         || c.base != a.versions.id
         || !c.revision.equals(c.transport.modelRevision())) return false;
     long delay = Math.max(problem.retryAfter, c.attempts == 1 ? 500 : 1500);
-    if (delay > 5000 || SystemClock.elapsedRealtime() + delay + 1000 >= c.deadline) return false;
+    if (delay > 5000) return false;
     if (problem.needsRepair() && !c.repaired) {
       c.prompt = problem.corrected(c.prompt);
       c.repaired = true;
@@ -284,10 +268,6 @@ final class ChatRequests {
     if (!c.owns() || !a.running || calls.get(c.thread) != c) return;
     if (!c.revision.equals(c.transport.modelRevision()) || c.base != a.versions.id)
       c.error = new ModelFailure("changed");
-    if (SystemClock.elapsedRealtime() >= c.deadline) {
-      a.tasks.expire();
-      return;
-    }
     try {
       JSONArray log = a.task.optJSONArray("activity");
       JSONObject last = log == null ? null : log.optJSONObject(log.length() - 1);

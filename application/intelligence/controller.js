@@ -1,27 +1,55 @@
-// A rolling allocation within the user's ceiling. Credit unused investigation
-// time to implementation, reserve enough steps for a test and repair cycle.
+// Adaptive sessions renew only on changed tool evidence. Plans, progress
+// messages, retries, current-state counters and self-reported success do not
+// advance the window. A user-selected ceiling is never extended.
+function creditProgress(s, result, failed, row) {
+  const window = s.state.idleWindow;
+  if (!window || !s.lastOp || !s.steps || failed || !result ||
+      result.ok === false || result.error || result.passed === false) return false;
+  const edited = !!result.saved?.length && s.revision > 0;
+  if (!edited) {
+    // Batch inspection can include clocks, changing counters and progress
+    // from this very request. Credit only file observations or real writes.
+    if (s.lastOp === "batch" && !JSON.parse(s.lastAction).actions?.every(a =>
+        /^(?:filesystem\.)?(?:read|search|stat|diff|list)$/.test(a.op))) return false;
+    if (result.passed !== true && result.changed !== true &&
+        !["read","search","stat","batch","project","history","skill","knowledge","diff"].includes(s.lastOp))
+      return false;
+  }
+  // A short in-memory fingerprint keeps long reads out of checkpoints.
+  // Receipt identity excludes the model's arguments for observational tools.
+  const evidence = edited ? s.lastAction : s.skillAttempt ? JSON.stringify(result) : row;
+  let hash = 0;
+  for (let i = 0; i < evidence.length; i++) hash = (Math.imul(hash,31) + evidence.charCodeAt(i)) | 0;
+  const key = s.lastOp + "/" + evidence.length + "/" + hash;
+  const seen = s.evidenceKeys ||= new Set();
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (seen.size > 512) seen.delete(seen.values().next().value);
+  s.progressStep = s.steps;
+  s.limit = s.steps + window;
+  return true;
+}
+
+function budgetHint(s) {
+  if (!s.state.idleWindow) return "Decisions left including this one: " + (s.limit - s.steps + 1);
+  return s.limit - s.steps < 5 ? "No recent progress. Use prior evidence and change approach." :
+    "Adaptive budget. Continue while making progress.";
+}
+
 function phaseBudget(s) {
   const remaining = Math.max(0, s.limit - s.steps + 1);
-  const recent = s.state.activity;
-  const secondsLeft = s.state.secondsLeft;
-  const average = recent?.windowRequests ? recent.windowWaitMs / (1000 * recent.windowRequests) : 0;
-  const forecast = Number.isFinite(secondsLeft) && average > 0 ?
-    Math.max(1, Math.floor(secondsLeft / Math.max(1,average))) : remaining;
-  const available = Math.min(remaining,forecast);
+  const window = s.state.idleWindow || s.limit;
   const reserve = s.work.active && !s.tested
-    ? Math.min(remaining, Math.max(2, Math.min(8, Math.ceil(s.limit/4)))) : 0;
-  const reads = Math.min(10, Math.ceil(s.limit/3));
-  return { remaining, reserve, secondsLeft, available,
-    exploration:Math.max(0, Math.min(available-reserve, reads-s.steps+1)) };
+    ? Math.min(remaining, Math.max(2, Math.min(8, Math.ceil(window/4)))) : 0;
+  const reads = Math.min(10, Math.ceil(window/3));
+  return { remaining, reserve,
+    exploration:Math.max(0, Math.min(remaining-reserve, reads-s.steps+1)) };
 }
 
 function turnGuidance(s) {
-  const {secondsLeft,available} = phaseBudget(s);
   const cues = [];
   if (s.inspectionSuggested) cues.push("Answer questions from existing evidence. Act when the message asks for work, including indirect requests.");
   if (s.repeatedReads) cues.push("This observation was already obtained on this revision. Reuse its receipt. Act now or name a specific unsatisfied criterion and gather only missing evidence.");
-  if (s.steps > 1 && Number.isFinite(secondsLeft) && (available <= 3 || secondsLeft < 60))
-    cues.push("Time left: "+secondsLeft+" seconds. Use existing evidence. Group outstanding edits with their checks and finish:true. Skip unrelated audits and summarize verified outcomes directly.");
   return cues;
 }
 
@@ -103,7 +131,7 @@ function checkpoint() {
     }} : {}),
     changed: changes.length,
     changes: changes.slice(0, 16),
-    budget: { used: s.steps, limit: s.limit },
+    budget: { used: s.steps, limit: s.limit, progressStep: s.progressStep },
     verification: s.verification,
     failure: s.failure,
     stop: s.stop,
@@ -162,7 +190,7 @@ function checkpoint() {
     const safe = names => (names || []).filter(name => tools.includes(name) ||
       /^skill(?:\.[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0,30}(?:\.[0-9a-f]{32})?)?$/.test(name));
     return {
-      goal: diagnostic(saved.goal), revision: s.revision, project: saved.project,
+      goal: diagnostic(saved.goal), revision: s.revision, project: saved.project, budget: saved.budget,
       work: {active:!!s.work.active, steps:[], targets:[],
         criteria:saved.work.criteria.map(c => diagnostic(c).slice(0,180))},
       turn: {
@@ -204,10 +232,11 @@ function closeDraft() {
 
 function pause(cause) {
   const s = session;
-  if ((cause === "budget" || cause === "repeated") && closeDraft()) return;
+  if ((cause === "budget" || cause === "stalled" || cause === "repeated") && closeDraft()) return;
   const draft = call("info").changes.length > 0;
   const why = {
-    budget: localText("Reached the step limit", "已用完本轮步骤"),
+    budget: localText("Reached your step limit", "已达到你设置的步骤上限"),
+    stalled: localText("Paused after repeated decisions without new evidence", "多次尝试未获得新证据，已暂停"),
     repeated: localText("The same operation made no progress", "重复操作没有进展"),
     failures: localText("Several actions failed", "多次执行失败"),
     dispatch: localText("The next model request failed to start", "下一次模型请求未能启动"),
@@ -230,7 +259,7 @@ function pause(cause) {
   const saved = draft ? localText(" Draft saved, not applied.", "草稿已保存，未应用。") : "";
   s.stop = { cause, phase: s.work.phase, step: s.steps };
   const note = detail ? " · " + detail.slice(0, 240).replace(/[。.]+$/, "") : "";
-  return end(why + " · " + state + note + localText(".", "。") + saved, false, draft ? "Paused" : "Failed");
+  return end(why + " · " + state + note + localText(".", "。") + saved, false, draft || cause === "stalled" ? "Paused" : "Failed");
 }
 
 function next(result, failed = false) {
@@ -254,7 +283,7 @@ function next(result, failed = false) {
   s.profile = modelProfile(s.state.provider);
   const count = failed ? rememberFailure(result) : 0;
   // Distinct resource probes can legitimately return the same diagnostic.
-  // Keep the global budget and the per-request no-progress guard.
+  // Track each request separately while retaining the inactivity window.
   s.errors = failed ? (s.skillAttempt ? count : s.errors + 1) : 0;
   if (result !== undefined) {
     observeStep(s,result);
@@ -269,7 +298,8 @@ function next(result, failed = false) {
       reads.push(row);
       if (reads.length>5) reads.shift();
     }
-    s.repeats = s.previous === row && !failed ? (s.repeats || 0) + 1 : 0;
+    const advanced = creditProgress(s, result, failed, row);
+    s.repeats = s.previous === row && !failed && !advanced ? (s.repeats || 0) + 1 : 0;
     s.previous = row;
     if (s.repeats)
       result = { repeat: true, instruction: "Use the previous result. Change strategy, implement or test now." };
@@ -281,12 +311,11 @@ function next(result, failed = false) {
   }
   // Record this step before any stop. A successful final check can be sent
   // directly to the protected review dialog without another model request.
-  const short = s.steps>1 && s.state.secondsLeft<90 && phaseBudget(s).available<=2;
-  if (s.tested && (s.steps >= s.limit || s.rechecking || s.steps >= s.probeUntil || short && s.steps > 1 && s.state.secondsLeft < 45))
+  if (s.tested && (s.steps >= s.limit || s.rechecking || s.steps >= s.probeUntil))
     return reviewVerified();
   // Spend a local sandbox run before consuming the remaining repair allowance.
   // Only after an explicit edit. Never trigger a native build or external tool here.
-  if ((short || (s.limit >= 12 && s.limit - s.steps === 3)) && !failed && !s.manual && !s.projectId &&
+  if (s.limit >= 12 && s.limit - s.steps === 3 && !failed && !s.manual && !s.projectId &&
       !s.readOnly && !s.declined.size && s.work.criteria.length && !s.conflicts.length &&
       s.editedRevision === s.revision && s.checkAttempt !== s.revision && !s.tested &&
       !s.runningCheck && !s.failedSuite && result?.saved?.length) {
@@ -295,7 +324,7 @@ function next(result, failed = false) {
   }
   if (s.errors >= 4) return pause("failures");
   if (count >= 3 || s.repeats >= 2) return pause("repeated");
-  if (s.steps >= s.limit) return pause("budget");
+  if (s.steps >= s.limit) return pause(s.state.idleWindow ? "stalled" : "budget");
   dispatchStep(s, ++s.steps, 0);
 }
 

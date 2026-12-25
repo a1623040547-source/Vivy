@@ -63,10 +63,11 @@ function currentFacts(s, compact) {
     skills:state.skills.filter(item => state.attachedSkills.includes(item.id)).slice(0,compact ? 4 : 16)} : {};
   if (s.projectId) return {fullAccess:state.fullAccess,target:state.target,provider:state.provider, renderer:state.renderer,
     project:compact ? {id:state.project.id,revision:state.project.revision} : state.project,
-    decisionLimit:s.limit,...selected};
+    ...selected};
   if (!compact && (s.work.active || s.steps > 1))
-    return {...state, activity:state.activity && timings, skills:selected.skills};
-  const keys = ["fullAccess","target","provider","renderer","config","build","version","memory","decisionLimit",
+    return {...state, decisionLimit:s.state.idleWindow ? undefined : s.limit,
+      activity:state.activity && timings, skills:selected.skills};
+  const keys = ["fullAccess","target","provider","renderer","config","build","version","memory",
     "localApkCompiler","localCompilerSupported","localPrograms","attachmentPending","messageCount","recentTasks","activity","lastTrial",
     "delivery","pendingGoal","lastInstall"];
   const facts = Object.fromEntries(keys.filter(k=>k in state).map(k=>[k,state[k]]));
@@ -120,7 +121,7 @@ function decisionPrompt(s, level = 0) {
     ...(!info.changes.length && canResume(s) ? [
       'Only if explicitly continuing that draft, copy the unloaded draft goal exactly into ' + guideExample("resume") + '. A new task, pendingGoal or general acknowledgement does not request this draft.'
     ] : []),
-    "Decisions left including this one: " + (s.limit - s.steps + 1),
+    budgetHint(s),
     "Changed paths: " + JSON.stringify(compact ? info.changes.slice(0,8) : info.changes),
     "Task progress: " + JSON.stringify(work),
     ...(s.draftQuestion ? ["Selected sandbox: " + JSON.stringify(compact ?

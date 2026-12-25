@@ -131,7 +131,6 @@ public class Main extends androidx.activity.ComponentActivity {
   int steps;
 
   String title = "Local edit";
-  long deadline;
   JSONObject task;
   final ExecutorService io = Executors.newSingleThreadExecutor();
 

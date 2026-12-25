@@ -293,10 +293,6 @@ final class Providers {
 
   private boolean current(int g, String expected, String action) {
     if (g != a.generation || !a.running || !a.busy) return false;
-    if (SystemClock.elapsedRealtime() >= a.deadline) {
-      a.tasks.expire();
-      return false;
-    }
     if (expected.equals(a.gateway.modelRevision())) return true;
     error(g, action, "The model connection changed. Inspect it again.");
     return false;

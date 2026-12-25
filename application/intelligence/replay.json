@@ -146,5 +146,8 @@
   "uninstalled resources require explicit draft scope and support lookup",
   "working directory filters edit targets without hiding dependencies",
   "compression and recovery pin the directory while accepting newer revisions",
-  "access changes survive repeated context limits without stale grants"
+  "access changes survive repeated context limits without stale grants",
+  "new evidence sustains long tasks without a clock or a fixed default cap",
+  "alternating duplicate observations exhaust the inactivity window",
+  "explicit decision limits cannot be renewed"
 ]
