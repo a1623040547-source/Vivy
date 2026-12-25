@@ -97,6 +97,7 @@ final class ModelAdapter {
     private JSONObject pending;
     private final JSONArray pairs = new JSONArray();
     private int size;
+    private int prefixLength = 2;
     private final java.util.Set<String> ids = new java.util.HashSet<>();
     boolean textOnly;
 
@@ -115,12 +116,14 @@ final class ModelAdapter {
       JSONArray messages=new JSONArray(body.getJSONArray("messages").toString());
       JSONObject current=messages.getJSONObject(messages.length()-1);
       if (!"user".equals(current.optString("role"))) throw new ModelFailure("protocol");
+      if (pairs.length()==0) prefixLength=messages.length();
       messages.remove(messages.length()-1);
       // Reuse the core's returned tool observations. Do not also replay the
       // same tool as an assistant JSON message from the compact worker view.
       if (pairs.length()>0 && messages.length()>=3) {
         messages.remove(messages.length()-1);
-        while (messages.length()>2) messages.remove(2);
+        int keep = messages.length() >= prefixLength ? prefixLength : 2;
+        while (messages.length()>keep) messages.remove(keep);
       }
       for(int i=0;i<pairs.length();i++) messages.put(pairs.get(i));
       // Put protocol instructions in the system role, never in the user's request.

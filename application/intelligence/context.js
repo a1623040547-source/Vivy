@@ -179,7 +179,13 @@ function modelPrompt(s) {
   // The Android adapter accepts up to 64 role messages, even if a user
   // explicitly allows more decisions in a single task.
   if (s.turns?.length > 60) s.compacted = true;
-  const retained = s.turns ? s.turns.slice(2).slice(-58) : [];
+  // Keep conversation roles on the wire. Only the in-progress tool pairs
+  // belong in s.turns, so eviction cannot turn a past reply into an action.
+  const dialogue = s.profile.format === "turns" ?
+    [...JSON.parse(s.context).map(({role,text}) => ({role,content:text})),
+      {role:"user",content:s.requirement}] : [];
+  const keep = 60 - 2 * Math.ceil(dialogue.length / 2);
+  const retained = s.turns ? s.turns.slice(2).slice(-keep) : [];
   while (true) {
     let {instructions, task, update} = decisionPrompt(s, level);
     const observationLimit = [44000,9500,2200,960][level];
@@ -230,7 +236,8 @@ function modelPrompt(s) {
     if (!tail.length) first.content = result.content + "\n" + task;
     else if (s.turns && !level && !s.compacted) first.content = s.turns[1].content;
     messages = [head,first,...pairs,...tail];
-    if (wireSize(messages) <= budget) break;
+    const rendered = level ? messages : [head,first,...dialogue,...messages.slice(2)];
+    if (wireSize(rendered) <= budget) break;
     if (pairs.length || (!level && s.turns && !s.compacted)) {
       s.compacted = true;
       first.content = task;
@@ -265,6 +272,7 @@ function modelPrompt(s) {
     // The initial inspection may contain useful evidence too.
     s.turns[1] = {role:"user",content:taskBrief(s,0)+"\n"+historical.content};
   }
+  if (!level) messages.splice(2,0,...dialogue);
   if (level === 3) s.loaded = [];
   s.contextStats = {limit:budget, chars:wireSize(messages), compact:s.compacted, level};
   s.contextStep = s.steps;

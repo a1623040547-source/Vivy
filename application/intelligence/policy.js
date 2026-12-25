@@ -89,7 +89,7 @@ function taskBrief(s, level) {
     question:excerpt(r.question,160), reply:excerpt(r.reply,300)
   })) : s.replies;
   const task = [
-    "Conversation: " + (level ? JSON.stringify(context) : s.context),
+    ...(level || s.profile.format !== "turns" ? ["Conversation: " + (level ? JSON.stringify(context) : s.context)] : []),
     "History through seq: " + s.historyEnd,
     "Older relevant user excerpts: " + JSON.stringify(tight ? s.anchors.slice(-2) : s.anchors),
     "Clarifications: " + JSON.stringify(replies),
@@ -98,7 +98,7 @@ function taskBrief(s, level) {
   if (!s.projectId && s.unfinished) task.push("Unloaded draft goal (separate from pendingGoal): " + draftReference(s));
   if (!s.projectId && s.work.active && !level)
     task.push("Editable paths: " + JSON.stringify(s.initialFiles.filter(path => inTarget(path,s.state))));
-  task.push("Latest message: " + (tight ? excerpt(s.requirement,720) : s.requirement));
+  if (level || s.profile.format !== "turns") task.push("Latest message: " + (tight ? excerpt(s.requirement,720) : s.requirement));
   return task.join("\n");
 }
 

@@ -38,6 +38,24 @@ final class ProviderTest {
     JSONObject read = new ModelAdapter.Dialogue().decision(
         ModelAdapter.stream(new ByteArrayInputStream(typed.getBytes(StandardCharsets.UTF_8)),false),"synthetic");
     check(read.getString("op").equals("read") && read.getString("path").equals("目录/a"));
+    // Past conversation rows are not worker calls. Preserve them when a
+    // structured function/result pair replaces its worker representation.
+    ModelAdapter.Dialogue history = new ModelAdapter.Dialogue();
+    JSONArray rows = new JSONArray();
+    for (String role : new String[]{"system","user","user","assistant","user"})
+      rows.put(new JSONObject().put("role",role).put("content","turn"+rows.length()));
+    JSONObject firstBody = new JSONObject().put("messages",rows);
+    history.encode(firstBody,"");
+    history.decision(ModelAdapter.stream(new ByteArrayInputStream(typed.getBytes(StandardCharsets.UTF_8)),false),"synthetic");
+    JSONObject secondBody = new JSONObject().put("messages",rows
+      .put(new JSONObject().put("role","assistant").put("content","worker copy"))
+      .put(new JSONObject().put("role","user").put("content","current")));
+    history.encode(secondBody,"ok");
+    JSONArray encoded = secondBody.getJSONArray("messages");
+    check(encoded.length()==8 && encoded.getJSONObject(3).getString("content").equals("turn3")
+      && encoded.getJSONObject(4).getString("content").equals("turn4"));
+    check(encoded.getJSONObject(5).has("tool_calls") && "tool".equals(encoded.getJSONObject(6).getString("role"))
+      && !encoded.toString().contains("worker copy"));
     for(int cut=0;cut<=arguments.length();cut++){
       ModelAdapter.Dialogue d=new ModelAdapter.Dialogue();
       String wire=prefix+event(delta(0,"vivy_",arguments.substring(0,cut)),null)
