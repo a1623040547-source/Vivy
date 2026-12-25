@@ -37,6 +37,12 @@ final class Distribution {
     }
     JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a));
     a.task.put("distributionPin", pin).put("distributionTarget", id);
+    if (!command.isEmpty() && LocalBuild.supported() && DeviceSigner.needsMigration(a)) {
+      stop(a, zh ? "请先从旧版 Vivy 安装包迁移本机开发签名，再重试构建。" :
+          "Import the local development identity from your previous Vivy APK, then retry.");
+      SigningMigration.offer(a, zh);
+      return;
+    }
     BuildClient.Capabilities build = a.builder.capabilities();
     if (!build.localReady()) {
       stop(a, build.detail);

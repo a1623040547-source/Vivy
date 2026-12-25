@@ -28,32 +28,62 @@ import javax.security.auth.x500.X500Principal;
 public final class DeviceSigner {
 
   private static final String PROVIDER = "AndroidKeyStore";
-  private static final String KEY_FILE = "vivy-open-test.p12";
-  private static final String KEY_PASSWORD = "vivy-open-test";
-  private static final String KEY_ALIAS = "vivy";
-  private static KeyStore identityStore;
+  private static final String KEY_ALIAS = "vivy.update.local";
+  private static final String LEGACY_CERT =
+      "7e609c68478f6e27d553a192efddabf6f700274520211d06935a36fa4f86e005";
 
   private DeviceSigner() {}
 
-  private static synchronized KeyStore identity(Context context) throws Exception {
-    if (!AppIdentity.VIVY.equals(context.getPackageName())) throw new SecurityException("Unknown build host");
-    if (identityStore == null) {
-      KeyStore store = KeyStore.getInstance("PKCS12");
-      try (java.io.InputStream in = context.getAssets().open(KEY_FILE)) {
-        store.load(in, KEY_PASSWORD.toCharArray());
-      }
-      if (!store.isKeyEntry(KEY_ALIAS)
-          || !matches(AppIdentity.VIVY, installed(context), (X509Certificate) store.getCertificate(KEY_ALIAS)))
-        throw new SecurityException("Bundled identity does not match the installed app");
-      identityStore = store;
-    }
-    return identityStore;
+  private static KeyStore identity(Context context) throws Exception {
+    KeyStore store = vault();
+    if (!AppIdentity.VIVY.equals(context.getPackageName()) || !store.isKeyEntry(KEY_ALIAS)
+        || !matches(AppIdentity.VIVY, installed(context), (X509Certificate) store.getCertificate(KEY_ALIAS)))
+      throw new SecurityException("Local signing identity unavailable");
+    return store;
   }
 
-  static void copyIdentity(Context context, File assets) throws Exception {
-    identity(context);
-    try (java.io.InputStream in = context.getAssets().open(KEY_FILE)) {
-      Files.copy(in, new File(assets, KEY_FILE).toPath());
+  static boolean needsMigration(Context context) throws Exception {
+    Signature[] signers = installed(context).signingInfo.getApkContentsSigners();
+    return AppIdentity.VIVY.equals(context.getPackageName()) && signers.length == 1
+        && LEGACY_CERT.equals(Gateway.hash(signers[0].toByteArray()))
+        && !vault().containsAlias(KEY_ALIAS);
+  }
+
+  // Only accept a user-selected, verified legacy development build. No network or export.
+  static synchronized void migrate(Context context, File apk) throws Exception {
+    if (!needsMigration(context)) throw new SecurityException();
+    X509Certificate cert = (X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509")
+        .generateCertificate(new java.io.ByteArrayInputStream(
+            installed(context).signingInfo.getApkContentsSigners()[0].toByteArray()));
+    if (!owns(context, apk, AppIdentity.VIVY, cert)) throw new SecurityException();
+    KeyStore legacy = KeyStore.getInstance("PKCS12");
+    char[] password = "vivy-open-test".toCharArray();
+    try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(apk)) {
+      java.util.zip.ZipEntry entry = zip.getEntry("assets/vivy-open-test.p12");
+      if (entry == null || entry.getSize() < 1 || entry.getSize() > 16384)
+        throw new SecurityException();
+      try (java.io.InputStream in = zip.getInputStream(entry)) {
+        legacy.load(in, password);
+      }
+    }
+    if (legacy.size() != 1 || !cert.equals(legacy.getCertificate("vivy")))
+      throw new SecurityException();
+    KeyStore.PrivateKeyEntry key = (KeyStore.PrivateKeyEntry)
+        legacy.getEntry("vivy", new KeyStore.PasswordProtection(password));
+    KeyStore store = vault();
+    store.setEntry(KEY_ALIAS, key, new android.security.keystore.KeyProtection.Builder(
+        KeyProperties.PURPOSE_SIGN).setDigests(KeyProperties.DIGEST_SHA256).build());
+    try {
+      java.security.Signature proof = java.security.Signature.getInstance("SHA256withECDSA");
+      proof.initSign((PrivateKey) identity(context).getKey(KEY_ALIAS, null));
+      proof.update(cert.getEncoded());
+      byte[] signed = proof.sign();
+      proof.initVerify(cert);
+      proof.update(cert.getEncoded());
+      if (!proof.verify(signed)) throw new SecurityException();
+    } catch (Exception failure) {
+      store.deleteEntry(KEY_ALIAS);
+      throw failure;
     }
   }
 
@@ -124,7 +154,7 @@ public final class DeviceSigner {
   public static synchronized void sign(Context context, File unsigned, File output)
       throws Exception {
     signTarget(context, unsigned, output, AppIdentity.VIVY, installed(context),
-        identity(context), KEY_ALIAS, KEY_PASSWORD.toCharArray());
+        identity(context), KEY_ALIAS, null);
   }
 
   static synchronized void signProject(Context context, File unsigned, File output, String id)

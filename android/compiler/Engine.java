@@ -279,7 +279,6 @@ final class Engine {
         Files.write(
             new File(assets, "source.json").toPath(),
             source.toString().getBytes(StandardCharsets.UTF_8));
-        DeviceSigner.copyIdentity(context, assets);
       }
       File src = directory(new File(job, "src"));
       for (Iterator<String> keys = source.keys(); keys.hasNext(); ) {

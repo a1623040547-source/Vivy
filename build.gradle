@@ -27,8 +27,6 @@ def outDir = file(System.getenv('VIVY_OUT') ?: "${System.properties['user.home']
 layout.buildDirectory.set(outDir)
 def seed = new File(outDir, 'seed')
 def modules = new File(outDir, 'installed-apps')
-def developmentAssets = new File(outDir, 'signer-assets')
-def developmentKey = new File(developmentAssets, 'vivy-open-test.p12')
 def testIdentity = new File(outDir.parentFile, 'signing/vivy.p12')
 def identity = tasks.register('createDevelopmentIdentity') {
     doLast {
@@ -43,10 +41,10 @@ def identity = tasks.register('createDevelopmentIdentity') {
             throw new GradleException('Could not prepare the isolated development identity')
     }
 }
-def stageIdentity = tasks.register('stageIdentity', Sync) {
+def stageIdentity = tasks.register('stageIdentity') {
     dependsOn identity
-    // This APK deliberately exposes its development key. Never stage an unrelated keystore.
-    doFirst {
+    // Sign outside the package. Never include a signing store in the source or assets.
+    doLast {
         def store = java.security.KeyStore.getInstance('PKCS12')
         testIdentity.withInputStream { store.load(it, 'vivy-open-test'.toCharArray()) }
         if (store.size() != 1 || !store.isKeyEntry('vivy'))
@@ -58,9 +56,6 @@ def stageIdentity = tasks.register('stageIdentity', Sync) {
                 fingerprint != '7e609c68478f6e27d553a192efddabf6f700274520211d06935a36fa4f86e005')
             throw new GradleException('Use an isolated Vivy development identity only')
     }
-    from testIdentity
-    rename { developmentKey.name }
-    into developmentAssets
 }
 // Keep application entry points stable across native upgrades and device checks.
 def rules = layout.buildDirectory.file('generated/r8/host.pro')
@@ -80,7 +75,7 @@ android {
         applicationId = 'app.vivy.android.dev'
         minSdk 28
         targetSdk 36
-        versionCode = (System.getenv('VIVY_CODE') ?: '59').toInteger()
+        versionCode = (System.getenv('VIVY_CODE') ?: '60').toInteger()
         versionName '1.0.0'
     }
     sourceSets.main {
@@ -89,10 +84,9 @@ android {
         res.srcDirs = ['android/app/res']
         assets.srcDirs = [seed]
     }
-    sourceSets.main.assets.srcDir(developmentAssets)
     signingConfigs {
         development {
-            storeFile developmentKey
+            storeFile testIdentity
             storePassword 'vivy-open-test'
             keyAlias 'vivy'
             keyPassword 'vivy-open-test'

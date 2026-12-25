@@ -16,6 +16,10 @@ public class Main extends androidx.activity.ComponentActivity {
 
   protected void onActivityResult(int code, int result, Intent intent) {
     super.onActivityResult(code, result, intent);
+    if (code == SigningMigration.REQUEST) {
+      SigningMigration.result(this, result, intent);
+      return;
+    }
     if (skills.onResult(code, result)) return;
     if (code == Delivery.SAVE) {
       Delivery.result(this, result, intent);

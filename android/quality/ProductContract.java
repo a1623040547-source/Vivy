@@ -50,9 +50,11 @@ public final class ProductContract {
   }
 
   public static void verifyPayload(ZipFile apk) throws IOException {
+    if (apk.getEntry("assets/vivy-open-test.p12") != null)
+      throw new IOException("Signing credentials in update");
     for (String path : Arrays.asList("assets/source.json", "assets/kit.xz", "assets/kit.id",
         "assets/compiler.bin", "assets/apksig.jar", "assets/xz.jar",
-        "lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libjrun.so", "assets/vivy-open-test.p12")) {
+        "lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libjrun.so")) {
       ZipEntry file = apk.getEntry(path);
       if (file == null || file.getSize() <= 0) throw new IOException("Incomplete compiler payload " + path);
     }
