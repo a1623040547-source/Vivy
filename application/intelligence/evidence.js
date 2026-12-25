@@ -7,7 +7,20 @@ function capabilities(paths = []) {
   const state = call("state");
   const builder = state.buildCapabilities || {route: "unknown"};
   const rows = paths.length ? call("paths", {paths: [...new Set(paths)]}) : [];
+  const nativeAccess = {};
+  for (const path of paths) {
+    const root = path.match(/^(application\/skills\/[a-z][a-z0-9_]{0,30})\/native\//)?.[1];
+    if (!root || nativeAccess[root]) continue;
+    const manifest = root + "/skill.json";
+    try {
+      // Never load credentials or render an entire manifest as instructions.
+      const owners = JSON.parse(readSource(manifest)).nativeAccess;
+      if (owners && typeof owners === "object")
+        nativeAccess[root] = JSON.stringify(owners).length <= 1800 ? owners : {read:manifest};
+    } catch { /* A missing manifest is not a permission grant. */ }
+  }
   return {
+    ...(Object.keys(nativeAccess).length ? {nativeAccess} : {}),
     build: state.build,
     builder,
     files: rows.map(row => {
@@ -110,4 +123,38 @@ function continueWork(text, info, options) {
         : "No change has been made. Use the fresh file permissions and build route. Inspect the implementation, then edit. Readable and editable are separate from installable. Do not infer a missing permission.",
     ...inspectProject(),
   });
+}
+
+// A request to pause is never consent. Reconsider unexplained stops once per
+// turn, using only host observations. A second question can still reach the
+// user on older models. Do not re-run tools, approvals or effects here.
+function reviewStop(action) {
+  const s = session;
+  const question = action.op === "clarify";
+  if ((!question && action.op !== "blocked") || s.manual || s.declined.size ||
+      s.hostFailure?.denied || s.steps >= s.limit) return false;
+  if (question) {
+    const boundary = ["input","conflict","scope","approval","external"].includes(action.reason);
+    const missing = typeof action.missingDecision === "string" && action.missingDecision.trim();
+    const duplicate = s.replies.some(r => r.reply && r.question.trim() === action.text?.trim());
+    if (boundary && missing && !duplicate) return false;
+    if (s.questionReviewed) return false;
+    s.questionReviewed = true;
+  } else {
+    // Existing checkOutcome/continueWork already probe build and edit blockers.
+    if (s.blockerReviewed || s.hostFailure || s.verification?.passed === false ||
+        !s.projectId && (s.work.criteria.length || s.work.outcome || s.work.active ||
+        s.state.delivery?.canBuildCurrent && !s.state.skills?.length)) return false;
+    s.blockerReviewed = true;
+  }
+  const apps = s.state.skills || [];
+  const recent = s.receipts.slice(-4).map(r => r.receipt?.namespace);
+  const preferred = new Set([...(s.state.attachedSkills || []), ...recent]);
+  const catalog = [...apps].sort((a,b) => Number(preferred.has(b.id))-Number(preferred.has(a.id)))
+    .slice(0,8).map(({id,actions,resources}) => ({id,actions,resources:Object.keys(resources || {})}));
+  workNote(localText("Checking available tools and earlier decisions before pausing.",
+    "正在核对已有决定和可用工具，检查能否继续。"));
+  next({review:action.op, catalog, observed:s.receipts.slice(-3), delivery:s.state.delivery,
+    instruction:"No permission was granted. Use existing choices within their scope. Continue authorized work or inspect alternatives (skill describe/resource) for technical obstacles. Respect explicit approval gates. For a real missing choice use clarify with reason input, conflict, scope, approval or external, missingDecision and text. For a verified blocker use blocked with the observed cause. Do not repeat uncertain effects."});
+  return true;
 }

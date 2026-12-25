@@ -156,7 +156,12 @@ function skillResult(payload) {
   session.pendingSkill = null;
   const {key,namespace,action,inspection} = pending;
   const result = skillObservation(namespace,action,payload);
+  if (result.truncated === true)
+    workNote(localText("The result was truncated. Checking how to retrieve the missing data.",
+      "工具返回的内容被截断，正在检查怎样获取缺失部分。"));
   if (!result.ok) {
+    if (result.code !== "declined") workNote(localText("Tool returned an error", "工具返回错误") +
+      " · " + namespace + "." + action + " · " + result.code);
     if (!inspection && ["unconfirmed","partial","uncertain"].includes(result.code)) {
       (session.uncertainSkills ||= new Set()).add(key);
       session.pendingReadback = pending.resource;

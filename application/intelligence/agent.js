@@ -373,6 +373,11 @@ function decision(action) {
     if (session.declined.has(action.op))
       throw Error("The user declined this operation. Do not retry it.");
     preventReplay(session, action);
+    describeAction(action);
+    if ("commentary" in action) {
+      action = {...action};
+      delete action.commentary;
+    }
     if (session.draftQuestion && ["patch","write","plan","apply","execute","resume","finish","build"].includes(action.op))
       throw Error("Read-only draft question. Explain the changes and preview steps with answer.");
     if (session.readOnly && ["build", "execute", "finish", "resume"].includes(action.op))
@@ -399,6 +404,7 @@ function decision(action) {
           (attempts && hostOperations.some(([name]) => name === action.op)))
         throw Error("Already attempted in this state. Use previous evidence or another approach.");
     }
+    if (reviewStop(action)) return;
     if (!session.projectId && (["patch","write","batch"].includes(action.op) ||
         action.op === "skill" && action.action === "inject") &&
         Array.isArray(action.acceptance)) {

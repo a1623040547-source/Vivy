@@ -156,6 +156,10 @@ final class Commands {
         a.tasks.request(q.getInt("step"), q.get("prompt"), q.getJSONObject("checkpoint"));
         return true;
       case "progress":
+        if ("note".equals(q.optString("phase"))) {
+          TaskActivity.note(a, q.optString("text"));
+          return true;
+        }
         a.live.event("progress", q.getString("text"));
         String phase = q.optString("phase");
         TaskActivity.mark(a, phase.matches("inspect|edit|test|observe|repair|review|compress|prepare")

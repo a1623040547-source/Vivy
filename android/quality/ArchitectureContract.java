@@ -220,7 +220,8 @@ public final class ArchitectureContract {
           List<String> owners = access.get(key);
           List<String> members = next.equals(".") || next.equals("::") ? access.get(key + "." + at(i+2)) : null;
           if ((owners != null && !owners.contains(file)) || (members != null && !members.contains(file)))
-            issue(i, "app-access", "Use the owner declared in this application's nativeAccess contract.");
+            issue(i, "app-access", "Route through an existing nativeAccess owner: "
+                + (owners != null && !owners.contains(file) ? owners : members) + ".");
         }
         if (skill || executor) {
           String owner = layers.get(t);

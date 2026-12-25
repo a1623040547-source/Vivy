@@ -221,6 +221,10 @@ function tested(result) {
     session.rechecking = false;
     session.rejected = run.signature;
     session.work.repairs++;
+    const rule = /\[([a-z][a-z-]{1,40})\]/.exec(evidence)?.[1];
+    const site = repairLocation(evidence);
+    workNote(localText("Check failed. Inspecting the affected code.", "检查未通过，正在定位相关实现。") +
+      (rule ? " [" + rule + "]" : "") + (site ? " · " + site.path.split("/").pop() : ""));
   }
   const enrich = ok && !result.requiresInstall && needsObservation(session.verification);
   if (enrich && session.probeUntil != null) return reviewVerified();

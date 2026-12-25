@@ -157,7 +157,35 @@ function conflictSource({path, side, start = 1, end}) {
   if (typeof source !== "string") throw Error("This conflict version is unavailable.");
   return source.split("\n").slice(start - 1, end).join("\n");
 }
+// Batch independent reads under the same grants and read-before-write
+// checks as single reads. An overlarge batch grants no replacement rights.
+function readGroup(a) {
+  const paths = a.paths;
+  if (a.path != null || a.side != null || a.offset != null || a.start != null || a.end != null ||
+      !Array.isArray(paths) || !paths.length || paths.length > 8 ||
+      paths.some(path => typeof path !== "string" || !path || path.length > 400))
+    throw Error("Supply 1–8 paths only. For a range use a single path.");
+  const unique = [...new Set(paths)];
+  if (session.projectId) {
+    const seen = new Set(session.seen), offsets = new Map(session.offsets);
+    try {
+      const rows = unique.map(path => projectRead(path));
+      if (JSON.stringify(rows).length > 40000) throw Error("Read fewer files or page one path.");
+      return {files:rows};
+    } catch (error) {
+      session.seen = seen;
+      session.offsets = offsets;
+      throw error;
+    }
+  }
+  const outcome = runBatch(unique.map(path => ({op:"read",path})));
+  const rows = unique.map((path,i) => ({path,source:outcome.result[i]}));
+  if (JSON.stringify(rows).length > 40000) throw Error("Use batch with smaller line ranges.");
+  commit(outcome);
+  return {files:rows};
+}
 function workspaceAction(a) {
+  if (a.op === "read" && a.paths !== undefined) return readGroup(a);
   if (a.op === "list" && !a.root) return { files: files() };
   const outcome = commit(runBatch(a.op === "batch" ? a.actions : [a]));
   if (a.op !== "batch" && Array.isArray(outcome.result))

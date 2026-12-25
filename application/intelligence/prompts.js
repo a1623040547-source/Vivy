@@ -6,7 +6,7 @@ function accessGuide(state) {
     ? "Full Access: on. Carry out the user's goal without permission prompts between steps, including API calls and writes to connected services. Verify results." +
       (state.project ? "" : " For requested runtime changes include apply:true with finish or a final edit with finish:true. Omit apply for preview, drafts or a pending user decision.")
     : "Full Access: off. Invoke tools for requested work. Vivy handles required approvals. Do not duplicate them in chat.";
-  return mode + " Respect explicit limits and refusals. Ask only for missing decisions. Use host UI for login, file selection or system requirements.";
+  return mode + " Respect refusals and explicit limits. Use host UI for login, selection and approvals. Only clarify a missing user choice with text, missingDecision and reason (input/conflict/scope/approval/external). On meaningful changes add commentary to the tool action: one short public status sentence in the user's language, no secrets or private reasoning.";
 }
 
 function deliveryGuide(delivery) {
@@ -89,7 +89,7 @@ function promptModules() {
       lines: [
         "Operations: " + JSON.stringify(environment.promptCatalog()),
         "Local batch operations: " + JSON.stringify(localCatalog()),
-        "Use batch to group local actions (op names or filesystem.*). Inspect state, app, cache, versions, runtime or device. Cache hitRate is the fraction of reported input tokens reused, missing counts are unknown. Use run for synchronous JavaScript function bodies inside a local isolate, no Android, DOM or network. env.discover(), env.inspect(area), env.observe(), env.execute(name,args), env.fs.read(path,start,end), env.fs.patch(path,find,replace), env.memory (this task only). Return short results. Throw to abort. Documents open into env.memory.document.",
+        "Use read with paths:[...] for up to 8 files or batch for grouped searches, ranges and edits (op names or filesystem.*). Inspect state, app, cache, versions, runtime or device. Cache hitRate is the fraction of reported input tokens reused, missing counts are unknown. Use run for synchronous JavaScript function bodies inside a local isolate, no Android, DOM or network. env.discover(), env.inspect(area), env.observe(), env.execute(name,args), env.fs.read(path,start,end), env.fs.patch(path,find,replace), env.memory (this task only). Return short results. Throw to abort. Documents open into env.memory.document.",
       ],
     },
     {

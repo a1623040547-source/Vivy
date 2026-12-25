@@ -172,7 +172,7 @@ function modelPrompt(s) {
   const normal = s.state.config["cache.historyChars"] || s.profile.window;
   const budget = Math.min(155000, normal, s.recoveryBudget || Infinity);
   let level = s.recoveryLevel || 0;
-  let messages;
+  let messages, historical;
   const action = s.lastAction || "{}";
   const current = {role:"assistant", content:action.length > 16000 ?
     JSON.stringify({op:s.lastOp, abbreviated:true}) : action};
@@ -220,7 +220,11 @@ function modelPrompt(s) {
     const head = {role:"system",content:level === 3 ?
       instructions + skillGuide(s.state,true,s.history[s.history.length-1]) : instructions};
     const first = {role:"user",content:task};
-    const result = {role:"user",content:update+"\nObservation: "+packObservation(s,observationLimit)};
+    // Keep a stable observation prefix. Only the newest request needs the live
+    // host state, remaining budget, task route and verification diagnostics.
+    const observation = "Observation: " + packObservation(s,observationLimit);
+    historical = {role:"user", content:observation};
+    const result = {role:"user",content:update+"\n"+observation};
     const previous = level && current.content.length > 400 ?
       {role:"assistant",content:JSON.stringify({op:s.lastOp, abbreviated:true})} : current;
     const tail = s.lastAction ? [previous,result] : [];
@@ -256,7 +260,12 @@ function modelPrompt(s) {
     level++;
   }
   s.compacted = !!(level || s.compacted);
-  s.turns = messages;
+  s.turns = messages.slice();
+  if (s.lastAction && messages.length >= 4) s.turns[messages.length-1] = historical;
+  else if (!level && !s.lastAction) {
+    // The initial inspection may contain useful evidence too.
+    s.turns[1] = {role:"user",content:taskBrief(s,0)+"\n"+historical.content};
+  }
   if (level === 3) s.loaded = [];
   s.contextStats = {limit:budget, chars:wireSize(messages), compact:s.compacted, level};
   s.contextStep = s.steps;

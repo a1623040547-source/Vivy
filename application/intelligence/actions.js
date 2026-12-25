@@ -149,8 +149,8 @@ for (const [op, args, help, run] of [
   ],
   [
     "clarify",
-    { text: "..." },
-    "Ask one necessary question",
+    { text: "...", reason: "input", missingDecision: "..." },
+    "Only for a missing user decision. Reasons: input, conflict, scope, approval or external.",
     (a) => {
       answer(a.text, "Waiting");
       return waiting;

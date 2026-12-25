@@ -56,16 +56,21 @@ function instructionsFor(s, level) {
 
 function currentFacts(s, compact) {
   const state = s.state;
+  // A timeline is for the UI. Model decisions need only counters. The skill
+  // catalogue is already in the system guide and available through describe.
+  const {recent, ...timings} = state.activity || {};
   const selected = state.attachedSkills?.length ? {attachedSkills:state.attachedSkills,
     skills:state.skills.filter(item => state.attachedSkills.includes(item.id)).slice(0,compact ? 4 : 16)} : {};
   if (s.projectId) return {fullAccess:state.fullAccess,target:state.target,provider:state.provider, renderer:state.renderer,
     project:compact ? {id:state.project.id,revision:state.project.revision} : state.project,
     decisionLimit:s.limit,...selected};
-  if (!compact && (s.work.active || s.steps > 1)) return state;
+  if (!compact && (s.work.active || s.steps > 1))
+    return {...state, activity:state.activity && timings, skills:selected.skills};
   const keys = ["fullAccess","target","provider","renderer","config","build","version","memory","decisionLimit",
     "localApkCompiler","localCompilerSupported","localPrograms","attachmentPending","messageCount","recentTasks","activity","lastTrial",
     "delivery","pendingGoal","lastInstall"];
   const facts = Object.fromEntries(keys.filter(k=>k in state).map(k=>[k,state[k]]));
+  if (facts.activity) facts.activity = timings;
   if (compact) {
     Object.assign(facts, actionContext(state));
     facts.recentTasks = state.recentTasks?.slice(-1);

@@ -8,10 +8,10 @@ function projectPrompt(s, level) {
     targetGuide(s.state),
     ...(s.state.skills?.length ? [skillGuide(s.state)] : []),
     "Use project list to see paths if project.files is omitted. Use relative paths exactly. android/ contains Java, Kotlin, Compose and XML. files/ holds text notes outside the APK. This project has a fixed package ID and build dependencies. Do not add Gradle dependencies.",
-    'Actions: {"op":"project","action":"list"}, {"op":"project","action":"read","path":"...","offset":0} (continue with next if present), {"op":"project","action":"search","query":"..."}. Read existing files before replacing them.',
+    'Actions: {"op":"project","action":"list"}, {"op":"project","action":"read","path":"...","offset":0} (continue with next if present), {"op":"project","action":"search","query":"..."}. Group up to 8 reads with paths instead of path. Read existing files before replacing them.',
     'Save one atomic local revision via {"op":"project","action":"edit","changes":[{"op":"patch","path":"...","find":"exact unique text","replace":"..."},{"op":"write","path":"...","body":"full file"}]}. Use remove only for a requested deletion. The worker supplies the revision. Inspect changed content after saving. A stale revision requires fresh reads.',
     historyInstructions(),
-    'Finish with ' + guideExample("answer") + '. Ask only an essential question via clarify with text. Use blocked with reason for an observed blocker. Describe the actual source change briefly. Never claim a build, installation, test pass or sync. The user builds from Workspace.',
+    'Finish with ' + guideExample("answer") + '. Use blocked with reason for an observed blocker. Describe the actual source change briefly. Never claim a build, installation, test pass or sync. The user builds from Workspace.',
   ].join("\n");
   return {
     instructions,
@@ -125,7 +125,7 @@ function projectDecision(action) {
     case "search":
       return next(projectCall({action: op, query: action.query}));
     case "read":
-      return next(projectRead(action.path, action.offset));
+      return next(action.paths !== undefined ? readGroup(action) : projectRead(action.path, action.offset));
     case "batch":
     case "edit":
     case "patch":
