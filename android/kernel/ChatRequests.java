@@ -236,6 +236,7 @@ final class ChatRequests {
     ModelFailure problem = c.error;
     int retries = a.task.optInt("modelRetries");
     if (c.media != null
+        || ("unsupported_tool".equals(problem.code) && !c.profile.dialogue.retryAllowed())
         || c.attempts >= 3
         || ("unsupported_tool".equals(problem.code) && problem.code.equals(c.firstIssue))
         || retries >= EXTRA_REQUESTS

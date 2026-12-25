@@ -142,6 +142,8 @@ final class ProviderTest {
       && !encoded.toString().contains("worker copy"));
     JSONObject parallel=delta(0,"edit_source","{}");
     parallel.getJSONArray("tool_calls").put(delta(1,"export_apk","{}").getJSONArray("tool_calls").get(0));
+    parallel.getJSONArray("tool_calls").getJSONObject(0).put("id","edit2");
+    parallel.getJSONArray("tool_calls").getJSONObject(1).put("id","export3");
     try {
       history.decision(parse(prefix+event(parallel,null)+end),"synthetic");
       throw new AssertionError("Parallel calls were dispatched");
@@ -153,9 +155,43 @@ final class ProviderTest {
       JSONObject retryBody=new JSONObject().put("messages",retry);
       history.encode(retryBody,"ok");
       JSONArray sent=retryBody.getJSONArray("messages");
-      check(sent.length()==7 && sent.getJSONObject(6).getString("role").equals("tool"));
+      check(sent.length()==10 && sent.getJSONObject(6).getString("role").equals("tool"));
+      for (int i=8;i<10;i++) {
+        JSONObject receipt=sent.getJSONObject(i);
+        check(receipt.getString("tool_call_id").equals(i==8?"edit2":"export3"));
+        check(!new JSONObject(receipt.getString("content")).getBoolean("executed"));
+      }
+      check(!history.retryAllowed());
+      JSONObject solo=delta(0,"edit_source",edit.toString());
+      solo.getJSONArray("tool_calls").getJSONObject(0).put("id","solo");
+      check(history.decision(parse(prefix+event(solo,null)+end),"synthetic").getString("op").equals("patch"));
       check(sent.getJSONObject(4).getString("content").equals("turn4") && !sent.toString().contains("current"));
       check(rejected.corrected(rows,false).toString().contains("JSON object"));
+    }
+    ModelAdapter.Dialogue serial=new ModelAdapter.Dialogue();
+    JSONObject initialRows=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'}]}");
+    serial.encode(initialRows,"");
+    for (int attempt=0;attempt<2;attempt++) {
+      JSONObject writes=delta(0,"edit_source",edit.toString());
+      JSONArray calls=writes.getJSONArray("tool_calls");
+      calls.getJSONObject(0).put("id","a"+attempt);
+      calls.put(delta(1,"edit_source",edit.toString()).getJSONArray("tool_calls").getJSONObject(0).put("id","b"+attempt));
+      try {
+        serial.decision(parse(prefix+event(writes,null)+end),"synthetic");
+        throw new AssertionError("Write batch escaped");
+      } catch (ModelFailure e) {
+        check(e.code.equals("unsupported_tool") && serial.retryAllowed()==(attempt==0));
+        if (attempt==0) {
+          JSONObject retry=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'}]}");
+          serial.encode(retry,"");
+          JSONArray payload=retry.getJSONArray("messages");
+          check(payload.length()==5 && payload.getJSONObject(1).getString("content").equals("goal"));
+          for (int i=3;i<5;i++) {
+            JSONObject receipt=new JSONObject(payload.getJSONObject(i).getString("content"));
+            check(!receipt.getBoolean("executed") && receipt.getString("instruction").contains("alone"));
+          }
+        }
+      }
     }
     for(int cut=0;cut<=arguments.length();cut++){
       ModelAdapter.Dialogue d=new ModelAdapter.Dialogue();

@@ -153,6 +153,9 @@ final class ModelAdapter {
     private int prefixLength = 2;
     private final java.util.Set<String> ids = new java.util.HashSet<>();
     boolean textOnly;
+    private boolean serialUsed;
+    private boolean rejectedBatch;
+    boolean retryAllowed() { return !serialUsed || rejectedBatch; }
     private boolean receiptOnly;
     private JSONObject expectedSchema;
 
@@ -184,12 +187,17 @@ final class ModelAdapter {
     void encode(JSONObject body, String receipt) throws Exception {
       if (textOnly) return;
       // A rejected response does not consume the preceding tool receipt.
+      boolean firstRejected = rejectedBatch && pairs.length()==0;
       if (pending!=null) receiptOnly=true;
       if (pending!=null) {
         JSONArray calls=pending.getJSONArray("tool_calls");
         previewSchema(calls,receipt);
         JSONArray values=null;
-        if (calls.length()>1) {
+        if (rejectedBatch) {
+          rejectedBatch=false;
+          receipt=new JSONObject().put("executed",false).put("error","parallel_actions_rejected")
+              .put("instruction","Nothing ran. Retry the first operation alone now. Wait for its result before each next call.").toString();
+        } else if (calls.length()>1) {
           JSONObject batch=new JSONObject(receipt);
           values=batch.optJSONArray("result");
           if (values==null || values.length()!=calls.length()) {
@@ -215,14 +223,15 @@ final class ModelAdapter {
       JSONArray messages=new JSONArray(body.getJSONArray("messages").toString());
       JSONObject current=messages.getJSONObject(messages.length()-1);
       if (!"user".equals(current.optString("role"))) throw new ModelFailure("protocol");
-      if (pairs.length()==0) {
+      if (pairs.length()==0 && !receiptOnly) {
         prefixLength=messages.length();
         singleUser=prefixLength==1 ? current : null;
       }
       messages.remove(messages.length()-1);
       // Reuse the core's returned tool observations. Do not also replay the
       // same tool as an assistant JSON message from the compact worker view.
-      if (pairs.length()>0 && messages.length()>=3) {
+      if (firstRejected && prefixLength>1) messages.put(current);
+      else if (pairs.length()>0 && messages.length()>=3) {
         messages.remove(messages.length()-1);
         int keep = messages.length() >= prefixLength ? prefixLength : 2;
         while (messages.length()>keep) messages.remove(keep);
@@ -247,13 +256,25 @@ final class ModelAdapter {
         if (textOnly) throw new ModelFailure("unsupported_tool");
         JSONArray calls=message.getJSONArray("tool_calls"), actions=new JSONArray();
         java.util.Set<String> incoming=new java.util.HashSet<>();
+        boolean reject=false;
+        for (int i=0;i<calls.length();i++) {
+          JSONObject call=calls.getJSONObject(i);
+          Tool tool=Tool.named(call.getJSONObject("function").getString("name"));
+          String id=call.getString("id");
+          if (!incoming.add(id) || ids.contains(id)) throw new ModelFailure("invalid_decision");
+          if (calls.length()>1 && tool!=Tool.read_source && tool!=Tool.search_source) reject=true;
+        }
+        if (reject) {
+          if (!serialUsed && calls.length()<=8 && (token.isEmpty() || !message.toString().contains(token))) {
+            serialUsed=rejectedBatch=true;
+            pending=message.put("role","assistant");
+            ids.addAll(incoming);
+          }
+          throw new ModelFailure("unsupported_tool");
+        }
         for(int i=0;i<calls.length();i++) {
           JSONObject call=calls.getJSONObject(i), function=call.getJSONObject("function");
           Tool tool=Tool.named(function.getString("name"));
-          if (calls.length()>1 && tool!=Tool.read_source && tool!=Tool.search_source)
-            throw new ModelFailure("unsupported_tool");
-          String id=call.getString("id");
-          if (!incoming.add(id) || ids.contains(id)) throw new ModelFailure("invalid_decision");
           String raw=function.getString("arguments").replace(token,"[redacted]");
           JSONObject action;
           if (tool==Tool.vivy_action) action=actionArguments(raw);
