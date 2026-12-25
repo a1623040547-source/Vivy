@@ -118,6 +118,7 @@ public class Main extends androidx.activity.ComponentActivity {
   final ChatRequests requests = new ChatRequests(this);
   final SkillSpace skills = new SkillSpace(this);
   final Tasks tasks = new Tasks(this);
+  final AppPages pages = new AppPages(this);
   final Connections connections = new Connections(this);
   final BuildClient builder = new BuildClient(this);
   JSONArray conversation = new JSONArray();
@@ -235,6 +236,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void restart() throws Exception {
+    pages.clear();
     previews.close();
     workspaces.reset();
     pending = null;
@@ -448,6 +450,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
   @Override
   protected void onDestroy() {
+    pages.clear();
     previews.close();
     if (gateway != null) {
       if (running) tasks.finishTask("Interrupted");

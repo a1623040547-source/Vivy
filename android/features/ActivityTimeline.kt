@@ -119,13 +119,11 @@ private fun ActivityStep(
 ) {
     val note = row.optString("kind") == "note"
     val accent = if (active || note) ink else ink.copy(alpha = .68f)
-    val tokens = row.optLong("inputTokens")
     val attempt = row.optInt("attempt")
     val detail = when {
         count > 1 -> null
         row.has("code") && row.optString("kind") == "model" -> ModelFailure(row.optString("code")).describe(zh)
         row.optString("code") == "truncated" -> if (zh) "只收到了部分结果" else "Received a partial result"
-        tokens > 0 -> if (zh) "输入 $tokens 个词元" else "$tokens input tokens"
         attempt > 1 -> if (zh) "第 $attempt 次请求" else "Attempt $attempt"
         else -> null
     }
@@ -173,7 +171,6 @@ internal fun ActivityTimeline(
     if (steps.isEmpty() && !running && !resume) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }
     var expanded by rememberSaveable(taskId) { mutableStateOf(false) }
-    var metrics by rememberSaveable(taskId) { mutableStateOf(false) }
     var expandedCount by rememberSaveable(taskId) { mutableIntStateOf(8) }
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .64f)
@@ -259,10 +256,6 @@ internal fun ActivityTimeline(
             }
         }
         if (expanded && expandable) {
-            if (totals != null) TextButton(onClick = { metrics = true },
-                modifier = Modifier.semantics { testTag = "turnDiagnostics" }) {
-                Text(if (zh) "性能与日志" else "Performance and logs", fontSize = 14.sp)
-            }
             if (steps.size > expandedCount) TextButton(onClick = { expandedCount += 12 }) {
                 Text(if (zh) "查看更早步骤" else "Show earlier steps", fontSize = 13.sp)
             }
@@ -278,8 +271,5 @@ internal fun ActivityTimeline(
             if (!waiting) for ((step, count) in recent)
                 ActivityStep(step, false, step === recent.last().first, now, zh, ink, count)
         }
-    }
-    if (metrics && totals != null) {
-        ActivityDiagnostics(zh, rows, totals, current, now) { metrics = false }
     }
 }

@@ -81,6 +81,19 @@ final class TaskHistory {
 
   static JSONObject page(SQLiteDatabase db, String reader, int end, JSONObject request)
       throws JSONException {
+    // Diagnostics are opt-in and belong to one prior turn in the current chat.
+    // Never forward the stored activity array, which can contain work notes.
+    if (request.has("seq")) {
+      int seq = request.optInt("seq", 0);
+      if (seq < 1 || seq > end) throw new IllegalArgumentException("Choose an earlier task");
+      try (Cursor c = db.rawQuery(
+          "SELECT activity FROM turn_runs WHERE thread=? AND seq=?",
+          new String[] {reader, String.valueOf(seq)})) {
+        if (!c.moveToFirst()) throw new IllegalArgumentException("No activity for this task");
+        return new JSONObject().put("seq", seq)
+            .put("trace", TaskActivity.export(new JSONArray(c.getString(0))));
+      }
+    }
     int limit = Math.min(20, Math.max(1, request.optInt("limit", 8)));
     int before = Math.max(1, Math.min(end + 1, request.optInt("before", end + 1)));
     JSONArray jobs = new JSONArray();

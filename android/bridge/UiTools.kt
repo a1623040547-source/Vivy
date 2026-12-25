@@ -44,7 +44,7 @@ internal class UiTools(private val host: Main) {
         }
         val screen = if (call.optString("scope") == "preview") host.preview else host.live
         if (screen == null || !screen.current() || !screen.checked || screen.pending() ||
-            overlay === screen || !host.thread.equals(host.task.optString("thread")))
+            host.pages.active || overlay === screen || !host.thread.equals(host.task.optString("thread")))
             return failure("unavailable", "The requested screen is unavailable or changing.")
         val view = screen.view
         return UiCatalog.inspect(call,screen.outline(),view.width,view.height,view.resources.displayMetrics.density)
@@ -56,7 +56,7 @@ internal class UiTools(private val host: Main) {
         !host.isDestroyed && !host.isFinishing
 
     private fun visible(screen: ChatScreen): Boolean =
-        (!screen.trial || host.valid) && overlay==null && screen.current() && screen.checked && !screen.pending() &&
+        (!screen.trial || host.valid) && !host.pages.active && overlay==null && screen.current() && screen.checked && !screen.pending() &&
         overlay !== screen && screen.view.isAttachedToWindow && screen.view.isShown &&
         screen.view.hasWindowFocus() && screen.view.windowVisibility == View.VISIBLE
 
