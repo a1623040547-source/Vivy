@@ -86,7 +86,7 @@ public final class Enrollment {
         && Arrays.equals(certs.get(1).getEncoded(),req[2]) && !certs.get(0).equals(certs.get(1)));
     SigningCertificateLineage.SignerCapabilities caps=chain.getSignerCapabilities(certs.get(0));
     check(caps.hasInstalledData() && !caps.hasRollback() && !caps.hasAuth()
-        && !caps.hasSharedUid() && !caps.hasPermission());
+        && !caps.hasSharedUid() && caps.hasPermission());
     return chain;
   }
   private Enrollment() {}

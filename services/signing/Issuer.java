@@ -22,8 +22,9 @@ public final class Issuer {
     Enrollment.verify(child.getPublicKey(),request,proof);
     SignerConfig origin=new SignerConfig.Builder((PrivateKey)store.getKey("vivy",pass),parent).build();
     SignerConfig device=new SignerConfig.Builder((com.android.apksig.KeyConfig)null,child).build();
+    // AndroidX declares a signature permission. Without PERMISSION, Android rejects its redeclaration.
     SignerCapabilities minimal=new SignerCapabilities.Builder().setInstalledData(true).setSharedUid(false)
-        .setAuth(false).setRollback(false).setPermission(false).build();
+        .setAuth(false).setRollback(false).setPermission(true).build();
     byte[] chain=new SigningCertificateLineage.Builder(origin,device).setMinSdkVersion(28)
         .setOriginalCapabilities(minimal).setNewCapabilities(minimal).build().getBytes();
     byte[] grant=Enrollment.pack(request,chain,Enrollment.sign(session,Enrollment.pack(request,chain)));
