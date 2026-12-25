@@ -34,7 +34,6 @@ function conversationBrief(start, s) {
     const correction = /必须|不要|不能|禁止|保留|改为|改成|仍然|依然|需要|只允许|确认|\b(must|keep|never|instead|only|don't|do not|require)\b/i.test(text);
     let rank = 0;
     for (const term of desired) if (text.includes(term)) rank += 2;
-    if (m.seq === s.work.followUp?.originSeq) rank += 20;
     if (!rank && !correction) continue;
     choices.push({ seq:m.seq, rank:rank + (correction ? 3 : 0), quote:excerpt(m.text,240) });
   }

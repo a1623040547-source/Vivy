@@ -10,7 +10,7 @@ s=p.read_text().replace('return context.getSharedPreferences("vault", 0).getStri
 start=s.index('    HttpsURLConnection h =',s.index('private byte[] exchange('))
 end=s.index('  PromptCache promptCache()',start)
 s=s[:start]+'''    try(java.net.Socket socket=new java.net.Socket("127.0.0.1",38468)){
-      socket.setSoTimeout(10000);
+      socket.setSoTimeout(125000);
       java.io.DataOutputStream out=new java.io.DataOutputStream(socket.getOutputStream());
       byte[] content=obj.toString().getBytes("UTF-8");
       out.writeInt(content.length);out.write(content);out.flush();

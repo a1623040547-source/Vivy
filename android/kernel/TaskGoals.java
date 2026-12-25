@@ -64,7 +64,7 @@ final class TaskGoals {
       bind(a, cp.optString("goal"), outcome.optString("kind", "action"),
           outcome.optString("resumeId"));
     } else if (w.optBoolean("active") && w.optJSONArray("criteria") != null &&
-        w.optJSONArray("criteria").length() > 0 && !w.optBoolean("suggested")) {
+        w.optJSONArray("criteria").length() > 0) {
       bind(a, cp.optString("goal"), "development", "");
     }
   }

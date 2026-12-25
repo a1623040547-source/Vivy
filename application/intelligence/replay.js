@@ -125,7 +125,7 @@ function replayCandidate(snapshot) {
   choose({op:"finish",summary:"Revised"});
   expect(answers.length === 2 && answers[1].propose === true, "review only");
   changes.length = 0;
-  start("只分析现有功能，不要修改代码");
+  emit("start",{steps:0,profile:state.provider,messages:[],readOnly:true,requirement:"只分析现有功能，不要修改代码"});
   choose({op:"batch",actions:[{op:"patch",path:fixture,find:"after",replace:"forbidden"}]});
   choose({op:"answer",text:"Inspected"});
   expect(answers.length === 3 && answers[2].summary === "Inspected" && !changes.length,
@@ -133,19 +133,18 @@ function replayCandidate(snapshot) {
   start("实现增量传输");
   const last = () => latestRequest;
   const observation = () => JSON.parse(last().prompt.split("Observation: ").slice(-1)[0]);
-  expect(last()?.checkpoint?.work?.active === true, "direct implementation enters workflow");
+  expect(last()?.checkpoint?.work?.active === false, "natural language does not start an edit");
   choose({op:"plan",steps:["Trace", "Implement"],acceptance:["Incremental result"],targets:[native]});
-  choose({op:"blocked",reason:native + " is protected"});
-  expect(answers.length === 3 && last().prompt.includes('"capabilityCheck"') &&
-    last().prompt.includes('"editable":true'), "check unproven blocker");
+  choose({op:"capabilities",paths:[native]});
+  expect(answers.length === 3 && observation().files[0].editable, "explicit capability inspection");
   choose({op:"patch",path:native,find:"original",replace:"invalid",checks:[]});
-  expect(checks.length === 3 && checks[2].op === "build" && !checks[2].checks.length, "native build routing");
+  expect(checks.length === 3 && checks[2].compileOnly && checks[2].op === "build" && !checks[2].checks.length, "native build routing");
   emit("tested",{passed:false,stage:"nativeBuild",evidence:"src/"+native+":17: error: invalid"});
-  choose({op:"blocked",reason:"Cannot build"});
   expect(answers.length === 3 && last().checkpoint.work.phase === "repair" &&
     last().prompt.includes('"suggestedRead"'), "native diagnostic enters repair");
   const probe = {op:"probe",selector:"TraceProbe",input:"a,b",value:"ab",criterion:1};
-  choose({op:"patch",path:native,find:"invalid",replace:"valid",checks:[probe]});
+  choose({op:"patch",path:native,find:"invalid",replace:"valid"});
+  choose({op:"build",checks:[probe]});
   emit("tested",{passed:true,stage:"nativeBuild",requiresInstall:true,targetTested:false,
     coverage:{gaps:[1],probes:[{selector:probe.selector,criterion:1,status:"pendingInstall"}]}});
   choose({op:"finish",summary:"Compiled"});
@@ -156,7 +155,7 @@ function replayCandidate(snapshot) {
   changes.length = 0;
   state.project = {id:"counter", type:"android", revision:"base", files:[path]};
   const edit = {op:"project", action:"edit", changes:[{op:"patch",path,find:"= 0",replace:"= 1"}]};
-  start("Inspect only. Do not edit the project");
+  emit("start",{steps:0,profile:state.provider,messages:[],readOnly:true,requirement:"Inspect only. Do not edit the project"});
   choose(edit);
   choose({op:"answer", text:"Explained"});
   expect(!projectEdits && answers.length === 5, "project inspection stays read only");
@@ -187,6 +186,7 @@ function replayCandidate(snapshot) {
     throw Error("A missing observation should trigger a fixture opportunity");
   choose({op:"execute",checks:[{op:"fixture",selector:fixture,entry:"format",input:"a",value:"A",criterion:1}]});
   emit("tested",gap);
+  choose({op:"finish",summary:"Pending observations"});
   if (checks.length !== 6 || checks[5].checks[0].op !== "fixture" || !answers[6]?.propose ||
       answers[6].checkpoint.verification.gaps[0] !== 2)
     throw Error("Pending outcomes should remain visible at review");
@@ -195,11 +195,8 @@ function replayCandidate(snapshot) {
   start("Update app formatter again");
   choose(plan);
   choose({op:"patch",path:fixture,find:"new",replace:"final"});
-  if (checks.length !== 7 || checks[6].op !== "execute" || answers.length !== 7)
-    throw Error("Final edit must run before task closure");
-  emit("tested",gap);
-  if (!answers[7]?.propose || !answers[7].checkpoint.verification.gaps.length)
-    throw Error("Final host check must retain its pending outcomes");
+  if (checks.length !== 6 || answers.length !== 8 || answers[7].checkpoint.stop.cause!=="budget" || answers[7].summary)
+    throw Error("Budget exhaustion must not run an extra tool or compose a message");
   changes.length = 0;
   state.decisionLimit = 12;
   const messages = [
@@ -210,11 +207,11 @@ function replayCandidate(snapshot) {
   follow("好");
   expect(!last().checkpoint.work.active,"acknowledgement is not an edit");
   follow("照做吧");
-  expect(last().checkpoint.work.active && last().checkpoint.work.followUp?.sourceSeq === 2 &&
-    last().checkpoint.goal.includes("历史读取"), "accepted visible proposal retains source");
+  expect(!last().checkpoint.work.active && last().prompt.includes("历史读取"), "prior proposal remains context only");
   const before = answers.length;
   choose({op:"answer",text:"I can do it"});
-  expect(answers.length === before && last().step === 2, "promise cannot finish active work");
+  expect(answers.length === before+1 && answers[before].summary==="I can do it" && !answers[before].effect, "terminal text records no side effect");
+  follow("照做吧");
   const previous = last();
   emit("contextOverflow",{step:previous.step,code:"context_limit"});
   expect(last().step === previous.step && last().prompt.length < previous.prompt.length &&
@@ -226,7 +223,7 @@ function replayCandidate(snapshot) {
   const question = "我在沙盒里能测试什么，你改了什么";
   const selected = {steps:0,profile:state.provider,messages:[],feedback:true,continuation:true,
     checkpoint:{goal:"Improve the app", revision:1,work:{active:true,criteria:["Preview change"]}}};
-  emit("start",{...selected,requirement:question});
+  emit("start",{...selected,readOnly:true,requirement:question});
   expect(JSON.stringify(last().prompt).includes("Requested outcome: "+question) &&
     JSON.stringify(last().prompt).includes("selectedDraft"),"inspect selected draft as a question");
   choose({op:"answer",text:"Check the preview"});
@@ -241,9 +238,10 @@ function replayCandidate(snapshot) {
   state.delivery = {target, source:"current", installedBuild:10, nextBuild:11, canBuildCurrent:true, export:true};
   const ship = {op:"deliver",target,goal:"Build the current app",install:true};
   start("那你重新编译一个");
-  const priorAnswers = answers.length;
   choose({op:"answer",text:"请发送 /build"});
-  expect(answers.length === priorAnswers && !deliveries.length, "command advice does not finish a build");
+  const priorAnswers = answers.length;
+  expect(answers[priorAnswers-1].summary==="请发送 /build" && !deliveries.length, "text cannot initiate a build");
+  start("Build the current revision");
   choose(ship);
   choose(ship);
   expect(deliveries.length === 1 && deliveries[0].install && deliveries[0].source === "current",
@@ -269,22 +267,25 @@ function replayCandidate(snapshot) {
   choose({...ship,resumeId:"retry"});
   expect(deliveries.length === 2, "history cannot authorize an unrelated turn");
   delete state.pendingGoal;
+  state.delivery.installExcluded=true;
   start("请导出一个安装包，不要安装");
   choose(ship);
   expect(deliveries.length === 2, "respect denied installation");
   choose({...ship,install:false});
   expect(deliveries.length === 3 && !deliveries[2].install, "export without installing");
+  delete state.delivery.installExcluded;
   start("Build the current app");
   choose({op:"goal",kind:"delivery",goal:ship.goal});
   choose({op:"answer",text:"Done"});
   choose({op:"answer",text:"Done"});
-  expect(answers[answers.length-1].status === "Paused", "no success without execution evidence");
+  expect(!answers[answers.length-1].effect && deliveries.length===3, "model text is not an execution receipt");
   state.localApkCompiler = true;
   const stopped = answers.length;
   start("Build the current APK");
   choose({op:"blocked",reason:"No compiler is available."});
-  expect(answers.length === stopped && last().step === 2 && last().prompt.includes(target),
-    "challenge unsupported prerequisites against the running compiler");
+  expect(answers.length === stopped+1 && answers[stopped].summary==="No compiler is available.",
+    "model blocker is not rewritten");
+  start("Build the current APK");
   choose({...ship,install:false});
   expect(deliveries.length === 4 && deliveries[3].target === target && !deliveries[3].install,
     "local compiler can build without extra setup");
@@ -300,10 +301,10 @@ function replayCandidate(snapshot) {
     deliveries[4].install, "only a build can submit an in-place update");
   start("Build and install this update");
   const example = worker.example("deliver", {target});
-  const rendered = JSON.stringify(example);
+  const rendered = "Delivery target "+target;
   const visible = last().prompt.includes(rendered);
   emit("contextOverflow", {step:last().step,code:"context_limit"});
-  expect(visible && last().prompt.includes(rendered), "live delivery example survives context compression");
+  expect(visible && last().prompt.includes(rendered), "delivery target survives context compression");
   choose(example);
   expect(deliveries.length === 6 && deliveries[5].target === target && deliveries[5].install,
     "advertised action dispatches through the same registry");
@@ -407,7 +408,7 @@ function replayCandidate(snapshot) {
     start("Change the greeting and preserve its action");
     choose({op:"plan",steps:["Edit","Test"],acceptance});
   };
-  const testedGreeting = (alter = () => {}) => {
+  const testedGreeting = (alter = () => {}, apply = true) => {
     const count = requestCount;
     const a = answers.length;
     const result = {
@@ -423,9 +424,12 @@ function replayCandidate(snapshot) {
     alter(result);
     verification = result;
     emit("tested", result);
+    const returned = requestCount === count+1 && answers.length===a;
+    if (returned && apply !== null)
+      choose({op:"finish",summary:"Reviewed evidence",apply});
     verification = undefined;
     return {
-      submitted:answers.length === a+1 && answers[a].propose && requestCount === count &&
+      submitted:answers.length === a+1 && answers[a].propose && returned &&
         answers[a].checkpoint.verification.passed && answers[a].checkpoint.work.phase === "review",
       continuing:answers.length === a && requestCount === count+1,
     };
@@ -433,21 +437,21 @@ function replayCandidate(snapshot) {
   beginEdit();
   choose(modify());
   choose({op:"finish",summary:"Updated the greeting",checks:assertions});
-  expect(testedGreeting().submitted, "finish with complete preview evidence needs no extra decision");
+  expect(testedGreeting().submitted, "finish after the agent receives verification");
   beginEdit();
   choose(modify());
   choose({op:"execute",summary:"Intermediate check",checks:assertions});
-  expect(testedGreeting().continuing,"intermediate execution remains open even after a passing run");
+  expect(testedGreeting(undefined,null).continuing,"intermediate execution remains open even after a passing run");
   beginEdit();
   choose(modify());
   choose({op:"execute",finish:true,checks:assertions});
   expect(testedGreeting().submitted,"execute with explicit finish submits the verified preview");
   beginEdit();
   choose({...modify(),summary:"Updated the greeting",checks:assertions});
-  expect(testedGreeting().submitted,"a final edit with independent evidence needs no review decision");
+  expect(testedGreeting().submitted,"edit returns evidence before explicit submission");
   beginEdit();
   choose({...modify(),summary:"Intermediate edit",finish:false,checks:assertions});
-  expect(testedGreeting().continuing,"explicit intermediate edits never submit themselves");
+  expect(testedGreeting(undefined,null).continuing,"explicit intermediate edits never submit themselves");
   for (const [reason,alter] of [
     ["criterion mismatch",r => r.coverage.criteria.reverse()],
     ["duplicate witness",r => r.coverage.witnesses[1].id = "0"],
@@ -461,7 +465,7 @@ function replayCandidate(snapshot) {
   ]) {
     beginEdit();
     choose({...modify(),finish:true,checks:assertions});
-    expect(testedGreeting(alter).continuing,"no automatic submission with " + reason);
+    expect(testedGreeting(alter,null).continuing,"no automatic submission with " + reason);
   }
   for (const op of ["patch","write","batch"]) {
     changes.length = 0;
@@ -492,16 +496,16 @@ function replayCandidate(snapshot) {
     "full access applies a final edit with complete runtime evidence");
   beginEdit();
   choose({...modify(),finish:true,checks:assertions});
-  expect(testedGreeting().submitted && !activated(), "a preview stays a preview under full access");
+  expect(testedGreeting(undefined,false).submitted && !activated(), "a preview stays a preview under full access");
   beginEdit();
   choose(modify());
   choose({op:"execute",checks:assertions});
-  const running = testedGreeting().continuing;
+  const running = testedGreeting(undefined,null).continuing;
   choose({op:"finish",summary:"Apply change",apply:true});
   expect(running && activated(), "finish can apply a verified revision without a second test or prompt");
   beginEdit();
   finalChange();
-  const pending = testedGreeting(r => r.coverage.outcomes.pending.push("model.request")).continuing;
+  const pending = testedGreeting(r => r.coverage.outcomes.pending.push("model.request"),null).continuing;
   choose({op:"finish",summary:"Pending checks",apply:true});
   expect(pending && !activated(), "pending external outcomes keep a revision in preview");
   beginEdit();
@@ -528,13 +532,16 @@ function replayCandidate(snapshot) {
   choose(freshRequest);
   expect(deliveries.length === beforeFresh+1 && deliveries[beforeFresh].fresh &&
     deliveries[beforeFresh].install, "a fresh install request is distinct from an earlier export");
+  state.delivery.installExcluded=true;
   for (const words of ["不要安装","only export"]) {
     start(words);
     choose(freshRequest);
   }
+  delete state.delivery.installExcluded;
   expect(deliveries.length === beforeFresh+1, "fresh delivery still respects a denial or export only request");
   start("Export the current app");
   choose({...freshRequest,install:false,resumeId:"retry"});
+  delete state.delivery.installExcluded;
   expect(deliveries.length === beforeFresh+1, "fresh delivery cannot reuse an old goal reference");
   delete state.pendingGoal;
   // Fixtures are complete on their own, even in a build with no preinstalled apps.
@@ -743,7 +750,7 @@ function replayCandidate(snapshot) {
   emit("skill",{ok:false,namespace:"web",action:"guide",code:"declined"});
   choose({op:"answer",text:"I stopped here. No login was verified."});
   const closedGuide = answers[answers.length-1];
-  expect(closedGuide.status === "Cancelled" && closedGuide.summary === "I stopped here. No login was verified.",
+  expect(closedGuide.status === "Completed" && !closedGuide.effect && closedGuide.summary === "I stopped here. No login was verified.",
     "cancelled guides retain the assistant reply without suggesting a retry");
   const previewIcon = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/></svg>';
   const branded = {...manifest,icon:"icon.svg",starter:"Inspect my workspace.",starterZh:"查看工作区。"};
@@ -990,9 +997,9 @@ function replayCandidate(snapshot) {
   emit("skill",{...rows,data:[{name:"first"},{name:"second"}]});
   const observed = last().checkpoint;
   choose({op:"answer",text:"Both labels are present. The write response was uncertain."});
-  expect(stillEditing && observed.turn.uncertain.length === 1 && answers.length === beforeReadback + 1 &&
+  expect(!stillEditing && observed.turn.uncertain.length === 1 && answers.length === beforeReadback + 1 &&
     !answers[beforeReadback].effect && !answers[beforeReadback].propose,
-    "a matching readback ends inferred edits without confirming a write");
+    "a readback cannot confirm an uncertain write");
   // An uninstalled draft cannot silently substitute for a missing resource.
   files[mini+"skill.json"] = JSON.stringify({...tiny,resources:{manual:"manual.json"}});
   files[mini+"manual.json"] = JSON.stringify({description:"Handbook",entries:[
@@ -1080,8 +1087,9 @@ function replayCandidate(snapshot) {
   const beforeTools = skillCalls.length;
   start("Check the implementation");
   choose({op:"clarify",text:"Can I inspect the files?"});
-  expect(answers.length === questionCount && observation().review === "clarify" &&
-    skillCalls.length === beforeTools, "unexplained pause triggers review without authorizing an action");
+  expect(answers.length===questionCount+1 && answers[questionCount].status==="Waiting" &&
+    skillCalls.length === beforeTools, "clarification ends without any tool");
+  start("Read the files");
   choose({op:"read",paths:[fixture,native,fixture],commentary:activityMarker});
   const group = observation().files;
   expect(group?.length === 2 && group[1].source === files[native] &&
@@ -1091,25 +1099,25 @@ function replayCandidate(snapshot) {
   expect(last().prompt.split("Live state: ").length === 2 && last().prompt.includes(fixture),
     "only the latest live state travels with retained tool observations");
   choose({op:"clarify",reason:"approval",missingDecision:"Publish outside the workspace",text:"Publish?"});
-  expect(answers.length === questionCount+1 && answers[questionCount].status === "Waiting" &&
+  expect(answers.length === questionCount+2 && answers[questionCount+1].status === "Waiting" &&
     skillCalls.length === beforeTools, "an explicit approval boundary still waits");
   emit("start",{steps:0,profile:state.provider,messages:[],requirement:"dev",
     dialogue:{goal:"Inspect a branch",question:"Which branch?"}});
   choose({op:"clarify",reason:"input",missingDecision:"Branch",text:"Which branch?"});
-  expect(answers.length === questionCount+1 && observation().review === "clarify" &&
-    last().checkpoint.replies.some(r=>r.reply === "dev"),"answered questions are checked against prior decisions");
+  expect(answers.length===questionCount+3 && answers[questionCount+2].summary==="Which branch?",
+    "clarification is not rewritten by the host");
   start("Inspect the installed handbook");
   choose({op:"blocked",reason:"No tools available."});
-  expect(observation().review === "blocked" && observation().catalog.length > 0 &&
-    answers.length === questionCount+1,"unsupported capability claim reopens installed action discovery");
+  expect(answers[questionCount+3].summary==="No tools available." && skillCalls.length===beforeTools,
+    "no implicit discovery after terminal reply");
   state.project = {id:"counter",type:"android",revision:"base",files:[path]};
   start("Only inspect the project");
   choose({op:"project",action:"read",paths:[path,path]});
   expect(observation().files?.[0]?.body === counter && !foreignCommands,
     "project bulk reads stay inside the bound revision");
   choose({op:"project",action:"clarify",text:"May I read the next page?"});
-  expect(observation().review === "clarify" && answers.length === questionCount+1,
-    "nested project questions pass the same pause check");
+  expect(answers[questionCount+4].summary==="May I read the next page?",
+    "nested project questions preserve the original text");
   delete state.project;
   start("Inspect native access");
   choose({op:"capabilities",paths:["application/skills/sandbox/native/New.java"]});
@@ -1122,7 +1130,7 @@ function replayCandidate(snapshot) {
   choose({op:"goal",kind:"action",goal:"Explain available operations"});
   choose({op:"answer",text:"Read and inspect the selected project."});
   expect(answers.length===beforeChat+1 && answers[answers.length-1].status==="Completed" &&
-    !answers[answers.length-1].checkpoint.work.outcome, "conversation ends once without a speculative action goal");
+    !answers[answers.length-1].effect, "conversation ends once without an execution receipt");
   return JSON.stringify({passed:true, cases});
 }
 

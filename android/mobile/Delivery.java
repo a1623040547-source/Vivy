@@ -19,7 +19,7 @@ final class Delivery {
     return new JSONObject().put("target", cap.target).put("label", AppIdentity.LABEL)
         .put("installedBuild", cap.targetCode)
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
-        .put("detail", cap.detail).put("source", "current").put("export", cap.localReady())
+        .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.localReady())
         .put("exported", ExportedBuild.describe(a))
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
         .put("canBuildCurrent", cap.localReady());
@@ -197,6 +197,6 @@ final class Delivery {
     if (saved) ExportedBuild.retain(a);
     a.clearCandidate();
     a.tasks.finishTask(saved ? "Exported" : cancelled ? "Cancelled" : "Paused");
-    a.live.event(saved ? "answer" : "failed",text);
+    a.live.event(saved ? "status" : "failed",text);
   }
 }

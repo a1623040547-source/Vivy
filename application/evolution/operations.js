@@ -115,10 +115,20 @@ function transaction(input, editable, install, work, memory, seen) {
       )
         throw Error("Expected exactly one literal match in " + path);
       if (find === replace) throw Error("No change in " + path);
-      return stage(
-        path,
-        text.replace(find, () => replace),
-      );
+      const updated = text.replace(find, () => replace);
+      // A unique literal can be a property name. Require inspection before
+      // removing or renaming fields in an existing configuration.
+      if (path.endsWith(".json") && !read.has(path)) {
+        const before = JSON.parse(text), after = JSON.parse(updated);
+        if (before && typeof before === "object" && !Array.isArray(before)) {
+          const removed = Object.keys(before).filter(k =>
+            !after || !Object.prototype.hasOwnProperty.call(after, k));
+          if (removed.length)
+            throw Error("Patch would remove JSON fields: " + JSON.stringify(removed).slice(0, 240)
+              + ". No changes saved. Read " + path + " before changing its structure.");
+        }
+      }
+      return stage(path, updated);
     },
     remove(path) {
       requireFile(path);

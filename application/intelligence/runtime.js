@@ -55,22 +55,17 @@ function receive(event, payload) {
     if (event === "tested") return tested(payload);
   } catch (error) {
     if (session && event !== "start") return operationError(error);
-    end(
-      "I couldn't start the task. Your previous version is still active.",
-      false,
-      "Failed",
-    );
+    end("", false, "Failed");
   }
 }
 function selfTest() {
   return (
     typeof iterate === "function" &&
     typeof decision === "function" &&
-    typeof route === "function" &&
     typeof projectPrompt === "function" &&
     typeof projectDecision === "function" &&
     typeof checkpoint === "function" &&
-    typeof reviewVerified === "function" &&
+    typeof submit === "function" &&
     hasAssertions([{ op: "placed" }], []) &&
     hasAssertions([{ op: "tool", selector: "discover" }], []) &&
     !hasAssertions([{ op: "click" }], []) &&

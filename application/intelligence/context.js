@@ -199,7 +199,6 @@ function modelPrompt(s) {
         ({role,seq,quote:excerpt(text,role === "user" ? 140 : 210)}));
       task = "Recent excerpts: " + JSON.stringify(prior) +
         "\nSource references: " + JSON.stringify({historyEnd:s.historyEnd,
-          proposal:s.work.followUp?.sourceSeq, origin:s.work.followUp?.originSeq,
           older:s.anchors.map(item=>item.seq)}) +
         "\nLatest message: " + excerpt(s.requirement,340) + "\nRequested outcome: " + excerpt(s.goal,650);
       update = "Live state: " + JSON.stringify({fullAccess:s.state.fullAccess,...actionContext(s.state, true),target:s.state.target,provider:s.state.provider,renderer:s.state.renderer}) +
@@ -228,7 +227,7 @@ function modelPrompt(s) {
     const previous = level && current.content.length > 400 ?
       {role:"assistant",content:JSON.stringify({op:s.lastOp, abbreviated:true})} : current;
     const tail = s.lastAction ? [previous,result] : [];
-    if (!tail.length) first.content += "\n" + result.content;
+    if (!tail.length) first.content = result.content + "\n" + task;
     else if (s.turns && !level && !s.compacted) first.content = s.turns[1].content;
     messages = [head,first,...pairs,...tail];
     if (wireSize(messages) <= budget) break;

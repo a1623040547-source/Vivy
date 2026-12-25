@@ -78,7 +78,7 @@ public final class CompileActivity extends ComponentActivity {
               Intent result = new Intent();
               int code = RESULT_OK;
               try {
-                compiler.build(file);
+                result.putExtra("unsignedBytes", compiler.build(file));
               } catch (Exception | OutOfMemoryError failure) {
                 code = RESULT_FIRST_USER;
                 String message = failure.getMessage();

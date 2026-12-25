@@ -16,7 +16,6 @@ function setGoal(a, kind = a.kind || "action") {
     throw Error("Continue this revision with its existing plan and checks.");
   s.goal = text;
   s.work.active = true;
-  s.work.suggested = false;
   s.work.outcome = {kind, resumeId:a.fresh === true ? "" : a.resumeId || s.work.outcome?.resumeId || ""};
   s.work.steps = a.steps || s.work.steps;
   return {goal:text, kind, instruction:"Use the appropriate tool now. Previous failures are not proof of the current environment."};
@@ -28,7 +27,7 @@ function deliveryReference(s, a, live) {
     throw Error("Use a boolean fresh flag.");
   if (a.fresh && a.resumeId)
     throw Error("A new delivery cannot resume a previous transaction.");
-  if (a.install && (live.delivery.installExcluded ?? excludesInstallation(s.requirement)))
+  if (a.install && live.delivery.installExcluded)
     throw Error("The user excluded installation. No installer request was made.");
   if (a.fresh) return;
   const ref = a.resumeId || s.work.outcome?.resumeId || "";
@@ -81,34 +80,4 @@ function deliveryFailed(payload) {
   recordHostFailure("deliver",payload);
   session.state = call("state");
   next({...payload, instruction:"The host checked this route and could not deliver. Reassess available tools and alternatives now. Preserve the requested package, user data and installation scope. Do not send manual commands back to the user."},true);
-}
-
-function delegatesDelivery(text) {
-  return session.state.delivery && /\/build\b/i.test(text) &&
-    !/(?:命令|指令|用法|语法|command|syntax|\/build\b)/i.test(session.requirement);
-}
-
-function checkOutcome(text, status, options) {
-  const s = session;
-  if (s.manual || s.projectId || s.draftQuestion || status === "Waiting" || s.readOnly) return false;
-  const goal = s.work.outcome;
-  if (s.effect && goal?.kind !== "delivery") return false;
-  const unproven = !goal && !options.unrelated && !s.hostFailure && !s.work.criteria.length &&
-    s.state.delivery?.canBuildCurrent && status === "Failed";
-  const advice = delegatesDelivery(text);
-  if (!goal && !advice && !unproven && !s.hostFailure && (!s.state.pendingGoal || options.unrelated)) return false;
-  if (!s.work.outcomeReview && s.steps < s.limit && !s.declined.size) {
-    s.work.outcomeReview = true;
-    next({...(status === "Failed" && s.state.skills?.length ? {catalog:recoveryCatalog(s)} : {}),
-      delivery:s.state.delivery, pendingGoal:s.state.pendingGoal, diagnostic:s.hostFailure,
-      instruction:"Before ending, distinguish a question from an unfulfilled task. A reply or command suggestion is not execution. If this message requests work, take the available action yourself now. Use deliver for active-source builds even when unchanged. For an explanation or unrelated chat answer with unrelated:true. Never act on punctuation or frustration. If no route is available, report a concrete remaining dependency with blocked."});
-    return true;
-  }
-  if (!goal && !s.hostFailure && !advice) return false;
-  const evidence = diagnostic(s.hostFailure?.message || s.failure?.reason);
-  const summary = evidence || (status === "Failed" && !advice ? diagnostic(text) :
-    localText("No execution result yet. The task remains open.", "尚未取得执行结果，任务保留为未完成。"));
-  if (!goal && advice && !s.work.criteria.length) setGoal({goal:s.goal},"delivery");
-  end(summary, false, "Paused");
-  return true;
 }

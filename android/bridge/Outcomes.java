@@ -1,7 +1,6 @@
 package app.vivy.android;
 
 import java.util.*;
-import java.util.regex.Pattern;
 import org.json.*;
 
 // A check can prove only what the host can observe. A rendered control, its
@@ -13,89 +12,7 @@ final class Outcomes {
     a = host;
   }
 
-  private static final Pattern PHOTO =
-      Pattern.compile(
-          "(?:选择|选取|附加|上传|添加|发送|附上|打开)(?:一张|真实|系统|本地|手机|相册|实际|的){0,4}(?:图片|照片|图像|相册)|选图|(?:图片|照片|图像)(?:选择|上传|附加|发送)(?:器|按钮|入口|功能)|attachment\\.pick|\\b(?:pick|select|attach|upload|choose|send)(?:"
-              + " an?| the| real| local| actual| system){0,4}"
-              + " (?:image|picture|photo)s?\\b|\\b(?:image|photo) picker\\b",
-          Pattern.CASE_INSENSITIVE);
-  private static final Pattern INPUT =
-      Pattern.compile(
-          "输入框|输入栏|输入区|输入条|composer|input (?:box|field|bar)|text field", Pattern.CASE_INSENSITIVE);
-  private static final Pattern REMOVE =
-      Pattern.compile(
-          "(?:删除|移除|隐藏|去掉|不要|取消|remove|hide|delete|disable|without).{0,14}(?:按钮|入口|选图|图片|照片|picker|button|attachment)",
-          Pattern.CASE_INSENSITIVE);
-  private static final Pattern SEND =
-      Pattern.compile(
-          "发送.{0,5}(?:图像|照片|图片)|(?:图像|照片|图片).{0,4}(?:上传|发送)|上传.{0,6}(?:图片|照片)|\\b(?:send|upload)\\b.{0,24}\\b(?:image|picture|photo)s?\\b",
-          Pattern.CASE_INSENSITIVE);
-  private static final Pattern SIDE =
-      Pattern.compile(
-          "左侧|左边|最左|框内左|框左|\\bleft\\b|composerstart|右侧|右边|最右|框内右|框右|\\bright\\b|composerend",
-          Pattern.CASE_INSENSITIVE);
-
-  static String placement(String text) {
-    String line = text.toLowerCase(Locale.ROOT);
-    if (!INPUT.matcher(line).find()) return "";
-    java.util.regex.Matcher side = SIDE.matcher(line);
-    String latest = "";
-    while (side.find()) latest = side.group();
-    if (!latest.isEmpty())
-      return latest.matches(".*左.*|left|composerstart") ? "composerStart" : "composerEnd";
-    if (line.matches("(?s).*(?:按钮|控件|入口|button|control).*(?:上方|上面|above|composerabove).*"))
-      return "composerAbove";
-    return "";
-  }
-
-  // Recognize explicit requirements independently of any proposed tests.
-  // Preserve a structured contract even if a later planning turn omits it.
-  void capture() throws Exception {
-    if (a.task.optBoolean("manual")) return;
-    JSONArray rules = a.task.optJSONArray("contracts");
-    if (rules == null) rules = new JSONArray();
-    String request = a.task.optString("objective", a.task.optString("requirement"));
-    String requested = placement(request);
-    add(rules, request, "request");
-    JSONObject cp = a.task.optJSONObject("checkpoint");
-    JSONObject work = cp == null ? null : cp.optJSONObject("work");
-    JSONArray goals = work == null ? null : work.optJSONArray("criteria");
-    if (goals != null)
-      for (int i = 0; i < Math.min(8, goals.length()); i++)
-        add(rules, goals.optString(i), "criterion " + (i + 1));
-    // A user correction takes precedence over an older plan.
-    if (!requested.isEmpty())
-      for (int i = rules.length() - 1; i >= 0; i--) {
-        JSONObject item = rules.getJSONObject(i);
-        if (item.has("placement") && !requested.equals(item.optString("placement"))) {
-          item.remove("placement");
-          if (!item.has("operation")) rules.remove(i);
-        }
-      }
-    a.task.put("contracts", rules);
-  }
-
-  private void add(JSONArray rules, String text, String source) throws Exception {
-    if (REMOVE.matcher(text).find()) return;
-    String place = placement(text);
-    String op = PHOTO.matcher(text).find() ? "attachment.pick" : "";
-    if (place.isEmpty() && op.isEmpty()) return;
-    JSONObject item = new JSONObject().put("source", source);
-    if (!place.isEmpty()) item.put("placement", place);
-    if (!op.isEmpty()) {
-      item.put("operation", op);
-      if (SEND.matcher(text).find()) item.put("send", true);
-    }
-    for (int i = 0; i < rules.length(); i++) if (rules.optString(i).equals(item.toString())) return;
-    if ("request".equals(source))
-      for (int i = rules.length() - 1; i >= 0; i--) {
-        if ("request".equals(rules.getJSONObject(i).optString("source"))) rules.remove(i);
-      }
-    if (rules.length() < 18) rules.put(item);
-  }
-
   JSONObject report() throws Exception {
-    capture();
     JSONArray left = a.task.optJSONArray("pendingExternal");
     return new JSONObject()
         .put("requirements", a.task.optJSONArray("contracts"))
@@ -104,7 +21,6 @@ final class Outcomes {
   }
 
   void enforce(JSONArray checks, JSONArray live) throws Exception {
-    capture();
     JSONArray rules = a.task.optJSONArray("contracts");
     Set<String> targets = new LinkedHashSet<>(),
         operations = new LinkedHashSet<>(),
@@ -273,8 +189,7 @@ final class Outcomes {
   }
 
   boolean chinese() {
-    return "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage())
-        || Pattern.compile("[\u3400-\u9fff]").matcher(a.task.optString("objective")).find();
+    return "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
   }
 
   String notice() {

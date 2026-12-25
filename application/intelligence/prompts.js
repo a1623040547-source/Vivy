@@ -4,28 +4,26 @@ function guideExample(op, fields) {
 function accessGuide(state) {
   const mode = state.fullAccess === true
     ? "Full Access: on. Carry out the user's goal without permission prompts between steps, including API calls and writes to connected services. Verify results." +
-      (state.project ? "" : " For requested runtime changes include apply:true with finish or a final edit with finish:true. Omit apply for preview, drafts or a pending user decision.")
+      (state.project ? "" : " For requested runtime changes include apply:true with finish. Omit apply for preview, drafts or a pending user decision.")
     : "Full Access: off. Invoke tools for requested work. Vivy handles required approvals. Do not duplicate them in chat.";
   return mode + " Respect refusals and explicit limits. Use host UI for login, selection and approvals. Only clarify a missing user choice with text, missingDecision and reason (input/conflict/scope/approval/external). On meaningful changes add commentary to the tool action: one short public status sentence in the user's language, no secrets or private reasoning.";
 }
 
 function deliveryGuide(delivery) {
   if (!delivery) return "";
-  return 'Use deliver with action inspect for status. Vivy updates its own installed package in place. For current source use ' +
-    guideExample("deliver", {target:delivery.target}) + '. Set install true only to install, false to export. ' +
-    'If the user now asks to install after an export, send deliver with install:true, fresh:true and no resumeId. A genuine status question only needs receipts. An impatient request to proceed is an instruction even when phrased as a question. Never invent an OS error. Respect explicit refusals. A ready compiler can build unchanged source directly.';
+  return "Delivery target " + delivery.target + ". deliver with action inspect reads status only. Only for an explicit request to export or install the unchanged app use action build with source current, target, goal and boolean install. Never use deliver for editing or testing a draft.";
 }
 
 function actionGuide(names, delivery, compact = false) {
   const rules = [
-    'Decide from the latest request in context. A suggested route is a hint. Questions, frustration, proposals, negation and punctuation alone do not authorize action. For explanation or changed topic answer with unrelated:true, for cancellation answer with cancel:true. Never continue the old action in either case.',
-    'For a small edit put acceptance:["observable result"], checks, summary and finish:true on patch, write or batch. A separate plan is unnecessary. For multi-part edits use ' + guideExample("plan") + ' with 2–8 steps and 1–8 criteria. Use other tools directly.',
+    'Decide from the latest request in context. Questions, frustration, proposals, negation and punctuation alone do not authorize action. For explanation or changed topic answer with unrelated:true, for cancellation answer with cancel:true. Never continue the old action in either case.',
+    'For a small edit put acceptance:["observable result"], checks and summary on patch, write or batch. Read the returned evidence before using finish. A separate plan is unnecessary. For multi-part edits use ' + guideExample("plan") + ' with 2–8 steps and 1–8 criteria. Use other tools directly.',
   ];
   if (names.includes("goal"))
     rules.push('Use ' + guideExample("goal") + ' to track non-edit work. Steps optional. pendingGoal is context only. Include resumeId from pendingGoal.id in goal or deliver only when the current request clearly continues it.');
   if (names.includes("deliver") && delivery) {
     rules.push(deliveryGuide(delivery));
-    if (!compact) rules.push('Check delivery and lastInstall before retry. Reassess stale evidence when pendingGoal.sourceChanged. Preserve refusals and never turn an export or status request into installation. For staged edits use build with checks then finish.');
+    if (!compact) rules.push('Check delivery and lastInstall before retry. Reassess stale evidence when pendingGoal.sourceChanged. Preserve refusals and never turn an export or status request into installation. For a draft, execute tests without signing. Only when a signed update is requested use build, review the result, then finish.');
   }
   rules.push('Continue until the requested result has evidence. A registered goal, pending operation or failure is not success. Use tool receipts. Repair viable failures, clarify essential missing choices or report a demonstrated blocker.');
   return rules.join("\n");

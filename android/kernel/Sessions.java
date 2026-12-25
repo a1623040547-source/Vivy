@@ -148,7 +148,7 @@ final class Sessions {
       while (c.moveToNext())
         rows.put(
             new JSONObject()
-                .put("role", "notice".equals(c.getString(0)) ? "assistant" : c.getString(0))
+                .put("role", c.getString(0))
                 .put("text", c.getString(1)));
     }
     return rows;

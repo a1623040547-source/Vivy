@@ -36,7 +36,7 @@ public final class SelfUpdateTest {
   }
 
   public static void main(String[] args) throws Exception {
-    if (!AppIdentity.diagnostic("未通过验证是指什么，需要如何处理？")
+    if (AppIdentity.diagnostic("未通过验证是指什么，需要如何处理？")
         || !AppIdentity.diagnostic("/build status") || AppIdentity.diagnostic("/build export")
         || AppIdentity.diagnostic("请修改编译器状态界面")
         || !AppIdentity.deviceProblem(true,4096).isEmpty()

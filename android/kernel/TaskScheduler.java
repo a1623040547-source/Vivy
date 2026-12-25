@@ -3,7 +3,6 @@ package app.vivy.android;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import java.io.IOException;
-import java.util.regex.Pattern;
 import org.json.*;
 
 // Persist independent jobs, never a reusable approval. A workspace is owned by
@@ -19,41 +18,6 @@ final class TaskScheduler {
     a.versions.db.execSQL(
         "CREATE TABLE IF NOT EXISTS pending_work(thread TEXT,owner TEXT,base INTEGER,body TEXT NOT"
             + " NULL,PRIMARY KEY(thread,owner))");
-  }
-
-  private static final Pattern CONTINUE =
-      Pattern.compile(
-          "(?i)^(?:请|帮我|请帮我)?(?:继续|接着做|恢复|接着改)(?:之前|刚才|上次|上一个|上个|那个|取消|中断|未完成|的|任务|修改|工作|草稿|做|开发|测试|修复|验证|吧|并应用|并提交){0,9}$|^(?:please"
-              + " )?(?:continue|resume|carry on|pick up where we left off)(?:"
-              + " (?:it|with|the|my|last|previous|cancelled|canceled|unfinished|task|draft|work|change|please|and"
-              + " apply)){0,9}$");
-  private static final Pattern APPLY =
-      Pattern.compile(
-          "(?i)^(?:请|帮我|请帮我)?(?:继续并|直接|立即|现在)?(?:把|将)?(?:你|刚才|上次|已经|刚刚|改好|修改好|完成|的|东西|改动|变更|修改|工作|任务|草稿|代码){0,10}应用(?:到当前项目|到当前应用|到项目中|到应用中|更改|修改|草稿|吧)?$|^(?:please"
-              + " )?(?:continue and )?apply(?:"
-              + " (?:it|the|last|current|saved|draft|changes?|now|please)){0,7}$");
-  // A request with extra instructions can still use the explicit resume tool
-  // after inspection. Do not offer another task's goal on an ordinary turn.
-  private static final Pattern FOLLOW_UP =
-      Pattern.compile(
-          "(?i)^(?:(?:请|帮我|请帮我)?(?:先?(?:查看|检查|看完|检查完|读完).{0,24}后[,，"
-              + " ]?)?(?:继续|接着改|接着做|恢复草稿|继续处理)|(?:please )?(?:(?:inspect|read|check|review)"
-              + " .{0,48}(?:then |and ))?(?:continue|resume|carry on)\\b)|(?:^|[，,。！!"
-              + " ])(?:请|帮我)?(?:把|将).{0,26}(?:修改|东西|改动|草稿|变更)应用到当前(?:项目|应用)[。！! ]*$");
-  private static final Pattern NEGATIVE =
-      Pattern.compile(
-          "(?i)不要继续|不用继续|先别|别再|暂停|停止|不需要继续|不要恢复|不要应用|不要修改|不再继续|\\b(?:don.t|not|cancel|stop|pause)\\b");
-
-  private static String normalized(String text) {
-    return text.trim().replaceAll("[。.!！\\s]+$", "").replaceAll("\\s+", " ");
-  }
-
-  boolean wantsApply(String text) {
-    return APPLY.matcher(normalized(text)).matches();
-  }
-
-  boolean continues(String text) {
-    return CONTINUE.matcher(normalized(text)).matches() || wantsApply(text);
   }
 
   private String owner() {
@@ -125,7 +89,7 @@ final class TaskScheduler {
       v.db.delete("pending_work", "thread=? AND owner=?", new String[] {a.thread, owner()});
       return;
     }
-    if (!status.matches("Failed|Paused|Provider failed|Interrupted|Cancelled|Review required")
+    if (!status.matches("Failed|Paused|Provider failed|Interrupted|Cancelled|Review required|Draft saved")
         || a.task.optLong("base") != v.id) return;
     JSONObject cp = a.task.optJSONObject("checkpoint");
     JSONObject work = cp == null ? null : cp.optJSONObject("work");
@@ -153,10 +117,8 @@ final class TaskScheduler {
     v.put("unfinished", "");
   }
 
-  private JSONObject lastJob(String request) throws Exception {
-    String text = normalized(request);
-    if (!continues(text) && (NEGATIVE.matcher(text).find() || !FOLLOW_UP.matcher(text).find()))
-      return null;
+  // Read-only offer. Mount only on a verified resume tool request.
+  JSONObject reference() throws Exception {
     Versions v = a.versions;
     JSONObject job;
     try (Cursor c =
@@ -176,46 +138,10 @@ final class TaskScheduler {
       }
       if (!v.get("unfinished", "").isEmpty()) v.put("unfinished", "");
     }
-    if (job.optBoolean("cancelled") && !CONTINUE.matcher(text).matches()) return null;
+    if (job.optBoolean("cancelled") || job.optLong("base") != a.versions.id
+        || (!job.optBoolean("planning") && !job.has("revision") && job.optJSONObject("draft")==null))
+      return null;
     return job;
-  }
-
-  JSONObject retryFailed() throws Exception {
-    JSONObject job = latest("continue");
-    return job != null
-            && !job.optBoolean("cancelled")
-            && owner().equals(job.optString("taskId"))
-            && job.optLong("base") == a.versions.id
-        ? job
-        : null;
-  }
-
-  JSONObject latest(String request) throws Exception {
-    JSONObject job = lastJob(request);
-    if (job == null
-        || (!job.optBoolean("planning")
-            && !job.has("revision")
-            && job.optJSONObject("draft") == null)) return null;
-    return WorkspaceLedger.rebase(a.versions, job);
-  }
-
-  // A change in another chat or a new APK invalidates all old code and tests.
-  // Recover only the goal and last diagnostic, never a previous approval.
-  JSONObject stale(String request) throws Exception {
-    if (!continues(request) || a.task.optLong("base") == a.versions.id) return null;
-    JSONObject job = lastJob(request);
-    if (job == null || job.optLong("base") == a.versions.id) return null;
-    JSONObject cp = job.getJSONObject("checkpoint");
-    JSONObject error = cp.optJSONObject("failure");
-    return new JSONObject()
-        .put("goal", cp.getString("goal"))
-        .put("stale", true)
-        .put("taskId", job.getString("taskId"))
-        .put("work", new JSONObject().put("active", true))
-        .put(
-            "question",
-            "The app changed. Reinspect the current version and rebuild from the goal. "
-                + (error == null ? "" : error.optString("reason")));
   }
 
   JSONObject mount(JSONObject job) throws Exception {
@@ -225,7 +151,7 @@ final class TaskScheduler {
     JSONObject cp = job.getJSONObject("checkpoint");
     String request = a.task.optString("requirement");
     String objective = job.optString("objective", cp.optString("goal"));
-    if (!continues(request) && !request.equals(objective)) objective += "\n" + request;
+    if (!request.equals(objective)) objective += "\n" + request;
     a.task
         .put("originTaskId", job.getString("taskId"))
         .put("checkpoint", cp)
@@ -235,18 +161,6 @@ final class TaskScheduler {
     a.versions.put("draft", source.toString());
     a.versions.load();
     return cp;
-  }
-
-  JSONObject reference() throws Exception {
-    try (Cursor c = a.versions.db.rawQuery(
-        "SELECT body FROM pending_work WHERE thread=? ORDER BY rowid DESC LIMIT 1",
-        new String[]{a.thread})) {
-      if (!c.moveToFirst()) return null;
-      JSONObject job = new JSONObject(c.getString(0));
-      if (job.optBoolean("cancelled") || !a.thread.equals(job.optString("thread"))
-          || job.optLong("base") != a.versions.id || !job.has("checkpoint")) return null;
-      return job;
-    }
   }
 
   JSONObject resume() throws Exception {
@@ -264,11 +178,11 @@ final class TaskScheduler {
               "read|list|info|state|verify|history|outline|ui_inspect|search|inspect|find|grep|tree|stat|observe|snapshot"))
         throw new IOException("Only inspection may precede resume");
     String offered = a.task.optString("offeredDraft");
-    JSONObject saved = offered.isEmpty() ? null : latest("continue");
+    JSONObject saved = offered.isEmpty() ? null : reference();
     if (saved == null || saved.optBoolean("cancelled") || !offered.equals(saved.optString("taskId")))
       throw new IOException("No compatible draft");
     a.task.put("startedOnDraft",true);
-    JSONObject cp = mount(saved);
+    JSONObject cp = mount(WorkspaceLedger.rebase(a.versions, saved));
     a.versions.put("task", a.task.toString());
     return cp;
   }

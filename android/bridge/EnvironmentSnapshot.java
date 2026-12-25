@@ -115,7 +115,7 @@ final class EnvironmentSnapshot {
         .put("pendingGoal", TaskGoals.pending(a))
         .put("lastInstall", UpgradeJournal.latest(a))
         .put("buildCapabilities", build.json())
-        .put("localApkCompiler", build.localReady())
+        .put("localApkCompiler", LocalBuild.canCompile(build.local))
         .put("localCompilerSupported", LocalBuild.supported())
         .put("localPrograms", a.local.available())
         .put(
@@ -172,7 +172,7 @@ final class EnvironmentSnapshot {
             .put("build", v.code)
             .put("version", v.id)
             .put("native", Capability.describe())
-            .put("localApkCompiler", a.builder.localReady())
+            .put("localApkCompiler", a.builder.canCompile())
             .put("modelConnected", a.gateway.ready())
             .put("scripts", a.local.available())
             .put("state", schema)

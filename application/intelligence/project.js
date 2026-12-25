@@ -26,13 +26,6 @@ function projectPrompt(s, level) {
   };
 }
 
-function projectReceipt(s) {
-  return s.revision ? localText(
-    "\n\nSource saved locally. Build the APK in Workspace to check it.",
-    "\n\n源码已保存到本机。可在工作空间中构建 APK 验证。",
-  ) : "";
-}
-
 function projectCall(args) {
   const reply = call("project", args);
   if (reply.error) throw Error(reply.error);
@@ -141,14 +134,7 @@ function projectDecision(action) {
       const text = action.text || action.summary || action.reason;
       if (typeof text !== "string" || !text.trim()) throw Error("Supply a response.");
       if (op === "clarify") return end(text, false, "Waiting");
-      if (action.cancel) return end(text + projectReceipt(s), false, "Cancelled");
-      if (op === "blocked") return end(text + projectReceipt(s), false, "Failed");
-      if (op === "answer") s.suggestion = action.proposal;
-      if (s.work.active && !s.readOnly && !s.revision && !s.effect && !action.unrelated) {
-        if (!s.redirects++) return next({instruction:"No revision saved. Implement the change or provide evidence for an existing feature or blocker."});
-        return end(localText("No project changes were saved.", "项目未产生新版本。"), false, "Paused");
-      }
-      return end(text + projectReceipt(s), false, "Completed", !!action.unrelated);
+      return answer(text, op === "blocked" ? "Failed" : "Completed", action);
     }
     default:
       throw Error("Use project read, search or edit in this chat. APK builds are user-initiated in Workspace.");

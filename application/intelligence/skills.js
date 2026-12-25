@@ -164,7 +164,6 @@ function skillResult(payload) {
       " · " + namespace + "." + action + " · " + result.code);
     if (!inspection && ["unconfirmed","partial","uncertain"].includes(result.code)) {
       (session.uncertainSkills ||= new Set()).add(key);
-      session.pendingReadback = pending.resource;
     }
     recordHostFailure(key,result);
     return next({...result,tool:"skill"},true);
@@ -175,14 +174,6 @@ function skillResult(payload) {
       session.effect = {tool:key};
     }
     (session.skillReceipts ||= {})[key] = skillReceipt(namespace,action,result);
-  }
-  // A readback can settle an inferred source-edit intent. It cannot certify the earlier write.
-  if (inspection && pending.resource && pending.resource === session.pendingReadback &&
-      result.data != null && session.work.suggested && !session.work.criteria.length &&
-      !session.work.outcome && !session.revision && !session.declined.size) {
-    session.work.active = session.work.suggested = false;
-    session.pendingReadback = null;
-    result.instruction = "Compare the observed resource with the goal. Report what is present or missing. The earlier write remains uncertain. Do not resend it.";
   }
   if (!session.hostFailure?.denied) session.hostFailure = null;
   return next({...result,tool:"skill"});
@@ -318,7 +309,6 @@ function skillAction(a) {
   }
   if (!inspection && s.effect?.tool?.startsWith("skill.")) s.effect = null;
   s.skillAttempt = inspection ? JSON.stringify(request) : key;
-  if (!inspection) s.pendingReadback = null;
   const path = typeof request.path === "string" && request.path.split("?")[0];
   const resource = path ? JSON.stringify([namespace,path]) : null;
   s.pendingSkill = {namespace,action,key,inspection,resource};

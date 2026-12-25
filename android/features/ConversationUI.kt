@@ -379,15 +379,18 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             val seq=total-count+index+1
             val row=if (index<earlier.size) earlier[index] else items.getJSONObject(index-earlier.size)
             val mine=row.optString("role")=="user"
+            val notice=row.optString("role")=="notice"
             val original=row.optString("text")
-            val text=if (mine || s.trial) original else InstallReceipts.display(activities[seq-1], original)
+            val text=if (mine || notice || s.trial) original else InstallReceipts.display(activities[seq-1], original)
             val card = if (!mine) revisionFor(s, seq, text) else null
             val showText = card == null || text.length > 40 || text != card.optString("title")
             Column(Modifier.fillMaxWidth(),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(7.dp)) {
                 if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
-                if (showText && text.isNotBlank()) MessageTextActions(extensions, seq, text) {
+                if (notice && showText) Text(text, fontSize=13.sp, lineHeight=19.sp,
+                    color=Color(spec.ink).copy(alpha=.72f), modifier=Modifier.semantics { testTag="systemStatus" })
+                else if (showText && text.isNotBlank()) MessageTextActions(extensions, seq, text) {
                     if (!mine) AssistantMessage(text, spec)
                     else Text(text,
                         Modifier.widthIn(max=310.dp).background(Color(spec.bubble),RoundedCornerShape(spec.radius.dp))

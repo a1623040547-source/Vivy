@@ -391,7 +391,7 @@ final class UpgradeJournal {
             +AcceptanceLedger.describe(brief,zh);
       }
     } catch (Exception ignored) {}
-    a.live.event(foreground ? "answer" : "failed", notice);
+    a.live.event(foreground ? "status" : "failed", notice);
     if (!foreground)
       a.frame.post(
           () -> {

@@ -14,7 +14,7 @@ function instructionsFor(s, level) {
   for (const entry of trace) if (entry.tools.includes(s.lastOp)) selected.add(entry.id);
   if (s.state.attachmentPending) selected.add("observation");
   if (s.state.lastTrial) selected.add("verification");
-  if ((s.work.active && !s.work.suggested) || s.revision || s.work.targets.length) {
+  if (s.work.active || s.revision || s.work.targets.length) {
     for (const name of ["execution", "verification", "operations"]) selected.add(name);
     const paths = [...s.work.targets, ...s.seen].join(" ");
     if (paths.includes("android/") || /application\/skills\/[\w-]+\/native\//.test(paths)) selected.add("native");
@@ -22,7 +22,7 @@ function instructionsFor(s, level) {
     if (paths.includes("application/presentation") || paths.includes("application/behavior")) selected.add("compose");
     if (paths.includes("application/evolution") || paths.includes("application/tools")) selected.add("extensions");
     if (s.state.outcomes?.pending?.length) selected.add("observation");
-  } else if (s.work.suggested) selected.add("execution");
+  }
   if (["read","list","run","discover","inspect","search","batch"].includes(s.lastOp))
     selected.add("operations");
   if (level < 2) selected.add("provider");
@@ -32,6 +32,7 @@ function instructionsFor(s, level) {
     accessGuide(s.state),
     targetGuide(s.state),
     actionGuide(names, s.state.delivery, level >= 2),
+    "Tool arguments: " + JSON.stringify(["capabilities","list","search","read","patch","execute"].filter(name=>names.includes(name)).map(name=>environment.example(name))),
     ...(s.state.skills?.length ? [skillGuide(s.state)] : []),
     historyInstructions(),
     ...(s.state.lastTrial
@@ -68,7 +69,7 @@ function currentFacts(s, compact) {
     return {...state, decisionLimit:s.state.idleWindow ? undefined : s.limit,
       activity:state.activity && timings, skills:selected.skills};
   const keys = ["fullAccess","target","provider","renderer","config","build","version","memory",
-    "localApkCompiler","localCompilerSupported","localPrograms","attachmentPending","messageCount","recentTasks","activity","lastTrial",
+    "buildCapabilities","localApkCompiler","localCompilerSupported","localPrograms","attachmentPending","messageCount","recentTasks","activity","lastTrial",
     "delivery","pendingGoal","lastInstall"];
   const facts = Object.fromEntries(keys.filter(k=>k in state).map(k=>[k,state[k]]));
   if (facts.activity) facts.activity = timings;
@@ -92,12 +93,12 @@ function taskBrief(s, level) {
     "History through seq: " + s.historyEnd,
     "Older relevant user excerpts: " + JSON.stringify(tight ? s.anchors.slice(-2) : s.anchors),
     "Clarifications: " + JSON.stringify(replies),
-    "Latest message: " + (tight ? excerpt(s.requirement,720) : s.requirement),
     "Requested outcome: " + (tight ? excerpt(s.goal,1600) : s.goal),
   ];
   if (!s.projectId && s.unfinished) task.push("Unloaded draft goal (separate from pendingGoal): " + draftReference(s));
   if (!s.projectId && s.work.active && !level)
     task.push("Editable paths: " + JSON.stringify(s.initialFiles.filter(path => inTarget(path,s.state))));
+  task.push("Latest message: " + (tight ? excerpt(s.requirement,720) : s.requirement));
   return task.join("\n");
 }
 
@@ -108,9 +109,9 @@ function decisionPrompt(s, level = 0) {
   const task = taskBrief(s,level);
   const compact = level >= 2;
   const work = compact ? {
-    phase:s.work.phase, active:s.work.active, suggested:s.work.suggested,
+    phase:s.work.phase, active:s.work.active,
     outcome:s.work.outcome, criteria:s.work.criteria,
-    followUp:s.work.followUp, steps:s.work.steps, repairs:s.work.repairs
+    steps:s.work.steps, repairs:s.work.repairs
   } : s.work;
   const update = [
     "Live state: " + JSON.stringify(currentFacts(s, level > 0)),
@@ -128,10 +129,7 @@ function decisionPrompt(s, level = 0) {
       {...s.draftQuestion,excerpts:undefined} : s.draftQuestion),
       "Explain the selected sandbox diff and how to test it. Distinguish prior observations from pending tests. Do not edit or resume."] : []),
     ...(s.state.activity?.windowRequests > 1 ? ["Use activity timings and prior observations. Batch related reads and avoid repeating tools."] : []),
-    ...turnGuidance(s),
-    "Execution guidance: " + JSON.stringify((s.work.suggested || !s.work.active) && !s.work.outcome && !info.changes.length && !s.readOnly && !s.conflicts?.length
-      ? {next:"decide", action:"Infer the requested outcome. Use a direct tool for simple work, plan multi-part edits, or answer a question."}
-      : route(s, info.changes)),
+    "Respond to the latest message. Prior tasks are context only. A question does not authorize edits or retries. Distinguish compilation, signing and installation. Only finish submits a draft for review.",
     "Last verification: " + JSON.stringify(s.verification || null),
     "Last failure: " + JSON.stringify(s.failure || null),
     "Revision: " + s.revision,

@@ -33,6 +33,11 @@ final class ProviderTest {
     String arguments=new JSONObject().put("action", new JSONObject().put("op","read").put("path","目录/a").toString()).toString();
     String prefix=": heartbeat\n\ndata: {}\n\n"+event(new JSONObject().put("content",JSONObject.NULL).put("reasoning_content","r"),null);
     String end=event(new JSONObject(),"tool_calls")+"data: {\"choices\":[],\"usage\":{\"completion_tokens\":12}}\n\n"+done;
+    String flat = new JSONObject().put("op","read").put("path","目录/a").toString();
+    String typed = prefix+event(delta(0,"vivy_action",flat),null)+end;
+    JSONObject read = new ModelAdapter.Dialogue().decision(
+        ModelAdapter.stream(new ByteArrayInputStream(typed.getBytes(StandardCharsets.UTF_8)),false),"synthetic");
+    check(read.getString("op").equals("read") && read.getString("path").equals("目录/a"));
     for(int cut=0;cut<=arguments.length();cut++){
       ModelAdapter.Dialogue d=new ModelAdapter.Dialogue();
       String wire=prefix+event(delta(0,"vivy_",arguments.substring(0,cut)),null)

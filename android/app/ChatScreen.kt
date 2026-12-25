@@ -130,16 +130,16 @@ internal class ChatScreen private constructor(
         binding.replace(next)
         messages = next
     }
-    private fun append(role: String, text: String, notice: Boolean = false) {
+    private fun append(role: String, text: String) {
         if (!current()) return
         val last = messages.optJSONObject(messages.length()-1)
         if (role == "assistant" && last?.optString("role") == role &&
             last.optString("text") == text.take(16000)) return
-        binding.append(if (notice) "notice" else role, text.take(16000))
+        binding.append(role, text.take(16000))
         val rows = JSONArray(messages.toString()).put(JSONObject().put("role",role).put("text",text.take(16000)))
         while(rows.length()>60 || rows.toString().length>90000) rows.remove(0)
         replace(rows)
-        behavior.submit("message",role,text.take(16000))
+        if (role != "notice") behavior.submit("message",role,text.take(16000))
     }
     fun created() = behavior.submit("new")
     private val startupTimeout = Runnable { if(current() && !checked) failed("Startup timed out") }
@@ -233,7 +233,8 @@ internal class ChatScreen private constructor(
             "manual" -> { draft=""; working=true; progress=if (zh) "正在检查改动…" else "Checking the change…" }
             "requesting" -> { working=true; progress=if (zh) "等待模型回复…" else "Waiting for model…" }
             "resumed" -> { working=true; progress=if (zh) "正在继续…" else "Resuming…" }
-            "answer","failed" -> { working=false; append("assistant", text, notice = name == "failed") }
+            "answer" -> { working=false; append("assistant", text) }
+            "failed", "status" -> { working=false; if (text.isNotBlank()) append("notice",text) }
             "progress" -> progress=text
             "building" -> {
                 if (!trial && current()) BuildTip.hide(host)

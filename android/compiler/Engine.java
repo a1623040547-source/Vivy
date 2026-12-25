@@ -271,7 +271,7 @@ final class Engine {
             "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)");
   }
 
-  void build(File requestFile) throws Exception {
+  long build(File requestFile) throws Exception {
     if (android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) != 4096)
       throw new IOException("This compiler needs ARM64 Android with 4 KiB memory pages.");
     progress.show(1, "Preparing the workspace", "准备构建环境");
@@ -448,6 +448,16 @@ final class Engine {
           dex,
           kit,
           unsigned);
+      check();
+      // No unsigned package leaves the compiler's temporary directory.
+      if (update && request.optBoolean("compileOnly")) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(unsigned)) {
+          for (String entry : new String[]{"AndroidManifest.xml","classes.dex","assets/source.json"})
+            if (zip.getEntry(entry)==null || zip.getEntry(entry).getSize()<=0)
+              throw new IOException("Missing package entry: " + entry);
+        }
+        return unsigned.length();
+      }
       progress.show(7, "Signing and checking this build", "签名并核验安装包");
       check();
       if (update) DeviceSigner.sign(context, unsigned, signed);
@@ -458,6 +468,7 @@ final class Engine {
               StandardOpenOption.TRUNCATE_EXISTING)) {
         copy(input, out, 120000000);
       }
+      return 0;
     } catch (Exception problem) {
       if (kit != null && !new File(kit, "jre/lib/server/libjvm.so").isFile()) remove(kit);
       throw problem;

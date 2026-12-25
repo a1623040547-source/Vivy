@@ -10,7 +10,6 @@ function turnCheckpoint(s) {
     draftQuestion: !!s.draftQuestion,
     clarifying: s.clarifying,
     stale: s.stale,
-    recheckRequested: s.recheckRequested,
     feedbackRevision: s.feedbackRevision,
     declined: [...s.declined],
     completed: [...s.completedTools],
@@ -46,7 +45,7 @@ function resumeInterrupted(start, saved = {}) {
   const project = s.state.project;
   if (start.manual || (turn.targetKey && turn.targetKey !== s.targetKey) || (saved.project && saved.project.id !== s.projectId) ||
       project && (!s.projectId || project.unavailable))
-    return end(localText("Reopen the original workspace.", "请重新打开本轮原有的工作空间。"), false, "Paused");
+    return stopWithNotice(localText("Reopen the original workspace.", "请重新打开本轮原有的工作空间。"));
   const changed = project && saved.project && project.revision !== saved.project.revision;
   s.restored = true;
   if (turn.originalGoal) s.goal = s.requirement;
@@ -63,10 +62,8 @@ function resumeInterrupted(start, saved = {}) {
   s.failure = changed ? undefined : saved.failure;
   s.feedbackRevision = turn.feedbackRevision;
   s.acceptanceParent = saved.acceptanceParent;
-  s.recheckRequested = turn.recheckRequested;
   if (saved.work) {
     s.work.active = !!(saved.work.active && !saved.work.outcome);
-    s.work.suggested = !!(s.work.active && saved.work.suggested);
   }
   if (s.readOnly) s.work.active = false;
   if (turn.draftQuestion || start.draftQuestion) {

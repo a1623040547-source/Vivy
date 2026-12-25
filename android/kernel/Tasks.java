@@ -153,6 +153,12 @@ final class Tasks {
               .put("coverage", a.verification.details())
               .put("evidence", a.evidence)
               .put("changes", a.versions.changes());
+      if (a.builder.unsignedBytes > 0) {
+        long bytes = a.builder.unsignedBytes;
+        a.builder.unsignedBytes = 0;
+        result.put("stage","compileOnly").put("compilation",a.builder.capabilities().json()
+            .put("compiled",true).put("signed",false).put("installable",false).put("unsignedBytes",bytes));
+      }
       if (audit) {
         try {
           a.verification.reviewed(result);
@@ -185,12 +191,20 @@ final class Tasks {
     boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
     String project = selectedProject();
     if (project == null) return;
+    if (project.isEmpty() && !a.attachments.hasPending() && requirement.trim().equalsIgnoreCase("/build sign")) {
+      a.live.setDraft("");
+      a.sessions.saveInput();
+      BuildClient.Capabilities cap = a.builder.capabilities();
+      if (cap.local == LocalBuild.Status.MIGRATION) SigningMigration.offer(a, zh);
+      else a.message(cap.report(zh));
+      return;
+    }
     // Explicit local transactions use the same tools and checks without a model round trip.
     if (project.isEmpty() && !a.attachments.hasPending()
         && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement))) {
       if (a.workspaces.editing() != null || a.versions.changes().length() > 0) {
         if (AppIdentity.diagnostic(requirement)) {
-          a.message(a.builder.capabilities().report(zh || requirement.matches(".*[一-龥].*")));
+          a.message(a.builder.capabilities().report(zh));
           return;
         }
         a.message(zh ? "已有草稿。请先处理草稿，或在新会话构建当前版本。" :
@@ -214,16 +228,6 @@ final class Tasks {
         return;
       }
       launch(requirement, false);
-      return;
-    }
-    String retryJob = !a.attachments.hasPending() && requirement.trim().matches(TurnStore.RETRY)
-        ? TurnStore.latestJob(a) : "";
-    if (!retryJob.isEmpty()) {
-      resumeTurn(retryJob);
-      if (a.running) {
-        a.live.setDraft("");
-        a.sessions.saveInput();
-      }
       return;
     }
     if (!a.gateway.ready()) {
@@ -311,24 +315,6 @@ final class Tasks {
         continuing = previous != null;
         if (!continuing && !manual && project.equals(a.task.optString("projectId")))
           dialogue = a.dialogue.reply(requirement);
-        if (project.isEmpty()
-            && !continuing
-            && !manual
-            && dialogue == null
-            && !a.attachments.awaitingRequest()) {
-          // A resend after a failed model call is a fresh grant for the same unresolved job.
-          // Match the owner as well as the text. Never mount another job with a similar title.
-          boolean repeat =
-              sameChat
-                  && "Provider failed".equals(a.task.optString("status"))
-                  && requirement.equals(a.task.optString("requirement"))
-                  && !a.task.optBoolean("sentMedia")
-                  && !a.task.optBoolean("manual")
-                  && a.task.optLong("base") == a.versions.id;
-          previous = repeat ? a.scheduler.retryFailed() : a.scheduler.latest(requirement);
-          continuing = previous != null && (repeat || a.scheduler.continues(requirement));
-          if (previous == null) dialogue = a.scheduler.stale(requirement);
-        }
         if (project.isEmpty() && !continuing) {
           if (dialogue == null || dialogue.optBoolean("stale"))
             a.versions.resetDraftToLive();
@@ -461,10 +447,9 @@ final class Tasks {
         start
             .put("checkpoint", a.task.getJSONObject("checkpoint"))
             .put("continuation", true)
-            .put("applyRequested", a.scheduler.wantsApply(requirement))
             .put("previousChecks", previous.optJSONObject("previousChecks"));
       else if (!manual && project.isEmpty() && !a.attachments.hasPending()) {
-        JSONObject ref = previous != null ? previous : a.scheduler.reference();
+        JSONObject ref = a.scheduler.reference();
         if (ref != null) {
           a.task.put("offeredDraft",ref.optString("taskId"));
           start.put("unfinished", ref.getJSONObject("checkpoint").optString("goal"));
@@ -484,7 +469,7 @@ final class Tasks {
     }
   }
 
-  void request(int step, Object prompt, JSONObject checkpoint) throws Exception {
+  void request(int step, Object prompt, JSONObject checkpoint, String observation) throws Exception {
     // A worker retry must not submit a second billable request for the same step.
     boolean repack =
         step > 0 && step == a.steps && !a.busy && a.task.optInt("retryContextStep", -1) == step;
@@ -509,13 +494,6 @@ final class Tasks {
     if (attachment != null) a.task.put("sentMedia", true);
     if (repack) a.task.remove("retryContextStep");
     else a.steps++;
-    if (step == 1
-        && !a.task.has("originTaskId")
-        && !a.task.optBoolean("replying")
-        && checkpoint.optJSONObject("work") != null
-        && checkpoint.getJSONObject("work").has("followUp")
-        && !checkpoint.optString("goal").isEmpty())
-      a.task.put("objective", checkpoint.optString("goal"));
     if (a.task.optBoolean("selectedDraft") && !a.task.optBoolean("draftQuestion")) {
       a.workspaces.unselect();
       a.task.remove("selectedDraft");
@@ -528,12 +506,11 @@ final class Tasks {
       if (prior!=null && prior.optString("id").equals(checkpoint.optString("acceptanceParent")))
         a.task.put("acceptanceParent",prior.getString("id"));
     }
-    if (!a.task.has("projectId")) a.outcomes.capture();
     a.versions.put("task", a.task.toString());
     a.busy = true;
 
     try {
-      a.requests.start(prompt, attachment);
+      a.requests.start(prompt, attachment, observation);
     } catch (Exception ex) {
       a.busy = false;
       if (repack) a.task.put("retryContextStep", step);

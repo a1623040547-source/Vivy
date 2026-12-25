@@ -36,68 +36,6 @@ function budgetHint(s) {
     "Adaptive budget. Continue while making progress.";
 }
 
-function phaseBudget(s) {
-  const remaining = Math.max(0, s.limit - s.steps + 1);
-  const window = s.state.idleWindow || s.limit;
-  const reserve = s.work.active && !s.tested
-    ? Math.min(remaining, Math.max(2, Math.min(8, Math.ceil(window/4)))) : 0;
-  const reads = Math.min(10, Math.ceil(window/3));
-  return { remaining, reserve,
-    exploration:Math.max(0, Math.min(remaining-reserve, reads-s.steps+1)) };
-}
-
-function turnGuidance(s) {
-  const cues = [];
-  if (s.inspectionSuggested) cues.push("Answer questions from existing evidence. Act when the message asks for work, including indirect requests.");
-  if (s.repeatedReads) cues.push("This observation was already obtained on this revision. Reuse its receipt. Act now or name a specific unsatisfied criterion and gather only missing evidence.");
-  return cues;
-}
-
-// Routing is computed from the current workspace and host evidence. A model
-// plan gives direction but never marks a step complete or approves a change.
-function route(s, changes) {
-  const changed = changes.length;
-  const allocation = phaseBudget(s);
-  const left = allocation.remaining;
-  if (s.conflicts?.length) return {
-    next: "merge", paths: s.conflicts,
-    action: "For each path read sides base, branch and current via read with side (null means deleted). The draft starts from current on conflicts. Reconcile both goals with a write or patch, then revalidate. Clarify only incompatible intent.",
-  };
-  if (s.readOnly) return {next:"inspectOnly", action:"Inspect without editing. Report findings with answer."};
-  if (s.work.outcome && !changed) return {next:"act", goal:s.goal,
-    action:"Use live capabilities to achieve the outcome. Check the result. Do not create dummy edits or ask the user to operate your tools."};
-  if (!s.work.active && !changed) return { next: "respond" };
-  if (s.tested && s.testedRevision === s.revision) {
-    if (s.verification?.requiresInstall)
-      return { next: "review", action: "Finish for installation review. Execution on the new APK is pending." };
-    if (needsObservation(s.verification))
-      return { next: "observe", action: "One chance to add meaningful checks. Otherwise finish for preview with these outcomes pending." };
-    return { next: "review", action: "Compare the evidence and finish according to the requested outcome." };
-  }
-  if (!s.work.criteria.length)
-    return { next: "plan", action: "Set observable criteria and map the affected modules. Keep the existing draft." };
-  const repair = s.verification?.passed === false && s.verification.revision === s.revision;
-  const next = repair ? "repair" : changed ? "verify" : "implement";
-  const action = repair
-    ? "Fix the failing contract. Preserve the original assertions and test the complete result."
-    : changed
-      ? "Use execute to run the draft with available checks. Build missing test inputs alongside the implementation."
-      : "Trace entry point through state, effects and visible result. Edit connected modules in one batch.";
-  const reserve = left <= 2
-    ? "Combine final edits with checks now. Leave unobservable outcomes pending. The host can still run the draft on the final decision."
-    : "Group related reads and writes. Reserve decisions for testing, repair and final review.";
-  const targets = s.work.targets.map(path => ({
-    path, status: changes.includes(path) ? "modified" : s.seen.has(path) ? "read"
-      : s.files.includes(path) ? "unread" : "missing",
-  }));
-  return { next, action, reserve, targets, allocation,
-    ...(allocation.exploration === 0 && !repair
-      ? {priority: changed ? "Verify the edited revision now, including unsatisfied outcomes." :
-        "Use collected evidence and grouped edits. Spend further reads only on missing dependencies."} : {}) };
-}
-
-// Keep only bounded diagnostics and file names. Never checkpoint source text,
-// raw tool arguments, document data or the program's return value.
 function diagnostic(text) {
   return String(text || "").replace(/[\u0000-\u001f\s]+/g, " ")
     .replace(/\b(?:sk-[\w-]+|Bearer\s+\S+|data:\S+)/gi, "[redacted]").trim().slice(0, 480);
@@ -179,7 +117,7 @@ function checkpoint() {
     saved.replies = saved.replies.slice(-1).map(({question,reply}) =>
       ({question:excerpt(question,160),reply:excerpt(reply,240)}));
     saved.work = {
-      active:s.work.active, suggested:s.work.suggested, phase:s.work.phase,
+      active:s.work.active, phase:s.work.phase,
       criteria:s.work.criteria.slice(0,8).map(c => excerpt(c,180)),
       outcome:s.work.outcome, repairs:s.work.repairs,
       targets:[], steps:[], recent:[],
@@ -206,60 +144,9 @@ function checkpoint() {
   return saved;
 }
 
-// Model decisions are finite. Use a single remaining local host operation on
-// the last edit. Never resubmit a failure, replay a build or install.
-function closeDraft() {
-  const s = session;
-  if (s.manual || s.readOnly || s.projectId || s.conflicts.length || s.declined.size ||
-      s.runningCheck || s.feedbackRevision === s.revision || !s.work.criteria.length) return false;
-  if (s.tested && s.testedRevision === s.revision) {
-    reviewVerified();
-    return true;
-  }
-  if (s.checkAttempt === s.revision || s.editedRevision !== s.revision ||
-      (s.failedSuite && !s.lastSuite)) return false;
-  const info = call("info");
-  if (!info.changes.length || (info.nativeChange && !s.state.localApkCompiler)) return false;
-  try {
-    verify({op:"execute"});
-    return true;
-  } catch (error) {
-    s.runningCheck = null;
-    rememberFailure({stage:"test", error:error.message});
-    return false;
-  }
-}
-
 function pause(cause) {
-  const s = session;
-  if ((cause === "budget" || cause === "stalled" || cause === "repeated") && closeDraft()) return;
-  const draft = call("info").changes.length > 0;
-  const why = {
-    budget: localText("Reached your step limit", "已达到你设置的步骤上限"),
-    stalled: localText("Paused after repeated decisions without new evidence", "多次尝试未获得新证据，已暂停"),
-    repeated: localText("The same operation made no progress", "重复操作没有进展"),
-    failures: localText("Several actions failed", "多次执行失败"),
-    dispatch: localText("The next model request failed to start", "下一次模型请求未能启动"),
-  }[cause];
-  const check = s.verification;
-  const failure = s.failure?.revision === s.revision && s.failure;
-  if (!draft && s.lastOp === "skill") {
-    s.stop = {cause,phase:s.work.phase,step:s.steps};
-    return end(why + (failure ? " · " + failure.reason : "") +
-      localText(". Inspect saved receipts before continuing.", "。已保留操作记录，继续时将先核对结果。"),false,"Paused");
-  }
-  if (s.projectId) return end(why + (failure ? " · " + failure.reason : "") + projectReceipt(s), false, "Paused");
-  const failedCheck = check?.revision === s.revision && !check.passed;
-  const detail = failedCheck ? check.evidence : failure?.reason;
-  const state = failedCheck
-    ? localText("Verification failed", "验证未通过")
-    : s.tested ? localText("Review incomplete", "复核未完成")
-    : draft ? localText("This revision hasn’t passed verification", "当前修改尚未完成验证")
-    : localText("No draft changes", "未生成修改");
-  const saved = draft ? localText(" Draft saved, not applied.", "草稿已保存，未应用。") : "";
-  s.stop = { cause, phase: s.work.phase, step: s.steps };
-  const note = detail ? " · " + detail.slice(0, 240).replace(/[。.]+$/, "") : "";
-  return end(why + " · " + state + note + localText(".", "。") + saved, false, draft || cause === "stalled" ? "Paused" : "Failed");
+  session.stop = {cause, phase:session.work.phase, step:session.steps};
+  end("", false, "Paused");
 }
 
 function next(result, failed = false) {
@@ -272,18 +159,17 @@ function next(result, failed = false) {
   try {
     if (s.steps) {
       const outcome = failed ? result?.passed === false ? "check_failed" : "operation_failed"
-        : result?.review === "clarify" ? "question_review"
-        : result?.review === "blocked" ? "blocker_review" : undefined;
+        : undefined;
       progress(localText("Preparing context…","正在整理上下文…"),"prepare",outcome);
     }
     if (s.steps || s.restored || s.clarifying) s.state = call("state");
     if (s.targetKey !== targetKey(s.state))
-      return end(localText("Reopen the original workspace.", "请重新打开本轮原有的工作空间。"),false,"Paused");
+      return stopWithNotice(localText("Reopen the original workspace.", "请重新打开本轮原有的工作空间。"));
     if (s.projectId && (s.state.project?.id !== s.projectId || s.state.project.unavailable))
       throw Error("Project disconnected.");
   } catch (error) {
     if (!s.projectId) throw error;
-    return end(localText("Reopen the project in Workspace.", "请在工作空间中重新打开项目。"), false, "Paused");
+    return stopWithNotice(localText("Reopen the project in Workspace.", "请在工作空间中重新打开项目。"));
   }
   s.profile = modelProfile(s.state.provider);
   const count = failed ? rememberFailure(result) : 0;
@@ -306,28 +192,10 @@ function next(result, failed = false) {
     const advanced = creditProgress(s, result, failed, row);
     s.repeats = s.previous === row && !failed && !advanced ? (s.repeats || 0) + 1 : 0;
     s.previous = row;
-    if (s.repeats)
-      result = { repeat: true, instruction: "Use the previous result. Change strategy, implement or test now." };
-    else if (count >= 2)
-      result = { ...result, repeat: true, instruction: "Same failure on the same revision. Fix its cause or choose another approach. Do not retry unchanged." };
+    if (s.repeats || count >= 2) result = {...result, repeat:true};
     s.history.push(result);
     while (s.history.length > 1 && (s.history.length > 12 || JSON.stringify(s.history).length > 96000))
       s.history.shift();
-  }
-  // Android executor yields one observation to the outstanding core call.
-  // Never launch a second local strategy or infer completion from tool prose.
-  // Record this step before any stop. A successful final check can be sent
-  // directly to the protected review dialog without another model request.
-  if (s.tested && (s.steps >= s.limit || s.rechecking || s.steps >= s.probeUntil))
-    return reviewVerified();
-  // Spend a local sandbox run before consuming the remaining repair allowance.
-  // Only after an explicit edit. Never trigger a native build or external tool here.
-  if (s.limit >= 12 && s.limit - s.steps === 3 && !failed && !s.manual && !s.projectId &&
-      !s.readOnly && !s.declined.size && s.work.criteria.length && !s.conflicts.length &&
-      s.editedRevision === s.revision && s.checkAttempt !== s.revision && !s.tested &&
-      !s.runningCheck && !s.failedSuite && result?.saved?.length) {
-    const info = call("info");
-    if (!info.nativeChange && info.changes.length) return verify({op:"execute"});
   }
   if (s.errors >= 4) return pause("failures");
   if (count >= 3 || s.repeats >= 2) return pause("repeated");
@@ -342,6 +210,7 @@ function dispatchStep(active, step, retry) {
     call("request", {
       step,
       checkpoint: checkpoint(),
+      observation: active.lastAction ? packObservation(active, 6400) : "{}",
       prompt,
     });
   } catch (error) {

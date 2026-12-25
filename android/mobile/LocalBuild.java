@@ -15,6 +15,7 @@ final class LocalBuild {
   private final Main a;
   private File exchange;
   private int generation;
+  private boolean compileOnly;
   private JSONObject draft;
 
   LocalBuild(Main host) {
@@ -36,8 +37,8 @@ final class LocalBuild {
   enum Status {
     READY("ready", "Preflight passed. Use /build export to compile and verify without installing.",
         "预检通过。发送 /build export 可实际编译并验签，不安装。"),
-    MIGRATION("migrationRequired", "Local signing identity not imported. Send /build, choose your original Build 59 APK (do not install it), then retry. Keep app data.",
-        "本机尚未导入开发签名。发送 /build，选择自己保存的原版 Build 59 APK（无需安装旧版），导入成功后重发构建命令。请勿卸载或清除数据。"),
+    MIGRATION("migrationRequired", "Compilation available. Import a matching legacy identity once with /build sign to sign updates.",
+        "可编译。签名更新需通过 /build sign 一次性导入匹配的开发身份。"),
     SIGNING_MISMATCH("signingMismatch", "Signing identity differs or is absent. Check the installed build and signer. Do not uninstall.",
         "签名缺失或不匹配。核对安装版本和签名来源，请勿卸载或清除数据。"),
     KEYSTORE("keystoreUnavailable", "Unlock the device and retry /build status. If it persists, report this code. Do not clear data.",
@@ -82,6 +83,11 @@ final class LocalBuild {
     PackageManager pm = context.getPackageManager();
     long current = pm.getPackageInfo(context.getPackageName(), 0).getLongVersionCode();
     return AppIdentity.nextCode(current);
+  }
+
+  static boolean canCompile(Status status) {
+    return status == Status.READY || status == Status.MIGRATION
+        || status == Status.SIGNING_MISMATCH || status == Status.KEYSTORE;
   }
 
   Status status() {
@@ -158,13 +164,15 @@ final class LocalBuild {
     }
     try {
       Status current = status();
-      if (current != Status.READY) {
+      compileOnly = current != Status.READY || a.task.optBoolean("compileOnly");
+      if (!canCompile(current)) {
         a.builder.pause(current.code + " · " + current.describe(zh()));
         return;
       }
       exchange = CompileActivity.createJob(a);
-      JSONObject ticket = UpgradeJournal.issue(a, draft);
-      JSONObject request = new JSONObject().put("source", draft).put("code", ticket.getLong("build"));
+      long version = compileOnly ? nextCode(a) : UpgradeJournal.issue(a, draft).getLong("build");
+      JSONObject request = new JSONObject().put("source", draft).put("code", version)
+          .put("compileOnly", compileOnly);
       Files.write(exchange.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
       TaskActivity.mark(a, "build");
       a.live.event("building", true);
@@ -187,6 +195,17 @@ final class LocalBuild {
     if (code != Activity.RESULT_OK) {
       String detail = response == null ? null : response.getStringExtra("diagnostic");
       fail(detail == null ? "Build stopped. Check available storage." : detail);
+      return;
+    }
+    long bytes = response == null ? 0 : response.getLongExtra("unsignedBytes",0);
+    if (compileOnly) {
+      if (bytes <= 0) { fail("Missing compile receipt"); return; }
+      BuildTip.finish(a, zh() ? "编译通过，未签名" : "Compiled, unsigned", AppIdentity.LABEL, true);
+      a.clearCandidate();
+      a.busy = a.valid = false;
+      a.evidence = "compiledUnsigned";
+      a.builder.unsignedBytes = bytes;
+      a.tasks.tested();
       return;
     }
     final int expected = generation;

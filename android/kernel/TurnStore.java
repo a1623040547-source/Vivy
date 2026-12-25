@@ -200,22 +200,6 @@ final class TurnStore {
     return rows;
   }
 
-  static final String RETRY="(?i)(?:请继续|继续|接着做|恢复本轮|再试试|再试一次|重试|resume|continue|retry|try again)[。.!！ ]*";
-
-  // A retry-only message is not a replacement objective. Never cross threads or
-  // skip a subsequent substantive user message to find an older failed turn.
-  static String latestJob(Main a) {
-    try (Cursor c=a.versions.db.rawQuery(
-        "SELECT t.body,r.job,r.base,r.context FROM turns t LEFT JOIN turn_runs r ON t.thread=r.thread AND t.seq=r.seq WHERE t.thread=? AND t.role='user' ORDER BY t.seq DESC LIMIT 8",
-        new String[]{a.thread})) {
-      while(c.moveToNext()) {
-        if (c.getString(0).trim().matches(RETRY)) continue;
-        return c.getLong(2)==a.versions.id && !c.isNull(3) ? c.getString(1) : "";
-      }
-    }
-    return "";
-  }
-
   // An APK update invalidates source proofs. Rebind only intact, draft-free
   // interrupted conversations. Edited branches stay in Workspace for merging.
   static void rebind(Versions v) {

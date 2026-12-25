@@ -96,7 +96,7 @@ final class Commands {
             .put("changes", trial ? new JSONArray() : v.changes())
             .put("test", a.evidence)
             .put("nativeChange", v.nativeChange())
-            .put("localApkCompiler", a.builder.localReady());
+            .put("localApkCompiler", a.builder.canCompile());
     }
 
     switch (op) {
@@ -138,7 +138,7 @@ final class Commands {
       case "observe":
         return a.evidence;
       case "request":
-        a.tasks.request(q.getInt("step"), q.get("prompt"), q.getJSONObject("checkpoint"));
+        a.tasks.request(q.getInt("step"), q.get("prompt"), q.getJSONObject("checkpoint"), q.optString("observation","{}"));
         return true;
       case "progress":
         if ("note".equals(q.optString("phase"))) {
@@ -157,22 +157,6 @@ final class Commands {
             q.optString("summary", "")
                 .substring(0, Math.min(160, q.optString("summary", "").length()));
         boolean pending = q.optBoolean("propose") && !a.outcomes.notice().isEmpty();
-        if (pending)
-          summary =
-              (v.nativeChange()
-                      ? (a.outcomes.chinese()
-                          ? "已构建，安装后将运行检查。"
-                          : "Built. Checks run after installation. ")
-                      : (a.outcomes.chinese()
-                          ? "已在沙盒运行，可预览。"
-                          : "Ran in the sandbox. Preview available. "))
-                  + a.outcomes.notice();
-        if (q.optBoolean("propose") && v.nativeChange() && a.task.has("acceptance")) {
-          boolean zh=a.outcomes.chinese();
-          summary=(zh ? "已构建。安装后会在新版本实测。" :
-              "Built. Open the installed version to run these checks.")
-              +AcceptanceLedger.describe(a.task.getJSONObject("acceptance"),zh);
-        }
         a.task.put("summary", summary);
         if (a.valid && !summary.isEmpty()) a.title = summary;
         String state = q.optString("status", "Completed");
@@ -183,9 +167,6 @@ final class Commands {
                 || !a.verification.coversPlan()
                 || v.changes().length() == 0
                 || (v.nativeChange() && a.builder.ready == null))) throw new IOException();
-        if (state.equals("Completed") && !q.optBoolean("propose") && v.changes().length() > 0
-            && !a.task.optBoolean("draftQuestion"))
-          throw new IOException();
         if (a.task.optBoolean("draftQuestion") && q.optBoolean("propose")) throw new IOException();
         JSONObject terminal = q.optJSONObject("checkpoint");
         if (terminal != null && terminal.toString().length() <= 22000)
@@ -199,6 +180,8 @@ final class Commands {
             && !a.task.optBoolean("draftQuestion") && !a.task.has("verification")
             && !q.optBoolean("effect")) state = "Answered";
         boolean proposed = q.optBoolean("propose");
+        if (!project && !proposed && state.matches("Completed|Answered") && a.scheduler.hasDraft())
+          state = "Draft saved";
         boolean local = proposed && !v.nativeChange();
         boolean activate = local && !pending && "Completed".equals(state) && Boolean.TRUE.equals(q.opt("apply"))
             && !a.task.optBoolean("manual") && a.access.automatic();
@@ -213,15 +196,9 @@ final class Commands {
             if (title.length() > 90) title = title.substring(0, 90);
             a.workspaces.checkpoint(a.sessions.count() + 1, title, "Ready");
           }
-          a.live.event(
-              "answer",
-              pending || proposed && !local && a.task.has("acceptance")
-                  ? summary
-                  : proposed && !local
-                      ? (a.outcomes.chinese()
-                          ? "已构建，安装后将运行检查。"
-                          : "Built. Checks run after installation.")
-                      : q.getString("summary"));
+          String reply = q.getString("summary");
+          boolean notice = q.optBoolean("notice") || a.task.optBoolean("manual");
+          a.live.event(reply.isEmpty() ? "cancel" : notice ? "status" : "answer", reply);
           v.db.setTransactionSuccessful();
         } finally {
           v.db.endTransaction();
@@ -365,6 +342,7 @@ final class Commands {
         a.workspaces.reconcile(actions);
         a.task.remove("auditing");
         if (op.equals("build") && !v.nativeChange()) throw new IOException("No native changes");
+        a.task.put("compileOnly", v.nativeChange() && q.optBoolean("compileOnly"));
         a.verification.start(selectors, actions, q.optJSONArray("liveChecks"));
         return true;
       default:

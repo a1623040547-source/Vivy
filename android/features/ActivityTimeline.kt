@@ -86,6 +86,7 @@ private fun summary(status: String, zh: Boolean): String {
         "Cancelled", "Declined" -> t("Stopped", "已停止")
         "Paused" -> t("Paused", "已暂停")
         "Failed", "Provider failed" -> t("Not completed", "未完成")
+        "Draft saved" -> t("Draft saved", "草稿已保存")
         "Review required" -> t("Ready for review", "待审核")
         "Activated" -> t("Update verified", "更新验证通过")
         "Exported" -> t("Exported", "已导出")

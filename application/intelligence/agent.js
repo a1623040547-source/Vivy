@@ -1,7 +1,6 @@
 let session;
 function iterate(start) {
   const saved = start.checkpoint;
-  start.followUp = resolveFollowUp(start);
   const last = start.messages[start.messages.length - 1];
   if (last?.role === "user" && last.text === start.requirement)
     start.messages = start.messages.slice(0,-1);
@@ -11,9 +10,7 @@ function iterate(start) {
     projectId: state.project?.id,
     targetKey:targetKey(state),
     manual: !!start.manual,
-    readOnly: !start.manual && inspectionOnly(start.requirement, true),
-    inspectionSuggested: !start.manual && inspectionOnly(start.requirement),
-    redirects: 0,
+    readOnly: start.readOnly === true,
     declined: new Set(),
     completedTools: new Set(),
     limit: state.decisionLimit,
@@ -21,7 +18,6 @@ function iterate(start) {
     failures: new Map(),
     requirement: start.requirement,
     ...dialogueContext(start),
-    ...(start.followUp ? {goal:start.followUp.goal} : {}),
     receipts: saved?.receipts || [],
     restored: !!saved,
     observations: new Map(),
@@ -47,7 +43,7 @@ function iterate(start) {
   if (state.project) {
     session.unfinished = "";
     if (start.manual || !session.projectId || state.project.unavailable)
-      return end(localText("Reconnect this project in Workspace.", "请在工作空间中重新连接项目。"), false, "Paused");
+      return stopWithNotice(localText("Reconnect this project in Workspace.", "请在工作空间中重新连接项目。"));
     if (saved?.project?.id === session.projectId && saved.project.revision === state.project.revision) {
       session.revision = saved.revision || 0;
       session.lastSaved = saved.project.paths || [];
@@ -67,42 +63,6 @@ function iterate(start) {
     return;
   }
   if (saved?.goal) return restoreTask(saved, start);
-  const trial=state.lastTrial;
-  const request=session.requirement.trim();
-  const continuation=/(?:继续|接着|完成|补齐|补充|修复|重新|处理|完善|补测|补验|重测|复测|重试|continue|resolve|recheck|finish|repair)/i.test(request);
-  const aboutTrial=/(?:验收|目标|验证|实测|未通过|待测|缺失|待办|补测|补验|复测|重测|测试|证据|第\s*[0-9零一二三四五六七八九十、和及\s]+项|acceptance|unverified|verification|verify|recheck|criteri(?:on|a)|pending|probe|evidence|\b(?:item|check|goal)\s*#?\s*\d+)/i.test(request);
-  if (trial?.id && !session.clarifying && !session.unfinished &&
-      (aboutTrial || (trial.stage==="awaitingEvidence" && /^(?:继续|接着做|continue)[。.!！ ]*$/i.test(request)))) {
-    const brief=call("acceptance",{id:trial.id});
-    const inspect=inspectionOnly(request) || /为什么|哪些|什么|如何|怎么|为啥|what|why|how|which/i.test(request) && !editRequest(start);
-    if (continuation && !inspect && trial.stage==="awaitingEvidence") {
-      session.acceptanceParent=brief.id;
-      session.recheckRequested=true;
-      session.work.active=false;
-      session.goal=session.requirement;
-      return next({brief, instruction:"Continue the installed task. Test its actual gaps using verify run:true reviewPending:true. Build missing fixtures if explicitly authorized to develop. Do not replay external effects. Report exact remaining evidence."});
-    }
-    if (inspect && !editRequest(start)) {
-      session.work.active=false;
-      session.inspectionSuggested=true;
-      return next({brief, instruction:"Answer the question from these records. Explain pending criteria by number and text. Do not edit or re-run unless requested."});
-    }
-  }
-  if (session.clarifying) {
-    const changed = call("info").changes;
-    const inspect = session.work.active || changed.length || session.stale;
-    if (inspect) phase("inspect");
-    return next({
-      clarification: true,
-      changes: changed,
-      instruction: "Interpret the latest reply against the open question and original goal. Continue here without resume. If this is a side question or cancellation, answer it without editing.",
-      ...(inspect ? inspectProject() : {}),
-    });
-  }
-  if (session.work.active && !session.unfinished) {
-    phase("inspect");
-    return next({ ...inspectProject(), instruction: "Decide from the request. This route is a suggestion. Use direct actions for non-edit tasks. For small edits, batch the change and its acceptance checks. Plan connected work." });
-  }
   next();
 }
 function resumeDraft(action) {
@@ -139,7 +99,6 @@ function resumeDraft(action) {
   session.failures.clear();
   session.errors = 0;
   session.currentCheck = session.hostFailure = null;
-  session.redirects = 0;
   session.work = newWorkflow({ messages: [], requirement: session.requirement }, saved);
   restoreTask(saved);
   return waiting;
@@ -163,7 +122,7 @@ function restoreTask(saved, start = {}) {
   const previous = start.previousChecks;
   const info = call("info");
   const feedback = !!(start.feedback && start.continuation);
-  if (feedback && (session.readOnly || inspectionOnly(session.requirement))) {
+  if (feedback && session.readOnly) {
     session.readOnly = true;
     call("draftQuestion");
     const changed = info.changes.filter(path => !/\.(?:webp|png|jpg)$/i.test(path)).slice(0,6);
@@ -218,29 +177,13 @@ function restoreTask(saved, start = {}) {
     return next({
       resumed: true, feedback, priorCriteria, changes: info.changes,
       conflicts: session.conflicts,
-      instruction: "Inspect the selected revision. Plan the latest request together with still-applicable prior criteria. Resolve all conflicts, make the requested edits and verify the exact result before submitting.",
+      previousGoal: saved.goal,
       audit: inspectProject(),
     });
   }
   const failed = restoreSuites(saved, previous);
   const repair = failed || saved.failure?.revision === session.revision && previous?.passed !== true;
   if (info.changes.length || repair) session.work.active = true;
-  // Auto-recheck only a matching, previously successful local test suite. The
-  // saved result is never a pass on the newly mounted workspace. No external
-  // operation, build, approval or installation can be replayed this way.
-  if (start.continuation === true && start.applyRequested === true &&
-      previous?.passed === true && !failed && !previous.requiresInstall &&
-      previous.stage === "runtimePreview" && info.changes.length && !info.nativeChange &&
-      (!saved.verification || saved.verification.revision === session.revision) &&
-      session.work.criteria.length && Array.isArray(previous.checks)) {
-    session.rechecking = true;
-    try {
-      return verify({ ...previous, op: "execute", finish:true, apply:true });
-    } catch (error) {
-      session.rechecking = false;
-      return operationError(error);
-    }
-  }
   if (repair) {
     session.work.repairs++;
     phase("repair");
@@ -262,62 +205,18 @@ function restoreTask(saved, start = {}) {
 function answer(text, status = "Completed", options = {}) {
   if (typeof text !== "string" || !text.trim())
     throw Error("Supply an answer.");
-  if (session.hostFailure?.denied && session.hostFailure.tool?.startsWith("skill.") &&
-      !call("info").changes.length) return end(text,false,"Cancelled");
-  if (delegatesDelivery(text) && !session.manual && !session.projectId && !session.draftQuestion) {
-    if (session.readOnly) {
-      if (session.adviceReviewed) return end(localText("No new operation ran.", "本轮没有执行新操作。"),false,"Completed");
-      session.adviceReviewed = true;
-      return next({instruction:"Answer the current question from the available evidence. No changes or commands. Do not delegate an operation."});
-    }
-    if (status === "Waiting") status = "Completed";
-    options = {...options,unrelated:false};
-  }
-  if (options.cancel === true && !session.revision && !call("info").changes.length) {
-    session.cancelGoal = session.state.pendingGoal?.id;
-    return end(text, false, "Cancelled");
-  }
-  if (session.clarifying && session.revision === 0 && status === "Completed") {
-    if (options.cancel === true) return end(text, false, "Cancelled");
-    if (options.unrelated === true) return end(text, false, "Paused", true);
-  }
-  const info = call("info");
-  if (session.recheckRequested && !session.work.audit && !info.changes.length &&
-      status==="Completed") {
-    if (session.redirects++) return end(localText("The recheck is still pending.", "复测尚未执行。"), false, "Paused");
-    return next({instruction:"No checks ran yet. Verify the missing outcomes now or explain a concrete absent input, device action or tool. Do not claim success."});
-  }
-  if (status === "Waiting") return end(text, false, status);
-  // A conversational reply ends here. A speculative goal or a prior turn's
-  // pending work never turns a text message into proof of an external effect.
-  if (status === "Completed" && !info.changes.length && !session.hostFailure &&
-      !session.work.criteria.length && session.work.outcome?.kind !== "delivery" &&
-      !delegatesDelivery(text) && (!session.work.active ||
-          session.work.outcome?.kind === "action") && !options.proposal) {
-    delete session.work.outcome;
-    session.work.active=false;
-    return end(text);
-  }
-  if (!info.changes.length && checkOutcome(text,status,options)) return;
-  if (options.unrelated === true && session.work.suggested && !session.work.outcome && !info.changes.length)
-    return end(text, false, status);
-  if (session.effect && session.work.outcome?.kind !== "delivery" && !session.work.criteria.length && !info.changes.length)
-    return end(text,false,status);
-  if (session.draftQuestion) return end(text, false, status);
-  if (session.readOnly && info.changes.length)
-    return end(text, false, "Paused", session.clarifying);
-  if (!session.readOnly && !session.manual &&
-      (info.changes.length || session.work.active))
-    return continueWork(text, info, options);
-  if (status === "Failed") rememberFailure({ stage: "blocked", reason: text });
-  if (status === "Completed") session.suggestion = options.proposal;
-  end(text, false, status);
+  if (options.proposal) session.suggestion = options.proposal;
+  end(text, false, options.cancel ? "Cancelled" : status, !!options.unrelated);
+}
+function stopWithNotice(text) {
+  session.notice = true;
+  end(text, false, "Paused");
 }
 function end(text, proposal = false, status = "Completed", preserveDialogue = false) {
   if (session && !session.stop && (status === "Paused" || status === "Failed"))
     session.stop = { cause: "blocked", phase: session.work.phase, step: session.steps };
   call("end", {
-    summary: String(text), propose:!!proposal, ...(proposal === "apply" ? {apply:true} : {}), status, preserveDialogue,
+    notice: !!session?.manual || !!session?.notice, summary: String(text), propose:!!proposal, ...(proposal === "apply" ? {apply:true} : {}), status, preserveDialogue,
     effect:!!session?.effect, cancelGoal:session?.cancelGoal,
     suggestion: session?.suggestion,
     checkpoint: session && !session.manual ? checkpoint() : undefined,
@@ -333,15 +232,13 @@ function completed(action, result) {
     session.tested = false;
     session.work.active = true;
     delete session.work.outcome;
-    session.work.suggested = false;
-    session.redirects = 0;
     session.currentCheck = session.hostFailure = null;
     session.failure = session.verification = null;
     session.unfinished = "";
     session.proposal = "";
     phase("edit", { files: result.saved.slice(0, 3) });
   }
-  if (action.checks || action.liveChecks || action.selectors || (changed && (action.summary || action.finish))) {
+  if (action.checks || action.liveChecks || action.selectors || (changed && action.finish === true)) {
     session.history.push({
       saved: result?.saved || [],
       changes: call("info").changes,
@@ -414,8 +311,6 @@ function decision(action) {
           (attempts && hostOperations.some(([name]) => name === action.op)))
         throw Error("Already attempted in this state. Use previous evidence or another approach.");
     }
-    if (reviewStop(session.projectId && action.op === "project"
-        ? {...action,op:action.action} : action)) return;
     if (!session.projectId && (["patch","write","batch"].includes(action.op) ||
         action.op === "skill" && action.action === "inject") &&
         Array.isArray(action.acceptance)) {

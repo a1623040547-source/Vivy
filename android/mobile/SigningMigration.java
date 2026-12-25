@@ -13,8 +13,8 @@ final class SigningMigration {
   static void offer(Main host, boolean zh) {
     new AlertDialog.Builder(host)
         .setTitle(zh ? "迁移本机开发签名" : "Import local development identity")
-        .setMessage(zh ? "仅选择你保存的旧版 Vivy APK（如 Build 59）。验证后将旧版公开测试签名导入本机 Android 密钥库，不上传，也不写入新包。无需安装旧版。" :
-            "Choose your saved Vivy APK (e.g. Build 59). After verification its public test signing identity will be imported into Android Keystore on this device only. No upload or reinstall.")
+        .setMessage(zh ? "仅选择你保存的旧版 Vivy APK。验证后将旧版公开测试签名导入本机 Android 密钥库，不上传，也不写入新包。无需安装旧版。" :
+            "Choose your saved Vivy APK. After verification its public test signing identity will be imported into Android Keystore on this device only. No upload or reinstall.")
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(zh ? "选择旧版 APK" : "Choose old APK", (dialog, which) -> {
           Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -51,7 +51,7 @@ final class SigningMigration {
         DeviceSigner.migrate(app, apk);
         message = zh ? "签名已迁移，请重新发送构建命令。" : "Identity imported. Retry the build command.";
       } catch (Exception error) {
-        message = zh ? "迁移失败，请选择原始 Vivy Build 59 安装包。" : "Import failed. Choose the original Vivy Build 59 APK.";
+        message = zh ? "未导入。需要包含匹配开发身份的原始旧版安装包。" : "Import failed. A verified legacy package with the matching identity is required.";
       } finally {
         if (apk != null) apk.delete();
       }

@@ -97,7 +97,7 @@ for (const [op, args, help, run] of [
   [
     "build",
     { checks: [], summary: "..." },
-    "Compile the native draft with checks. Without edits, specify target and install like deliver.",
+    "Request a signed native draft build. Use compileOnly:true to test packaging without signing. Without edits specify target and install like deliver.",
     (a) => {
       if (!call("info").changes.length) return deliverCurrent(a);
       verify(a);
@@ -107,7 +107,7 @@ for (const [op, args, help, run] of [
   [
     "execute",
     { checks: [] },
-    "Run the candidate with available checks. Missing outcomes stay pending for observation. Native changes route to build.",
+    "Test this draft. Native changes compile without signing. No install or export.",
     (a) => {
       verify(a);
       return waiting;
@@ -154,7 +154,7 @@ for (const [op, args, help, run] of [
     {},
     "Open recovery when requested",
     () => {
-      answer(localText("Choose a version to recover.", "请选择要恢复的版本。"));
+      end("");
       call("recover");
       return waiting;
     },

@@ -11,7 +11,7 @@ final class Distribution {
 
   static boolean requested(String text) {
     String command = text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    return AppIdentity.diagnostic(command) || command.equals("/build") || command.equals("/build vivy")
+    return command.equals("/build check") || AppIdentity.diagnostic(command) || command.equals("/build") || command.equals("/build vivy")
         || command.equals("/build export") || command.startsWith("/build add ")
         || command.startsWith("/build export add ");
   }
@@ -22,7 +22,7 @@ final class Distribution {
     String command = a.task.optBoolean("manual")
         ? a.task.optString("requirement").trim().replaceAll("\\s+", " ") : "";
     if (AppIdentity.diagnostic(command)) {
-      finish(a, a.builder.capabilities().report(zh || command.matches(".*[一-龥].*")), "Answered");
+      finish(a, a.builder.capabilities().report(zh), "Answered");
       return;
     }
     if (command.matches("(?i)/build export( add .+)?")) {
@@ -42,7 +42,9 @@ final class Distribution {
     JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a));
     a.task.put("distributionPin", pin).put("distributionTarget", id);
     BuildClient.Capabilities build = a.builder.capabilities();
-    if (!build.localReady()) {
+    boolean check = command.equalsIgnoreCase("/build check");
+    if (check) a.task.put("compileOnly", true);
+    if (check ? !LocalBuild.canCompile(build.local) : !build.localReady()) {
       stop(a, build.detail);
       if (!command.isEmpty() && build.local == LocalBuild.Status.MIGRATION)
         SigningMigration.offer(a, zh);
@@ -91,13 +93,19 @@ final class Distribution {
     String installed = pin.getString("installed");
     if (!id.equals(pin.getString("target")) || !id.equals(a.task.getString("distributionTarget"))
         || !installed.equals(identity(a))
-        || !DeviceSigner.ownsInstall(a)
+        || (!a.task.optBoolean("compileOnly") && !DeviceSigner.ownsInstall(a))
         || a.task.has("transfer") && !id.equals(a.task.getJSONObject("transfer").getString("target")))
       throw new SecurityException();
   }
 
   static boolean tested(Main a) throws Exception {
     if (!a.task.optBoolean("distribute")) return false;
+    if (a.task.optBoolean("compileOnly")) {
+      boolean compiled = a.task.getJSONObject("verification").has("compilation");
+      finish(a, compiled ? (a.outcomes.chinese() ? "编译通过，未签名，未安装。" : "Compiled, unsigned, not installed.")
+          : a.evidence, compiled ? "Answered" : "Failed");
+      return true;
+    }
     if (!a.valid || a.builder.ready == null || !a.verification.coversPlan()) {
       a.clearCandidate();
       stop(a, a.evidence);
@@ -151,6 +159,6 @@ final class Distribution {
     a.evidence = message;
     try { a.task.put("summary", message); } catch (JSONException ignored) {}
     a.tasks.finishTask(state);
-    a.live.event("Paused".equals(state) ? "failed" : "answer", message);
+    a.live.event("status", message);
   }
 }

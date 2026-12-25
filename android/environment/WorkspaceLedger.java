@@ -613,7 +613,7 @@ final class WorkspaceLedger {
           a.scheduler.finish("Review required");
         }
         status(id, "Archived", text("Merged into a new revision", "已生成合并修订"));
-        a.live.event("answer", summary);
+        a.live.event("status", summary);
         db().setTransactionSuccessful();
       } finally {
         db().endTransaction();

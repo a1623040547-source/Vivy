@@ -51,12 +51,11 @@ final class ChatRequests {
     int attempts;
     boolean repaired;
 
-    Call(Images.Attachment attachment) {
+    Call(Images.Attachment attachment, String observation) {
       media = attachment;
       if (a.task.optInt("lastContextStep", -1) == step) firstIssue = "context_limit";
       JSONObject cp = a.task.optJSONObject("checkpoint");
-      JSONArray results = cp == null ? null : cp.optJSONArray("results");
-      receipt = results == null || results.length() == 0 ? "{}" : results.optString(results.length()-1, "{}");
+      receipt = observation;
       JSONObject work = cp == null ? null : cp.optJSONObject("work");
       plain =
           work != null
@@ -77,9 +76,10 @@ final class ChatRequests {
     }
   }
 
-  void start(Object prompt, Images.Attachment media) throws Exception {
+  void start(Object prompt, Images.Attachment media, String observation) throws Exception {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
-    Call c = new Call(media);
+    if (observation.length() > 16000) throw new IOException();
+    Call c = new Call(media,observation);
     c.prompt = prompt;
     calls.put(c.thread, c);
     submit(c);
@@ -99,13 +99,7 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
-            JSONObject result = new JSONObject(c.receipt);
-            if (c.prompt instanceof JSONArray messages && messages.length() >= 4) {
-              String latest=messages.getJSONObject(messages.length()-1).optString("content");
-              int marker=latest.indexOf("Observation: ");
-              if (marker>=0) result.put("observation",latest.substring(marker,Math.min(latest.length(),marker+6400)));
-            }
-            Gateway.Reply reply = core.decide(goal,result.toString(),
+            Gateway.Reply reply = core.decide(goal,c.receipt,
                 observation -> c.transport.decide(observation,c.prompt,c.profile,c.media,c.revision));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
@@ -117,7 +111,7 @@ final class ChatRequests {
   // A human step retains the same worker and model profile as an in-flight model call.
   void holdForUser() {
     if (!a.running || !a.busy || calls.containsKey(a.thread)) throw new IllegalStateException();
-    Call c = new Call(null);
+    Call c = new Call(null,"{}");
     c.waitingForUser = true;
     calls.put(c.thread, c);
     a.sessions.changed();

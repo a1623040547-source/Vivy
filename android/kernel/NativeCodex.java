@@ -138,9 +138,11 @@ final class NativeCodex {
       else {
         String text = receipt;
         JSONObject result = new JSONObject("{success:true,contentItems:[{type:'inputText'}]}");
-        JSONObject observation = new JSONObject(receipt);
-        result.put("success", !observation.has("error") && observation.optBoolean("passed", true));
-        result.getJSONArray("contentItems").getJSONObject(0).put("text",text.substring(Math.max(0,text.length()-12000)));
+        Object value = new JSONTokener(receipt).nextValue();
+        if (value instanceof JSONObject observation)
+          result.put("success", !observation.has("error") && observation.optBoolean("ok",true)
+              && (observation.optBoolean("passed",true) || observation.optJSONObject("compilation")!=null));
+        result.getJSONArray("contentItems").getJSONObject(0).put("text",text);
         writer.println(new JSONObject().put("id",10+step).put("result",result));
       }
       try (Socket s = listener.accept()) {
@@ -152,12 +154,14 @@ final class NativeCodex {
         invoking = false;
         check(!closed);
         String action = reply.action.toString();
-        boolean done = reply.action.getString("op").matches("answer|chat");
+        String op = reply.action.getString("op");
+        boolean done = op.matches("answer|chat|clarify|blocked")
+            && !reply.action.optString("blocked".equals(op) ? "reason" : "text").trim().isEmpty();
         step++;
         JSONObject item = new JSONObject();
         if (done) {
           item = new JSONObject("{type:'message',role:'assistant',id:'msg_last',content:[{type:'output_text'}]}");
-          item.getJSONArray("content").getJSONObject(0).put("text",action);
+          item.getJSONArray("content").getJSONObject(0).put("text",reply.action.getString("blocked".equals(op) ? "reason" : "text"));
         } else item.put("type","function_call").put("name","vivy_action").put("call_id","call_"+step)
             .put("arguments",new JSONObject().put("text",action).toString());
         JSONObject rsp = new JSONObject().put("id","response_"+step);
