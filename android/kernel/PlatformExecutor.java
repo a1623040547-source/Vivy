@@ -1,0 +1,216 @@
+package app.vivy.android;
+
+import android.os.SystemClock;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+/** Single-flight execution for local chat commands and scoped Agent invocations. */
+final class PlatformExecutor {
+  static final String NAME="space.execute";
+  private static final String HELP="/exec <skill> put <key> <text> | get <key> | words/bytes/upper/sort <key> | define <fn> <JS expression using input> | run <fn> <key> | policy ask/private | info | wait 1..15 | status | resume";
+  private static final Map<String,String> TOOLS=new LinkedHashMap<>();
+  static {
+    for(String op:new String[]{"words","bytes","upper","sort","wait"}) register(op,"system");
+    for(String op:new String[]{"put","get","policy","define","info"}) register(op,"storage");
+    register("run","isolate");
+  }
+  private static void register(String op,String route) {
+    if(TOOLS.put(op,route)!=null) throw new IllegalStateException();
+  }
+
+  private final Main host;
+  private Ticket current;
+  PlatformExecutor(Main host) { this.host=host; }
+
+  static boolean requested(String input) {
+    return input.trim().equals("/exec") || input.trim().startsWith("/exec ");
+  }
+
+  private final class Ticket {
+    final boolean agent;
+    final int generation=host.generation;
+    final String thread=host.thread, task=host.task.optString("taskId");
+    final String id=UUID.randomUUID().toString();
+    final long start=SystemClock.elapsedRealtime();
+    final SystemFilter filter=new SystemFilter();
+    Future<?> future;
+    volatile boolean cancelled;
+    Ticket(boolean agent) { this.agent=agent; }
+    boolean live() {
+      return current==this && !cancelled && generation==host.generation && host.running
+          && thread.equals(host.thread) && !host.isDestroyed();
+    }
+  }
+
+  void cancel() {
+    Ticket t=current;
+    current=null;
+    if(t==null) return;
+    t.cancelled=true;
+    t.filter.cancel();
+    if(t.future!=null) t.future.cancel(true);
+  }
+
+  private static String key(String name) {
+    if(!name.matches("[a-zA-Z][a-zA-Z0-9_-]{0,39}")) throw new IllegalArgumentException();
+    return name;
+  }
+
+  private static boolean attached(JSONArray names,String skill) {
+    if(names!=null) for(int i=0;i<names.length();i++) if(skill.equals(names.optString(i))) return true;
+    return false;
+  }
+
+  void manual(String command) {
+    String[] args=command.trim().split("\\s+",5);
+    submit(false,args.length>1?args[1]:"",args.length>2?args[2]:"",args.length>3?args[3]:"",args.length>4?args[4]:"");
+  }
+
+  void invoke(JSONObject args) {
+    if(args==null) args=new JSONObject();
+    submit(true,args.optString("skill"),args.optString("tool"),args.optString("key"),"");
+  }
+
+  private void submit(boolean agent,String skill,String op,String arg,String value) {
+    if(current!=null || host.busy) throw new IllegalStateException();
+    Ticket t=current=new Ticket(agent);
+    host.busy=true;
+    try {
+      JSONObject bindings=host.skills.getLibrary().bindings();
+      if(!agent && skill.isEmpty()) {
+        complete(t,"ok",bindings.names()+"\n"+HELP+"\nChat history is retained. Do not enter credentials.");
+        return;
+      }
+      String pin=bindings.optString(skill);
+      if(pin.isEmpty() || !pin.equals(host.task.getJSONObject("skillBindings").optString(skill)))
+        throw new SecurityException();
+      ExecutionStore store=new ExecutionStore(host.getNoBackupFilesDir(),skill,pin,t.thread);
+      if(agent) {
+        if(!host.authorized || !op.matches("words|bytes|upper|sort")
+            || !attached(host.task.optJSONArray("attachedSkills"),skill)
+            || !attached(host.skills.getLibrary().attached(),skill) || !store.ask())
+          throw new SecurityException();
+        key(arg);
+        host.dialog("Share one result with the model?",
+            skill+" · "+op+" · "+arg+"\nThis filter can return the entire note. Only continue if safe to share.",
+            ()->{if(t.live()) dispatch(t,store,op,arg,value);},
+            ()->{if(t.live()) complete(t,"denied","");});
+      } else dispatch(t,store,op,arg,value);
+    } catch(Exception error) { complete(t,code(error),""); }
+  }
+
+  private void dispatch(Ticket t,ExecutionStore store,String op,String arg,String value) {
+    t.future=host.io.submit(()->{
+      String state="ok", result="";
+      try { result=execute(t,store,op,arg,value); }
+      catch(Exception err) { state=code(err); }
+      String status=state, output=result;
+      host.runOnUiThread(()->complete(t,status,output));
+    });
+  }
+
+  private static String code(Exception e) {
+    if(e instanceof InterruptedException || e instanceof CancellationException) return "cancelled";
+    if(e instanceof TimeoutException) return "timeout";
+    if(e instanceof FileNotFoundException) return "missing";
+    if(e instanceof SecurityException) return "denied";
+    if(e instanceof UnsupportedOperationException) return "unavailable";
+    if(e instanceof IllegalArgumentException) return "quota".equals(e.getMessage())?"quota":"invalid";
+    if(e instanceof IOException) return "process".equals(e.getMessage())?"process":"io";
+    return "failed";
+  }
+
+  private String execute(Ticket t,ExecutionStore store,String op,String arg,String value) throws Exception {
+    JSONObject job=store.last();
+    if(op.equals("status") || op.equals("resume")) {
+      if(job.length()==0) throw new FileNotFoundException();
+      if(job.optString("status").equals("running")) store.checkpoint(job,"interrupted",0);
+      if(op.equals("status")) return job.optString("tool")+" · "+job.optString("status")
+          +" · "+job.optLong("durationMs")+" ms · "+job.optString("id");
+      if(!job.optString("status").equals("interrupted") || !job.optBoolean("replay")
+          || !store.binding.equals(job.optString("binding"))) throw new SecurityException();
+      op=job.getString("tool");
+      arg=job.getString("key");
+      value=job.optString("inputKey");
+    } else {
+      if(!TOOLS.containsKey(op)) throw new IllegalArgumentException();
+      job=new JSONObject().put("id",t.id).put("tool",op).put("binding",store.binding)
+          .put("task",t.task).put("key",keyOrEmpty(arg))
+          .put("replay",!t.agent && op.matches("get|words|bytes|upper|sort|run|wait"));
+      if(op.equals("run")) job.put("inputKey",key(value));
+    }
+    String input="",script="";
+    if(op.matches("get|words|bytes|upper|sort|run")) {
+      input=store.get("data",key(op.equals("run") ? value : arg));
+      if(op.equals("run")) script=store.get("tools",key(arg));
+      String digest=EnvironmentStore.hash(new JSONArray().put(input).put(script).toString());
+      if(job.has("digest") && !digest.equals(job.getString("digest"))) throw new SecurityException();
+      job.put("digest",digest);
+    }
+    if(t.cancelled) throw new InterruptedException();
+    store.checkpoint(job.put("attempt",job.optInt("attempt")+1),"running",0);
+    String status="ok";
+    try {
+      String result;
+      switch(TOOLS.get(op)) {
+        case "system": result=t.filter.execute(op,op.equals("wait")?arg:input); break;
+        case "isolate":
+          if(!host.local.available()) throw new UnsupportedOperationException();
+          result=host.local.evaluate("(()=>{'use strict'; const input="+JSONObject.quote(input)
+              +"; return String(("+script+"\n));})()");
+          break;
+        default:
+          switch(op) {
+            case "get": result=input; break;
+            case "put": case "define":
+              if(value.isEmpty() || value.getBytes(StandardCharsets.UTF_8).length>3072)
+                throw new IllegalArgumentException("quota");
+              store.put(op.equals("put")?"data":"tools",key(arg),value);
+              result="saved "+arg; break;
+            case "policy":
+              if(!arg.matches("ask|private")) throw new IllegalArgumentException();
+              store.policy(arg.equals("ask")); result=arg; break;
+            case "info":
+              result="policy="+(store.ask()?"ask":"private")+" · JS="+host.local.available()
+                  +" · "+TOOLS.keySet()+" · functions="+store.tools();
+              break;
+            default: throw new IllegalArgumentException();
+          }
+      }
+      if(t.cancelled) throw new InterruptedException();
+      if(result==null || result.length()>4096) throw new IllegalArgumentException("quota");
+      return result;
+    } catch(Exception e) {
+      status=code(e);
+      throw e;
+    } finally {
+      store.checkpoint(job,t.cancelled?"cancelled":status,SystemClock.elapsedRealtime()-t.start);
+    }
+  }
+
+  private static String keyOrEmpty(String k) {
+    if(k.isEmpty() || k.matches("[0-9]{1,2}")) return k;
+    return key(k);
+  }
+
+  private void complete(Ticket t,String status,String result) {
+    if(!t.live()) return;
+    current=null;
+    host.busy=false;
+    long time=SystemClock.elapsedRealtime()-t.start;
+    if(t.agent) {
+      try {
+        host.agent.event("invoke",new JSONObject().put("ok",status.equals("ok"))
+            .put("code",status).put("output",result).put("durationMs",time));
+      } catch(JSONException invalid) { host.agent.event("operationError","Invalid result"); }
+      return;
+    }
+    String text=status+" · "+time+" ms\n"+(status.equals("invalid") ? HELP : result);
+    host.evidence=text;
+    host.tasks.finishTask("Answered");
+    host.live.event("answer",text);
+  }
+}

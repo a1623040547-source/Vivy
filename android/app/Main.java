@@ -121,6 +121,7 @@ public class Main extends androidx.activity.ComponentActivity {
   final Sessions sessions = new Sessions(this);
   final Dialogue dialogue = new Dialogue(this);
   final ChatRequests requests = new ChatRequests(this);
+  final PlatformExecutor executor = new PlatformExecutor(this);
   final SkillSpace skills = new SkillSpace(this);
   final Tasks tasks = new Tasks(this);
   final AppPages pages = new AppPages(this);

@@ -252,6 +252,11 @@ final class Commands {
         return Delivery.request(a,q);
       case "invoke":
         String name = q.getString("name");
+        if (PlatformExecutor.NAME.equals(name)) {
+          if (a.hasCandidate() || a.task.optBoolean("draftQuestion")) throw new IOException();
+          a.executor.invoke(q.optJSONObject("args"));
+          return true;
+        }
         if (Operations.isAttachment(name)) throw new IOException("Requires live user tap");
         if (!Operations.supports(name) && !"describe".equals(name)) throw new IOException();
         Object result = a.features.invoke(name, q.optJSONObject("args"), false);

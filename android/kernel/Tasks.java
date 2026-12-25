@@ -75,6 +75,7 @@ final class Tasks {
 
   void cancel() {
     if (a.workspaces.busy()) a.workspaces.reset();
+    a.executor.cancel();
     a.requests.cancelCurrent();
     if (a.local != null) a.local.cancel();
     a.documents.cancel();
@@ -185,7 +186,7 @@ final class Tasks {
     if (project == null) return;
     // Explicit local transactions use the same tools and checks without a model round trip.
     if (project.isEmpty() && !a.attachments.hasPending()
-        && Distribution.requested(requirement)) {
+        && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement))) {
       if (a.workspaces.editing() != null || a.versions.changes().length() > 0) {
         if (AppIdentity.diagnostic(requirement)) {
           a.message(a.builder.capabilities().report(zh || requirement.matches(".*[一-龥].*")));
@@ -287,7 +288,7 @@ final class Tasks {
       String project = selectedProject();
       if (project == null) return;
       boolean delivery = project.isEmpty() && !resume && !a.attachments.hasPending()
-          && Distribution.requested(requirement);
+          && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement));
       boolean manual = requirement.startsWith("/local ") || delivery;
       String targetId = a.space.target().getString("id");
       if ((resume && (!project.equals(a.task.optString("projectId"))
@@ -412,6 +413,12 @@ final class Tasks {
       if (delivery) {
         a.live.event("begin", requirement);
         try {
+          if (PlatformExecutor.requested(requirement)) {
+            a.task.put("checkpoint", new JSONObject().put("goal", "Skill execution"));
+            a.versions.put("task",a.task.toString());
+            a.executor.manual(requirement);
+            return;
+          }
           a.task.put("distributionTarget", AppIdentity.VIVY);
           if (!AppIdentity.diagnostic(requirement)) TaskGoals.bind(a, "Build " + AppIdentity.LABEL, "delivery", "");
           Distribution.begin(a);

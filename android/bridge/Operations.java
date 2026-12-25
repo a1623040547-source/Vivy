@@ -18,6 +18,7 @@ final class Operations {
 
   static JSONObject catalog() throws JSONException {
     return new JSONObject()
+        .put(PlatformExecutor.NAME, "Agent only. skill, tool (words|bytes|upper|sort), key. Requires attached skill, ask policy and one explicit approval. Never request credentials. Denied means stop.")
         .put("describe", "read platform and build, including in preview")
         .put("model.info", "read current provider and model, including in preview")
         .put(
