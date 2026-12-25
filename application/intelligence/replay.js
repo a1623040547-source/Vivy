@@ -1040,6 +1040,32 @@ function replayCandidate(snapshot) {
       !last().prompt.includes(marker(!mode)) && last().prompt.includes(state.target.path);
   }
   expect(liveMode,"access changes survive repeated context limits without stale grants");
+  // A late task with fresh observations can run past the former wall clock
+  // and decision count. Different requests returning A/B/A/B must still stop.
+  state.idleWindow = state.decisionLimit = 30;
+  state.secondsLeft = 0;
+  start("Read and compare the requested public pages");
+  const observePage = (index, text) => {
+    choose({op:"knowledge",action:"read",url:"https://example.org/" + index});
+    emit("knowledge",{ok:true,text});
+  };
+  for (let i=1; i<=35; i++) observePage(i, "Observation " + i);
+  const activeBudget = last().checkpoint.budget;
+  expect(last().step === 36 && activeBudget.progressStep === 35 && activeBudget.limit === 65 &&
+    !last().prompt.includes("Time left:") && !last().prompt.includes("Decisions left"),
+    "new evidence sustains long tasks without a clock or a fixed default cap");
+  const beforeStall = answers.length;
+  for (let i=36; i<=65; i++) observePage(i, "Observation " + (i % 2 + 1));
+  expect(answers.length === beforeStall+1 && answers[beforeStall].status === "Paused" &&
+    answers[beforeStall].checkpoint?.stop?.cause === "stalled" && last().step === 65,
+    "alternating duplicate observations exhaust the inactivity window");
+  delete state.secondsLeft;
+  delete state.idleWindow;
+  state.decisionLimit = 6;
+  start("Read the requested public pages with a fixed ceiling");
+  for (let i=1; i<=6; i++) observePage(i, "Page " + i);
+  expect(last().step === 6 && answers[beforeStall+1]?.checkpoint?.stop?.cause === "budget",
+    "explicit decision limits cannot be renewed");
   return JSON.stringify({passed:true, cases});
 }
 

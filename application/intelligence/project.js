@@ -18,7 +18,7 @@ function projectPrompt(s, level) {
     task: taskBrief(s,level),
     update: [
       "Live state: " + JSON.stringify(currentFacts(s,level > 0)),
-      "Decisions left including this one: " + (s.limit - s.steps + 1),
+      budgetHint(s),
       "Inspection only: " + s.readOnly,
       "Revisions saved this turn: " + s.revision,
       "Last failure: " + JSON.stringify(s.failure || null),

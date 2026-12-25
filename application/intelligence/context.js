@@ -205,7 +205,7 @@ function modelPrompt(s) {
       update = "Live state: " + JSON.stringify({fullAccess:s.state.fullAccess,...actionContext(s.state, true),target:s.state.target,provider:s.state.provider,renderer:s.state.renderer}) +
         (canResume(s) ? "\nOnly for explicit continuation of this draft use " +
           guideExample("resume",{goal:draftReference(s)}) : "") +
-        "\nDecisions left including this one: " + (s.limit - s.steps + 1) +
+        "\n" + budgetHint(s) +
         "\nCurrent work: " + JSON.stringify({phase:s.work.phase, readOnly:s.readOnly, revision:s.revision,
           declined:[...s.declined], criteria:s.work.criteria.map(t=>excerpt(t,96)), last:s.receipts.slice(-1),
           failure:s.failure?.reason, replies:s.replies.slice(-1).map(r=>excerpt(r.reply,240))});

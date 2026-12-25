@@ -537,7 +537,6 @@ final class WorkspaceLedger {
                 && c.id.equals(a.task.optString("lastCard"))
                 && !a.task.has("reviewOf")
                 && a.task.optString("taskId").equals(j.optString("taskId"))
-                && android.os.SystemClock.elapsedRealtime() < a.deadline
             ? c.id
             : null;
     j.put("lastCard", c.id)
@@ -634,8 +633,7 @@ final class WorkspaceLedger {
     return a.authorized
         && !a.task.optBoolean("manual")
         && (!a.task.has("reviewOf") || a.task.optString("lastCard").equals(repairCard))
-        && a.steps < a.task.optInt("limit")
-        && android.os.SystemClock.elapsedRealtime() < a.deadline;
+        && a.steps < a.task.optInt("limit");
   }
 
   void detachForRepair() throws Exception {

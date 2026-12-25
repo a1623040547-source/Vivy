@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.os.SystemClock;
 import java.nio.charset.StandardCharsets;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -349,7 +348,6 @@ final class UpgradeJournal {
       v.put("task", a.task.toString());
       a.running = true;
       int generation = ++a.generation;
-      a.deadline = SystemClock.elapsedRealtime() + 60000;
       a.live.event("resumed", true);
       a.frame.postDelayed(
           () -> {

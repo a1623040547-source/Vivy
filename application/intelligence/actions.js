@@ -12,7 +12,7 @@ const hostOperations = [
   [
     "config",
     { action: "list" },
-    "list, get(path), validate or set(path,value), rollback(path). provider.model, agent.stepLimit 6-60, agent.language auto or language tag, context.recentMessages 1-30, cache.historyChars 0 or 16000-144000.",
+    "list, get(path), validate or set(path,value), rollback(path). provider.model, agent.stepLimit 0 adaptive or 6-60 fixed, agent.language auto or language tag, context.recentMessages 1-30, cache.historyChars 0 or 16000-144000.",
   ],
   [
     "memory",

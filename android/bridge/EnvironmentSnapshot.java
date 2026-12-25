@@ -82,8 +82,8 @@ final class EnvironmentSnapshot {
           .put("renderer", "Jetpack Compose")
           .put("localCompilerSupported", LocalBuild.supported())
           .put("messageCount", a.sessions.count())
-          .put("secondsLeft",Math.max(0,(a.deadline-SystemClock.elapsedRealtime())/1000))
-        .put("decisionLimit", a.task.optInt("limit", 30));
+          .put("idleWindow", a.task.optInt("idleWindow"))
+          .put("decisionLimit", a.task.optInt("limit", 30));
     }
     BuildClient.Capabilities build = a.builder.capabilities();
     return a.settings
@@ -129,7 +129,7 @@ final class EnvironmentSnapshot {
                 + " explicitly linked sources. Only the user can change links.")
         .put("messageCount", a.sessions.count())
         .put("recentTasks", new JSONArray(a.versions.get("journal", "[]")))
-        .put("secondsLeft",Math.max(0,(a.deadline-SystemClock.elapsedRealtime())/1000))
+        .put("idleWindow", a.task.optInt("idleWindow"))
         .put("decisionLimit", a.task.optInt("limit", 30));
   }
 
@@ -192,7 +192,7 @@ final class EnvironmentSnapshot {
             .put("checks", a.evidence)
             .put("changes", changed)
             .put("stepsLeft", a.task.optInt("limit", 30) - a.steps)
-            .put("secondsLeft", Math.max(0, (a.deadline - SystemClock.elapsedRealtime()) / 1000));
+            .put("idleWindow", a.task.optInt("idleWindow"));
     JSONArray versions = new JSONArray();
     JSONArray rows = v.history();
     for (int i = 0; i < rows.length(); i++) {

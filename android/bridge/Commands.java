@@ -99,10 +99,6 @@ final class Commands {
             .put("localApkCompiler", a.builder.localReady());
     }
 
-    if (a.running && SystemClock.elapsedRealtime() >= a.deadline) {
-      a.tasks.expire();
-      throw new IOException();
-    }
     switch (op) {
       case "project":
         if (a.busy

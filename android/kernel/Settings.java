@@ -1,6 +1,5 @@
 package app.vivy.android;
 
-import android.os.SystemClock;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.util.Iterator;
@@ -29,7 +28,7 @@ final class Settings {
 
   private static JSONObject defaults() throws JSONException {
     return new JSONObject()
-        .put("agent.stepLimit", 30)
+        .put("agent.stepLimit", 0)
         .put("agent.language", "auto")
         .put("context.recentMessages", 10)
         .put("cache.historyChars", 0);
@@ -48,7 +47,7 @@ final class Settings {
     if (((Number) value).doubleValue() != n) return null;
     switch (path) {
       case "agent.stepLimit":
-        return n >= 6 && n <= 60 ? n : null;
+        return n == 0 || n >= 6 && n <= 60 ? n : null;
       case "context.recentMessages":
         return n >= 1 && n <= 30 ? n : null;
       case "cache.historyChars":
@@ -90,6 +89,10 @@ final class Settings {
     for (Iterator<String> it = config.keys(); it.hasNext(); ) {
       String path = it.next();
       Object value = current == null ? null : normalize(path, current.opt(path));
+      // Older preference writes included the default 30 alongside unrelated
+      // edits. An explicit change always saved the previous value.
+      if ("agent.stepLimit".equals(path) && Integer.valueOf(30).equals(value)
+          && (prior == null || !prior.has(path))) value = 0;
       if (value != null) config.put(path, value);
       Object old = prior == null ? null : normalize(path, prior.opt(path));
       if (old != null) previous.put(path, old);
@@ -116,7 +119,7 @@ final class Settings {
   }
 
   int limit() {
-    return inspect().optJSONObject("config").optInt("agent.stepLimit", 30);
+    return inspect().optJSONObject("config").optInt("agent.stepLimit", 0);
   }
 
   void request(String op, JSONObject q) throws IOException {
@@ -201,7 +204,7 @@ final class Settings {
                 : action.equals("validate") && !q.has("value") ? old : q.opt("value"));
     if (next == null)
       throw new Invalid(
-          "Use 6–60 steps, 1–30 recent messages, 0 or 16000–144000 history characters,"
+          "Use adaptive steps (0) or a fixed cap of 6–60, 1–30 recent messages, 0 or 16000–144000 history characters,"
               + " or auto/a language tag such as zh-Hans.");
     result.put("value", next).put("validated", true);
     if (action.equals("validate") || old.equals(next)) return null;
@@ -209,7 +212,7 @@ final class Settings {
     config.put(path, next);
     String name =
         switch (path) {
-          case "agent.stepLimit" -> "Maximum steps per request";
+          case "agent.stepLimit" -> "Maximum steps per request (0 adapts to progress)";
           case "agent.language" -> "Response language";
           case "context.recentMessages" -> "Recent messages included";
           default -> "History length in characters (0 uses the model default)";
@@ -246,10 +249,7 @@ final class Settings {
   }
 
   private boolean current(int g) {
-    if (g != a.generation || !a.running || !a.busy) return false;
-    if (SystemClock.elapsedRealtime() < a.deadline) return true;
-    a.tasks.expire();
-    return false;
+    return g == a.generation && a.running && a.busy;
   }
 
   private void success(int g, String op, JSONObject result, JSONObject state) throws JSONException {

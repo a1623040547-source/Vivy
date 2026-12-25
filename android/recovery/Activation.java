@@ -141,12 +141,7 @@ final class Activation {
               : reason.substring(0, Math.min(300, reason.length()));
       saveResult(false);
       int retries = a.task.optInt("activationRetries", 0);
-      repair =
-          retries < 2
-              && a.workspaces.canRepair()
-              && !a.task.optBoolean("manual")
-              && a.steps < a.task.optInt("limit", 0)
-              && android.os.SystemClock.elapsedRealtime() < a.deadline;
+      repair = retries < 2 && a.workspaces.canRepair();
       v.db.beginTransaction();
       try {
         a.workspaces.published(false, false);

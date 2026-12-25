@@ -229,9 +229,7 @@ final class TurnStore {
           || !recoverable(t)
           || t.optLong("base") != v.id) throw new IOException();
       if (c.getInt(4) != 0) t.put("sentMedia", true);
-      t.put("activity", new JSONArray(c.getString(2)))
-          .put("limit", a.settings.limit())
-          .put("seconds", 600);
+      t.put("activity", new JSONArray(c.getString(2)));
       String ref = EnvironmentStore.PREFIX + (c.isNull(3) ? v.store.ref(v.id) : c.getString(3));
       if (!ref.equals(v.get("draft", ""))) {
         if (a.workspaces.editing() != null || v.changes().length() > 0) throw new IOException();
