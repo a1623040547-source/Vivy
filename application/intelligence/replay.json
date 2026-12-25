@@ -80,7 +80,7 @@
   "a fresh install request is distinct from an earlier export",
   "fresh delivery still respects a denial or export only request",
   "fresh delivery cannot reuse an old goal reference",
-  "no draft cannot export", "edit alone never exports", "draft cannot request installation", "one export for current turn edits",
+  "no draft cannot export", "edit alone never exports", "draft cannot request installation", "return validation without handoff", "one export for current turn edits",
   "use mounted screen metadata", "literal miss returns scoped terms without edits", "term results respect root",
   "skill status returns synchronously",
   "publication waits for the matching host receipt",

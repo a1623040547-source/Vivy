@@ -12,7 +12,7 @@ function replayCandidate(snapshot) {
   }).join("\n;\n");
   const fixture = "application/behavior/update.js";
   const state = {provider: {family: "compatible", model: "fixture"}, config: {}, decisionLimit: 10};
-  let latestRequest, requestCount = 0;
+  let latestRequest, deliveryFailure, requestCount = 0;
   const checks = [], deliveries = [], answers = [], cases = [], external = [], skillCalls = [];
   const publicNotes = [];
   const packageWrites = new Set();
@@ -57,7 +57,10 @@ function replayCandidate(snapshot) {
       case "progress": if (q.phase === "note") publicNotes.push(q.text); return true;
       case "verify": return {project: {passed:true, pending:["liveVerification"]}, changed: changes,
         outcomes:{pending:[]}, scripts:{passed:true,pending:[]}, verification};
-      case "deliver": deliveries.push(q); return {accepted:true};
+      case "deliver":
+        if (deliveryFailure) return deliveryFailure;
+        deliveries.push(q);
+        return {accepted:true};
       case "skill":
         if (q.action === "fingerprint") {
           if (!identities.has(q.value)) identities.set(q.value,String(identities.size+1).padStart(32,"0"));
@@ -565,7 +568,13 @@ function replayCandidate(snapshot) {
   expect(deliveries.length === beforeDraft && files[fixture]==="edited fixture","edit alone never exports");
   choose({...ship,source:"draft"});
   expect(deliveries.length === beforeDraft,"draft cannot request installation");
-  choose({op:"export_apk"});
+  deliveryFailure={error:"mismatch",validation:{argument:"expected",received:"missing",changedPreviewSettings:{title:"revised"}}};
+  choose({op:"export_apk",expected:"missing"});
+  expect(observation().validation?.changedPreviewSettings?.title==="revised" &&
+    observation().validation.received==="missing" && deliveries.length===beforeDraft,
+    "return validation without handoff");
+  deliveryFailure=null;
+  choose({op:"export_apk",expected:"revised"});
   choose({op:"export_apk"});
   expect(deliveries.length === beforeDraft+1 && deliveries[beforeDraft].source==="draft" &&
     deliveries[beforeDraft].install===false,"one export for current turn edits");

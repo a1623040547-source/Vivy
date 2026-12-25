@@ -121,7 +121,9 @@ final class Delivery {
         for (java.util.Iterator<String> keys=settings.keys(); keys.hasNext();) {
           if (expected.equals(settings.optString(keys.next()))) match=true;
         }
-        if (!match) return error("Requested value absent from changed preview settings. No export.");
+        if (!match) return error("export_apk argument mismatch. Draft unchanged, no export.")
+            .put("validation",new JSONObject().put("argument","expected").put("received",expected)
+                .put("changedPreviewSettings",settings));
       }
       task.put("exportRevision",Distribution.revision(a));
     }

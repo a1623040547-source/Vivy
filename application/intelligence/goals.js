@@ -78,6 +78,10 @@ function deliverCurrent(a) {
   if (draft) s.deliveryAttempted=false;
   const error = result?.error || "No delivery receipt";
   recordHostFailure("deliver", {error});
+  if (draft && result?.validation) {
+    next({error, validation:result.validation, installerInvoked:false}, true);
+    return waiting;
+  }
   next({error, delivery:live.delivery, installerInvoked:result?.installerInvoked,
     instruction:"Resolve the reported constraint. No package was delivered. Only report an Android permission failure when the installer returned that result."}, true);
   return waiting;
