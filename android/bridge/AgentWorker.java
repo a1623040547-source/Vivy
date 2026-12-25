@@ -6,7 +6,7 @@ import java.io.*;
 import java.util.*;
 import org.json.*;
 
-final class AgentWorker extends WebView implements AgentRuntime {
+final class AgentWorker extends WebView {
   final Main host;
   final boolean trial;
   final String entry;

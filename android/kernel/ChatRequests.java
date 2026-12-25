@@ -37,7 +37,7 @@ final class ChatRequests {
     final PromptCache profile = a.tasks.cache;
     final Gateway transport = a.gateway.transport();
     final String revision = a.gateway.modelRevision();
-    final AgentRuntime worker = a.agent;
+    final AgentWorker worker = a.agent;
     final boolean plain;
     final Images.Attachment media;
     int generation = a.generation;
@@ -161,7 +161,7 @@ final class ChatRequests {
     return c == null ? null : c.waitingForUser ? "Waiting" : c.ready ? "Ready" : "Running";
   }
 
-  AgentRuntime rejoin() throws Exception {
+  AgentWorker rejoin() throws Exception {
     Call c = calls.get(a.thread);
     if (c == null || !c.parked) return null;
     if (!c.taskId.equals(a.task.optString("taskId"))
@@ -248,13 +248,11 @@ final class ChatRequests {
         || !c.revision.equals(c.transport.modelRevision())) return false;
     long delay = Math.max(problem.retryAfter, c.attempts == 1 ? 500 : 1500);
     if (delay > 5000) return false;
-    if (problem.code.matches("empty|reasoning_only|tool_format|unsupported_tool|truncated|invalid_decision") && c.attempts<3) {
+    if (problem.needsRepair()) {
       if (problem.code.equals("tool_format") || c.attempts==2) c.profile.dialogue.textOnly=true;
       if (!c.repaired) c.prompt=problem.corrected(c.prompt);
       c.repaired=true;
-    } else if (problem.needsRepair() && !c.repaired) {
-      c.prompt = problem.corrected(c.prompt);
-      c.repaired = true;
+
     } else if (!problem.temporary()) return false;
     if (c.firstIssue == null) c.firstIssue = problem.code;
     a.task.put("modelRetries", retries + 1);

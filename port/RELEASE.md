@@ -30,7 +30,7 @@ optimized/<app>/<serial>/summary.json 汇总 39 个会话，包括 36 个原有�
 
 StorageStatsManager.getAppBytes 表示本 UID 的 APK 和系统提取的原生代码等。dataBytes 单独记录，包含前一阶段开发实验遗留的数据，不用于推算某一运行时的代码增量。两个 AVD 未清数据。不同模拟器镜像也存在差异，不能据此归因于页大小。整个实验没有加载真实用户工程或真实远程模型。
 
-## Vivy Build 66
+## Vivy 开发包
 
 实验包只用于对照。开发包采用 port/mobile 的入口，复用上游 codex_core 的 ThreadManager、真实 turn、动态工具请求与响应。按前述说明准备校验过的上游源码和本机工具，在实验目录执行以下步骤。使用空的独立输入目录，避免 Gradle 合并其他资产。
 
@@ -40,8 +40,8 @@ StorageStatsManager.getAppBytes 表示本 UID 的 APK 和系统提取的原生�
     bash src/port/mobile.sh
     python3 src/port/runtime.py
 
-随后按项目的移动构建流程保留该环境变量并传入已有编译器目录和正确的开发签名目录。Gradle 不传 VIVY_CODEX_INPUTS 时仍能构建普通版。手机从宿主 APK 流式复制唯一的 ARM64 程序及声明文件。Rust 模块的更新需要重新交叉编译。手机没有附带 Rust 工具链。
+随后按项目的移动构建流程保留该环境变量并传入已有编译器目录和正确的开发签名目录。Gradle 构建需要 VIVY_CODEX_INPUTS。手机从宿主 APK 流式复制唯一的 ARM64 程序及声明文件。Rust 模块的更新需要重新交叉编译。手机没有附带 Rust 工具链。
 
-聊天前缀 /codex 按任务启用。每个任务使用独立的临时目录和随机回环路径。Rust 只接受空环境列表和 vivy_action。宿主收到合法的模型请求并确认上次调用 ID 后，才调用现有 Gateway。配置里的模型名用于选择本地 Codex 协议和上下文元数据，真实外部提供商及模型仍由 Vivy Connection 决定。宿主将模型返回的动作转换成 Responses 事件。只有核心请求工具时，任务 ID、调用序号、名称和动作内容通过检查才进入原来的 Worker、权限和 Android 工具。后续步骤回传 checkpoint 的最新结果摘要。问答的终止消息必须获得 turn/completed。失败不自动切到另一引擎重复计费。网络重试仍按既有 Gateway 策略。
+普通会话按任务启动核心。每个任务使用独立的临时目录和随机回环路径。Rust 只接受空环境列表和 vivy_action。宿主收到合法的模型请求并确认上次调用 ID 后，才调用现有 Gateway。配置里的模型名用于选择本地 Codex 协议和上下文元数据，真实外部提供商及模型仍由 Vivy Connection 决定。宿主将模型返回的动作转换成 Responses 事件。只有核心请求工具时，任务 ID、调用序号、名称和动作内容通过检查才进入原来的 Worker、权限和 Android 工具。后续步骤回传 checkpoint 的最新结果摘要。问答的终止消息必须获得 turn/completed。失败不自动切到另一引擎重复计费。网络重试仍按既有 Gateway 策略。
 
 当前是混合模式。模型提示、上下文裁剪、验收和恢复使用 Vivy。恢复时新建临时 Codex 线程。未暴露任意 shell、MCP 或桌面文件系统，也没有把完整 Responses 请求、默认指令或未知环境信息转发至第三方。每个本地进程与 Vivy 同 UID，安全性依赖受信的签名代码与宿主工具策略。临时目录只存放在私有缓存，异常杀进程可能遗留缓存。使用 180 秒看门狗、单请求 4 MiB 上限及 96 次工具上限，Vivy 自身更低的预算仍然生效。

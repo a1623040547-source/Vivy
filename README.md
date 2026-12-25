@@ -4,16 +4,16 @@
 
 Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出目标后，Agent 在当前工作空间查找依据、修改草稿、运行验证。可以在预览中试用运行时改动。变更涉及原生实现时，手机端编译器可以生成 Android 安装包，由系统决定安装流程。
 
-## 实验性原生 Codex
+## 对话与开发
 
-在聊天中输入 `/codex 修改聊天框提示文字为你好` 即可按任务启用。单独输入 `/codex` 检查是否包含原生核心。普通聊天继续使用默认引擎。此模式使用已有的模型连接和计费方式，不提供模型或账户。官方 Rust 核心负责工具调用循环，Vivy 负责模型协议适配、上下文、授权、项目修改和检查点。失败时先检查现有草稿，避免重复执行。恢复任务会根据 Vivy 检查点创建新核心进程。没有开放任意 Shell，也没有把凭据交给子进程。ARM64 模块随此开发包交付，手机自编译会保留模块和许可说明。
+直接发送问题或开发任务。Codex 核心使用当前连接，Vivy 提供受权限约束的 Android 工具。工具结果回到同一个模型会话。普通答复不代表已修改或已安装。中断后可从原消息继续，工作区已变化时先重新读取源码。安装包内含 ARM64 核心，手机自编译会保留核心与许可说明。
 
 ## 项目结构
 
 | 目录 | 职责 |
 | --- | --- |
 | `android/app`、`android/features` | 原生 Compose 交互、会话和附件 |
-| `application/intelligence`、`application/presentation` | Agent 决策与恢复、运行时界面 |
+| `application/intelligence`、`application/presentation` | 工具执行、检查点和运行时界面 |
 | `android/kernel`、`android/bridge`、`android/environment` | 模型请求、工具调用、工作空间及版本状态 |
 | `application/skills`、`android/skills` | 应用实现与资源、通用宿主接口与交互入口 |
 | `android/quality`、`services/verification` | 项目约束和 Agent 行为回放 |
@@ -95,7 +95,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 
 1. 准备工具链时，将 `VIVY_KIT` 与 `VIVY_OUT` 分别指向两个独立的项目外目录。运行 `gradle -I services/mobile-builder/kit.gradle exportMobileKit` 导出运行库。依赖缓存需包含 `package.py` 中指定的 Kotlin 和 Android 构件。
 2. 准备 Android ARM64 OpenJDK 17、NDK 的 API 28 编译器、Android ARM64 aapt2 及其 NOTICE、XZ for Java 1.10。使用 `CC` 指定 NDK clang，执行 `sh services/mobile-builder/launch-build.sh "$JRE" "$BIN"`。使用 `python3 services/mobile-builder/package.py --kit "$BIN/kit.xz" --libraries "$VIVY_KIT" --java "$JRE" --launcher "$BIN/libjrun.so" --aapt "$AAPT2" --xz "$XZ_JAR" --out "$EMBEDDED"` 装配。
-3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。已有工具链可从这里开始。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
+3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。按 `port/RELEASE.md` 准备 `VIVY_CODEX_INPUTS`。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
 
 仓库发布与验收要求见 [贡献与仓库规范](CONTRIBUTING.md)。
 

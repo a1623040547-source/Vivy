@@ -97,6 +97,7 @@ final class ModelAdapter {
     private JSONObject pending;
     private final JSONArray pairs = new JSONArray();
     private int size;
+    private final java.util.Set<String> ids = new java.util.HashSet<>();
     boolean textOnly;
 
     void encode(JSONObject body, String receipt) throws Exception {
@@ -115,6 +116,12 @@ final class ModelAdapter {
       JSONObject current=messages.getJSONObject(messages.length()-1);
       if (!"user".equals(current.optString("role"))) throw new ModelFailure("protocol");
       messages.remove(messages.length()-1);
+      // Reuse the core's returned tool observations. Do not also replay the
+      // same tool as an assistant JSON message from the compact worker view.
+      if (pairs.length()>0 && messages.length()>=3) {
+        messages.remove(messages.length()-1);
+        while (messages.length()>2) messages.remove(2);
+      }
       for(int i=0;i<pairs.length();i++) messages.put(pairs.get(i));
       current.put("content",current.getString("content")+
           "\nAnswer questions directly. A pending task does not authorize resuming it. For work, call vivy_action with one Worker JSON decision. Use observed tool results, never claim an unverified effect.");
@@ -132,11 +139,13 @@ final class ModelAdapter {
         if (textOnly) throw new ModelFailure("unsupported_tool");
         String raw=message.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("arguments");
         JSONObject a=actionArguments(raw.replace(token,"[redacted]"));
-        if (!a.optString("op").matches("answer|chat|blocked")) pending=message.put("role","assistant");
+        String id=message.getJSONArray("tool_calls").getJSONObject(0).getString("id");
+        if (!ids.add(id)) throw new ModelFailure("invalid_decision");
+        if (!a.optString("op").matches("answer|chat")) pending=message.put("role","assistant");
         return a;
       }
       String text=message.getString("content").replace(token,"[redacted]").trim();
-      if (text.startsWith("{") || text.startsWith("[") || text.startsWith("```json")) return action(text);
+      if (text.startsWith("{") || text.startsWith("```json") || text.startsWith("[{")) return action(text);
       if (text.startsWith("```")) {
         try {return action(text);} catch(ModelFailure invalid) { if(text.contains("\"op\"")) throw invalid; }
       }

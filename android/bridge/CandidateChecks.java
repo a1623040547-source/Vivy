@@ -276,7 +276,7 @@ final class CandidateChecks {
   }
 
   private void checkTools(QualityPlan plan) {
-    AgentRuntime worker = a.probe;
+    AgentWorker worker = a.probe;
     probing = true;
     Runnable expired =
         () -> {

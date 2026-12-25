@@ -437,7 +437,7 @@ final class Tasks {
               .put("historyEnd", a.task.optInt("historyEnd", 0))
               .put("messages", a.sessions.contextWindow(a.task.optInt("historyEnd", 0)))
               .put("proposal", proposal)
-              .put("profile", cache.profile()).put("nativeCore",!manual);
+              .put("profile", cache.profile());
       if (a.task.has("merge")) start.put("merge", a.task.getJSONObject("merge"));
       if (continuing && previous.optBoolean("feedback"))
         start.put("feedback", true).put("cardSummary", previous.optString("summary"))

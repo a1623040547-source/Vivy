@@ -316,12 +316,6 @@ function next(result, failed = false) {
   }
   // Android executor yields one observation to the outstanding core call.
   // Never launch a second local strategy or infer completion from tool prose.
-  if (s.nativeCore) {
-    if (s.tested && (s.steps >= s.limit || s.rechecking || s.steps >= s.probeUntil)) return reviewVerified();
-    if (s.errors >= 4 || count >= 3 || s.repeats >= 2 || s.steps >= s.limit)
-      return pause(s.steps >= s.limit ? "budget" : "repeated");
-    return dispatchStep(s, ++s.steps, 0);
-  }
   // Record this step before any stop. A successful final check can be sent
   // directly to the protected review dialog without another model request.
   if (s.tested && (s.steps >= s.limit || s.rechecking || s.steps >= s.probeUntil))

@@ -7,7 +7,7 @@ Vivy 在同一设备上运行日常会话、开发候选版本和验证。每个
 | 参与者 | 职责 | 入口及结果 |
 | --- | --- | --- |
 | 人 | 提出目标，选择当前操作的对象，必要时登录、选择目标、审阅改动 | 会话、选区、消息、输入草稿、任务内的接管步骤或应用自己的界面 |
-| Agent | 保持任务上下文，发现应用能力，安排调用并判断证据是否足以完成目标 | `application/intelligence` 消费声明和回执，把下一步交给工具、人或系统 |
+| Codex | 管理线程、轮次、模型请求和动态工具调用 | `port/mobile` 编译官方核心，`NativeCodex` 对接 Android |
 | 系统环境 | 提供版本、工作空间快照、会话、模型调用、组件装配和回执路由 | `android/skills`、`android/kernel`、`android/bridge` 提供通用接口，领域规则归各应用 |
 
 UI 是人对具体对象采取操作的方式。只有需要交互时才选择合适的载体。应用无需首页、独立工具或子 Agent。主 Agent 可以直接使用应用指引和已有工具。是否拆分上下文、委派任务由 Agent 调度层决定，当前没有按应用自动启动的子 Agent。
@@ -75,7 +75,7 @@ UI 是人对具体对象采取操作的方式。只有需要交互时才选择�
 
 ## 本机执行与恢复
 
-`AgentRuntime.Factory` 创建正式或候选循环。当前适配器 `AgentWorker` 负责 WebView 与本机消息通道。候选工具契约只在当前候选上执行。模型、提示缓存、历史压缩、停驻请求和已验证 Skill 动作仍用既有 Gateway、ChatRequests 和 JS worker。更换适配器需实现启动健康、事件顺序、候选检查、销毁与恢复协议。
+普通消息由 `ChatRequests` 绑定到任务和模型连接。每个任务的 `NativeCodex` 在应用 UID 下启动临时线程。核心请求经本机回环转给 `Gateway`。模型返回工具调用时，核心发出 `item/tool/call`，宿主在核对编号和参数后将操作交给 `AgentWorker` 与 Android 工具。执行结果按调用编号回传。模型推理片段仅在当前任务内存中供协议续接，不写入工作区、界面或任务记录。重启后以 Vivy 检查点重建会话，重新检查工作区和授权。
 
 `PlatformExecutor` 供聊天命令和 Agent 的 `invoke/space.execute` 共用。每次只运行一个任务。已安装 Skill 的规范来自 skill.json 和内容摘要。私有数据、用户注册的表达式和访问策略保存在 noBackupFilesDir 下，按 Skill ID 隔离。每个 Skill 的每个聊天各有一份最近任务记录。原子替换保存 ID、任务、输入摘要、绑定、状态、尝试次数和耗时。恢复会重新执行可复现的只读操作，不能恢复进程内存。取消、已完成、授权调用和写入均不可续跑。执行记录不含原始数据或脚本。用户在聊天输入的命令与显示的结果属于会话历史。
 
@@ -83,6 +83,6 @@ UI 是人对具体对象采取操作的方式。只有需要交互时才选择�
 
 ### 取舍与来源
 
-- [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 的 session、client、compact、tools/registry 和 exec 展示会话与轮次、压缩、工具分发和输出控制的分工。Apache-2.0。当前未引入 Rust core、Tokio、桌面沙箱或其模型协议。
+- [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 使用 Apache-2.0 许可。移动端链接 Rust core，通过空执行环境和一个动态工具接入本地执行器。不提供桌面沙箱。
 - [Termux](https://github.com/termux/termux-app/tree/e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d) 主仓 GPLv3-only，部分库有例外。TerminalSession 与 JNI 依赖 PTY、fork、exec 和 waitpid。其构建按架构准备 bootstrap。这里不复制其实现或分发环境。
 - [Android 10 执行限制](https://developer.android.com/about/versions/10/behavior-changes-10) 限制从可写应用目录直接执行文件。使用系统二进制和现有 APK 工具链，未下载可执行文件或捆绑 Python。WASM 能力取决于本机 JavaScript 引擎，不含 WASI。

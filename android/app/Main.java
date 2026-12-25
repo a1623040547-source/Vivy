@@ -84,8 +84,7 @@ public class Main extends androidx.activity.ComponentActivity {
   Gateway gateway;
   FrameLayout frame;
   ChatScreen live, preview;
-  AgentRuntime.Factory runtimeFactory = AgentWorker::new;
-  AgentRuntime agent, probe;
+  AgentWorker agent, probe;
   String thread;
   final AgentAccess access = new AgentAccess(this);
   final Providers providers = new Providers(this);
@@ -211,7 +210,7 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  void remove(AgentRuntime view) {
+  void remove(AgentWorker view) {
     if (view != null) {
       view.destroy();
     }
@@ -256,7 +255,7 @@ public class Main extends androidx.activity.ComponentActivity {
     live = new ChatScreen(this, versions.live, false);
     agent = requests.rejoin();
     if (agent == null) {
-      agent = runtimeFactory.create(this, versions.live, false);
+      agent = new AgentWorker(this, versions.live, false);
       agent.start();
     }
     live.start();
@@ -273,7 +272,7 @@ public class Main extends androidx.activity.ComponentActivity {
       evidence = "Testing";
       preview = new ChatScreen(this, versions.draft, true);
       preview.expected = selectors;
-      probe = runtimeFactory.create(this, versions.draft, true);
+      probe = new AgentWorker(this, versions.draft, true);
       probe.start();
       preview.start();
     } catch (Exception invalid) {
@@ -287,7 +286,7 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  void health(AgentRuntime view) {
+  void health(AgentWorker view) {
     if (view.current()) health(view.trial(), view.checked(), view.fault());
   }
 

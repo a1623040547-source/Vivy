@@ -1116,6 +1116,13 @@ function replayCandidate(snapshot) {
   expect(observation().nativeAccess?.["application/skills/sandbox"]?.Engine[0] === "Owner.java" &&
     !last().prompt.includes("not for the probe"),
     "native planning exposes declared owners without the entire manifest");
+  changes.length = 0;
+  const beforeChat=answers.length;
+  start("What capabilities are available in this workspace?");
+  choose({op:"goal",kind:"action",goal:"Explain available operations"});
+  choose({op:"answer",text:"Read and inspect the selected project."});
+  expect(answers.length===beforeChat+1 && answers[answers.length-1].status==="Completed" &&
+    !answers[answers.length-1].checkpoint.work.outcome, "conversation ends once without a speculative action goal");
   return JSON.stringify({passed:true, cases});
 }
 

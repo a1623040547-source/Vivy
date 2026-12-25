@@ -158,5 +158,6 @@
   "unsupported capability claim reopens installed action discovery",
   "project bulk reads stay inside the bound revision",
   "nested project questions pass the same pause check",
-  "native planning exposes declared owners without the entire manifest"
+  "native planning exposes declared owners without the entire manifest",
+  "conversation ends once without a speculative action goal"
 ]

@@ -60,4 +60,4 @@ challenge 从数字 seed 生成三文件约束、显示文本、整型比例与�
 
 ## 跨版本回归
 
-分别在 1d7db1c 的 application 目录和新版本上以同一套 runner 生成 --repeat 结果，在实验目录执行 node src/bench/compare-worker.mjs base.jsonl real66.jsonl。脚本要求不同 Worker 摘要、相同任务及轮次，单列 incident。原有 check.mjs 只比较同一基线的参数适配实验。ui-fixture.py 在独立隔离的 fixture 副本上替换模型传输，仅接受匹配测试证书指纹的源码。测试安装只用于空白模拟器。以聊天发送 /codex Change the chat placeholder to Message Lab 检查错误路径、单元素范围、读取、修改与预览。脚本是离线回放，不是自然语言能力评分。交付包必须与测试副本分目录构建，检查不得含 VivyTest 或测试证书指纹。
+分别在 1d7db1c 的 application 目录和新版本上以同一套 runner 生成 --repeat 结果，在实验目录执行 node src/bench/compare-worker.mjs base.jsonl real66.jsonl。脚本要求不同 Worker 摘要、相同任务及轮次，单列 incident。原有 check.mjs 只比较同一基线的参数适配实验。ui-fixture.py 在独立隔离的 fixture 副本上替换模型传输，仅接受匹配测试证书指纹的源码。测试安装只用于空白模拟器。以聊天发送 Change the chat placeholder to Message Lab 检查错误路径、单元素范围、读取、修改与预览。脚本是离线回放，不是自然语言能力评分。交付包必须与测试副本分目录构建，检查不得含 VivyTest 或测试证书指纹。

@@ -79,7 +79,7 @@ final class ModelFailure extends IOException {
   // echoed, executed or spliced into the next model response.
   Object corrected(Object prompt) throws JSONException {
     String suffix =
-        "\nNo action ran for this decision. "
+        "\nNo action ran for this decision. Do not return only reasoning. "
             + (code.equals("truncated") ? "Output reached its limit. Split the work. " : "")
             + "Return exactly one complete, concise JSON object with op. No commentary, "
             + "native tool calls, or code fences. For long edits use a smaller patch.";
@@ -113,7 +113,7 @@ final class ModelFailure extends IOException {
           case "truncated" -> zh ? "模型输出被截断。" : "The model stopped at its output limit.";
           case "incomplete_stream" -> zh ? "模型响应流提前中断。" : "The model stream ended prematurely.";
           case "refusal" -> zh ? "模型服务拒绝了本次请求。" : "The model declined this request.";
-          case "empty" -> zh ? "模型没有返回工具调用或最终答复，已保留进度。" : "The model returned no content.";
+          case "empty" -> zh ? "模型没有返回工具调用或最终答复，已保留进度。" : "No tool call or final message arrived. Progress saved.";
           case "protocol" -> zh ? "无法识别模型接口返回的数据。" : "The model response format was invalid.";
           case "unsupported_tool", "invalid_decision" ->
               zh ? "未获得完整可用的操作指令。" : "The model did not return a valid action.";
