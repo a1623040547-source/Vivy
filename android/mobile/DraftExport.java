@@ -6,6 +6,19 @@ import org.json.*;
 final class DraftExport {
   private DraftExport() {}
 
+  // Keep established screen keys. Qualify dialog fields shared by both surfaces.
+  static void collect(JSONObject changes, JSONObject data, JSONObject prior, JSONObject screen)
+      throws JSONException {
+    for (java.util.Iterator<String> it=data.keys(); it.hasNext();) {
+      String k=it.next();
+      Object v=data.get(k);
+      if (!(v instanceof Number || v instanceof String || v instanceof Boolean) || v.equals(prior.opt(k))) continue;
+      String name=screen!=null && screen.has(k) ? "dialog_"+k : k;
+      if (changes.has(name)) throw new JSONException("Ambiguous setting: "+name);
+      changes.put(name,v);
+    }
+  }
+
   static boolean matches(String written, String current, boolean screenEdited,
                          JSONObject changes, Object expected) throws JSONException {
     if (written.isEmpty() || !written.equals(current) || !(expected instanceof JSONObject))

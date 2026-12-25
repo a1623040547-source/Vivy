@@ -29,6 +29,13 @@ final class ProviderTest {
     } catch(ModelFailure f){check(f.code.equals(code));}
   }
   public static void main(String[] ignored) throws Exception {
+    JSONObject combined=new JSONObject(), screen=new JSONObject("{caption:'news',radius:8,icons:[1]}");
+    DraftExport.collect(combined,screen,new JSONObject("{caption:'old',radius:4}"),null);
+    DraftExport.collect(combined,new JSONObject("{surface:'mint',radius:2,ink:'black'}"),
+        new JSONObject("{surface:'cream',radius:1,ink:'black'}"),screen);
+    check(combined.length()==4 && combined.getInt("dialog_radius")==2 && combined.getInt("radius")==8);
+    check(DraftExport.matches("a","a",true,combined,new JSONObject("{caption:'news',radius:8,surface:'mint',dialog_radius:2}")));
+    check(!DraftExport.matches("a","a",true,combined,new JSONObject("{caption:'news',radius:8}")));
     String done="data: [DONE]\n\n";
     String arguments=new JSONObject().put("action", new JSONObject().put("op","read").put("path","目录/a").toString()).toString();
     String prefix=": heartbeat\n\ndata: {}\n\n"+event(new JSONObject().put("content",JSONObject.NULL).put("reasoning_content","r"),null);

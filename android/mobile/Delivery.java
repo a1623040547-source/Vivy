@@ -124,7 +124,8 @@ final class Delivery {
         return error("Invalid preview. Repair the draft before export.");
       }
       boolean screenEdited = !a.versions.live.getString(ScreenSpec.PATH)
-          .equals(a.versions.draft.getString(ScreenSpec.PATH));
+          .equals(a.versions.draft.getString(ScreenSpec.PATH))
+          || !a.versions.live.optString(DialogStyle.PATH).equals(a.versions.draft.optString(DialogStyle.PATH));
       if (!DraftExport.matches(task.optString("writtenRevision"),revision,screenEdited,settings,q.opt("expected")))
         return error("No export. Compare the requested changes with changedPreviewSettings. Retry export_apk with the exact expected object only if they agree.")
             .put("validation",new JSONObject().put("argument","expected")

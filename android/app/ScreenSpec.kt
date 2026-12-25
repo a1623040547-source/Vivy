@@ -9,12 +9,12 @@ internal class ScreenSpec(source: JSONObject) {
         const val PATH = "application/presentation/screen.json"
     }
     private val data = CompositionCompiler.compile(source, JSONObject(source.getString(PATH)))
+    private val dialogs = source.optString(DialogStyle.PATH)
     // Expose only primitive settings that actually changed in the compiled preview.
     fun changedSettings(previous: ScreenSpec): JSONObject = JSONObject().also { changes ->
-        for (key in data.keys()) {
-            val value = data.opt(key)
-            if ((value is String || value is Number || value is Boolean) &&
-                value != previous.data.opt(key)) changes.put(key, value)
+        DraftExport.collect(changes, data, previous.data, null)
+        if (dialogs != previous.dialogs) {
+            DraftExport.collect(changes, JSONObject(dialogs), JSONObject(previous.dialogs), data)
         }
     }
 
