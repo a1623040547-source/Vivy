@@ -1,0 +1,12 @@
+model = "gpt-5.5"
+model_provider = "fixture"
+sandbox_mode = "workspace-write"
+approval_policy = "never"
+[analytics]
+enabled = false
+[model_providers.fixture]
+name = "Local MLX"
+base_url = "http://127.0.0.1:38172/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
