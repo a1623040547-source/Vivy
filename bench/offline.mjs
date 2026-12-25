@@ -17,3 +17,9 @@ for(let i=0;i<12;i++)assert.equal((await live([{role:'user',content:'synthetic'}
 await assert.rejects(live([],r),/budget/);
 assert.equal(sent,12);assert.equal(r.tokens,180);
 console.log('offline adapter and budget checks passed');
+// With the request budget spent, dry-run still must never issue a provider call.
+const before=sent;
+const result=await live([{role:'user',content:'synthetic'}],r,{op:'answer',text:'ok'});
+assert.equal(result.op,'answer');assert.equal(sent,before);
+await assert.rejects(live([],r,{}),/response/);
+assert.equal(sent,before);

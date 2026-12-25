@@ -22,7 +22,7 @@
 
 ## Android 对照
 
-先按 ../port/README.md 安装实验 ServerLab。端口仅在隔离 AVD 测试期间用 adb reverse 映射至主机随机 loopback 端口，运行完移除。普通应用进程运行全部 Codex 代码，没有 root 或 shell 身份。仅允许合成轨迹，逐个校验收到的动作和本地预期完全一致。不要同时运行多个测试。
+先按 ../port/README.md 安装实验 ServerLab。端口仅在隔离 AVD 测试期间用 adb reverse 映射至主机随机 loopback 端口，运行完移除。普通应用进程运行全部 Codex 代码，没有 root 或 shell 身份。默认回放仅允许合成轨迹，逐个校验收到的动作和本地预期完全一致。不要同时运行多个测试。
 
     node src/bench/run.mjs --heldout --repeat >hold.jsonl
     node src/bench/run.mjs --heldout --candidate --repeat >hold2.jsonl
@@ -33,3 +33,27 @@
     node src/bench/compare.mjs
 
 每题重新启动官方 app-server，thread/start 禁用环境，turn/start 使用同一条自然语言需求。实验模型按预录动作返回 SSE，服务端经 item/tool/call 交给宿主，再由同一个 Vivy Worker 执行受限动作。下一次模型请求检查上一条 call_id 和 function_call_output。官方会话正常结束与工程任务判分是两个独立指标。中断题只重启 Vivy Worker。复用同一执行器、轨迹和判分意味着这是协议往返与回归一致性测试，不能解释为不同模型的自主决策对比。Android 时间额外包含进程、回环协议和主机测试反馈。
+
+## 优化构建与模型适配器对照
+
+以下命令从 port64 执行。环境准备和两种构建见 ../port/RELEASE.md。默认执行假数据固定轨迹。--dry 对同一批动作进行模型请求序列化和响应解析，不发出外部请求。--android --dry 按需等待上一轮 Codex 结果，再从主机读取下一条动作。--codex-context 进一步采用官方 Responses 请求中的工具结果引用和顺序，重建合成历史。实验不向第三方转发原始 Codex 系统指令、设备元数据或任意本地路径。各组共用初始 Vivy 动作说明与任务，最终均由 Vivy Worker 执行授权和事务。这个对比不能代表完整桌面 Codex、原生模型或原始提示词的对比。
+
+    node src/bench/scoring.mjs
+    node src/bench/offline.mjs
+    node src/bench/run.mjs --dry --repeat >v2base.jsonl
+    node src/bench/run.mjs --dry --candidate --repeat >v2candidate.jsonl
+    node src/bench/run.mjs --dry --heldout --repeat >v2hold.jsonl
+    node src/bench/run.mjs --dry --heldout --candidate --repeat >v2hold2.jsonl
+    for i in 401 7117; do node src/bench/run.mjs --dry --task=challenge --seed="$i" >"v2$i.jsonl"; done
+    node src/bench/check.mjs v2base.jsonl v2candidate.jsonl
+    ANDROID_SERIAL=emulator-5586 node src/bench/run.mjs --android --dry --codex-context --task=repair
+
+challenge 从数字 seed 生成三文件约束、显示文本、整型比例与偏移。保留共享默认值，调用者和声明都要同步。正式试验应预先冻结任务生成器和评分器，再另选未调试过的种子。401、7117 已用于回归，不再是未见样本。评分器只解释 javap 中指定方法的白名单直线整数指令，在负数、零、大数和 int 边界上做独立属性判断。未知指令、分支或额外代码拒绝，不执行模型代码。它可能拒绝等价但超出该语法的实现。另测错误常量、误放其他方法和非法调用。每个测试重建合成工程，无产品功能或针对题目的自动修复分支。
+
+下列命令仅用于用户以后主动发起的付费实验。此前 dry 命令全部无外部模型费用。需要本机已启动匹配的隔离模拟器，安装待测的实验包，终端工具可访问 adb。每次都只选择一题，手动输入限额 Key。不能用 --sample 或 --repeat 发起批量付费请求。请保存对应构建哈希、版本、seed 和原始脱敏 JSONL。预算限制按进程计算，服务端费用字段不存在时不推算价格。
+
+    zsh src/bench/live.zsh --task=repair
+    ANDROID_SERIAL=emulator-5586 zsh src/bench/live.zsh --android --task=repair
+    ANDROID_SERIAL=emulator-5586 zsh src/bench/live.zsh --android --codex-context --task=repair
+
+三个入口分别是 Vivy 原始 Worker 上下文、经 Android Codex 调用且仍使用相同 Worker 上下文、经 Android Codex 调用且仅使用官方请求保留的工具历史。后两者都要求实际经过 item/tool/call 和回送结果，并不把未经授权的原始设备消息上传给外部服务。重放测试测执行一致性，真实自主成功率必须另行统计。

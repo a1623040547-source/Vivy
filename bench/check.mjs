@@ -9,8 +9,8 @@ for(const [i,r] of a.entries()){
  assert.equal(c.taskHash,r.taskHash);
  assert.equal(c.worker,r.worker);
  assert.equal(c.index,r.index);
- assert.equal(r.mode,'replay');
- assert.equal(c.mode,'replay');
+ assert.ok(['dry','replay'].includes(r.mode));
+ assert.equal(c.mode,r.mode);
  if(r.id==='incident'){
   assert(r.rangeError&&r.noDraft&&r.noProgress&&!r.changes.length&&r.stop==='failed');
   assert(!c.rangeError&&c.read.length>0&&!c.changes.length);
