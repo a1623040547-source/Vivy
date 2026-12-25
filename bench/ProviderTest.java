@@ -66,6 +66,23 @@ final class ProviderTest {
       && encoded.getJSONObject(4).getString("content").equals("turn4"));
     check(encoded.getJSONObject(5).has("tool_calls") && "tool".equals(encoded.getJSONObject(6).getString("role"))
       && !encoded.toString().contains("worker copy"));
+    JSONObject parallel=delta(0,"edit_source","{}");
+    parallel.getJSONArray("tool_calls").put(delta(1,"export_apk","{}").getJSONArray("tool_calls").get(0));
+    try {
+      history.decision(parse(prefix+event(parallel,null)+end),"synthetic");
+      throw new AssertionError("Parallel calls were dispatched");
+    } catch (ModelFailure rejected) {
+      check(rejected.code.equals("unsupported_tool"));
+      JSONArray retry=(JSONArray)rejected.corrected(rows,true);
+      check(retry.getJSONObject(0).getString("content").contains("unsupported_tool"));
+      check(!retry.toString().contains("JSON object") && rows.getJSONObject(0).getString("content").equals("turn0"));
+      JSONObject retryBody=new JSONObject().put("messages",retry);
+      history.encode(retryBody,"ok");
+      JSONArray sent=retryBody.getJSONArray("messages");
+      check(sent.length()==7 && sent.getJSONObject(6).getString("role").equals("tool"));
+      check(sent.getJSONObject(4).getString("content").equals("turn4") && !sent.toString().contains("current"));
+      check(rejected.corrected(rows,false).toString().contains("JSON object"));
+    }
     for(int cut=0;cut<=arguments.length();cut++){
       ModelAdapter.Dialogue d=new ModelAdapter.Dialogue();
       String wire=prefix+event(delta(0,"vivy_",arguments.substring(0,cut)),null)

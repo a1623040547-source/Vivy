@@ -49,7 +49,7 @@ final class ChatRequests {
     String firstIssue;
     Object prompt;
     int attempts;
-    boolean repaired;
+    Object originalPrompt;
 
     Call(Images.Attachment attachment, String observation) {
       media = attachment;
@@ -80,7 +80,7 @@ final class ChatRequests {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
     Call c = new Call(media,observation);
-    c.prompt = prompt;
+    c.originalPrompt = c.prompt = prompt;
     calls.put(c.thread, c);
     submit(c);
   }
@@ -243,10 +243,9 @@ final class ChatRequests {
     long delay = Math.max(problem.retryAfter, c.attempts == 1 ? 500 : 1500);
     if (delay > 5000) return false;
     if (problem.needsRepair()) {
-      if (problem.code.equals("tool_format") || c.attempts==2) c.profile.dialogue.textOnly=true;
-      if (!c.repaired) c.prompt=problem.corrected(c.prompt);
-      c.repaired=true;
-
+      if (problem.code.equals("tool_format")) c.profile.dialogue.textOnly=true;
+      boolean tools = !c.profile.dialogue.textOnly && !"gemini".equals(c.profile.family);
+      c.prompt=problem.corrected(c.originalPrompt,tools);
     } else if (!problem.temporary()) return false;
     if (c.firstIssue == null) c.firstIssue = problem.code;
     a.task.put("modelRetries", retries + 1);
@@ -298,7 +297,7 @@ final class ChatRequests {
       c.error = new ModelFailure("protocol");
     }
     calls.remove(c.thread);
-    c.prompt = null;
+    c.originalPrompt = c.prompt = null;
     a.busy = false;
     if (c.error != null) {
       try {

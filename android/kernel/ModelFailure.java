@@ -77,7 +77,17 @@ final class ModelFailure extends IOException {
 
   // Regenerate a complete, smaller action. No part of the rejected action is
   // echoed, executed or spliced into the next model response.
-  Object corrected(Object prompt) throws JSONException {
+  Object corrected(Object prompt, boolean tools) throws JSONException {
+    if (tools && prompt instanceof JSONArray) {
+      JSONArray turns = new JSONArray(prompt.toString());
+      JSONObject system = turns.getJSONObject(0);
+      if ("system".equals(system.optString("role"))) {
+        system.put("content", system.getString("content") +
+            "\nPrevious response rejected (" + code + "). No action ran. " +
+            "Send a single registered function call and wait for its result, or plain final text.");
+        return turns;
+      }
+    }
     String suffix =
         "\nNo action ran for this decision. Do not return only reasoning. "
             + (code.equals("truncated") ? "Output reached its limit. Split the work. " : "")
