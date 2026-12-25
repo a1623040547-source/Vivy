@@ -43,6 +43,32 @@ final class ProviderTest {
       args.put("op","deliver");
       reject(prefix+event(delta(0,tool.name(),args.toString()),null)+end,"invalid_decision");
     }
+    // Raw local Qwen fixtures from the isolated Android runs, never dispatched.
+    ModelAdapter.Dialogue multi=new ModelAdapter.Dialogue();
+    for (String sample:new String[]{"mixed","search"}) {
+      String wire=java.nio.file.Files.readString(java.nio.file.Path.of("bench/direct/wire/"+sample+".json"));
+      try {
+        JSONObject request=multi.decision(parse(wire),"synthetic");
+        check(sample.equals("search") && request.getString("op").equals("search"));
+      } catch (ModelFailure error) {
+        check(sample.equals("mixed") && error.code.equals("unsupported_tool"));
+      }
+    }
+    JSONObject reads=delta(0,"search_source","{\"pattern\":\"one\"}");
+    reads.getJSONArray("tool_calls").put(delta(1,"read_source","{\"path\":").getJSONArray("tool_calls").getJSONObject(0).put("id","call_2"));
+    JSONObject continuation=delta(1,"","\"b\"}");
+    continuation.getJSONArray("tool_calls").getJSONObject(0).put("id","call_2");
+    String batchWire=prefix+event(reads,null)+event(continuation,null)+end;
+    ModelAdapter.Dialogue grouped=new ModelAdapter.Dialogue();
+    check(grouped.decision(parse(batchWire),"synthetic").getJSONArray("actions").length()==2);
+    JSONObject messages=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'query'},{role:'assistant',content:'copy'},{role:'user',content:'obs'}]}");
+    grouped.encode(messages,"{result:['first','second']}");
+    JSONArray output=messages.getJSONArray("messages");
+    check(output.length()==5 && output.getJSONObject(3).getString("tool_call_id").equals("call_1")
+        && output.getJSONObject(4).getString("tool_call_id").equals("call_2")
+        && output.getJSONObject(4).getString("content").equals("second"));
+    reads.getJSONArray("tool_calls").getJSONObject(1).put("id","call_1");
+    reject(prefix+event(reads,null)+end,"invalid_decision");
     String flat = new JSONObject().put("op","read").put("path","目录/a").toString();
     String typed = prefix+event(delta(0,"vivy_action",flat),null)+end;
     JSONObject read = new ModelAdapter.Dialogue().decision(

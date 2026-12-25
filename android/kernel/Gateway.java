@@ -378,7 +378,10 @@ final class Gateway {
     cache.encode(body, prompt);
     if (!decision && gemini) body.remove("generationConfig");
     boolean tools = decision && !probe && !gemini && !cache.dialogue.textOnly;
-    if (tools) cache.dialogue.encode(body, observation);
+    if (tools) {
+      cache.dialogue.encode(body, observation);
+      if ("openai".equals(cache.family)) body.put("parallel_tool_calls",false);
+    }
     if (decision && !tools && DEEPSEEK_URL.equals(url)) {
       body.put("response_format", new JSONObject().put("type", "json_object"));
       body.put("thinking", new JSONObject().put("type", "disabled"));

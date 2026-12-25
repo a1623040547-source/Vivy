@@ -150,13 +150,29 @@ final class ModelAdapter {
       // A rejected response does not consume the preceding tool receipt.
       if (pending!=null) receiptOnly=true;
       if (pending!=null) {
-        String id=pending.getJSONArray("tool_calls").getJSONObject(0).getString("id");
-        JSONObject result=new JSONObject().put("role","tool").put("tool_call_id",id).put("content",receipt);
-        size+=pending.toString().length()+receipt.length();
-        pairs.put(pending).put(result);
+        JSONArray calls=pending.getJSONArray("tool_calls");
+        JSONArray values=null;
+        if (calls.length()>1) {
+          JSONObject batch=new JSONObject(receipt);
+          values=batch.optJSONArray("result");
+          if (values==null || values.length()!=calls.length()) {
+            values=null;
+            receipt=batch.has("error") || batch.has("partial") ? receipt : "{\"error\":\"Incomplete read batch\"}";
+          }
+        }
+        size+=pending.toString().length();
+        pairs.put(pending);
+        for(int i=0;i<calls.length();i++) {
+          String id=calls.getJSONObject(i).getString("id");
+          String value=values==null ? receipt : String.valueOf(values.get(i));
+          JSONObject result=new JSONObject().put("role","tool").put("tool_call_id",id).put("content",value);
+          size+=result.toString().length();
+          pairs.put(result);
+        }
         pending=null;
-        while (pairs.length()>16 || size>96000 && pairs.length()>2) {
-          size-=pairs.remove(0).toString().length()+pairs.remove(0).toString().length();
+        while (pairs.length()>calls.length()+1 && (pairs.length()>16 || size>96000)) {
+          int group=1+pairs.getJSONObject(0).getJSONArray("tool_calls").length();
+          for(int i=0;i<group;i++) size-=pairs.remove(0).toString().length();
         }
       }
       JSONArray messages=new JSONArray(body.getJSONArray("messages").toString());
@@ -187,20 +203,30 @@ final class ModelAdapter {
       JSONObject message=parts.normalized();
       if (message.has("tool_calls")) {
         if (textOnly) throw new ModelFailure("unsupported_tool");
-        String raw=message.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("arguments");
-        Tool tool=Tool.named(message.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("name"));
-        raw=raw.replace(token,"[redacted]");
-        JSONObject a;
-        if (tool==Tool.vivy_action) a=actionArguments(raw);
-        else {
-          a=object(raw);
-          if (a.length()!=tool.fields.length) throw new ModelFailure("invalid_decision");
-          for (String field:tool.fields)
-            if (!(a.opt(field) instanceof String)) throw new ModelFailure("invalid_decision");
-          a.put("op",tool.op);
+        JSONArray calls=message.getJSONArray("tool_calls"), actions=new JSONArray();
+        java.util.Set<String> incoming=new java.util.HashSet<>();
+        for(int i=0;i<calls.length();i++) {
+          JSONObject call=calls.getJSONObject(i), function=call.getJSONObject("function");
+          Tool tool=Tool.named(function.getString("name"));
+          if (calls.length()>1 && tool!=Tool.read_source && tool!=Tool.search_source)
+            throw new ModelFailure("unsupported_tool");
+          String id=call.getString("id");
+          if (!incoming.add(id) || ids.contains(id)) throw new ModelFailure("invalid_decision");
+          String raw=function.getString("arguments").replace(token,"[redacted]");
+          JSONObject action;
+          if (tool==Tool.vivy_action) action=actionArguments(raw);
+          else {
+            action=object(raw);
+            if (action.length()!=tool.fields.length) throw new ModelFailure("invalid_decision");
+            for (String field:tool.fields)
+              if (!(action.opt(field) instanceof String)) throw new ModelFailure("invalid_decision");
+            action.put("op",tool.op);
+          }
+          actions.put(action);
         }
-        String id=message.getJSONArray("tool_calls").getJSONObject(0).getString("id");
-        if (!ids.add(id)) throw new ModelFailure("invalid_decision");
+        ids.addAll(incoming);
+        JSONObject a=actions.length()==1 ? actions.getJSONObject(0)
+            : new JSONObject().put("op","batch").put("actions",actions);
         if (!a.optString("op").matches("answer|chat")) pending=message.put("role","assistant");
         return a;
       }
@@ -230,42 +256,54 @@ final class ModelAdapter {
     final boolean gemini;
     final StringBuilder text = new StringBuilder();
     boolean finished, expectsCall;
-    final StringBuilder reasoning = new StringBuilder(), args = new StringBuilder(), name = new StringBuilder();
-    String callId;
+    final StringBuilder reasoning = new StringBuilder();
+    final java.util.TreeMap<Integer,Fragment> calls=new java.util.TreeMap<>();
+    private static final class Fragment {
+      String id;
+      final StringBuilder name=new StringBuilder(),args=new StringBuilder();
+    }
 
     JSONObject normalized() throws Exception {
-      JSONObject message = new JSONObject();
-      if (gemini) return message.put("parts", new JSONArray().put(new JSONObject().put("text", result())));
-      if (name.length() > 0 || callId != null || expectsCall) {
+      JSONObject message=new JSONObject();
+      if (gemini) return message.put("parts",new JSONArray().put(new JSONObject().put("text",result())));
+      if (!calls.isEmpty() || expectsCall) {
         if (!finished) throw new ModelFailure("incomplete_stream");
-        Tool.named(name.toString());
-        if (callId == null ||
-            !callId.matches("[a-zA-Z0-9_.:-]{1,200}")) throw new ModelFailure("unsupported_tool");
-        JSONObject fn = new JSONObject().put("name", name.toString()).put("arguments", args.toString());
-        message.put("tool_calls",new JSONArray().put(new JSONObject().put("id",callId)
-            .put("type","function").put("function",fn))).put("content",JSONObject.NULL);
+        if (calls.isEmpty()) throw new ModelFailure("unsupported_tool");
+        JSONArray out=new JSONArray();
+        for (int i=0;i<calls.size();i++) {
+          Fragment part=calls.get(i);
+          if (part==null || part.id==null || !part.id.matches("[a-zA-Z0-9_.:-]{1,200}"))
+            throw new ModelFailure("unsupported_tool");
+          Tool.named(part.name.toString());
+          JSONObject fn=new JSONObject().put("name",part.name.toString()).put("arguments",part.args.toString());
+          out.put(new JSONObject().put("id",part.id).put("type","function").put("function",fn));
+        }
+        message.put("tool_calls",out).put("content",JSONObject.NULL);
         if (reasoning.length()>0) message.put("reasoning_content",reasoning.toString());
-      } else message.put("content", result());
+      } else message.put("content",result());
       return message;
     }
 
-    void collect(JSONArray calls) throws Exception {
-      if (calls.length()!=1) throw new ModelFailure("unsupported_tool");
-      JSONObject call=calls.getJSONObject(0);
-      if (call.optInt("index",0)!=0 || !"function".equals(call.optString("type","function")))
-        throw new ModelFailure("unsupported_tool");
-      if (!call.isNull("id") && !call.optString("id").isEmpty()) {
-        if (callId!=null && !callId.equals(call.getString("id"))) throw new ModelFailure("unsupported_tool");
-        callId=call.getString("id");
+    void collect(JSONArray rows, boolean streaming) throws Exception {
+      for (int i=0;i<rows.length();i++) {
+        JSONObject row=rows.getJSONObject(i);
+        int index=row.optInt("index",streaming && rows.length()>1 ? -1 : i);
+        if (index<0 || index>=8 || (!streaming && index!=i) || !"function".equals(row.optString("type","function")))
+          throw new ModelFailure("unsupported_tool");
+        Fragment part=calls.computeIfAbsent(index,unused->new Fragment());
+        if (!row.isNull("id") && !row.optString("id").isEmpty()) {
+          if (part.id!=null && !part.id.equals(row.getString("id"))) throw new ModelFailure("unsupported_tool");
+          part.id=row.getString("id");
+        }
+        JSONObject f=row.optJSONObject("function");
+        if (f==null) continue;
+        if (!f.isNull("name")) part.name.append(f.getString("name"));
+        if (!f.isNull("arguments")) {
+          if (!(f.opt("arguments") instanceof String)) throw new ModelFailure("protocol");
+          part.args.append(f.getString("arguments"));
+        }
+        if (part.name.length()>48 || part.args.length()>128000) throw new ModelFailure("response_limit");
       }
-      JSONObject f=call.optJSONObject("function");
-      if (f==null) return;
-      if (!f.isNull("name")) name.append(f.getString("name"));
-      if (!f.isNull("arguments")) {
-        if (!(f.opt("arguments") instanceof String)) throw new ModelFailure("protocol");
-        args.append(f.getString("arguments"));
-      }
-      if (name.length()>48 || args.length()>128000) throw new ModelFailure("response_limit");
     }
     JSONObject usage;
 
@@ -315,7 +353,7 @@ final class ModelAdapter {
       JSONArray calls = message.optJSONArray("tool_calls");
       if (!gemini && message.opt("reasoning_content") instanceof String)
         reasoning.append(message.getString("reasoning_content"));
-      if (calls!=null && calls.length()!=0) collect(calls);
+      if (calls!=null && calls.length()!=0) collect(calls, streaming);
       if (!message.isNull("function_call") || (!message.isNull("tool_calls") && calls==null))
         throw new ModelFailure("unsupported_tool");
       Object content = message.opt(gemini ? "parts" : "content");

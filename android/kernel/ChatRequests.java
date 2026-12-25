@@ -237,6 +237,7 @@ final class ChatRequests {
     int retries = a.task.optInt("modelRetries");
     if (c.media != null
         || c.attempts >= 3
+        || ("unsupported_tool".equals(problem.code) && problem.code.equals(c.firstIssue))
         || retries >= EXTRA_REQUESTS
         || c.base != a.versions.id
         || !c.revision.equals(c.transport.modelRevision())) return false;
