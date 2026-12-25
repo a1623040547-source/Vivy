@@ -65,6 +65,7 @@ function deliverCurrent(a) {
   else setGoal(a, "delivery");
   const request = {action, source:draft ? "draft" : "current", target:a.target, install:a.install, goal:s.goal,
     resumeId:s.work.outcome.resumeId, ...(a.fresh ? {fresh:true} : {})};
+  if (draft && typeof a.expected === "string") request.expected = a.expected;
   s.work.outcome.target = request.target;
   s.work.outcome.install = request.install;
   s.work.outcome.action = request.action;
@@ -74,6 +75,7 @@ function deliverCurrent(a) {
     s.handoff = true;
     return waiting;
   }
+  if (draft) s.deliveryAttempted=false;
   const error = result?.error || "No delivery receipt";
   recordHostFailure("deliver", {error});
   next({error, delivery:live.delivery, installerInvoked:result?.installerInvoked,

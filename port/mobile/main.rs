@@ -24,6 +24,18 @@ async fn read(input: &mut Lines<BufReader<Stdin>>, method: &str) -> Result<Value
 }
 #[tokio::main(worker_threads = 2)]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--workspace-patch") {
+        let result = (|| -> Option<String> {
+            let mut text = String::new();
+            std::io::stdin().read_line(&mut text).ok()?;
+            if text.len() > 900_000 {return None;}
+            let data: Value = serde_json::from_str(&text).ok()?;
+            codex_apply_patch::vivy_update(
+                data["path"].as_str()?, data["source"].as_str()?, data["input"].as_str()?)
+        })();
+        println!("{}", json!({"source":result}));
+        return;
+    }
     if let Err(e) = session().await {
         println!(
             "{}",
@@ -91,7 +103,7 @@ async fn session() -> Result<()> {
     ensure!(start["params"]["environments"] == json!([]));
     let specs: Vec<DynamicToolSpec> =
         serde_json::from_value(start["params"]["dynamicTools"].clone())?;
-    let allowed = ["vivy_action", "search_source", "read_source", "edit_source", "export_apk"];
+    let allowed = ["vivy_action", "search_source", "read_source", "edit_source", "export_apk", "workspace_patch"];
     ensure!(specs.len() == allowed.len());
     for name in allowed {
         ensure!(specs.iter().any(|spec| matches!(spec, DynamicToolSpec::Function(f) if f.name == name)));

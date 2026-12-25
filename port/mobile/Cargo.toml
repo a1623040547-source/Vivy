@@ -14,3 +14,4 @@ codex-home.workspace=true
 codex-models-manager.workspace=true
 serde_json.workspace=true
 tokio={workspace=true,features=["macros","rt-multi-thread","io-std","io-util"]}
+codex-apply-patch.workspace=true

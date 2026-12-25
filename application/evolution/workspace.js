@@ -135,6 +135,7 @@ function commit(outcome) {
   const saved = Object.keys(outcome.edits);
   if (JSON.stringify(outcome.memory).length > 110000)
     throw Error("Keep temporary data below 110k characters.");
+  let evidence;
   if (saved.length) {
     if (
       !saved.every(editable) ||
@@ -148,7 +149,7 @@ function commit(outcome) {
       throw Error("Keep every edit under the working directory. Use complete source paths.");
     if (session.readOnly)
       throw Error("Inspection only. Return findings without changing the project.");
-    call("apply", { edits: outcome.edits });
+    evidence = call("apply", { edits: outcome.edits });
     session.conflicts = session.conflicts.filter(path => !saved.includes(path));
     session.tested = false;
     session.files = files();
@@ -164,7 +165,7 @@ function commit(outcome) {
           tip: "Return a smaller result or read specific lines.",
         }
       : outcome.result;
-  return { result, saved, changes: call("info").changes };
+  return { result, saved, changes: call("info").changes, ...(evidence?.diff ? {evidence} : {}) };
 }
 function conflictSource({path, side, start = 1, end}) {
   if (!session.conflicts.includes(path) || !["base", "current", "branch"].includes(side))
@@ -213,12 +214,20 @@ function workspaceAction(a) {
   }
   if (a.op === "read" && a.paths !== undefined) return readGroup(a);
   if (a.op === "list" && !a.root) return { files: files() };
+  if (a.op === "workspace_patch") {
+    if (session.readOnly || !editable(a.path) || !inTarget(a.path) || !session.seen.has(a.path))
+      throw Error("Read an editable file in the current workspace before patching it.");
+    const value = call("read", {path:a.path,patch:a.input});
+    a = {op:"write",path:a.path,value};
+  }
   const raw = runBatch(a.op === "batch" ? a.actions : [a]);
   const outcome = commit(raw);
   if (raw.corrected) outcome.correctedPaths = raw.corrected;
   if (a.op !== "batch" && Array.isArray(outcome.result))
     outcome.result = outcome.result[0];
   if (a.op === "read") return { path: raw.corrected?.[0] || a.path, side: a.side, source: outcome.result };
+  if (a.op === "search" && !outcome.result?.length)
+    outcome.search = {literal:a.pattern, matches:0, syntax:"one exact substring; try a shorter literal"};
   return outcome;
 }
 for (const [op, args, description] of [
@@ -237,6 +246,7 @@ for (const [op, args, description] of [
     { path: "...", find: "unique literal", replace: "text" },
     "Edit draft",
   ],
+  ["workspace_patch", {path:"...",input:"..."}, "Apply one Codex Update File patch after reading."],
   ["write", { path: "...", value: "text" }, "Create or replace after reading"],
   ["observe", {}, "Inspect current checks and changes"],
   [

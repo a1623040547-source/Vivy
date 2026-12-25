@@ -240,6 +240,8 @@ public final class PersonalPackage {
             for (String path :
                 new String[] {
                   "lib/arm64-v8a/libvivycore.so",
+                  "lib/arm64-v8a/libgit.so",
+                  "assets/GIT-COPYING.txt",
                   "assets/CODEX-NOTICES.txt",
                   "assets/kit.xz",
                   "assets/kit.id",
@@ -252,6 +254,7 @@ public final class PersonalPackage {
                   "lib/arm64-v8a/libaapt2.so"
                 }) {
               ZipEntry e = parent.getEntry(path);
+              if (e == null && (path.endsWith("/libgit.so") || path.endsWith("/GIT-COPYING.txt"))) continue;
               if (e == null) throw new IOException("Missing compiler input " + path);
               try (InputStream in = parent.getInputStream(e)) {
                 archive.add(path, in, path.endsWith(".xz") ? e : null);

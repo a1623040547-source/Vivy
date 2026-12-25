@@ -113,7 +113,18 @@ final class Delivery {
     } else if (fresh) {
       task.put("goalId", task.getString("taskId")).put("goalTarget",target).put("goalInstall",install);
     }
-    if (draft) task.put("exportRevision",Distribution.revision(a));
+    if (draft) {
+      String expected = q.optString("expected","");
+      if (!expected.isEmpty()) {
+        JSONObject settings = new ScreenSpec(a.versions.draft).changedSettings(new ScreenSpec(a.versions.live));
+        boolean match=false;
+        for (java.util.Iterator<String> keys=settings.keys(); keys.hasNext();) {
+          if (expected.equals(settings.optString(keys.next()))) match=true;
+        }
+        if (!match) return error("Requested value absent from changed preview settings. No export.");
+      }
+      task.put("exportRevision",Distribution.revision(a));
+    }
     TaskGoals.bind(a,goal,"delivery",resume);
     task.put("distributionTarget",target).put("exportOnly",!install)
         .put("lastDelivery",intent).put("deliveryStarted",true);

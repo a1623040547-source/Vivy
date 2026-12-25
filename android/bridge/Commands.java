@@ -123,6 +123,11 @@ final class Commands {
       case "list":
         return v.draft.names();
       case "read":
+        if (q.has("patch")) {
+          String path=q.getString("path");
+          if (!Versions.editable(path) || a.task.optBoolean("manual") || q.has("side")) throw new IOException();
+          return NativeCodex.patch(a,path,v.draft.getString(path),q.getString("patch"));
+        }
         if (q.has("side"))
           return a.workspaces.readConflict(q.getString("path"), q.getString("side"));
         return (q.optBoolean("original") ? v.live : v.draft).getString(q.getString("path"));
@@ -296,13 +301,22 @@ final class Commands {
                 ? q.getJSONObject("edits")
                 : new JSONObject().put(q.getString("path"), q.getString("value"));
         a.space.checkEdits(edits);
+        String first=edits.keys().next();
+        String previousBody=v.draft.optString(first,"");
         v.apply(edits);
         a.workspaces.resolved(edits);
         if (a.hasCandidate()) a.clearCandidate();
         a.verification.invalidate();
         a.title = "Local edit";
         a.evidence = "Unchecked";
-        return true;
+        JSONObject receipt=new JSONObject().put("path",first).put("files",edits.length());
+        try {
+          receipt.put("diff",NativeCodex.diff(a,previousBody,v.draft.optString(first,"")));
+        } catch(Exception unavailable) { receipt.put("diff","unavailable"); }
+        try {
+          receipt.put("changedPreviewSettings",new ScreenSpec(v.draft).changedSettings(new ScreenSpec(v.live)));
+        } catch(Exception invalid) { receipt.put("preview","invalid"); }
+        return receipt;
       case "audit":
         if (v.changes().length() != 0 || a.hasCandidate()) throw new IOException();
         a.task.put("auditing", true).put("reviewPending", q.optBoolean("reviewPending"));

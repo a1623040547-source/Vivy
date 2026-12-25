@@ -95,7 +95,7 @@ for (const [op, args, help, run] of [
     "List linked history, search and read messages, inspect tasks or recover a tool observation.", historyPage],
   ["resume", {goal:"exact unloaded draft goal"}, "Load an explicitly requested draft before editing or external actions.", resumeDraft],
   ["export_apk", {}, "Verify, sign and export the edited draft via Android Save. Never install.",
-    () => deliverCurrent({source:"draft",target:call("state").delivery?.target,install:false})],
+    a => deliverCurrent({source:"draft",expected:a.expected,target:call("state").delivery?.target,install:false})],
   [
     "build",
     { checks: [], summary: "..." },

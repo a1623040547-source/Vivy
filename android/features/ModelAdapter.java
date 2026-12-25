@@ -95,10 +95,11 @@ final class ModelAdapter {
   // this task's volatile model history and is never treated as an action.
   // The provider and the core must see the same names and argument shapes.
   enum Tool {
-    search_source("search", "Find a literal across workspace files. Returns paths and matching lines.", "pattern"),
+    search_source("search", "Search one exact substring, never a description. If empty retry a shorter literal. Compare definitions and references before editing.", "pattern"),
     read_source("read", "Read the file at a workspace path before editing.", "path"),
     edit_source("patch", "Replace a unique literal at an exact path returned by search_source. Saves a draft only.", "path", "find", "replace"),
-    export_apk("export_apk", "Verify, compile and sign this turn's edited draft for export when requested. Opens Android Save, never installs."),
+    workspace_patch("workspace_patch","Official Codex apply_patch. Supply path and a complete *** Begin Patch, *** Update File: path, @@, lines with +/- or space, *** End Patch block. One existing file.", "path","input"),
+    export_apk("export_apk", "Verify and export this turn's draft via Android Save. expected is the exact new visible setting value, or empty for non-visual work. Never installs.", "expected"),
     vivy_action(null, "Other available operations. Supply op and operation parameters at top level.", "op");
 
     final String op;

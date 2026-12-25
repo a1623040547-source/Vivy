@@ -29,6 +29,53 @@ final class NativeCodex {
     binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
   }
 
+  // No terminal input, host paths, environment or credentials from the model.
+  // Only the selected source buffers cross this process boundary.
+  private static String run(Main a, String binary, String[] args, String input,
+      String before, String after, int limit) throws Exception {
+    File dir=Files.createTempDirectory(a.getCacheDir().toPath(),"work-").toFile();
+    File result=new File(dir,"out");
+    Process p=null;
+    try {
+      List<String> argv=new ArrayList<>();
+      argv.add(new File(a.getApplicationInfo().nativeLibraryDir,binary).getAbsolutePath());
+      Collections.addAll(argv,args);
+      ProcessBuilder builder=new ProcessBuilder(argv).directory(dir);
+      builder.environment().clear();
+      builder.environment().put("HOME",dir.getAbsolutePath());
+      builder.environment().put("GIT_CONFIG_NOSYSTEM","1");
+      builder.environment().put("GIT_CEILING_DIRECTORIES",dir.getParent());
+      if (before!=null) {
+        Files.write(new File(dir,"before").toPath(),before.getBytes("UTF-8"));
+        Files.write(new File(dir,"after").toPath(),after.getBytes("UTF-8"));
+      }
+      File stdin=new File(dir,"input");
+      Files.write(stdin.toPath(),input.getBytes("UTF-8"));
+      p=builder.redirectInput(stdin).redirectOutput(result).redirectError(new File("/dev/null")).start();
+      if (!p.waitFor(1500,TimeUnit.MILLISECONDS) || (p.exitValue()!=0 &&
+          !(before!=null && p.exitValue()==1))) throw new IOException("Native tool failed");
+      byte[] bytes=Files.readAllBytes(result.toPath());
+      return new String(bytes,0,Math.min(limit,bytes.length),"UTF-8")+(bytes.length>limit?"...":"");
+    } finally {
+      if (p!=null && p.isAlive()) p.destroyForcibly();
+      clean(dir);
+    }
+  }
+
+  static String patch(Main a,String path,String source,String input) throws Exception {
+    if (input.isEmpty() || input.length()>48000 || source.length()>96000) throw new IOException();
+    String request=new JSONObject().put("path",path).put("source",source).put("input",input).toString();
+    JSONObject answer=new JSONObject(run(a,"libvivycore.so",new String[]{"--workspace-patch"},
+        request,null,null,900000));
+    if (!(answer.opt("source") instanceof String)) throw new IOException("Patch or context mismatch");
+    return answer.getString("source");
+  }
+
+  static String diff(Main a,String before,String after) throws Exception {
+    return run(a,"libgit.so",new String[]{"diff","--no-index","--no-ext-diff","--no-textconv",
+        "--no-color","-U2","--","before","after"},"",before,after,1800);
+  }
+
   synchronized void close() {
     if (timeout != null) timeout.cancel(false);
     closed = true;

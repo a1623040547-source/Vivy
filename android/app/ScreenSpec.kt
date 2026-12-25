@@ -9,6 +9,15 @@ internal class ScreenSpec(source: JSONObject) {
         const val PATH = "application/presentation/screen.json"
     }
     private val data = CompositionCompiler.compile(source, JSONObject(source.getString(PATH)))
+    // Expose only primitive settings that actually changed in the compiled preview.
+    fun changedSettings(previous: ScreenSpec): JSONObject = JSONObject().also { changes ->
+        for (key in data.keys()) {
+            val value = data.opt(key)
+            if ((value is String || value is Number || value is Boolean) &&
+                value != previous.data.opt(key)) changes.put(key, value)
+        }
+    }
+
     private fun JSONObject.label(key: String, max: Int = 60): String =
         (get(key) as String).also {
             require(it.isNotBlank() && it.length <= max && (max > 100 || '\n' !in it)) { "Invalid $key" }
