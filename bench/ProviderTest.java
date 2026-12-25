@@ -66,6 +66,19 @@ final class ProviderTest {
     }
     reject(prefix+event(delta(0,"export_apk","{}"),null)+end,"invalid_decision");
     reject(prefix+event(delta(0,"export_apk","{\"expected\":\"\"}"),null)+end,"invalid_decision");
+    ModelAdapter.Dialogue scoped=new ModelAdapter.Dialogue();
+    JSONObject edit = new JSONObject("{path:'note',find:'x',replace:'y'}");
+    scoped.decision(parse(prefix+event(delta(0,"edit_source",edit.toString()),null)+end),"synthetic");
+    JSONObject scopedBody=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'},{role:'assistant',content:'copy'},{role:'user',content:'receipt'}]}");
+    scoped.encode(scopedBody,"{evidence:{changedPreviewSettings:{caption:'never-prefill',height:42,active:true}}}");
+    JSONObject expectedShape=scopedBody.getJSONArray("tools").getJSONObject(ModelAdapter.Tool.export_apk.ordinal())
+        .getJSONObject("function").getJSONObject("parameters").getJSONObject("properties").getJSONObject("expected");
+    check(!expectedShape.toString().contains("never-prefill") && !expectedShape.toString().contains("42"));
+    check(!expectedShape.getBoolean("additionalProperties") && expectedShape.getJSONArray("required").length()==3);
+    JSONObject keys=expectedShape.getJSONObject("properties");
+    check(keys.getJSONObject("caption").getString("type").equals("string"));
+    check(keys.getJSONObject("height").getString("type").equals("number"));
+    check(keys.getJSONObject("active").getString("type").equals("boolean"));
     // Raw local Qwen fixtures from the isolated Android runs, never dispatched.
     ModelAdapter.Dialogue multi=new ModelAdapter.Dialogue();
     for (String sample:new String[]{"mixed","search"}) {
