@@ -49,13 +49,13 @@ final class ProjectVerifier {
     verifier.report.put("route", nativeChange ? "native" : "runtime").put("files", src.length());
     verifier.snapshot(v, src);
     try {
-      ProductContract.verifyHost(a.getPackageName(), Pairing.target(a), Pairing.label(a));
+      ProductContract.verifyHost(a.getPackageName());
       ProductContract.verifyRelease(AppIdentity.VIVY, assembly(src).manifest);
       verifier.checks.put("skillAssembly");
-      verifier.checks.put("appRouting").put("compilerManifest");
+      verifier.checks.put("applicationId").put("compilerManifest");
     } catch (Exception invalid) {
       verifier.issue(verifier.errors, "android/app/AndroidManifest.xml",
-          String.valueOf(invalid.getMessage()), "Check app identities, visibility and compiler declaration.");
+          String.valueOf(invalid.getMessage()), "Check the Vivy application ID and private compiler declaration.");
     }
     if (!verifier.invalidJson.contains(WORKER)) verifier.worker(src);
     if (verifier.errors.length() == 0) {
@@ -152,7 +152,7 @@ final class ProjectVerifier {
   }
 
   private void snapshot(Versions v, JSONObject src) throws Exception {
-    JSONObject pinned = Upstream.protectedSource(v, seed(v));
+    JSONObject pinned = seed(v);
     Set<String> seen = new HashSet<>();
     TreeSet<String> paths = new TreeSet<>();
     pinned.keys().forEachRemaining(paths::add);

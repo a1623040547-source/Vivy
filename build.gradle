@@ -49,8 +49,13 @@ def stageIdentity = tasks.register('stageIdentity', Sync) {
     doFirst {
         def store = java.security.KeyStore.getInstance('PKCS12')
         testIdentity.withInputStream { store.load(it, 'vivy-open-test'.toCharArray()) }
-        if (store.size() != 1 || !store.isKeyEntry('vivy') ||
-                store.getCertificate('vivy').subjectX500Principal.name != 'CN=Vivy Development Only')
+        if (store.size() != 1 || !store.isKeyEntry('vivy'))
+            throw new GradleException('Use an isolated Vivy development identity only')
+        def cert = store.getCertificate('vivy')
+        // Preserve update compatibility with the distributed development builds.
+        def fingerprint = java.security.MessageDigest.getInstance('SHA-256').digest(cert.encoded).encodeHex().toString()
+        if (cert.subjectX500Principal.name != 'CN=Vivy Development Only' &&
+                fingerprint != '7e609c68478f6e27d553a192efddabf6f700274520211d06935a36fa4f86e005')
             throw new GradleException('Use an isolated Vivy development identity only')
     }
     from testIdentity
@@ -75,7 +80,7 @@ android {
         applicationId = 'app.vivy.android.dev'
         minSdk 28
         targetSdk 36
-        versionCode = (System.getenv('VIVY_CODE') ?: '56').toInteger()
+        versionCode = (System.getenv('VIVY_CODE') ?: '59').toInteger()
         versionName '1.0.0'
     }
     sourceSets.main {

@@ -132,6 +132,7 @@ function replayCandidate(snapshot) {
     "inspection stays read only");
   start("实现增量传输");
   const last = () => latestRequest;
+  const observation = () => JSON.parse(last().prompt.split("Observation: ").slice(-1)[0]);
   expect(last()?.checkpoint?.work?.active === true, "direct implementation enters workflow");
   choose({op:"plan",steps:["Trace", "Implement"],acceptance:["Incremental result"],targets:[native]});
   choose({op:"blocked",reason:native + " is protected"});
@@ -236,8 +237,8 @@ function replayCandidate(snapshot) {
   expect(last().checkpoint.work.active && !JSON.stringify(last().prompt).includes("selectedDraft"),
     "explicit edits still continue the draft");
   changes.length = 0;
-  const target = "test.release.sibling";
-  state.delivery = {target, source:"current", canBuildCurrent:true, export:true};
+  const target = "test.vivy";
+  state.delivery = {target, source:"current", installedBuild:10, nextBuild:11, canBuildCurrent:true, export:true};
   const ship = {op:"deliver",target,goal:"Build the current app",install:true};
   start("那你重新编译一个");
   const priorAnswers = answers.length;
@@ -246,7 +247,7 @@ function replayCandidate(snapshot) {
   choose(ship);
   choose(ship);
   expect(deliveries.length === 1 && deliveries[0].install && deliveries[0].source === "current",
-    "one unchanged-source handoff");
+    "one build request for unchanged source");
   const handedOff = last();
   emit("deliveryFailure",{error:"Target changed"});
   expect(last() !== handedOff && answers.length === priorAnswers, "replan after host rejection");
@@ -278,33 +279,33 @@ function replayCandidate(snapshot) {
   choose({op:"answer",text:"Done"});
   choose({op:"answer",text:"Done"});
   expect(answers[answers.length-1].status === "Paused", "no success without execution evidence");
-  state.delivery.sync = false;
   state.localApkCompiler = true;
   const stopped = answers.length;
   start("Build the current APK");
-  choose({op:"blocked",reason:"A separate app is required."});
+  choose({op:"blocked",reason:"No compiler is available."});
   expect(answers.length === stopped && last().step === 2 && last().prompt.includes(target),
     "challenge unsupported prerequisites against the running compiler");
   choose({...ship,install:false});
   expect(deliveries.length === 4 && deliveries[3].target === target && !deliveries[3].install,
     "local compiler can build without extra setup");
-  start("Sync and install");
-  choose({...ship,action:"sync"});
-  expect(deliveries.length === 4, "no baseline sync when unavailable");
-  const successor = "test.release.parent";
-  state.delivery = {...state.delivery, target:successor, sync:true};
-  start("Sync and install");
-  choose({...ship,action:"sync",target:successor});
-  expect(deliveries.length === 5 && deliveries[4].action === "sync" && deliveries[4].target === successor,
-    "sync follows the current host and target");
+  start("当前应用如何升级？");
+  choose({op:"deliver",action:"inspect"});
+  const status = observation().delivery;
+  expect(deliveries.length === 4 && status?.target === target && status.nextBuild === status.installedBuild + 1,
+    "inspect the current package and next build without installing");
   start("Build and install this update");
-  const example = worker.example("deliver", {target:successor});
+  choose({...ship,action:"deploy"});
+  choose({...ship,action:"build"});
+  expect(deliveries.length === 5 && deliveries[4].action === "build" && deliveries[4].target === target &&
+    deliveries[4].install, "only a build can submit an in-place update");
+  start("Build and install this update");
+  const example = worker.example("deliver", {target});
   const rendered = JSON.stringify(example);
   const visible = last().prompt.includes(rendered);
   emit("contextOverflow", {step:last().step,code:"context_limit"});
   expect(visible && last().prompt.includes(rendered), "live delivery example survives context compression");
   choose(example);
-  expect(deliveries.length === 6 && deliveries[5].target === successor && deliveries[5].install,
+  expect(deliveries.length === 6 && deliveries[5].target === target && deliveries[5].install,
     "advertised action dispatches through the same registry");
   const restart = (requirement, checkpoint, extra = {}) => emit("start", {
     steps:0, messages:[], profile:state.provider, requirement, interrupted:true, checkpoint, ...extra,
@@ -520,8 +521,8 @@ function replayCandidate(snapshot) {
     "project recovery reads current access instead of restoring approval");
   delete state.project;
   delete state.fullAccess;
-  state.pendingGoal = {id:"retry",goal:ship.goal,kind:"delivery",target:successor,install:false};
-  const freshRequest = {...ship,target:successor,fresh:true};
+  state.pendingGoal = {id:"retry",goal:ship.goal,kind:"delivery",target,install:false};
+  const freshRequest = {...ship,fresh:true};
   const beforeFresh = deliveries.length;
   start("我都问你为什么不安装了，你还不安装？");
   choose(freshRequest);
@@ -924,7 +925,6 @@ function replayCandidate(snapshot) {
   start("Update both items");
   choose(lookup);
   emit("skill",{...rows,data:{items:["one","two"],token:privateMarker}});
-  const observation = () => JSON.parse(last().prompt.split("Observation: ").slice(-1)[0]);
   const targets = observation().data.items;
   const a = {...command,path:targets[0]};
   const b = {...command,path:targets[1]};

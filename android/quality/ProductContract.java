@@ -17,38 +17,31 @@ public final class ProductContract {
     if (!valid) throw new IllegalArgumentException(message);
   }
 
-  public static void verifyHost(String host, String target, String label) {
-    require(AppIdentity.member(host), "Unknown application " + host);
-    require(host.equals(target), "Self-update cannot change application ID");
-    require(target.equals(AppIdentity.targetOf(host)) && label.equals(AppIdentity.nameOf(target)),
-        "Delivery disagrees with the installed application identity");
+  public static void verifyHost(String host) {
+    require(AppIdentity.VIVY.equals(host), "Unexpected Vivy application ID " + host);
   }
 
   public static void verifyRelease(String applicationId, String manifest) throws Exception {
-    require(AppIdentity.VIVY.equals(applicationId), "Only Vivy can be the distribution entry point");
-    verifyHost(applicationId, applicationId, "Vivy");
+    verifyHost(applicationId);
     require(!manifest.toUpperCase(Locale.ROOT).contains("<!DOCTYPE"), "Manifest DTD is unsupported");
     Manifest policy = new Manifest();
     SAXParserFactory factory = SAXParserFactory.newInstance();
     factory.setNamespaceAware(true);
     factory.newSAXParser().parse(new InputSource(new StringReader(manifest)), policy);
-    require(policy.seen.contains(AppIdentity.VIVY) && policy.seen.contains(AppIdentity.WAW),
-        "Make both build targets visible in manifest queries");
     require(policy.compiler, "Missing private on-device compiler process");
   }
 
   private static final class Manifest extends DefaultHandler {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
-    final Set<String> seen = new HashSet<>();
     boolean compiler;
 
     @Override public void startElement(String uri, String tag, String name, Attributes attrs) {
       String id = attrs.getValue(ANDROID, "name");
-      if ("package".equals(tag) && id != null &&
-          (id.equals(AppIdentity.NAMESPACE) || id.startsWith(AppIdentity.NAMESPACE + "."))) {
-        require(AppIdentity.member(id), "Unexpected self-build target " + id);
-        seen.add(id);
-      }
+      if ("manifest".equals(tag) && attrs.getValue("package") != null)
+        verifyHost(attrs.getValue("package"));
+      if ("package".equals(tag) && id != null)
+        require(!id.equals(AppIdentity.NAMESPACE) && !id.startsWith(AppIdentity.NAMESPACE + "."),
+            "Vivy does not require package discovery for updates");
       if ("activity".equals(tag) && ".CompileActivity".equals(id))
         compiler = "false".equals(attrs.getValue(ANDROID, "exported"))
             && ":compiler".equals(attrs.getValue(ANDROID, "process"))

@@ -82,7 +82,7 @@ final class TaskActivity {
   private static JSONObject outcome(String result) throws JSONException {
     JSONObject end = new JSONObject();
     switch (result) {
-      case "Failed": case "Peer failed": TaskTrace.problem(end, "failed", 0, false); break;
+      case "Failed": TaskTrace.problem(end, "failed", 0, false); break;
       case "Provider failed": TaskTrace.problem(end, "provider_failed", 0, false); break;
       case "Interrupted": TaskTrace.problem(end, "interrupted", 0, true); break;
       case "Paused": TaskTrace.problem(end, "paused", 0, true); break;

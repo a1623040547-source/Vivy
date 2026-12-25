@@ -185,7 +185,7 @@ final class Tasks {
     if (project == null) return;
     // Explicit local transactions use the same tools and checks without a model round trip.
     if (project.isEmpty() && !a.attachments.hasPending()
-        && !Distribution.action(a, requirement).isEmpty()) {
+        && Distribution.requested(requirement)) {
       if (a.workspaces.editing() != null || a.versions.changes().length() > 0) {
         a.message(zh ? "已有草稿。请先处理草稿，或在新会话构建当前版本。" :
             "Draft preserved. Build the active version in a new chat.");
@@ -282,9 +282,9 @@ final class Tasks {
     try {
       String project = selectedProject();
       if (project == null) return;
-      String delivery = project.isEmpty() && !resume && !a.attachments.hasPending()
-          ? Distribution.action(a, requirement) : "";
-      boolean manual = requirement.startsWith("/local ") || !delivery.isEmpty();
+      boolean delivery = project.isEmpty() && !resume && !a.attachments.hasPending()
+          && Distribution.requested(requirement);
+      boolean manual = requirement.startsWith("/local ") || delivery;
       String targetId = a.space.target().getString("id");
       if ((resume && (!project.equals(a.task.optString("projectId"))
               || !targetId.equals(a.task.optString("targetId",targetId))))
@@ -350,7 +350,7 @@ final class Tasks {
           if (prior != null && "delivery".equals(prior.optString("kind")))
             a.task.put("deliveryOrigin",prior);
         }
-        a.task.put("objective", manual && delivery.isEmpty() ? "" : requirement);
+        a.task.put("objective", manual && !delivery ? "" : requirement);
         if (continuing) {
           a.task.put("startedOnDraft", previous.has("draft") || previous.has("revision"));
           a.scheduler.mount(previous);
@@ -404,18 +404,16 @@ final class Tasks {
       a.evidence = "Unchecked";
       a.task.put("status", "Running").put("manual", manual);
       if (manual) a.task.put("checkpoint", new JSONObject().put("goal", "Local edit"));
-      if (resume || (manual && delivery.isEmpty())) a.versions.put("task", a.task.toString());
-      if (!delivery.isEmpty()) {
+      if (resume || (manual && !delivery)) a.versions.put("task", a.task.toString());
+      if (delivery) {
         a.live.event("begin", requirement);
         try {
-          if (delivery.equals("build")) {
-            a.task.put("distributionTarget",Pairing.target(a));
-            TaskGoals.bind(a, "Build " + Pairing.label(a), "delivery", "");
-          }
-          Distribution.begin(a, delivery);
+          a.task.put("distributionTarget", AppIdentity.VIVY);
+          TaskGoals.bind(a, "Build " + AppIdentity.LABEL, "delivery", "");
+          Distribution.begin(a);
         } catch (Exception error) {
           Distribution.stop(a, a.outcomes.chinese() ? "无法完成本次构建，已保留当前版本。" :
-              "The build could not proceed. Current version retained.", false);
+              "The build could not proceed. Current version retained.");
         }
         return;
       }

@@ -26,15 +26,6 @@ public class Updates extends BroadcastReceiver {
     showApproval(a);
   }
 
-  static void peerReported(String thread) {
-    Main a = foreground.get();
-    if (a != null) a.runOnUiThread(() -> {
-      if (foreground.get() != a || a.isDestroyed() || a.live == null) return;
-      if (thread.equals(a.thread)) a.live.refreshInstallations();
-      a.sessions.changed();
-    });
-  }
-
   static void unwatch(Main a) {
     if (foreground.get() == a) foreground.clear();
   }
@@ -63,46 +54,21 @@ public class Updates extends BroadcastReceiver {
     return Gateway.hash(signers[0].toByteArray());
   }
 
-  static boolean personalInstalled(Context context, JSONObject handoff) {
-    return handoff.optBoolean("fork") && matchesInstalled(context, handoff);
+  static PackageInfo installed(Context context) throws PackageManager.NameNotFoundException {
+    String name = context.getPackageName();
+    ProductContract.verifyHost(name);
+    return context.getPackageManager().getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES);
   }
 
-  static boolean matchesInstalled(Context context, JSONObject handoff) {
+  static boolean matchesInstalled(Context context, JSONObject journal) {
     try {
-      String target = Pairing.target(context);
-      if (!target.equals(handoff.optString("target", target))) return false;
-      PackageInfo info =
-          context
-              .getPackageManager()
-              .getPackageInfo(target, PackageManager.GET_SIGNING_CERTIFICATES);
-      if (info.getLongVersionCode() != handoff.getLong("version")
-          || !certificate(info).equals(handoff.getString("signer"))) return false;
-      String recipe = handoff.getJSONObject("task").optString("recipeHash");
-      if (!recipe.isEmpty())
-        AcceptanceHandoff.checkPackage(new File(info.applicationInfo.sourceDir), recipe);
-      return true;
+      PackageInfo info = installed(context);
+      return info.packageName.equals(journal.getString("target"))
+          && info.getLongVersionCode() == journal.getLong("version")
+          && certificate(info).equals(journal.getString("signer"));
     } catch (Exception unavailable) {
       return false;
     }
-  }
-
-  static void installed(Main a, JSONObject handoff, boolean zh) {
-    String label = handoff.optString("label", Pairing.label(a));
-    BuildTip.action(
-        a,
-        zh ? "已安装 " + label : label + " installed",
-        zh ? "打开新版运行验收" : "Open to run checks",
-        zh ? "打开" : "Open",
-        () -> {
-          try {
-            String target = Pairing.target(a);
-            Intent launch = a.getPackageManager().getLaunchIntentForPackage(target);
-            if (launch == null || !personalInstalled(a, handoff)) throw new SecurityException();
-            a.startActivity(launch);
-          } catch (RuntimeException unavailable) {
-            a.message(zh ? "无法打开此版本。" : "This build is no longer available.");
-          }
-        });
   }
 
   static void progress(Main a, boolean permission) {
@@ -111,7 +77,7 @@ public class Updates extends BroadcastReceiver {
         a,
         permission ? (zh ? "等待系统授权" : "Waiting for Android")
             : (zh ? "正在安装" : "Installing"),
-        Pairing.label(a));
+        AppIdentity.LABEL);
   }
 
   static void stopped(Main a) {
@@ -144,7 +110,7 @@ public class Updates extends BroadcastReceiver {
         ctx.getPackageManager()
             .getPackageArchiveInfo(apk.toString(), PackageManager.GET_SIGNING_CERTIFICATES);
     if (candidate == null
-        || !Pairing.target(ctx).equals(candidate.packageName)
+        || !ctx.getPackageName().equals(candidate.packageName)
         || !LocalBuild.available(ctx)
         || !DeviceSigner.owns(ctx, apk)
         || candidate.signingInfo == null
@@ -152,7 +118,7 @@ public class Updates extends BroadcastReceiver {
         || candidate.getLongVersionCode() != request.getLong("code")
         || candidate.getLongVersionCode() != LocalBuild.nextCode(ctx))
       throw new SecurityException();
-    ProductContract.verifyHost(ctx.getPackageName(), candidate.packageName, Pairing.label(ctx));
+    ProductContract.verifyHost(ctx.getPackageName());
     try (ZipFile zip = new ZipFile(apk)) {
       ProductContract.verifyPayload(zip);
       ZipEntry entry = zip.getEntry("assets/source.json");
@@ -175,7 +141,7 @@ public class Updates extends BroadcastReceiver {
       startInstall(a, file);
     } catch (Exception problem) {
       UpgradeJournal.blocked(a, problem instanceof SecurityException
-          ? "Installation target changed or package verification failed."
+          ? "The installed app changed or package verification failed."
           : "Android could not start the installation.");
       throw problem;
     }
@@ -204,7 +170,7 @@ public class Updates extends BroadcastReceiver {
     PackageInstaller p = context.getPackageManager().getPackageInstaller();
     PackageInstaller.SessionParams params =
         new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-    params.setAppPackageName(Pairing.target(a));
+    params.setAppPackageName(a.getPackageName());
     params.setSize(file.length());
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
       params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);

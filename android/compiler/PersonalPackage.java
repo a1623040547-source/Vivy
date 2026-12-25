@@ -66,9 +66,9 @@ public final class PersonalPackage {
   public static void manifest(File original, File result, long version, String ID)
       throws Exception {
     if (version < 1 || version > 2100000000L) throw new IOException("Invalid Android version code");
-    boolean peer = AppIdentity.member(ID);
-    String namespace = peer ? AppIdentity.NAMESPACE : ID;
-    if (!peer && !ProjectBuild.validId(ID)) throw new IOException("Invalid project package");
+    boolean update = AppIdentity.VIVY.equals(ID);
+    String namespace = update ? AppIdentity.NAMESPACE : ID;
+    if (!update && !ProjectBuild.validId(ID)) throw new IOException("Invalid project package");
     String text = new String(Files.readAllBytes(original.toPath()), StandardCharsets.UTF_8);
     if (text.startsWith("\uFEFF")) text = text.substring(1);
     if (text.contains("<!DOCTYPE") || text.contains("<!ENTITY"))
@@ -87,18 +87,18 @@ public final class PersonalPackage {
     if (!root.getTagName().equals("manifest") || root.getNamespaceURI() != null)
       throw new IOException("AndroidManifest.xml must contain a manifest root");
     root.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:android", NS);
-    if (!peer && root.hasAttribute("package") && !ID.equals(root.getAttribute("package")))
+    if (root.hasAttribute("package") && !ID.equals(root.getAttribute("package")))
       throw new IOException("Manifest package must match " + ID);
     root.setAttribute("package", ID);
     root.removeAttributeNS(NS, "versionCodeMajor");
     attr(root, "versionCode", Long.toString(version));
-    if (peer || !root.hasAttributeNS(NS, "versionName")) attr(root, "versionName", "1.0.0");
+    if (update || !root.hasAttributeNS(NS, "versionName")) attr(root, "versionName", "1.0.0");
     Element sdk = child(root, "uses-sdk", null);
     attr(sdk, "minSdkVersion", "28");
     attr(sdk, "targetSdkVersion", "36");
     root.removeChild(sdk);
     root.insertBefore(sdk, root.getFirstChild());
-    if (peer) {
+    if (update) {
       String receiverPermission = ID + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION";
       attr(child(root, "permission", receiverPermission), "protectionLevel", "signature");
       child(root, "uses-permission", receiverPermission);
@@ -108,10 +108,6 @@ public final class PersonalPackage {
     Element app = child(root, "application", null);
     root.removeChild(app);
     root.appendChild(app);
-    if (peer) {
-      attr(app, "label", AppIdentity.nameOf(ID));
-      attr(app, "icon", AppIdentity.VIVY.equals(ID) ? "@drawable/vivy" : "@drawable/vivy_a");
-    }
     attr(app, "extractNativeLibs", "true");
     for (String key :
         new String[] {
@@ -129,7 +125,7 @@ public final class PersonalPackage {
         qualify(component, "targetActivity", namespace);
       }
     }
-    if (peer) startup(app, ID);
+    if (update) startup(app, ID);
     Transformer writer = TransformerFactory.newInstance().newTransformer();
     writer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
     try (FileOutputStream out = new FileOutputStream(result)) {

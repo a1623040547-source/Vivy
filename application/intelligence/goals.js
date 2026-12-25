@@ -42,12 +42,12 @@ function deliveryReference(s, a, live) {
 
 function deliverCurrent(a) {
   const s = session;
-  const action = a.action || "build";
+  const action = a.action ?? "build";
   const live = call("state");
   s.state = live;
   if (action === "inspect") return {delivery: live.delivery, lastInstall: live.lastInstall};
-  if (!live.delivery || !["build","sync"].includes(action))
-    throw Error("Inspect delivery on this host. Do not assume another app has the same capabilities.");
+  if (!live.delivery || action !== "build")
+    throw Error("Use inspect for status or build to package the current revision.");
   if (s.readOnly || s.draftQuestion || s.manual || s.projectId || s.declined.size ||
       s.handoff || s.conflicts.length ||
       (s.restored && (!s.interruption?.firstDelivery || s.deliveryAttempted)) ||
@@ -56,9 +56,6 @@ function deliverCurrent(a) {
   if (a.source && a.source !== "current") throw Error("For a draft use build with checks.");
   if (a.target !== live.delivery.target || typeof a.install !== "boolean")
     throw Error("Use the exact package in delivery.target and explicit install=true for requested installation or false to export.");
-  if (action === "sync" && !live.delivery.sync)
-    throw Error("Sync unavailable. Inspect upstream and delivery before choosing another operation.");
-  if (action === "sync" && !a.install) throw Error("Sync includes installation.");
   deliveryReference(s,a,live);
   const plan = setGoal(a, "delivery");
   const request = {action, source:"current", target:a.target, install:a.install, goal:plan.goal,
@@ -87,8 +84,8 @@ function deliveryFailed(payload) {
 }
 
 function delegatesDelivery(text) {
-  return session.state.delivery && /\/(?:build|sync|upstream)\b/i.test(text) &&
-    !/(?:命令|指令|用法|语法|command|syntax|\/(?:build|sync|upstream)\b)/i.test(session.requirement);
+  return session.state.delivery && /\/build\b/i.test(text) &&
+    !/(?:命令|指令|用法|语法|command|syntax|\/build\b)/i.test(session.requirement);
 }
 
 function checkOutcome(text, status, options) {

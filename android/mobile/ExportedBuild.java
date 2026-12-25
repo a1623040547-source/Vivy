@@ -11,7 +11,6 @@ final class ExportedBuild {
   private static final String[] FIELDS = {
     "transfer",
     "distributionPin",
-    "recipeHash",
     "apkSha256",
     "acceptance",
     "installedCriteria",
@@ -56,10 +55,9 @@ final class ExportedBuild {
     if (!a.thread.equals(record.optString("thread")) || a.versions.id != record.optLong("base", -1))
       return null;
     JSONObject ticket = record.getJSONObject("transfer");
-    String target = Pairing.target(a);
+    String target = AppIdentity.VIVY;
     if (!target.equals(ticket.getString("target"))
-        || !a.getPackageName().equals(ticket.getString("from"))
-        || !Distribution.identity(a, target)
+        || !Distribution.identity(a)
             .equals(record.getJSONObject("distributionPin").getString("installed"))
         || LocalBuild.nextCode(a) != ticket.getLong("build")) return null;
     return record;
@@ -70,7 +68,7 @@ final class ExportedBuild {
       JSONObject r = matching(a);
       if (r != null)
         return new JSONObject()
-            .put("target", Pairing.target(a))
+            .put("target", AppIdentity.VIVY)
             .put("build", r.getJSONObject("transfer").getLong("build"))
             .put("status", "exported")
             .put("installRequested", false);
@@ -99,7 +97,6 @@ final class ExportedBuild {
           boolean valid = false;
           try {
             Updates.verifyFile(a, apk, new JSONObject().put("code", code).put("source", source));
-            AcceptanceHandoff.checkPackage(apk, record.getString("recipeHash"));
             valid = Updates.apkDigest(apk).equals(record.getString("apkSha256"));
           } catch (Exception ignored) {
           }
@@ -112,7 +109,7 @@ final class ExportedBuild {
                 try {
                   if (!verified || source != a.versions.draft || matching(a) == null) {
                     forget(a, a.thread);
-                    Distribution.begin(a, "build");
+                    Distribution.begin(a);
                     return;
                   }
                   for (String key : FIELDS) if (record.has(key)) task.put(key, record.get(key));
@@ -130,8 +127,7 @@ final class ExportedBuild {
                       a,
                       a.outcomes.chinese()
                           ? "未能核验导出的构建，尚未提交安装。"
-                          : "Could not verify this export. Installation was not submitted.",
-                      false);
+                          : "Could not verify this export. Installation was not submitted.");
                 }
               });
         });

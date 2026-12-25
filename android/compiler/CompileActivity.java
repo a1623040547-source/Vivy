@@ -1,9 +1,7 @@
 package app.vivy.android;
 
 import android.content.*;
-import android.content.pm.*;
-import android.net.Uri;
-import android.os.*;
+import android.os.Bundle;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructStat;
@@ -12,59 +10,57 @@ import java.io.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class CompileActivity extends ComponentActivity {
-  private static final int ACCESS =
-      Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+  private static final String JOB = "job";
+  private static final String JOB_NAME = "job-[0-9]{1,20}[.]bin";
   private static final AtomicBoolean working = new AtomicBoolean();
   private Engine compiler;
   private BuildTip tip;
   private boolean chinese;
   private Thread thread;
 
-  private Uri exchange(String caller) throws Exception {
-    // Only the system-supplied result recipient identifies the requesting app.
-    if (!AppIdentity.member(caller) || !getPackageName().equals(caller)
-        || !new ComponentName(this, Main.class).equals(getCallingActivity())) return null;
-    Intent request = getIntent();
-    int flags = request.getFlags();
-    if ((flags & ACCESS) != ACCESS
-        || (flags
-                & (Intent.FLAG_ACTIVITY_FORWARD_RESULT
-                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION))
-            != 0) return null;
-    String raw = request.getDataString();
-    String authority = caller + ".files";
-    String prefix = "content://" + authority + "/shared/compile/";
-    if (raw == null || !raw.startsWith(prefix)) return null;
-    String name = raw.substring(prefix.length());
-    if (!name.matches("job-[0-9]{1,20}[.]bin")) return null;
-    Uri file = Uri.parse(raw);
-    PackageManager pm = getPackageManager();
-    ProviderInfo provider = pm.resolveContentProvider(authority, 0);
-    if (provider == null
-        || !caller.equals(provider.packageName)
-        || provider.exported
-        || !provider.grantUriPermissions) return null;
-    int uid = android.os.Process.myUid();
-    {
-      // The stock compiler shares the app UID. URI grants alone cannot confine it.
-      if (provider.applicationInfo.uid != uid) return null;
-      File job = new File(new File(getCacheDir().getCanonicalFile(), "shared/compile"), name);
-      if (!job.equals(job.getCanonicalFile())) return null;
-      StructStat stat = Os.lstat(job.getPath());
-      if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_uid != uid || stat.st_nlink != 1)
-        return null;
+  private static File jobs(Context context) throws IOException {
+    File folder = new File(context.getCacheDir().getCanonicalFile(), "compile-jobs");
+    if (!folder.equals(folder.getCanonicalFile())) throw new IOException("Invalid compiler cache");
+    return folder;
+  }
+
+  static File createJob(Main host) throws IOException {
+    File folder = jobs(host);
+    if (!folder.isDirectory() && !folder.mkdir()) throw new IOException("Cannot create compiler cache");
+    File[] old = folder.listFiles();
+    if (old != null) {
+      long cutoff = System.currentTimeMillis() - 86400000L;
+      for (File f : old) if (f.getName().matches(JOB_NAME) && f.lastModified() < cutoff) f.delete();
     }
+    return File.createTempFile("job-", ".bin", folder);
+  }
+
+  static Intent request(Main host, File job) {
+    return new Intent(host, CompileActivity.class).putExtra(JOB, job.getName());
+  }
+
+  private File requestedJob() throws Exception {
+    // Only Main can select a file, and only by name within the private compiler cache.
+    if (!AppIdentity.VIVY.equals(getCallingPackage())
+        || !AppIdentity.VIVY.equals(getPackageName())
+        || !new ComponentName(this, Main.class).equals(getCallingActivity())) return null;
+    if ((getIntent().getFlags() & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) return null;
+    String name = getIntent().getStringExtra(JOB);
+    if (name == null || !name.matches(JOB_NAME)) return null;
+    File file = new File(jobs(this), name);
+    if (!file.equals(file.getCanonicalFile())) return null;
+    StructStat stat = Os.lstat(file.getPath());
+    if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_uid != android.os.Process.myUid()
+        || stat.st_nlink != 1) return null;
     return file;
   }
 
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
-    String caller = getCallingPackage();
-    final Uri file;
+    final File file;
     try {
-      file = state == null ? exchange(caller) : null;
+      file = state == null ? requestedJob() : null;
       if (file == null || !working.compareAndSet(false, true)) {
         finish();
         return;

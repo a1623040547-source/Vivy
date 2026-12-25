@@ -134,18 +134,13 @@ final class Verification {
 
   private JSONArray criteria() {
     if (review != null) return review.criteria();
-    if (a.task.optBoolean("distribute") && a.task.optJSONArray("installedCriteria") != null)
+    if ((a.task.optBoolean("distribute") || UpgradeJournal.checking(a))
+        && a.task.optJSONArray("installedCriteria") != null)
       return a.task.optJSONArray("installedCriteria");
     JSONObject checkpoint = a.task.optJSONObject("checkpoint");
     JSONObject work = checkpoint == null ? null : checkpoint.optJSONObject("work");
     JSONArray criteria = work == null ? null : work.optJSONArray("criteria");
-    if (criteria != null) return criteria;
-    JSONArray carried = a.task.optJSONArray("installedCriteria");
-    if (carried != null) return carried;
-    JSONArray goals = new JSONArray();
-    int count = Math.min(8, a.task.optInt("plannedCount"));
-    for (int n = 0; n < count; n++) goals.put(n + 1);
-    return goals;
+    return criteria == null ? new JSONArray() : criteria;
   }
 
   private boolean mounted() {

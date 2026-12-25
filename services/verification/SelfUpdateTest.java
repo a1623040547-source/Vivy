@@ -11,10 +11,15 @@ public final class SelfUpdateTest {
   public static void main(String[] args) {
     String host = AppIdentity.VIVY;
     AppIdentity.requireUpdate(host, host, 57, 58, "A", "A");
-    reject(() -> AppIdentity.requireUpdate(host, AppIdentity.WAW, 57, 58, "A", "A"));
+    String other = "example.unrelated";
+    reject(() -> AppIdentity.requireUpdate(host, other, 57, 58, "A", "A"));
+    reject(() -> AppIdentity.requireUpdate(other, host, 57, 58, "A", "A"));
+    reject(() -> AppIdentity.requireUpdate(other, other, 57, 58, "A", "A"));
+    reject(() -> AppIdentity.requireUpdate(host, host, 57, 58, "", ""));
     reject(() -> AppIdentity.requireUpdate(host, host, 57, 58, "A", "B"));
     reject(() -> AppIdentity.requireUpdate(host, host, 57, 57, "A", "A"));
     reject(() -> AppIdentity.requireUpdate(host, host, 57, 56, "A", "A"));
+    reject(() -> AppIdentity.requireUpdate(host, host, 57, 59, "A", "A"));
     reject(() -> AppIdentity.nextCode(2100000000L));
     for (String state : new String[]{"submitted", "confirming", "installed", "checking"}) {
       if (!AppIdentity.canResume(state, 58, 58, "source", "source")

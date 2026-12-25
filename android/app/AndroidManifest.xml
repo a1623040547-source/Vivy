@@ -1,17 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <queries>
-        <package android:name="app.vivy.android.dev"/>
-        <package android:name="app.vivy.android.dev.alpha"/>
-    </queries>
     <application android:label="Vivy" android:icon="@drawable/vivy" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
-            android:exported="false" android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>
-        </provider>
-        <provider android:name=".Pairing" android:authorities="${applicationId}.pair" android:exported="false"/>
         <activity android:name=".CompileActivity" android:exported="false" android:process=":compiler"
             android:theme="@style/BuildTipTheme"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>

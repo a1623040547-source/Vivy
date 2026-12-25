@@ -126,7 +126,7 @@ function actionContext(state, tiny = false) {
       kind:pending.kind, sourceChanged:pending.sourceChanged, target:pending.target,
       action:pending.action, install:pending.install, steps:tiny ? undefined : pending.steps
     },
-    delivery: delivery && (tiny ? {target:delivery.target, reason:delivery.reason, sync:delivery.sync, canBuildCurrent:delivery.canBuildCurrent} : delivery),
+    delivery: delivery && (tiny ? {target:delivery.target, reason:delivery.reason, canBuildCurrent:delivery.canBuildCurrent} : delivery),
     lastInstall: short(lastInstall, tiny ? 120 : 500)
   };
 }

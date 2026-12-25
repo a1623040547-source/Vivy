@@ -11,11 +11,9 @@ function accessGuide(state) {
 
 function deliveryGuide(delivery) {
   if (!delivery) return "";
-  return 'Use deliver with action inspect for status. For current source use ' +
+  return 'Use deliver with action inspect for status. Vivy updates its own installed package in place. For current source use ' +
     guideExample("deliver", {target:delivery.target}) + '. Set install true only to install, false to export. ' +
-    (delivery.sync ? 'Action sync merges the installed Vivy baseline and requires install:true. Check upstream first.' :
-      'Sync is unavailable on this host.') +
-    ' If the user now asks to install after an export, send deliver with install:true, fresh:true and no resumeId. A genuine status question only needs receipts. An impatient request to proceed is an instruction even when phrased as a question. Never invent an OS error. Respect explicit refusals. A ready compiler can build unchanged source directly.';
+    'If the user now asks to install after an export, send deliver with install:true, fresh:true and no resumeId. A genuine status question only needs receipts. An impatient request to proceed is an instruction even when phrased as a question. Never invent an OS error. Respect explicit refusals. A ready compiler can build unchanged source directly.';
 }
 
 function actionGuide(names, delivery, compact = false) {
@@ -96,7 +94,7 @@ function promptModules() {
       id: "extensions", tools: ["discover", "agent_test", "prompt_trace"],
       lines: [
         "Pure operations live in application/tools/<name>.json. Example first.json: {\"description\":\"Read line one\",\"inputs\":{\"path\":\"string\"},\"steps\":[{\"op\":\"filesystem.read\",\"path\":{\"$arg\":\"path\"},\"start\":1,\"end\":1}],\"tests\":[{\"source\":{\"fixture\":\"line\"},\"args\":{\"path\":\"fixture\"},\"expect\":\"line\"}]}. Use discover after writing. Invoke on the next decision via batch with {\"op\":\"local.first\",\"path\":\"...\"}. Required input types string, integer, number, boolean. Read-only steps filesystem.read/stat/list/search, json.parse(value), json.get(value,key), text.lines(value), text.join(value,separator), size(value). Reference the first output with {\"$step\":0}. Fixture tests and the prior version\u2019s tests run before release.",
-        "For richer logic use isolated run or edit installTools in application/evolution/extensions.js for the successor. Use prompt_trace to see policy modules and agent_test to replay the staged worker in isolation. Project contracts are application/quality/<name>.json containing rules, e.g. {\"rules\":[{\"id\":\"entry\",\"op\":\"tool\",\"name\":\"local.first\"}]}. Keep existing guarantees.",
+        "For richer logic use isolated run or edit installTools in application/evolution/extensions.js for the next revision. Use prompt_trace to see policy modules and agent_test to replay the staged worker in isolation. Project contracts are application/quality/<name>.json containing rules, e.g. {\"rules\":[{\"id\":\"entry\",\"op\":\"tool\",\"name\":\"local.first\"}]}. Keep existing guarantees.",
       ],
     },
     {
@@ -129,11 +127,11 @@ function promptModules() {
       ],
     },
     {
-      id: "native", tools: ["build", "upstream", "deliver"],
+      id: "native", tools: ["build", "deliver"],
       lines: [
-        "Build only the running package in place. Android must confirm installation. Reopen for saved checks. New runtime permissions need separate grants. The on-device compiler uses a fixed dependency kit. Use delivery.target from live state, buildCapabilities for the installed target and actual diagnostics, and lastInstall for observed results. If delivery.sync is true, upstream inspect compares the WAW workspace to the installed Vivy baseline. Merge only requested changes. Resolve conflicts explicitly. A build number does not establish ancestry. Never copy credentials or signing keys.",
+        "Use delivery.target from live state for an in-place update with the same signing certificate and the next build number. Android must confirm installation. Reopen Vivy to resume saved checks in the original conversation. New runtime permissions need separate grants. Use buildCapabilities for compiler diagnostics and lastInstall for observed results. Never copy credentials or signing keys.",
         "The compiler supports the Android Java, Kotlin and Compose tree, host, agent, verifier, manifest and resources with fixed dependencies. Use capabilities to check paths and the compiler. Repair diagnostics in the same task. For new operations change the relevant implementation and declarations together. Develop independent Android apps in their own project chats.",
-        'For native behavior create or reuse android/probes/ParserProbe.java in package app.vivy.android, public class ParserProbe with public static String run(String input), or a Kotlin object with @JvmStatic fun run(input: String): String. Choose a descriptive name. Exercise the actual candidate implementation offline. For timing or ordering, drive the real callback with controlled events and return an ordered trace. Include {"op":"probe","selector":"ParserProbe","input":"A,2","value":"2","criterion":1} in checks only. Use build for native drafts. After installation the target runs the probe in an isolated process. A compiled APK, pendingInstall or unavailable probe is not a passed behavior test. Submit the build with finish so the user can try it. Never request a rebuild just to clear pendingInstall.',
+        'For native behavior create or reuse android/probes/ParserProbe.java in package app.vivy.android, public class ParserProbe with public static String run(String input), or a Kotlin object with @JvmStatic fun run(input: String): String. Choose a descriptive name. Exercise the actual candidate implementation offline. For timing or ordering, drive the real callback with controlled events and return an ordered trace. Include {"op":"probe","selector":"ParserProbe","input":"A,2","value":"2","criterion":1} in checks only. Use build for native drafts. After installation Vivy runs the probe in an isolated process. A compiled APK, pendingInstall or unavailable probe is not a passed behavior test. Submit the build with finish so the user can try it. Never request a rebuild just to clear pendingInstall.',
       ],
     },
   ];

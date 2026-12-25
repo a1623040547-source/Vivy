@@ -35,15 +35,20 @@ final class Versions {
             + " TEXT,source TEXT,data TEXT,evidence TEXT,created INTEGER)");
     db.execSQL("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v TEXT)");
     store = new EnvironmentStore(db);
-    Upstream.open(db);
     id = Long.parseLong(get("active", "0"));
     data = new JSONObject(id == 0 ? "{}" : field("data", id));
     if (!get("apk", "").equals(seedId)) {
       db.beginTransaction();
       try {
+        // Retire obsolete indexes and grants without touching source history or conversations.
+        db.execSQL("DROP TRIGGER IF EXISTS drop_upstream");
+        db.execSQL("DROP TABLE IF EXISTS upstream_drafts");
+        db.execSQL("DROP TABLE IF EXISTS upstream_bases");
+        db.execSQL("DROP TABLE IF EXISTS acceptance_grants");
+        db.execSQL("DELETE FROM kv WHERE k='pair.check'");
         WorkspaceLedger.preserve(this, get("context.id", "initial"));
         JSONObject incoming = new JSONObject(seed);
-        JSONObject carried = (UpgradeJournal.matches(this, incoming) || UpgradeJournal.peerSeed(c))
+        JSONObject carried = UpgradeJournal.matches(this, incoming)
             ? null : recoveryOverlay(id, incoming);
         save(incoming, data, "Native build " + code, "Packaged seed", true);
         if (carried != null)
@@ -325,16 +330,7 @@ final class Versions {
     String encoded = next.toString();
     if (next.length() > MAX_FILES || encoded.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES)
       throw new IOException("Workspace limit reached");
-    db.beginTransaction();
-    try {
-      String prior = get("draft", "");
-      put("draft", encoded);
-      if (prior.startsWith(EnvironmentStore.PREFIX) && !EnvironmentStore.same(live, next))
-        Upstream.advance(this, prior.substring(EnvironmentStore.PREFIX.length()));
-      db.setTransactionSuccessful();
-    } finally {
-      db.endTransaction();
-    }
+    put("draft", encoded);
     draft = next;
   }
 
@@ -368,7 +364,7 @@ final class Versions {
     JSONArray paths = changes();
     for (int i = 0; i < paths.length(); i++)
       if (nativePath(paths.optString(i))) return true;
-    return paths.length() != 0 && Upstream.pending(this);
+    return false;
   }
 
   JSONArray changes() {

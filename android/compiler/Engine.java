@@ -1,7 +1,6 @@
 package app.vivy.android;
 
 import android.content.Context;
-import android.net.Uri;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -251,7 +250,7 @@ final class Engine {
             "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)");
   }
 
-  void build(Uri uri) throws Exception {
+  void build(File requestFile) throws Exception {
     if (android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) != 4096)
       throw new IOException("This compiler needs ARM64 Android with 4 KiB memory pages.");
     progress.show(1, "Preparing the workspace", "准备构建环境");
@@ -259,34 +258,28 @@ final class Engine {
     directory(job);
     try {
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-      try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+      try (InputStream in = Files.newInputStream(requestFile.toPath())) {
         copy(in, bytes, 2300000);
       }
       JSONObject request = new JSONObject(bytes.toString("UTF-8")),
           source = request.getJSONObject("source");
       long version = request.getLong("code");
-      boolean peer = !request.has("project");
-      String target = peer ? Pairing.target(context) : request.getString("project");
-      if (!peer && !ProjectBuild.validId(target)) throw new IOException("Invalid project package");
+      boolean update = !request.has("project");
+      String target = update ? AppIdentity.VIVY : request.getString("project");
+      if (!update && !ProjectBuild.validId(target)) throw new IOException("Invalid project package");
       if (version < 1
-          || (peer
-              && version
-                  != LocalBuild.nextCode(context))
+          || (update && version != LocalBuild.nextCode(context))
           || version > 2100000000
           || source.length() > 512
           || source.length() == 0) throw new IOException("Unexpected project size or version");
       File assets = directory(new File(job, "assets"));
-      if (peer) {
+      if (update) {
         List<String> violations = ProjectVerifier.architecture(source);
         if (!violations.isEmpty()) throw new IOException(violations.get(0));
         Files.write(
             new File(assets, "source.json").toPath(),
             source.toString().getBytes(StandardCharsets.UTF_8));
         DeviceSigner.copyIdentity(context, assets);
-        Upstream.pack(context, request, assets);
-        byte[] init = request.getJSONObject("initial").toString().getBytes(StandardCharsets.UTF_8);
-        if (init.length > 65536) throw new IOException("Reduce the initial test suite");
-        Files.write(new File(assets, "initial-checks.json").toPath(), init);
       }
       File src = directory(new File(job, "src"));
       for (Iterator<String> keys = source.keys(); keys.hasNext(); ) {
@@ -302,8 +295,9 @@ final class Engine {
                 : body.getBytes(StandardCharsets.UTF_8);
         Files.write(next.toPath(), data, StandardOpenOption.CREATE_NEW);
       }
-      if (peer) {
+      if (update) {
         SkillAssembly plan = ProjectVerifier.assembly(source);
+        ProductContract.verifyRelease(context.getPackageName(), plan.manifest);
         Files.write(new File(src, "android/app/AndroidManifest.xml").toPath(),
             plan.manifest.getBytes(StandardCharsets.UTF_8));
         for (Map.Entry<String,String> module : plan.sources.entrySet()) {
@@ -334,7 +328,7 @@ final class Engine {
               "--java",
               r.toString(),
               "--custom-package",
-              peer ? AppIdentity.NAMESPACE : target,
+              update ? AppIdentity.NAMESPACE : target,
               "--extra-packages",
               text(new File(kit, "packages.txt")).trim().replace('\n', ':'),
               "-A",
@@ -346,7 +340,7 @@ final class Engine {
               "resources.zip"));
       progress.show(3, "Compiling Kotlin and Compose", "编译 Kotlin 和 Compose");
       String cp = sdk + ":" + jars(new File(kit, "api"));
-      if (peer)
+      if (update)
         for (String jar : new String[] {"apksig.jar", "xz.jar"}) {
           File f = new File(job, jar);
           try (InputStream in = context.getAssets().open(jar)) {
@@ -415,22 +409,23 @@ final class Engine {
               dex.toString());
       files(classes, ".class", d8);
       run(d8);
-      String name = peer ? Pairing.label(context) : target;
+      String name = update ? AppIdentity.LABEL : target;
       progress.show(6, "Packaging " + name, "打包 " + name);
-      File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "personal.apk");
+      File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "signed.apk");
       PersonalPackage.pack(
-          peer ? new File(context.getApplicationInfo().sourceDir) : null,
+          update ? new File(context.getApplicationInfo().sourceDir) : null,
           new File(job, "linked.apk"),
           dex,
           kit,
           unsigned);
       progress.show(7, "Signing and checking this build", "签名并核验安装包");
       check();
-      if (peer) DeviceSigner.sign(context, unsigned, signed);
+      if (update) DeviceSigner.sign(context, unsigned, signed);
       else DeviceSigner.signProject(context, unsigned, signed, target);
       check();
       try (InputStream input = new FileInputStream(signed);
-          OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
+          OutputStream out = Files.newOutputStream(requestFile.toPath(), StandardOpenOption.WRITE,
+              StandardOpenOption.TRUNCATE_EXISTING)) {
         copy(input, out, 120000000);
       }
     } catch (Exception problem) {

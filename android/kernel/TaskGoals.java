@@ -17,6 +17,7 @@ final class TaskGoals {
     if (!a.thread.equals(goal.optString("thread")) || goal.optString("id").isEmpty()) return null;
     String taskId = goal.optString("taskId");
     if (goal.has("target")) {
+      if (!AppIdentity.VIVY.equals(goal.optString("target"))) return null;
       JSONObject receipt = UpgradeJournal.receipt(a, taskId);
       if (receipt != null && goal.optString("target").equals(receipt.optString("target"))) {
         if (receipt.optBoolean("installed")) return null;
@@ -47,7 +48,7 @@ final class TaskGoals {
     }
     if (!t.has("goalId")) t.put("goalId", t.getString("taskId"));
     JSONObject origin = t.optJSONObject("deliveryOrigin");
-    if ("delivery".equals(kind) && origin != null && !t.has("goalTarget") && origin.has("target")) {
+    if ("delivery".equals(kind) && origin != null && !t.has("goalTarget") && AppIdentity.VIVY.equals(origin.optString("target"))) {
       t.put("goalTarget",origin.optString("target"));
       if (origin.has("install")) t.put("goalInstall",origin.getBoolean("install"));
     }

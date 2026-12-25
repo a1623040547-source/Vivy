@@ -183,7 +183,6 @@ public class Main extends androidx.activity.ComponentActivity {
       space.open();
       gateway = new Gateway(this);
       local = new LocalRuntime(this);
-      UpgradeJournal.firstLaunch(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
     } catch (Exception e) {

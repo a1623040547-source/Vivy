@@ -52,7 +52,6 @@ final class EnvironmentSnapshot {
         .put("id", last.optString("acceptanceId"))
         .put("build", last.optLong("build", a.versions.code))
         .put("criteria", coverage.optJSONArray("criteria"))
-        .put("missingBrief", last.optBoolean("missingBrief"))
         .put(
             "criteriaCount",
             coverage.optJSONArray("criteria") == null

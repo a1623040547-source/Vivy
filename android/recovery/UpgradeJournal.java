@@ -1,6 +1,7 @@
 package app.vivy.android;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -9,7 +10,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import org.json.*;
 
-/** A single, durable installation handoff, separate from the disposable preview and draft. */
+/** Private installation journal. Only the originating task may run the saved checks. */
 final class UpgradeJournal {
   private static final String KEY = "upgrade";
 
@@ -21,14 +22,25 @@ final class UpgradeJournal {
     return taskId == null || taskId.isEmpty() ? null : InstallReceipts.read(a, taskId);
   }
 
+  static JSONObject issue(Main a, JSONObject draft) throws Exception {
+    ProductContract.verifyHost(a.getPackageName());
+    JSONObject ticket = new JSONObject()
+        .put("id", UUID.randomUUID().toString())
+        .put("target", a.getPackageName())
+        .put("build", LocalBuild.nextCode(a))
+        .put("source", digest(draft));
+    a.task.put("acceptance", AcceptanceLedger.create(a, ticket)).put("transfer", ticket);
+    return ticket;
+  }
+
   static void requested(Main a) throws Exception {
     JSONObject ticket = a.task.getJSONObject("transfer");
     if (!a.thread.equals(a.task.getString("thread"))
-        || !Pairing.target(a).equals(ticket.getString("target"))) throw new SecurityException();
+        || !a.getPackageName().equals(ticket.getString("target"))) throw new SecurityException();
     a.task.put("status", "Awaiting install");
     a.versions.db.beginTransaction();
     try {
-      InstallReceipts.save(a.versions.db, a.task, ticket.getString("target"), Pairing.label(a),
+      InstallReceipts.save(a.versions.db, a.task,
           ticket.getLong("build"), "requested", "Awaiting install", "");
       a.versions.put("task", a.task.toString());
       a.versions.db.setTransactionSuccessful();
@@ -39,10 +51,10 @@ final class UpgradeJournal {
 
   static void blocked(Main a, String reason) {
     try {
-      if (!a.thread.equals(a.task.getString("thread")) || a.task.optBoolean("exportOnly")
-          || "inspect".equals(a.task.optString("distribution"))) return;
+      if (!a.thread.equals(a.task.getString("thread")) || a.task.optBoolean("exportOnly")) return;
       JSONObject ticket = a.task.optJSONObject("transfer");
-      InstallReceipts.save(a.versions.db, a.task, Pairing.target(a), Pairing.label(a),
+      if (ticket != null && !a.getPackageName().equals(ticket.optString("target"))) return;
+      InstallReceipts.save(a.versions.db, a.task,
           ticket == null ? 0 : ticket.optLong("build"), "blocked", "Paused", reason);
     } catch (Exception unavailable) {
       a.evidence = "Unable to save the installation receipt.";
@@ -58,130 +70,55 @@ final class UpgradeJournal {
     return Gateway.hash(entries.toString().getBytes(StandardCharsets.UTF_8));
   }
 
-  static boolean peerSeed(Context c) {
-    try (java.io.InputStream input=c.getAssets().open("initial-checks.json")) {
-      java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
-      byte[] chunk = new byte[4096];
-      int n;
-      while ((n = input.read(chunk)) != -1) {
-        if (buffer.size() + n > 65536) return false;
-        buffer.write(chunk, 0, n);
-      }
-      return !new JSONObject(buffer.toString("UTF-8")).optBoolean("inPlace");
-    } catch (Exception noRecipe) { return false; }
-  }
-
-  static void firstLaunch(Main a) throws Exception {
-    if (a.versions.get("pair.check", "").equals("" + a.versions.code)) return;
-    JSONObject recipe;
-    try (java.io.InputStream input = a.getAssets().open("initial-checks.json")) {
-      java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-      byte[] buffer = new byte[4096];
-      int count;
-      while ((count = input.read(buffer)) != -1) {
-        bytes.write(buffer, 0, count);
-        if (bytes.size() > 65536) throw new java.io.IOException("Checks too large");
-      }
-      recipe = new JSONObject(bytes.toString("UTF-8"));
-    } catch (java.io.FileNotFoundException none) {
-      return;
-    }
-    if (recipe.optBoolean("inPlace")) return; // Never replace the original conversation.
-    JSONObject ticket = recipe.optJSONObject("transfer");
-    if (ticket!=null && (!a.getPackageName().equals(ticket.getString("target"))
-        || ticket.getLong("build")!=a.versions.code
-        || !ticket.getString("source").equals(digest(a.versions.live))))
-      throw new java.io.IOException("Wrong installation identity");
-    String id = UUID.randomUUID().toString();
-    a.sessions.upgradeThread();
-    JSONObject task =
-        new JSONObject()
-            .put("thread", a.thread)
-            .put("taskId", id)
-            .put("plannedCount", recipe.optInt("plannedCount"))
-            .put("transfer",ticket)
-            .put("reviewOnly",true)
-            .put("contracts", recipe.optJSONArray("contracts"))
-            .put("checks", recipe.getJSONArray("checks"))
-            .put("liveChecks", recipe.optJSONArray("liveChecks"))
-            .put("selectors", recipe.optJSONArray("selectors"))
-            .put("status", "Installing")
-            .put("actions", new JSONArray())
-            .put("base", a.versions.id);
-    JSONObject journal =
-        new JSONObject()
-            .put("version", a.versions.code)
-            .put("target", a.getPackageName())
-            .put("label", a.getPackageManager().getApplicationLabel(a.getApplicationInfo()).toString())
-            .put("state", "installed")
-            .put("session", -1)
-            .put("taskId", id)
-            .put("task", task)
-            .put("source", digest(a.versions.live));
-    a.versions.db.beginTransaction();
-    try {
-      a.versions.put("pair.check", "" + a.versions.code);
-      InstallReceipts.record(a.versions.db, journal, "Installing");
-      a.versions.put(KEY, journal.toString());
-      a.versions.put("task", task.toString());
-      a.versions.db.setTransactionSuccessful();
-      a.task = task;
-    } finally {
-      a.versions.db.endTransaction();
-    }
-  }
-
   static void prepare(Main a, int session) throws Exception {
     Versions v = a.versions;
     if (a.task.optString("taskId").isEmpty()) a.task.put("taskId", UUID.randomUUID().toString());
     if (!a.thread.equals(a.task.optString("thread"))) throw new SecurityException();
     JSONObject ticket = a.task.getJSONObject("transfer");
-    String target = Pairing.target(a);
+    String target = a.getPackageName();
     long version = ticket.getLong("build");
     if (!target.equals(ticket.getString("target")) || version != LocalBuild.nextCode(a))
       throw new SecurityException("Target changed");
-    if (!a.getPackageName().equals(target) || !target.equals(ticket.getString("from"))
-        || !ticket.getString("source").equals(digest(v.draft)))
-      throw new SecurityException("Workspace changed");
+    String source = digest(v.draft);
+    if (!ticket.getString("source").equals(source)) throw new SecurityException("Workspace changed");
     JSONObject brief = a.task.getJSONObject("acceptance");
-    if (!ticket.getString("id").equals(brief.getString("id"))) throw new SecurityException();
+    if (!ticket.getString("id").equals(brief.getString("id"))
+        || !target.equals(brief.getString("package")) || version != brief.getLong("build")
+        || !source.equals(brief.getString("source"))) throw new SecurityException();
     JSONObject saved = new JSONObject(a.task.toString())
         .put("installedCriteria", AcceptanceLedger.labels(brief))
-        .put("plannedCount", brief.getJSONArray("items").length())
         .put("acceptanceId", brief.getString("id"))
         .put("liveChecks", a.task.optJSONArray("requestLiveChecks"));
-    JSONObject handoff =
+    JSONObject journal =
         new JSONObject()
             .put("session", session)
-            .put("fork", false)
-            .put("inPlace", true)
             .put("apkSha256", a.task.getString("apkSha256"))
             .put("base", v.id)
             .put("target", target)
-            .put("label", Pairing.label(a))
             .put("state", session < 0 ? "permission" : "submitted")
             .put("taskId", a.task.getString("taskId"))
             .put("task", saved)
-            .put("source", digest(v.draft))
+            .put("source", source)
             .put("version", version)
             .put("created", System.currentTimeMillis());
     if (session >= 0) {
-      android.content.pm.PackageInfo candidate = a.getPackageManager().getPackageArchiveInfo(
+      PackageInfo candidate = a.getPackageManager().getPackageArchiveInfo(
           a.builder.ready.toString(), PackageManager.GET_SIGNING_CERTIFICATES);
       if (candidate == null || !target.equals(candidate.packageName)
           || candidate.getLongVersionCode() != version) throw new SecurityException("Wrong APK");
+      PackageInfo installed = Updates.installed(a);
       String signer = Updates.certificate(candidate);
-      AppIdentity.requireUpdate(a.getPackageName(), candidate.packageName, v.code,
-          candidate.getLongVersionCode(), ticket.getString("signer"), signer);
-      handoff.put("signer", signer);
+      AppIdentity.requireUpdate(installed.packageName, candidate.packageName,
+          installed.getLongVersionCode(), version, Updates.certificate(installed), signer);
+      journal.put("signer", signer);
     }
     v.db.beginTransaction();
     try {
       if (session >= 0) AcceptanceLedger.save(v.db, a.thread, brief);
-      v.put(KEY, handoff.toString());
+      v.put(KEY, journal.toString());
       a.task.put("status", "Installing");
       v.put("task", a.task.toString());
-      InstallReceipts.record(v.db, handoff, "Installing");
+      InstallReceipts.record(v.db, journal, "Installing");
       TaskHistory.record(v.db, a.thread, a.task);
       TurnStore.status(v.db, a.thread, a.task.getString("taskId"), "Installing");
       // Preserve a resumable local draft if Android rejects the installation.
@@ -217,26 +154,19 @@ final class UpgradeJournal {
     try (SQLiteDatabase db = context.openOrCreateDatabase("versions", Context.MODE_PRIVATE, null)) {
       db.beginTransaction();
       try {
-        JSONObject handoff = read(db, KEY);
-        if (handoff.getInt("session") != session
-            || !handoff.getString("state").matches("permission|submitted|approval|confirming")) return false;
-        if (handoff.optBoolean("fork") && "installed".equals(state)) {
-          if (Updates.personalInstalled(context, handoff)) state = "personalInstalled";
-          else {
-            state = "failed";
-            detail = "Installed package did not match the submitted build.";
-          }
-        }
-        handoff.put("state", state).put("detail", detail);
-        db.execSQL("UPDATE kv SET v=? WHERE k=?", new Object[] {handoff.toString(), KEY});
-        String status = "personalInstalled".equals(state) ? "Awaiting evidence"
-            : state.matches("cancelled|failed|interrupted") ? "Paused" : "Installing";
-        InstallReceipts.record(db, handoff, status);
-        TurnStore.status(db,handoff.getJSONObject("task").getString("thread"),handoff.getString("taskId"),status);
-        if (state.matches("personalInstalled|cancelled|failed|interrupted")) {
+        JSONObject journal = read(db, KEY);
+        if (!context.getPackageName().equals(journal.optString("target"))
+            || journal.getInt("session") != session
+            || !journal.getString("state").matches("permission|submitted|approval|confirming")) return false;
+        journal.put("state", state).put("detail", detail);
+        db.execSQL("UPDATE kv SET v=? WHERE k=?", new Object[] {journal.toString(), KEY});
+        String status = state.matches("cancelled|failed|interrupted") ? "Paused" : "Installing";
+        InstallReceipts.record(db, journal, status);
+        TurnStore.status(db,journal.getJSONObject("task").getString("thread"),journal.getString("taskId"),status);
+        if ("Paused".equals(status)) {
           JSONObject task = read(db, "task");
-          String thread = handoff.getJSONObject("task").getString("thread");
-          if (task.optString("taskId").equals(handoff.getString("taskId"))
+          String thread = journal.getJSONObject("task").getString("thread");
+          if (task.optString("taskId").equals(journal.getString("taskId"))
               && thread.equals(task.optString("thread"))
               && "Installing".equals(task.optString("status"))) {
             task.put("status", status)
@@ -262,7 +192,6 @@ final class UpgradeJournal {
   }
 
   // The installer can finish before the activity resumes, after it resumes, or after process death.
-  // An in-place update checks its own seed. A companion offers entry to the installed build.
   static void refresh(Main a) {
     if (a.task == null || a.pending != null || a.isFinishing() || a.isDestroyed()) return;
     if ("Awaiting install".equals(a.task.optString("status")) && a.builder.ready == null) {
@@ -272,59 +201,45 @@ final class UpgradeJournal {
       Updates.stopped(a);
       return;
     }
-    boolean installing = "Installing".equals(a.task.optString("status"));
-    if (!installing && !"Awaiting evidence".equals(a.task.optString("status"))) return;
+    if (!"Installing".equals(a.task.optString("status"))) return;
     Versions v = a.versions;
-    boolean zh = a.outcomes.chinese();
     try {
       JSONObject h = read(v.db, KEY);
-      if (!a.task.optString("taskId").equals(h.getString("taskId"))
-          || !a.thread.equals(h.getJSONObject("task").getString("thread"))) return;
+      if (!a.getPackageName().equals(h.optString("target"))
+          || !a.task.optString("taskId").equals(h.getString("taskId"))
+          || !a.thread.equals(h.getJSONObject("task").getString("thread")))
+        throw new SecurityException("Installation no longer matches this task");
       String state = h.getString("state");
-      if (installing && state.matches("submitted|approval|confirming|permission")) {
-        if (!h.optBoolean("fork") && v.code >= h.getLong("version")) return;
+      if (state.matches("submitted|approval|confirming|permission")) {
+        if (v.code >= h.getLong("version")) return; // resume() verifies the installed source.
         int session = h.getInt("session");
         if (Updates.inProgress(a, session, "approval".equals(state))) {
           a.busy = true;
           Updates.progress(a, false);
           return;
         }
-        // A fork leaves the original app's version unchanged. Check the approved signer and
-        // version before treating a missing installer session as a lost success callback.
-        boolean installed = Updates.personalInstalled(a, h);
-        if (!status(a, session, installed ? "installed" : "interrupted",
-            installed ? "" : "Installer session ended without a matching package."))
-          return;
-        h = read(v.db, KEY);
-        state = h.getString("state");
+        if (!status(a, session, "interrupted", "Installation was interrupted.")) return;
+        state = "interrupted";
       }
-      if (!state.matches("personalInstalled|cancelled|failed|interrupted")) return;
-      if (installing) {
-        JSONObject saved = read(v.db, "task");
-        if (!a.task.getString("taskId").equals(saved.getString("taskId"))) return;
-        a.task = saved;
-        a.busy = false;
-        a.sessions.changed();
-        if (!"personalInstalled".equals(state)) Updates.stopped(a);
-      }
-      if ("personalInstalled".equals(state) && !h.optBoolean("notified")) {
-        Updates.installed(a, h, zh);
-        v.put(KEY, h.put("notified", true).toString());
-      }
+      if (!state.matches("cancelled|failed|interrupted")) return;
+      JSONObject saved = read(v.db, "task");
+      if (!a.task.getString("taskId").equals(saved.getString("taskId"))) return;
+      a.task = saved;
+      a.busy = false;
+      a.sessions.changed();
+      Updates.stopped(a);
     } catch (Exception unavailable) {
-      if (installing) {
-        a.busy = false;
-        a.evidence = "Unable to recover the installation status.";
-        a.tasks.finishTask("Paused");
-        Updates.stopped(a);
-      }
+      a.busy = false;
+      a.evidence = "Unable to recover the installation status.";
+      a.tasks.finishTask("Paused");
+      Updates.stopped(a);
     }
   }
 
   static boolean matches(Versions v, JSONObject incoming) {
     try {
       JSONObject h = read(v.db, KEY);
-      return !h.optBoolean("fork")
+      return AppIdentity.VIVY.equals(h.optString("target"))
           && AppIdentity.canResume(h.getString("state"), h.getLong("version"), v.code,
               h.getString("source"), digest(incoming));
     } catch (Exception ignored) {
@@ -339,16 +254,22 @@ final class UpgradeJournal {
     Versions v = a.versions;
     try {
       JSONObject h = read(v.db, KEY);
-      if (!h.optString("state").matches("submitted|confirming|installed|checking|permission")
+      if (!a.getPackageName().equals(h.optString("target"))
+          || !h.optString("state").matches("submitted|confirming|installed|checking|permission|approval")
           || !h.getString("taskId").equals(a.task.optString("taskId"))) return false;
       if ("Cancelled".equals(a.task.optString("status"))) {
         v.put(KEY, h.put("state", "cancelled").toString());
         return false;
       }
-      if (h.optBoolean("fork") || v.code < h.getLong("version")) return false;
+      if (!a.task.optString("status").matches("Installing|Checking update")
+          || v.code < h.getLong("version")) return false;
       JSONObject task = h.getJSONObject("task");
-      if (!h.has("target")) h.put("target", a.getPackageName()).put("label", "Vivy");
-      if (h.optBoolean("inPlace") && !Updates.matchesInstalled(a, h)
+      JSONObject brief = AcceptanceLedger.find(v.db, a.thread, task.optString("acceptanceId"));
+      if (!Updates.matchesInstalled(a, h)
+          || brief == null || brief.optLong("build") != v.code
+          || !brief.optString("source").equals(h.optString("source"))
+          || !AcceptanceLedger.labels(brief).toString().equals(String.valueOf(task.optJSONArray("installedCriteria")))
+          || !h.getString("taskId").equals(task.optString("taskId"))
           || !matches(v, v.live)
           || !matches(v, new JSONObject(v.seed))
           || !task.optString("thread").equals(a.thread)
@@ -358,10 +279,6 @@ final class UpgradeJournal {
         InstallReceipts.record(v.db, h.put("detail", a.evidence), "Paused");
         a.tasks.finishTask("Paused");
         a.message("This version differs from the approved update. Checks were paused.");
-        return true;
-      }
-      if (task.has("transfer") && !task.has("installedCriteria") && !a.task.optBoolean("missingBrief")) {
-        retrieve(a,h,task);
         return true;
       }
       a.task = new JSONObject(task.toString()).put("base", v.id).put("status", "Checking update");
@@ -401,52 +318,13 @@ final class UpgradeJournal {
     }
   }
 
-  private static void retrieve(Main a, JSONObject h, JSONObject task) throws Exception {
-    final JSONObject ticket=task.getJSONObject("transfer");
-    final int generation=a.generation;
-    a.busy=true;
-    a.io.execute(()->{
-      JSONObject response=null;
-      try {
-        response=AcceptanceHandoff.fetch(a.getApplicationContext(),ticket,task.optInt("plannedCount"));
-      } catch (Exception unavailable) {}
-      final JSONObject brief=response;
-      a.runOnUiThread(()->{
-        if (a.isDestroyed() || a.isFinishing() || generation!=a.generation) return;
-        a.busy=false;
-        try {
-          if (brief==null) {
-            task.put("missingBrief",true);
-          } else {
-            task.put("installedCriteria",AcceptanceLedger.labels(brief))
-                .put("objective",brief.getString("goal"))
-                .put("acceptanceId",brief.getString("id"));
-          }
-          a.versions.db.beginTransaction();
-          try {
-            if (brief!=null) AcceptanceLedger.save(a.versions.db,a.thread,brief);
-            a.versions.put(KEY,h.put("task",task).toString());
-            a.versions.put("task",task.toString());
-            a.versions.db.setTransactionSuccessful();
-            a.task=task;
-          } finally { a.versions.db.endTransaction(); }
-          resume(a);
-        } catch (Exception e) {
-          a.tasks.finishTask("Paused");
-          a.message("Could not restore the installation task.");
-        }
-      });
-    });
-  }
-
   static boolean checking(Main a) {
     return "Checking update".equals(a.task.optString("status"));
   }
 
   static boolean tested(Main a) {
     if (!checking(a)) return false;
-    boolean missing=a.task.optBoolean("missingBrief");
-    boolean pending = a.valid && (missing || !a.outcomes.notice().isEmpty());
+    boolean pending = a.valid && !a.outcomes.notice().isEmpty();
     boolean verified = a.valid && !pending;
     String state = !a.valid ? "failedChecks" : pending ? "awaitingEvidence" : "verified";
     boolean zh = a.outcomes.chinese();
@@ -456,7 +334,8 @@ final class UpgradeJournal {
     a.busy = false;
     try {
       JSONObject h = read(a.versions.db, KEY);
-      if (!h.getString("taskId").equals(a.task.getString("taskId"))
+      if (!a.getPackageName().equals(h.optString("target"))
+          || !h.getString("taskId").equals(a.task.getString("taskId"))
           || !a.thread.equals(h.getJSONObject("task").getString("thread"))
           || h.getLong("version") != a.versions.code || !"checking".equals(h.optString("state")))
         throw new SecurityException();
@@ -470,7 +349,6 @@ final class UpgradeJournal {
               .put("externalEffectsTested", false)
               .put("stage", pending ? "awaitingEvidence" : "installedTarget")
               .put("acceptanceId",a.task.optString("acceptanceId",null))
-              .put("missingBrief",missing)
               .put("coverage", a.verification.details(foreground))
               .put("foregroundChecked", foreground)
               .put("targetTested", foreground)
@@ -510,9 +388,6 @@ final class UpgradeJournal {
       if (brief!=null) {
         notice=(zh ? "本次更新 · " : "Update · ")+brief.getString("goal")+"\n"+notice
             +AcceptanceLedger.describe(brief,zh);
-      } else if (a.task.optInt("plannedCount")>0) {
-        notice+=zh ? "\n未取得验收原文，无法从编号推断要求。" :
-            "\nThe original criteria are unavailable. Numbers alone cannot identify the requirements.";
       }
     } catch (Exception ignored) {}
     a.live.event(foreground ? "answer" : "failed", notice);

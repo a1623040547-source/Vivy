@@ -238,8 +238,8 @@ internal class WorkspacePanel(private val host: Main) {
             var limit by remember(page) { mutableIntStateOf(8) }
             val heads = remember(tick) { space.rows(null, false) }
             if (!space.connected()) {
-                Note(t("Choose a private folder. Open the same folder in Vivy and WAW to share projects. Anyone with folder access can read the saved data.",
-                    "请选择私密目录。在 Vivy 和 WAW 中打开同一目录即可共享项目。持有目录权限的人都可以读取已保存的数据。"))
+                Note(t("Choose a private folder to share projects. Anyone with access can read the saved data.",
+                    "请选择私密目录来共享项目。能访问该目录的人都可以读取其中的数据。"))
                 if (space.status.isNotEmpty()) Note(space.status)
                 Button({ runAction { space.pick(true) } }, Modifier.fillMaxWidth(), enabled = !space.syncing) {
                     Text(t("Choose folder", "选择目录"))
@@ -352,10 +352,7 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun buildLabel(row: JSONObject): String {
-        val name = when (val pkg = row.optString("package")) {
-            AppIdentity.VIVY, AppIdentity.WAW -> AppIdentity.nameOf(pkg)
-            else -> pkg.ifBlank { t("Archived", "历史记录") }
-        }
+        val name = AppIdentity.LABEL
         return "$name · Build " + row.optInt("build") + " · " + row.optString("source").take(10)
     }
 
@@ -492,7 +489,7 @@ internal class WorkspacePanel(private val host: Main) {
                         }
                     }
                 } else if (app) {
-                    Line(t("Build APK", "构建 APK"),t("Use the same instance for signed updates","覆盖更新需使用首次签名的实例"),"send") {
+                    Line(t("Build APK", "构建 APK"),t("Use the original signing key for updates","更新项目时需使用原签名密钥"),"send") {
                         runAction {
                             if (host.running || host.busy || host.hasCandidate()) {
                                 host.message(t("Build after the current task finishes.", "当前任务结束后即可构建。"))

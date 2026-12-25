@@ -118,17 +118,6 @@ final class Commands {
                       ? "Project operation rejected"
                       : detail.substring(0, Math.min(240, detail.length())));
         }
-      case "upstream":
-        if (a.busy || a.hasCandidate()) throw new IOException("Finish the active preview first");
-        if ("inspect".equals(q.optString("action", "inspect"))) return Upstream.inspect(a);
-        if (!"merge".equals(q.optString("action")) || !a.space.target().getString("root").isEmpty())
-          throw new IOException("Merge from the project root");
-        JSONObject merged = Upstream.merge(a,q);
-        if ("merged".equals(merged.optString("status"))) {
-          a.verification.invalidate();
-          a.valid = false;
-        }
-        return merged;
       case "paths":
         return paths(v, q.getJSONArray("paths"));
       case "list":

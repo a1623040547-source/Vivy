@@ -13,23 +13,23 @@ final class InstallReceipts {
         + "thread TEXT NOT NULL,job TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(thread,job))");
   }
 
-  static void save(SQLiteDatabase db, JSONObject task, String target, String label, long build,
+  static void save(SQLiteDatabase db, JSONObject task, long build,
       String state, String status, String detail) throws Exception {
     String id = task.getString("taskId"), thread = task.getString("thread");
     if (thread.isEmpty() || id.isEmpty()) throw new JSONException("Missing installation identity");
     JSONObject ticket = task.optJSONObject("transfer");
-    boolean installed = state.matches("personalInstalled|installed|checking|verified|awaitingEvidence|failedChecks");
+    boolean installed = state.matches("installed|checking|verified|awaitingEvidence|failedChecks");
     JSONObject item = new JSONObject()
         .put("taskId", id).put("seq", task.optInt("historyEnd", -1) + 1)
         .put("action", task.optString("distribution"))
         .put("apkSha256", task.optString("apkSha256"))
-        .put("target", target).put("label", label).put("build", build)
+        .put("target", AppIdentity.VIVY).put("label", AppIdentity.LABEL).put("build", build)
         .put("state", state).put("status", status)
         .put("installed", installed).put("verified", "verified".equals(state))
         .put("retryable", state.matches("cancelled|interrupted|blocked|failed"))
         .put("detail", detail == null ? "" : detail.substring(0, Math.min(400, detail.length())))
         .put("updated", System.currentTimeMillis());
-    if (ticket != null && target.equals(ticket.optString("target")) && build == ticket.optLong("build")
+    if (ticket != null && AppIdentity.VIVY.equals(ticket.optString("target")) && build == ticket.optLong("build")
         && !ticket.optString("id").isEmpty())
       item.put("acceptanceId", ticket.getString("id"));
     // Preserve request order even if Android completes an earlier session late.
@@ -40,8 +40,9 @@ final class InstallReceipts {
 
   static void record(SQLiteDatabase db, JSONObject h, String status) throws Exception {
     JSONObject task = h.getJSONObject("task");
-    if (!task.getString("taskId").equals(h.getString("taskId"))) throw new SecurityException();
-    save(db, task, h.getString("target"), h.getString("label"), h.getLong("version"),
+    if (!AppIdentity.VIVY.equals(h.optString("target"))
+        || !task.getString("taskId").equals(h.getString("taskId"))) throw new SecurityException();
+    save(db, task, h.getLong("version"),
         h.getString("state"), status, h.optString("detail"));
   }
 
@@ -53,14 +54,13 @@ final class InstallReceipts {
         id == null ? new String[] {a.thread} : new String[] {a.thread, id})) {
       if (!row.moveToFirst()) return null;
       JSONObject item = new JSONObject(row.getString(0));
-      if (id != null && !id.equals(item.getString("taskId"))) return null;
+      if (!AppIdentity.VIVY.equals(item.optString("target"))
+          || id != null && !id.equals(item.getString("taskId"))) return null;
       if (!item.optBoolean("installed") || !item.has("acceptanceId")) return item;
       JSONObject run = AcceptanceLedger.find(db, a.thread, item.getString("acceptanceId"));
-      boolean peer = !a.getPackageName().equals(item.getString("target"));
       if (item.optBoolean("verified"))
         item.put("verified", false).put("state", "awaitingEvidence").put("status", "Awaiting evidence");
       if (run == null || !item.getString("acceptanceId").equals(run.optString("id"))
-          || (peer && !run.optBoolean("peerReported"))
           || !item.getString("target").equals(run.optString("package"))
           || item.getLong("build") != run.optLong("build")) return item;
       String stage = run.optString("stage");
@@ -69,15 +69,15 @@ final class InstallReceipts {
       boolean failed = "failedChecks".equals(stage);
       return item.put("verified", verified)
           .put("state", verified ? "verified" : failed ? "failedChecks" : "awaitingEvidence")
-          .put("status", verified ? (peer ? "Peer verified" : "Activated")
-              : failed ? (peer ? "Peer failed" : "Interrupted") : "Awaiting evidence");
+          .put("status", verified ? "Activated"
+              : failed ? "Interrupted" : "Awaiting evidence");
     } catch (Exception unavailable) {
       return null;
     }
   }
 
   static void present(Main a, int seq, JSONObject turn) throws JSONException {
-    if (!turn.optString("status").matches("Awaiting install|Installing|Awaiting evidence|Checking update|Paused|Activated|Peer verified|Peer failed"))
+    if (!turn.optString("status").matches("Awaiting install|Installing|Awaiting evidence|Checking update|Paused|Activated"))
       return;
     JSONObject item = read(a, turn.getString("taskId"));
     if (item == null || seq != item.optInt("seq")) return;
@@ -101,7 +101,7 @@ final class InstallReceipts {
     return original;
   }
 
-  static boolean covered(JSONObject run) {
+  private static boolean covered(JSONObject run) {
     for (String key : new String[] {"pending", "unobserved", "gaps"}) {
       JSONArray missing = run.optJSONArray(key);
       if (missing != null && missing.length() > 0) return false;

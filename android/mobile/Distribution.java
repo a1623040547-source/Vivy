@@ -2,7 +2,6 @@ package app.vivy.android;
 
 import android.content.Context;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import java.util.Locale;
 import org.json.*;
 
@@ -10,68 +9,40 @@ import org.json.*;
 final class Distribution {
   private Distribution() {}
 
-  static String action(Main a, String text) {
+  static boolean requested(String text) {
     String command = text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    if (command.equals("/build") || command.equals("/build " + Pairing.label(a).toLowerCase(Locale.ROOT)))
-      return "build";
-    if (command.equals("/sync")) return "sync";
-    if (command.equals("/upstream")) return "inspect";
-    return "";
+    return command.equals("/build") || command.equals("/build vivy");
   }
 
-  static void begin(Main a, String action) throws Exception {
+  static void begin(Main a) throws Exception {
     boolean zh = a.outcomes.chinese();
-    boolean inspect = "inspect".equals(action);
-    boolean sync = "sync".equals(action);
-    boolean bound = a.task.has("distributionTarget");
     boolean export = a.task.optBoolean("exportOnly");
-    String id = Pairing.target(a);
-    if (!(inspect || sync || "build".equals(action))
-        || !id.equals(a.task.optString("distributionTarget", id))
-        || export && (inspect || sync))
+    String id = AppIdentity.VIVY;
+    if (!id.equals(a.getPackageName()) || !id.equals(a.task.optString("distributionTarget")))
       throw new SecurityException();
-    a.task.put("distribution", action);
+    a.task.put("distribution", "build");
     if (a.task.has("projectId") || a.space.projectInfo().length() != 0
         || a.hasCandidate() || a.versions.changes().length() != 0) {
       stop(a, zh ? "已保留当前项目或草稿。请在空闲的 Vivy 会话中构建。" :
-          "Current project or draft preserved. Build in an idle Vivy chat.", false);
+          "Current project or draft preserved. Build in an idle Vivy chat.");
       return;
     }
-    if (inspect) {
-      stop(a, describe(Upstream.inspect(a), zh), true);
-      return;
-    }
-    if (sync && !Upstream.canMerge(a)) {
-      stop(a, zh ? "当前没有可合并的 Vivy 发行源。" : "No Vivy release is available to merge here.", false);
-      return;
-    }
-    JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a, id));
+    JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a));
     a.task.put("distributionPin", pin).put("distributionTarget", id);
     BuildClient.Capabilities build = a.builder.capabilities();
     if (!build.localReady()) {
-      stop(a, build.detail, false);
+      stop(a, build.detail);
       return;
     }
     try {
       checkTarget(a);
     } catch (Exception stale) {
-      stop(a, zh ? "目标、签名或本体已变化，未开始构建。" :
-          "The target, signer or upstream changed. No build started.", false);
+      stop(a, zh ? "当前版本或签名已变化，未开始构建。" :
+          "The installed version or signature changed. No build started.");
       return;
     }
-    if (sync) {
-      JSONObject result = Upstream.merge(a, new JSONObject());
-      boolean current = "current".equals(result.optString("status"));
-      if (!"merged".equals(result.optString("status")) && !(current && bound)) {
-        stop(a, describe(result, zh), current);
-        return;
-      }
-    }
-    String target = Pairing.label(a);
-    String goal = export ? (zh ? "编译并导出 " : "Build and export ") + target
-        : "build".equals(action)
-        ? (zh ? "编译并安装 " : "Build and install ") + target
-        : (zh ? "同步本体更新至 " : "Sync upstream into ") + target;
+    String goal = export ? (zh ? "编译并导出 Vivy" : "Build and export Vivy")
+        : (zh ? "编译并更新 Vivy" : "Build and update Vivy");
     a.task.put("distribute", true).put("objective", goal)
         .put("installedCriteria", new JSONArray().put(zh ? "在预览中输入文字并回读" :
             "Enter and read back text in the preview composer"));
@@ -84,53 +55,19 @@ final class Distribution {
     a.verification.start(new JSONArray(), checks, new JSONArray());
   }
 
-  private static String describe(JSONObject result, boolean zh) {
-    String version = result.optString("upstreamBuild", "");
-    switch (result.optString("status")) {
-      case "current":
-        return zh ? "已包含本体 " + version + " 的更新。" : "Already includes upstream build " + version + ".";
-      case "available":
-        int count = result.optJSONArray("changed").length();
-        return zh ? "本体 " + version + " 有 " + count + " 个文件可合并。发送 /sync 同步。"
-            : "Build " + version + " has " + count + " changes. Send /sync to merge.";
-      case "conflict":
-        JSONArray conflicts = result.optJSONArray("conflicts");
-        StringBuilder message = new StringBuilder(zh ? "以下文件存在冲突，未覆盖。请指定要保留的改动。" :
-            "Conflicts need a choice. No files were replaced.");
-        for (int i = 0; i < Math.min(10, conflicts.length()); i++)
-          message.append("\n").append(conflicts.optJSONObject(i).optString("path"));
-        return message.toString();
-      case "stale":
-        return zh ? "本体已变化，未合并。请重新发起构建。" : "Upstream changed. Request a fresh build.";
-      case "older":
-        return zh ? "本体版本早于当前基线，未降级。" : "Upstream is older than this base.";
-      case "unknownBase":
-        return zh ? "无法确认共同来源，已保留当前版本。" : "No verified common source. Current version retained.";
-      case "staged":
-      case "pendingDraft":
-        return zh ? "当前有未完成的草稿，已保留。" : "An existing draft was preserved.";
-      default:
-        return zh ? "未检测到可验证签名的 Vivy 本体。" : "No verified Vivy release is installed.";
-    }
-  }
-
-  static String identity(Context c, String id) throws Exception {
-    try {
-      PackageInfo app = c.getPackageManager().getPackageInfo(id, PackageManager.GET_SIGNING_CERTIFICATES);
-      return app.getLongVersionCode() + ":" + Updates.certificate(app) + ":" + app.lastUpdateTime;
-    } catch (PackageManager.NameNotFoundException absent) {
-      return "";
-    }
+  static String identity(Context c) throws Exception {
+    PackageInfo app = Updates.installed(c);
+    return app.getLongVersionCode() + ":" + Updates.certificate(app) + ":" + app.lastUpdateTime;
   }
 
   static void checkTarget(Main a) throws Exception {
     if (a.task == null || !a.task.has("distributionPin")) return;
     JSONObject pin = a.task.getJSONObject("distributionPin");
-    String id = Pairing.target(a);
+    String id = AppIdentity.VIVY;
     String installed = pin.getString("installed");
     if (!id.equals(pin.getString("target")) || !id.equals(a.task.getString("distributionTarget"))
-        || !installed.equals(identity(a, id))
-        || !installed.isEmpty() && !DeviceSigner.ownsInstall(a)
+        || !installed.equals(identity(a))
+        || !DeviceSigner.ownsInstall(a)
         || a.task.has("transfer") && !id.equals(a.task.getJSONObject("transfer").getString("target")))
       throw new SecurityException();
   }
@@ -139,7 +76,7 @@ final class Distribution {
     if (!a.task.optBoolean("distribute")) return false;
     if (!a.valid || a.builder.ready == null || !a.verification.coversPlan()) {
       a.clearCandidate();
-      stop(a, a.evidence, false);
+      stop(a, a.evidence);
       return true;
     }
     boolean zh = a.outcomes.chinese();
@@ -147,8 +84,8 @@ final class Distribution {
       checkTarget(a);
     } catch (Exception stale) {
       a.clearCandidate();
-      stop(a, zh ? "目标应用、签名或本体已变化，未提交安装。" :
-          "Target, signer or upstream changed. No installation submitted.", false);
+      stop(a, zh ? "当前版本或签名已变化，未提交安装。" :
+          "The installed version or signature changed. No installation submitted.");
       return true;
     }
     if (a.task.optBoolean("exportOnly")) {
@@ -169,7 +106,7 @@ final class Distribution {
     TaskActivity.mark(a,"install");
     JSONObject task = a.task;
     int generation = a.generation;
-    String label = Pairing.label(a);
+    String label = AppIdentity.LABEL;
     String version = task.getJSONObject("transfer").getString("build");
     UpgradeJournal.requested(a);
     finish(a, submitting(label + " " + version, zh), "Awaiting install");
@@ -178,11 +115,11 @@ final class Distribution {
     });
   }
 
-  static void stop(Main a, String message, boolean ok) {
-    if (!ok && Delivery.reconsider(a, message)) return;
-    if (!ok && !a.task.optBoolean("exportOnly")
-        && a.task.optString("distribution").matches("build|sync")) UpgradeJournal.blocked(a, message);
-    finish(a, message, ok ? "Completed" : "Paused");
+  static void stop(Main a, String message) {
+    if (Delivery.reconsider(a, message)) return;
+    if (!a.task.optBoolean("exportOnly")
+        && "build".equals(a.task.optString("distribution"))) UpgradeJournal.blocked(a, message);
+    finish(a, message, "Paused");
   }
 
   private static void finish(Main a, String message, String state) {

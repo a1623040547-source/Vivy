@@ -332,7 +332,7 @@ final class Outcomes {
       if (done == null) done = new JSONArray();
       done.put(name);
       boolean observedAll = pending.length() == 0;
-      boolean complete = observedAll && !last.optBoolean("missingBrief") && !incomplete(last.optJSONObject("coverage"));
+      boolean complete = observedAll && !incomplete(last.optJSONObject("coverage"));
       last.put("observed", done)
           .put("passed", complete)
           .put("externalEffectsTested", observedAll)

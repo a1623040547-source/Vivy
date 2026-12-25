@@ -12,7 +12,7 @@
     {"id":"agent.history","op":"tool","name":"history"},
     {"id":"delivery.goals","op":"requires","path":"application/intelligence/actions.js","requires":"application/intelligence/goals.js"},
     {"id":"delivery.host","op":"requires","path":"android/mobile/Delivery.java","requires":"android/compiler/AppIdentity.java"},
-    {"id":"receipt.handoff","op":"requires","path":"android/recovery/UpgradeJournal.java","requires":"android/recovery/AcceptanceHandoff.java"},
+    {"id":"receipt.install","op":"requires","path":"android/recovery/UpgradeJournal.java","requires":"android/recovery/InstallReceipts.java"},
     {"id":"skill.resources","op":"requires","path":"application/intelligence/skills.js","requires":"application/intelligence/resources.js"},
     {"id":"agent.quality","op":"requires","path":"android/bridge/Verification.java","requires":"android/quality/AgentReplay.java"},
     {"id":"product.quality","op":"requires","path":"android/bridge/ProjectVerifier.java","requires":"android/quality/ProductContract.java"}

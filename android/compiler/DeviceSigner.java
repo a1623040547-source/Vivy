@@ -36,16 +36,14 @@ public final class DeviceSigner {
   private DeviceSigner() {}
 
   private static synchronized KeyStore identity(Context context) throws Exception {
-    if (!AppIdentity.member(context.getPackageName())) throw new SecurityException("Unknown build host");
+    if (!AppIdentity.VIVY.equals(context.getPackageName())) throw new SecurityException("Unknown build host");
     if (identityStore == null) {
       KeyStore store = KeyStore.getInstance("PKCS12");
       try (java.io.InputStream in = context.getAssets().open(KEY_FILE)) {
         store.load(in, KEY_PASSWORD.toCharArray());
       }
-      PackageInfo host = context.getPackageManager().getPackageInfo(context.getPackageName(),
-          PackageManager.GET_SIGNING_CERTIFICATES);
       if (!store.isKeyEntry(KEY_ALIAS)
-          || !matches(context.getPackageName(), host, (X509Certificate) store.getCertificate(KEY_ALIAS)))
+          || !matches(AppIdentity.VIVY, installed(context), (X509Certificate) store.getCertificate(KEY_ALIAS)))
         throw new SecurityException("Bundled identity does not match the installed app");
       identityStore = store;
     }
@@ -65,14 +63,9 @@ public final class DeviceSigner {
     return store;
   }
 
-  private static PackageInfo installed(Context context) {
-    try {
-      return context
-          .getPackageManager()
-          .getPackageInfo(Pairing.target(context), PackageManager.GET_SIGNING_CERTIFICATES);
-    } catch (PackageManager.NameNotFoundException missing) {
-      return null;
-    }
+  private static PackageInfo installed(Context context) throws PackageManager.NameNotFoundException {
+    return context.getPackageManager()
+        .getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
   }
 
   private static boolean matches(String target, PackageInfo info, X509Certificate certificate)
@@ -92,11 +85,11 @@ public final class DeviceSigner {
   }
 
   public static boolean ownsInstall(Context context) throws Exception {
-    return matches(Pairing.target(context), installed(context), certificate(context));
+    return matches(AppIdentity.VIVY, installed(context), certificate(context));
   }
 
   public static boolean owns(Context context, File apk) throws Exception {
-    return owns(context, apk, Pairing.target(context), certificate(context));
+    return owns(context, apk, AppIdentity.VIVY, certificate(context));
   }
 
   static boolean ownsProject(Context context, File apk, String id) throws Exception {
@@ -130,9 +123,7 @@ public final class DeviceSigner {
 
   public static synchronized void sign(Context context, File unsigned, File output)
       throws Exception {
-    PackageInfo prior = installed(context);
-    if (prior == null) throw new SecurityException("Missing installed host");
-    signTarget(context, unsigned, output, Pairing.target(context), prior,
+    signTarget(context, unsigned, output, AppIdentity.VIVY, installed(context),
         identity(context), KEY_ALIAS, KEY_PASSWORD.toCharArray());
   }
 
@@ -167,20 +158,20 @@ public final class DeviceSigner {
         throw new SecurityException("Package ID does not match the signing target");
       if (prior != null
           && ApkUtils.getLongVersionCodeFromBinaryAndroidManifest(manifest.duplicate())
-              <= prior.getLongVersionCode())
-        throw new SecurityException("Build must advance the installed version");
+              != AppIdentity.nextCode(prior.getLongVersionCode()))
+        throw new SecurityException("Invalid update version");
     }
 
     X509Certificate cert = (X509Certificate) store.getCertificate(alias);
     if (prior != null && !matches(target, prior, cert))
-      throw new SecurityException("The installed target belongs to a different signing key");
+      throw new SecurityException("Vivy's installed signing key does not match");
     PrivateKey key = (PrivateKey) store.getKey(alias, password);
     if (cert == null || key == null) throw new SecurityException("Signing key is unavailable");
 
     ApkSigner.SignerConfig signer =
         new ApkSigner.SignerConfig.Builder("vivy", key, Collections.singletonList(cert)).build();
     File pending =
-        File.createTempFile("personal-", ".apk", output.getAbsoluteFile().getParentFile());
+        File.createTempFile("signed-", ".apk", output.getAbsoluteFile().getParentFile());
     try {
       new ApkSigner.Builder(Collections.singletonList(signer))
           .setInputApk(unsigned)

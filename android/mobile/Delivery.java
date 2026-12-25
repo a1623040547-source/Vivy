@@ -16,13 +16,12 @@ final class Delivery {
   private Delivery() {}
 
   static JSONObject describe(Main a, BuildClient.Capabilities cap) throws JSONException {
-    return new JSONObject().put("target", cap.target).put("label", Pairing.label(a))
-        .put("host", cap.host).put("installedBuild", cap.targetCode)
+    return new JSONObject().put("target", cap.target).put("label", AppIdentity.LABEL)
+        .put("installedBuild", cap.targetCode)
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
         .put("source", "current").put("export", cap.localReady())
         .put("exported", ExportedBuild.describe(a))
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
-        .put("sync", Upstream.canMerge(a))
         .put("canBuildCurrent", cap.localReady());
   }
 
@@ -41,7 +40,7 @@ final class Delivery {
           + "(?:请你?|你|帮我|给我|先|我|这次|现在|就|暂时|但(?:是)?){0,4}"
           + "(?:(?:不要|禁止|无需|不必|不用|不需要|切勿|暂不|不许|不允许|别)"
           + "(?:再|自动|直接|帮我|给我|现在|进行|\\s){0,4}(?:安装|装上|部署)"
-          + "(?:它|这个包|apk|waw|vivy|了|吧)?|不安装(?:了|吧)?"
+          + "(?:它|这个包|apk|vivy|了|吧)?|不安装(?:了|吧)?"
           + "|(?:只|仅)(?:需|要|想|需要)?(?:重新)?(?:编译|构建|打包|导出|保存)(?:安装包|包|apk)?)"
           + "|(?:please )?(?:(?:do not|don['’]t|never|without|no|skip)\\s+"
           + "(?:auto[- ]?|automatically\\s+)?(?:install(?:ation|ing)?|deploy(?:ment|ing)?)(?: it)?"
@@ -55,7 +54,7 @@ final class Delivery {
   static JSONObject request(Main a, JSONObject q) throws Exception {
     String action = q.optString("action", "build");
     if (action.equals("inspect")) return describe(a, a.builder.capabilities());
-    if (!action.equals("build") && !action.equals("sync")) return error("Unknown delivery action");
+    if (!action.equals("build")) return error("Unknown delivery action");
     JSONObject task = a.task;
     if (!a.running || !a.authorized || a.steps < 1 || !a.thread.equals(task.optString("thread"))
         || task.optLong("base") != a.versions.id)
@@ -71,10 +70,9 @@ final class Delivery {
       return error("An active draft must follow its own verification path.");
     if (!(q.opt("install") instanceof Boolean) || !"current".equals(q.optString("source","current")))
       return error("Specify current source and whether installation was requested.");
-    String target = Pairing.target(a);
+    String target = AppIdentity.VIVY;
     if (!target.equals(q.optString("target"))) return error("Wrong package. Read delivery.target on this device.");
     boolean install = q.getBoolean("install");
-    if (action.equals("sync") && !install) return error("Sync includes installation.");
     JSONObject previous = UpgradeJournal.latest(a);
     if (previous != null && target.equals(previous.optString("target"))
         && previous.optString("status").matches("Installing|Awaiting install|Checking update"))
@@ -119,11 +117,11 @@ final class Delivery {
     a.frame.post(() -> {
       if (a.isDestroyed() || a.generation != generation || task != a.task || !a.running) return;
       try {
-        if (install && action.equals("build") && ExportedBuild.install(a)) return;
-        Distribution.begin(a,action);
+        if (install && ExportedBuild.install(a)) return;
+        Distribution.begin(a);
       } catch (Exception failure) {
         Distribution.stop(a,a.outcomes.chinese() ? "构建未启动，当前版本未变。" :
-            "The build did not start. The installed version is unchanged.",false);
+            "The build did not start. The installed version is unchanged.");
       }
     });
     return new JSONObject().put("ok",true).put("accepted",true);
@@ -148,7 +146,7 @@ final class Delivery {
 
   static void export(Main a) {
     try {
-      String name = Pairing.label(a) + "-" + a.task.getJSONObject("transfer").getLong("build") + ".apk";
+      String name = AppIdentity.LABEL + "-" + a.task.getJSONObject("transfer").getLong("build") + ".apk";
       a.task.put("saveApk",name);
       a.busy = true;
       a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)

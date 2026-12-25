@@ -69,7 +69,7 @@ final class SpaceAcceptance {
         .put("parent", field(local, "parent", "(?:" + UUID + ")?"))
         .put("source", field(local, "source", "[a-f0-9]{64}"))
         .put("build", build)
-        .put("package", field(local, "package", "app[.]vivy[.]android(?:[.]alpha|[.]beta|[.]dev(?:[.]alpha)?)?"))
+        .put("package", field(local, "package", java.util.regex.Pattern.quote(AppIdentity.VIVY)))
         .put("stage", field(local, "stage", "built|awaitingEvidence|verified|failedChecks"))
         .put("goal", text(local, "goal", 4000))
         .put("pending", missing(local, "pending"))

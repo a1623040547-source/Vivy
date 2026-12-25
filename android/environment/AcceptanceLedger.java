@@ -14,13 +14,10 @@ final class AcceptanceLedger {
     db.execSQL("CREATE TABLE IF NOT EXISTS acceptance_runs("
         + "id TEXT PRIMARY KEY,thread TEXT NOT NULL,updated INTEGER NOT NULL,body TEXT NOT NULL)");
     db.execSQL("CREATE INDEX IF NOT EXISTS acceptance_by_thread ON acceptance_runs(thread,updated)");
-    db.execSQL("CREATE TABLE IF NOT EXISTS acceptance_grants("
-        + "id TEXT PRIMARY KEY,thread TEXT NOT NULL,ticket TEXT NOT NULL,signer TEXT NOT NULL)");
   }
 
   static void erase(SQLiteDatabase db, String thread) {
     db.delete("install_receipts", "thread=?", new String[]{thread});
-    db.delete("acceptance_grants", "thread=?", new String[]{thread});
     db.delete("acceptance_runs", "thread=?", new String[]{thread});
   }
 
@@ -36,7 +33,9 @@ final class AcceptanceLedger {
   static JSONObject find(SQLiteDatabase db, String thread, String id) throws JSONException {
     try (Cursor c = db.rawQuery("SELECT body FROM acceptance_runs WHERE thread=? AND id=?",
             new String[]{thread,id})) {
-      return c.moveToFirst() ? new JSONObject(c.getString(0)) : null;
+      if (!c.moveToFirst()) return null;
+      JSONObject record = new JSONObject(c.getString(0));
+      return AppIdentity.VIVY.equals(record.optString("package")) ? record : null;
     }
   }
 
@@ -51,11 +50,14 @@ final class AcceptanceLedger {
 
   private static JSONArray recent(Main a, int limit, boolean chat) throws Exception {
     JSONArray page = new JSONArray();
-    String n = String.valueOf(Math.min(32,Math.max(1,limit)));
+    int n = Math.min(32,Math.max(1,limit));
     try (Cursor c = a.versions.db.rawQuery("SELECT body FROM acceptance_runs "
-            + (chat ? "WHERE thread=? " : "") + "ORDER BY updated DESC,rowid DESC LIMIT ?",
-            chat ? new String[]{a.thread,n} : new String[]{n})) {
-      while (c.moveToNext()) page.put(new JSONObject(c.getString(0)));
+            + (chat ? "WHERE thread=? " : "") + "ORDER BY updated DESC,rowid DESC",
+            chat ? new String[]{a.thread} : null)) {
+      while (page.length() < n && c.moveToNext()) {
+        JSONObject record = new JSONObject(c.getString(0));
+        if (AppIdentity.VIVY.equals(record.optString("package"))) page.put(record);
+      }
     }
     return page;
   }
@@ -109,7 +111,7 @@ final class AcceptanceLedger {
         .put("job",follow ? prior.getString("job") : uuid())
         .put("parent",prior == null ? "" : prior.optString("id"))
         .put("source",ticket.getString("source")).put("package",ticket.getString("target"))
-        .put("build",ticket.getLong("build")).put("from",ticket.getString("from"))
+        .put("build",ticket.getLong("build"))
         .put("stage","built").put("goal",shorten(goal,4000))
         .put("original", follow ? prior.optString("original",prior.optString("goal")) : shorten(goal,4000))
         .put("plan",plan == null ? new JSONArray() : plan).put("changed",changed)
@@ -173,7 +175,6 @@ final class AcceptanceLedger {
       if (record==null || record.optLong("build")!=a.versions.code) return;
       apply(record,result);
       save(a.versions.db,a.thread,record);
-      AcceptanceHandoff.returnEvidence(a,record);
     } catch (Exception problem) {
       a.message("The acceptance record could not be updated.");
     }

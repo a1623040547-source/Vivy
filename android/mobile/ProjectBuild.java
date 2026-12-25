@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.text.TextUtils;
-import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -16,11 +15,8 @@ import org.json.JSONObject;
 /** Standalone APK export never creates a Vivy update or enters its installation journal. */
 final class ProjectBuild {
   private static final int BUILD = 42, SAVE = 43;
-  private static final int ACCESS =
-      Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
   private final Main a;
   private File job;
-  private Uri exchange;
   private String target;
   private int version;
 
@@ -161,17 +157,9 @@ final class ProjectBuild {
 
   private void launch(byte[] input) {
     try {
-      File folder = new File(a.getCacheDir(), "shared/compile");
-      if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException();
-      job = File.createTempFile("job-", ".bin", folder);
+      job = CompileActivity.createJob(a);
       Files.write(job.toPath(), input);
-      exchange = FileProvider.getUriForFile(a, a.getPackageName() + ".files", job);
-      a.startActivityForResult(
-          new Intent(a, CompileActivity.class)
-              .setData(exchange)
-              .putExtra("standalone", true)
-              .addFlags(ACCESS),
-          BUILD);
+      a.startActivityForResult(CompileActivity.request(a, job), BUILD);
     } catch (Exception failure) {
       fail(failure.getMessage());
     }
@@ -243,9 +231,7 @@ final class ProjectBuild {
   }
 
   void clear() {
-    if (exchange != null) a.revokeUriPermission(exchange, ACCESS);
     if (job != null) job.delete();
-    exchange = null;
     job = null;
     target = null;
   }

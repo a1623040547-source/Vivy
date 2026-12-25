@@ -3,10 +3,7 @@ package app.vivy.android;
 import android.app.Activity;
 import android.content.*;
 import android.content.pm.ActivityInfo;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.net.Uri;
-import androidx.core.content.FileProvider;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,7 +16,6 @@ final class LocalBuild {
   private File exchange;
   private int generation;
   private JSONObject draft;
-  private Uri uri;
 
   LocalBuild(Main host) {
     a = host;
@@ -32,9 +28,9 @@ final class LocalBuild {
 
   enum Status {
     READY("ready", "Vivy’s built-in compiler is available."),
-    PERSONAL_MISMATCH(
-        "personalSigningMismatch",
-        "The installed target was signed with another key. Its data is unchanged."),
+    SIGNING_MISMATCH(
+        "signingMismatch",
+        "The signing key does not match this installation. Your data is unchanged."),
     UNSUPPORTED(
         "unsupportedDevice", "The built-in compiler requires ARM64 and 4 KiB memory pages."),
     UNVERIFIED("unverifiedCompiler", "Android could not verify the local build environment.");
@@ -69,11 +65,8 @@ final class LocalBuild {
     if (!supported()) return Status.UNSUPPORTED;
     if (!available(a)) return Status.UNVERIFIED;
     try {
-      a.getPackageManager().getPackageInfo(Pairing.target(a), 0);
       if (DeviceSigner.ownsInstall(a)) return Status.READY;
-      return Status.PERSONAL_MISMATCH;
-    } catch (PackageManager.NameNotFoundException absent) {
-      return Status.UNVERIFIED;
+      return Status.SIGNING_MISMATCH;
     } catch (Exception e) {
       return Status.UNVERIFIED;
     }
@@ -88,10 +81,6 @@ final class LocalBuild {
   }
 
   void clear() {
-    if (uri != null)
-      a.revokeUriPermission(
-          uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-    uri = null;
     if (exchange != null) exchange.delete();
     exchange = null;
     draft = null;
@@ -114,41 +103,25 @@ final class LocalBuild {
     try {
       Distribution.checkTarget(a);
     } catch (Exception stale) {
-      a.builder.pause(zh() ? "目标、签名或本体已变化，未开始编译。请重新构建。"
-          : "The target, signer or upstream changed. Start a fresh build.");
+      a.builder.pause(zh() ? "当前版本或签名已变化，请重新构建。"
+          : "The installed version or signature changed. Start a fresh build.");
       return;
     }
     try {
       Status current = status();
       if (current != Status.READY) {
-        if (zh() && current == Status.PERSONAL_MISMATCH) a.builder.pause("目标应用签名不符，已保留原数据和草稿。");
+        if (zh() && current == Status.SIGNING_MISMATCH) a.builder.pause("当前应用签名不符，已保留原数据和草稿。");
         else if (zh()) a.builder.pause("本机编译环境已变化，草稿已保留。");
         else a.builder.pause(current.detail + " Draft saved.");
         return;
       }
-      File folder = new File(a.getCacheDir(), "shared/compile");
-      if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException();
-      File[] old = folder.listFiles();
-      if (old != null) for (File item : old) if (item.getName().startsWith("job-")) item.delete();
-      exchange = File.createTempFile("job-", ".bin", folder);
-      JSONObject ticket = AcceptanceHandoff.issue(a, draft);
-      JSONObject request = new JSONObject().put("source", draft).put("code", ticket.getLong("build"))
-          .put("upstream", Upstream.ticket(a));
-      // Keep assertions, user input and the acceptance brief in the private journal.
-      request.put("initial", new JSONObject().put("transfer", ticket).put("inPlace", true));
-      a.task.put("recipeHash", Gateway.hash(request.getJSONObject("initial")
-          .toString().getBytes(StandardCharsets.UTF_8)));
+      exchange = CompileActivity.createJob(a);
+      JSONObject ticket = UpgradeJournal.issue(a, draft);
+      JSONObject request = new JSONObject().put("source", draft).put("code", ticket.getLong("build"));
       Files.write(exchange.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
-      uri = FileProvider.getUriForFile(a, a.getPackageName() + ".files", exchange);
       TaskActivity.mark(a, "build");
       a.live.event("building", true);
-      a.startActivityForResult(
-          new Intent()
-              .setComponent(new ComponentName(a, CompileActivity.class))
-              .setData(uri)
-              .addFlags(
-                  Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-          REQUEST);
+      a.startActivityForResult(CompileActivity.request(a, exchange), REQUEST);
     } catch (Exception error) {
       a.builder.pause(
           zh() ? "无法打开当前应用的内置编译器，草稿已保留。" : "Could not open Vivy’s built-in compiler. Draft saved.");
@@ -174,8 +147,7 @@ final class LocalBuild {
     final File file = exchange;
     exchange = null;
     final long version = a.task.optJSONObject("transfer").optLong("build", -1);
-    BuildTip.show(a, zh() ? "核验安装包" : "Checking package", Pairing.label(a));
-    final String recipeHash = a.task.optString("recipeHash");
+    BuildTip.show(a, zh() ? "核验安装包" : "Checking package", AppIdentity.LABEL);
     a.io.execute(
         () -> {
           try {
@@ -183,7 +155,6 @@ final class LocalBuild {
               throw new IOException();
             Updates.verifyFile(
                 a, file, new JSONObject().put("code", version).put("source", source));
-            AcceptanceHandoff.checkPackage(file, recipeHash);
             String digest = Updates.apkDigest(file);
             a.runOnUiThread(
                 () -> {
@@ -207,8 +178,7 @@ final class LocalBuild {
                       "On-device native build "
                           + version
                           + " compiled. Source, package and signature verified. "
-                          + "Target " + Pairing.label(a) + ". "
-                          + "Installation and target checks pending.";
+                          + "Installation and post-update checks pending.";
                   a.tasks.tested();
                 });
           } catch (Exception error) {
@@ -225,7 +195,7 @@ final class LocalBuild {
   }
 
   private void fail(String diagnostic) {
-    BuildTip.finish(a, zh() ? "编译失败" : "Build failed", Pairing.label(a), false);
+    BuildTip.finish(a, zh() ? "编译失败" : "Build failed", AppIdentity.LABEL, false);
     a.clearCandidate();
     a.busy = false;
     a.evidence =

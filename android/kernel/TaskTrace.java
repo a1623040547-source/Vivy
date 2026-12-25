@@ -24,7 +24,7 @@ final class TaskTrace {
   private static final Pattern ACTIONS = Pattern.compile(
       "read|search|list|stat|write|edit|patch|remove|batch|project|verify|build|deliver|execute"
           + "|inspect|run|history|capabilities|answer|finish|clarify|blocked|plan|goal|resume|skill"
-          + "|config|memory|knowledge|document|provider|invoke|image|screenshot|agent_test|upstream");
+          + "|config|memory|knowledge|document|provider|invoke|image|screenshot|agent_test");
   private static final Pattern MODULES = Pattern.compile(
       "Agent\\.(Session|Goal|Controller|Context|Recovery|Permission)|Model\\.Gateway|Tool\\.Runtime"
           + "|Build|Verification|Workspace|Skill");

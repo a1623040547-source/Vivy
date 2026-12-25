@@ -53,7 +53,7 @@ for (const [op, args, help, run] of [
   ["goal", {goal:"Requested outcome",kind:"action"},
     "Record non-edit work. Optional steps and resumeId from pendingGoal. This never executes an effect.", a => setGoal(a)],
   ["deliver", {action:"build",source:"current",target:"exact package",install:true,goal:"Requested outcome"},
-    "Inspect the current delivery, build the running revision directly, or sync when delivery.sync is true. install:false exports the APK only.", deliverCurrent],
+    "Inspect delivery status or build the running revision for an in-place update. install:false exports the APK only.", deliverCurrent],
   ["plan", { steps: ["Inspect", "Implement and verify"], acceptance: ["Expected behavior"] },
     "Start or refine a development task and inspect the project. Include implementation steps, observable criteria and optional editable target paths.", plan],
   ["verify", {run: true}, "Omit run for outlines. Run checks and liveChecks on the active version. Add reviewPending:true only to reassess this chat's pending trial.", verifyProject],
@@ -89,22 +89,6 @@ for (const [op, args, help, run] of [
       return waiting;
     },
   ],
-  ["upstream", {action:"inspect"},
-    "Inspect the installed Vivy baseline. WAW can merge it into a clean local draft with action merge when delivery.sync is true. Conflicts require the returned fingerprint and explicit per-path resolutions (local/upstream).",
-    a => {
-      const action = a.action || "inspect";
-      if (!["inspect","merge"].includes(action)) throw Error("Choose inspect or merge.");
-      if (action !== "inspect" && (session.readOnly || session.draftQuestion || session.manual))
-        throw Error("Cannot merge during inspection.");
-      if (action === "merge" && !call("state").delivery?.sync)
-        throw Error("This host cannot merge an installed Vivy baseline. Use inspect to check availability.");
-      const result = call("upstream", {action,fingerprint:a.fingerprint,resolutions:a.resolutions});
-      if (result.status === "merged") {
-        session.files = files();
-        return {...result,saved:result.changed,changes:call("info").changes};
-      }
-      return result;
-    }],
   ["acceptance", {}, "Read this chat's local build receipts and exact goals, steps and evidence. Optional id for one record or limit 1–4.",
     a=>call("acceptance",{id:a.id,limit:a.limit})],
   ["history", { limit: 8 },

@@ -123,8 +123,6 @@ private data class ChatRow(
         "Waiting" -> if (zh) "等待回复" else "Awaiting reply"
         "Review required" -> if (zh) "等待审核" else "Needs review"
         "Awaiting evidence" -> if (zh) "等待实测" else "Needs a live check"
-        "Peer verified" -> if (zh) "目标版本已通过实测" else "Target build verified"
-        "Peer failed" -> if (zh) "目标版本实测未通过" else "Target build failed checks"
         else -> ""
     }
 }

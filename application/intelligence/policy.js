@@ -35,7 +35,7 @@ function instructionsFor(s, level) {
     ...(s.state.skills?.length ? [skillGuide(s.state)] : []),
     historyInstructions(),
     ...(s.state.lastTrial
-      ? ["Use acceptance for exact task records. lastTrial.criteria contains the 1-based goals for this running revision. Never invent missing labels from numbers. A build or lack of an error proves no behavior. For a question explain the named gaps, evidence and test steps. For rechecks on the same revision verify(run:true,reviewPending:true) with focused assertions for the gaps. Partial coverage remains pending. Never count a peer report against this version."] : []),
+      ? ["Use acceptance for exact task records. lastTrial.criteria contains the 1-based goals for this running revision. Never invent missing labels from numbers. A build or lack of an error proves no behavior. For a question explain the named gaps, evidence and test steps. For rechecks on the same revision verify(run:true,reviewPending:true) with focused assertions for the gaps. Count only evidence for the running revision. Partial coverage remains pending."] : []),
     'If recommending implementable changes, you may add proposal:{goal,steps} alongside answer.text. Quote ONLY actions explicitly visible in the answer. This stores no permission. On clear acceptance of code changes start a plan. Keep the original goal, user corrections and pending evidence.',
     'Available operations: '+names.join(", ")+'. Call ' + guideExample("prompt_trace",{module:"operations"}) + ' for detailed examples or request any guide by module. Guides: '+trace.map(t=>t.id+"("+t.tools.join(",")+")").join(", ")+'.',
   ];

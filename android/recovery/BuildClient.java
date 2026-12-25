@@ -18,22 +18,19 @@ final class BuildClient {
   static final class Capabilities {
     final LocalBuild.Status local;
     final String route, detail;
-    final String host, target;
+    final String target;
     final long targetCode, next;
 
     Capabilities(LocalBuild.Status status, Main a) {
-      host = a.getPackageName();
-      target = Pairing.target(a);
-      long installed = 0, code = 0;
+      target = a.getPackageName();
+      targetCode = a.versions.code;
+      long code = 0;
       try {
-        code = LocalBuild.nextCode(a);
-        installed = a.getPackageManager().getPackageInfo(target, 0).getLongVersionCode();
-      } catch (android.content.pm.PackageManager.NameNotFoundException absent) {
-        if (code == 0) status = LocalBuild.Status.UNVERIFIED;
+        ProductContract.verifyHost(target);
+        code = AppIdentity.nextCode(targetCode);
       } catch (RuntimeException unavailable) {
         status = LocalBuild.Status.UNVERIFIED;
       }
-      targetCode = installed;
       next = code;
       local = status;
       if (localReady()) {
@@ -55,9 +52,8 @@ final class BuildClient {
           .put("route", route)
           .put("reason", local.code)
           .put("detail", detail)
-          .put("compilerHost", host)
-          .put("targetPackage", target)
-          .put("targetInstalledBuild", targetCode)
+          .put("currentPackage", target)
+          .put("installedBuild", targetCode)
           .put("nextBuild", next);
     }
   }
@@ -87,8 +83,8 @@ final class BuildClient {
     }
     a.valid = false;
     if (a.outcomes.chinese()) {
-      if (result.local == LocalBuild.Status.PERSONAL_MISMATCH)
-        a.evidence = "目标应用签名不匹配，无法覆盖安装。草稿已保留。";
+      if (result.local == LocalBuild.Status.SIGNING_MISMATCH)
+        a.evidence = "当前应用签名不匹配，无法安装更新。草稿已保留。";
       else if (result.local == LocalBuild.Status.UNSUPPORTED)
         a.evidence = "本机编译需要 ARM64 和 4 KiB 内存页。草稿已保留。";
       else a.evidence = "未能验证本机编译环境，草稿已保留。";

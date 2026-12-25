@@ -100,26 +100,10 @@ final class Sessions {
     }
   }
 
-  private String outgoingRun() {
-    JSONObject ticket = a.task.optJSONObject("transfer");
-    return ticket != null && a.getPackageName().equals(ticket.optString("from"))
-        ? ticket.optString("id") : "";
-  }
-
-  private String status(String id, String saved, String run) throws Exception {
+  private String status(String id, String saved) {
     String status = a.requests.state(id);
     if (status != null) return status;
     String value = a.thread.equals(id) ? a.task.optString("status") : saved == null ? "" : saved;
-    if ("Awaiting evidence".equals(value)) {
-      if (a.thread.equals(id)) run = outgoingRun();
-      if (run != null && !run.isEmpty()) {
-        JSONObject receipt = AcceptanceLedger.find(db, id, run);
-        if (receipt != null && receipt.optBoolean("peerReported")) {
-          if ("verified".equals(receipt.optString("stage"))) return "Peer verified";
-          if ("failedChecks".equals(receipt.optString("stage"))) return "Peer failed";
-        }
-      }
-    }
     return "Running".equals(value) && !a.thread.equals(id) ? "Interrupted" : value;
   }
 
@@ -134,9 +118,8 @@ final class Sessions {
     JSONArray items = new JSONArray();
     try (Cursor c =
         db.rawQuery(
-            "SELECT id,title,updated,n,cs.v,cr.v,sc.project FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
-                + " cs.thread=chats.id AND cs.k='chat.status' LEFT JOIN chat_state cr ON"
-                + " cr.thread=chats.id AND cr.k='chat.receipt' ORDER BY updated DESC,chats.rowid"
+            "SELECT id,title,updated,n,cs.v,sc.project FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
+                + " cs.thread=chats.id AND cs.k='chat.status' ORDER BY updated DESC,chats.rowid"
                 + " DESC",
             null)) {
       while (c.moveToNext())
@@ -144,9 +127,9 @@ final class Sessions {
             new JSONObject()
                 .put("id", c.getString(0))
                 .put("title", c.getString(1))
-                .put("directory", c.isNull(6) ? "" : WorkspacePath.resolve(c.getString(6)).path)
+                .put("directory", c.isNull(5) ? "" : WorkspacePath.resolve(c.getString(5)).path)
                 .put("updated", c.getLong(2))
-                .put("status", status(c.getString(0), c.getString(4), c.getString(5)))
+                .put("status", status(c.getString(0), c.getString(4)))
                 .put("count", c.getInt(3)));
     }
     return items;
@@ -209,12 +192,9 @@ final class Sessions {
   private void insert(String thread, int seq, String role, String text) {
     long now = System.currentTimeMillis();
     if (seq == 1) {
-      String heading = thread.equals(a.thread) && !"user".equals(role)
-              && a.task.optBoolean("reviewOnly") && a.task.has("transfer")
-          ? text.split("\\n", 2)[0] : text;
       db.execSQL(
           "INSERT OR REPLACE INTO chats(id,title,updated,n) VALUES(?,?,?,0)",
-          new Object[] {thread, title(heading), now});
+          new Object[] {thread, title(text), now});
     }
     db.execSQL(
         "INSERT INTO turns(thread,seq,role,body) VALUES(?,?,?,?)",
@@ -392,11 +372,6 @@ final class Sessions {
           db.execSQL(
               "INSERT OR REPLACE INTO chat_state(thread,k,v) VALUES(?,'chat.status',?)",
               new Object[] {prior, a.task.optString("status")});
-          String run = outgoingRun();
-          if (!run.isEmpty())
-            db.execSQL(
-                "INSERT OR REPLACE INTO chat_state(thread,k,v) VALUES(?,'chat.receipt',?)",
-                new Object[] {prior, run});
           if (v.changes().length() == 0) db.execSQL("DELETE FROM kv WHERE k='draft'");
           db.execSQL(
               "INSERT OR REPLACE INTO chat_state(thread,k,v) SELECT ?,k,v FROM kv WHERE k IN "
@@ -431,11 +406,6 @@ final class Sessions {
     v.load();
     restore();
     changed();
-  }
-
-  void upgradeThread() throws Exception {
-    // Never mount an incoming build over a draft or a third-party project's chat.
-    switchTo(UUID.randomUUID().toString(), false);
   }
 
   void fresh() throws Exception {
