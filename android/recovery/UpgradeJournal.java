@@ -362,6 +362,8 @@ final class UpgradeJournal {
         a.versions.put(KEY, h.put("state", state).put("verification", result).toString());
         a.versions.put("last.activation", result.toString());
         a.task.put("candidate", a.versions.id);
+        // finishTask reads the receipt back for the live conversation.
+        AcceptanceLedger.saveResult(a, result);
         String status = pending ? "Awaiting evidence" : verified ? "Activated" : "Interrupted";
         InstallReceipts.record(a.versions.db, h.put("detail", verified ? "" : a.evidence), status);
         a.tasks.finishTask(status);
@@ -369,7 +371,6 @@ final class UpgradeJournal {
       } finally {
         a.versions.db.endTransaction();
       }
-      AcceptanceLedger.update(a,result);
     } catch (Exception problem) {
       a.tasks.finishTask("Interrupted");
       a.live.event("failed", "The update is installed. I couldn't save the check results.");

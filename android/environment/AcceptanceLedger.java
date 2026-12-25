@@ -167,14 +167,21 @@ final class AcceptanceLedger {
     }
   }
 
+  static void saveResult(Main a, JSONObject result) throws JSONException {
+    if (!a.thread.equals(result.optString("thread")) || result.optLong("version") != a.versions.id)
+      throw new JSONException("Acceptance task changed");
+    JSONObject record = find(a.versions.db, a.thread, result.getString("acceptanceId"));
+    if (record == null || record.optLong("build") != a.versions.code)
+      throw new JSONException("Acceptance build changed");
+    apply(record, result);
+    save(a.versions.db, a.thread, record);
+  }
+
   static void update(Main a, JSONObject result) {
+    if (!result.has("acceptanceId")) return;
     try {
-      if (!a.thread.equals(result.optString("thread"))
-          || result.optLong("version")!=a.versions.id || !result.has("acceptanceId")) return;
-      JSONObject record=find(a.versions.db,a.thread,result.getString("acceptanceId"));
-      if (record==null || record.optLong("build")!=a.versions.code) return;
-      apply(record,result);
-      save(a.versions.db,a.thread,record);
+      saveResult(a, result);
+      if (a.live != null) a.live.refreshInstallations();
     } catch (Exception problem) {
       a.message("The acceptance record could not be updated.");
     }
