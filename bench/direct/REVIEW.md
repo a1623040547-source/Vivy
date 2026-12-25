@@ -8,7 +8,7 @@
 
 ```sh
 (cd "$D/review" && shasum -a 256 -c SHA256SUMS)
-python3 bench/direct/verify_export.py "$L/../turncheck/outputs/apk/release/Vivy-release.apk" "$D/Vivy-81.apk" "$D/review/edits.json"
+python3 bench/direct/verify_export.py "$D/Vivy-80.apk" "$D/Vivy-81.apk" "$D/review/edits.json"
 python3 bench/direct/review.py "$D/review"
 ```
 
