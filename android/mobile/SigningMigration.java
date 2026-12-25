@@ -1,62 +1,63 @@
 package app.vivy.android;
 
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Intent;
 import android.widget.Toast;
 import java.io.*;
+import java.net.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+/** Only a local user gesture may start the one-shot USB pairing. */
 final class SigningMigration {
-  static final int REQUEST = 6051;
+  private static final AtomicBoolean busy=new AtomicBoolean();
   private SigningMigration() {}
 
-  static void offer(Main host, boolean zh) {
+  static void offer(Main host,boolean zh) {
+    if (busy.get()) return;
     new AlertDialog.Builder(host)
-        .setTitle(zh ? "迁移本机开发签名" : "Import local development identity")
-        .setMessage(zh ? "仅选择你保存的旧版 Vivy APK。验证后将旧版公开测试签名导入本机 Android 密钥库，不上传，也不写入新包。无需安装旧版。" :
-            "Choose your saved Vivy APK. After verification its public test signing identity will be imported into Android Keystore on this device only. No upload or reinstall.")
-        .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(zh ? "选择旧版 APK" : "Choose old APK", (dialog, which) -> {
-          Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-              .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-              .setType("application/vnd.android.package-archive");
-          try {
-            host.startActivityForResult(pick, REQUEST);
-          } catch (android.content.ActivityNotFoundException missing) {
-            Toast.makeText(host, zh ? "无法打开文件选择器" : "Document picker unavailable",
-                Toast.LENGTH_LONG).show();
-          }
+        .setTitle(zh?"本机更新签名":"Device update signing")
+        .setMessage(zh?"仅在可信电脑已启动签发工具时继续。设备将生成不可导出的密钥，只发送证书和持钥证明。首次安装轮换包后，旧签名不能继续更新。卸载、清除数据或丢失设备密钥可能永久失去原地更新能力。":
+            "Start the issuer on a trusted computer first. Only the public certificate and proof leave this device. After installing the rotated update, old releases cannot update this installation. Losing the key, clearing data or uninstalling may permanently prevent in-place updates.")
+        .setNegativeButton(android.R.string.cancel,null)
+        .setPositiveButton(zh?"连接签发端":"Connect issuer",(d,w)->{
+          if (busy.compareAndSet(false,true))
+            new Thread(()->pair(host,zh),"device-pairing").start();
         }).show();
   }
 
-  static void result(Main host, int result, Intent data) {
-    if (result != Activity.RESULT_OK || data == null || data.getData() == null
-        || !"content".equals(data.getData().getScheme())) return;
-    boolean zh = host.outcomes.chinese();
-    android.content.Context app = host.getApplicationContext();
-    new Thread(() -> {
-      File apk = null;
-      String message;
-      try {
-        apk = File.createTempFile("legacy-", ".apk", app.getCacheDir());
-        try (InputStream in = app.getContentResolver().openInputStream(data.getData());
-             OutputStream out = new FileOutputStream(apk)) {
-          byte[] block = new byte[65536];
-          long total = 0;
-          for (int n; (n = in.read(block)) != -1;) {
-            if ((total += n) > 128L * 1024 * 1024) throw new IOException();
-            out.write(block, 0, n);
-          }
-        }
-        DeviceSigner.migrate(app, apk);
-        message = zh ? "签名已迁移，请重新发送构建命令。" : "Identity imported. Retry the build command.";
-      } catch (Exception error) {
-        message = zh ? "未导入。需要包含匹配开发身份的原始旧版安装包。" : "Import failed. A verified legacy package with the matching identity is required.";
-      } finally {
-        if (apk != null) apk.delete();
-      }
-      String notice = message;
-      host.runOnUiThread(() -> Toast.makeText(app, notice, Toast.LENGTH_LONG).show());
-    }, "local-identity").start();
+  private static void pair(Main host,boolean zh) {
+    String message;
+    try (Socket socket=new Socket()) {
+      socket.connect(new InetSocketAddress("127.0.0.1",Enrollment.PORT),5000);
+      socket.setSoTimeout(120000);
+      DataInputStream in=new DataInputStream(socket.getInputStream());
+      DataOutputStream out=new DataOutputStream(socket.getOutputStream());
+      byte[] request=DeviceSigner.prepare(host,Enrollment.read(in));
+      Enrollment.write(out,request);
+      String code=Enrollment.code(request);
+      CountDownLatch latch=new CountDownLatch(1);
+      AtomicBoolean confirmed=new AtomicBoolean();
+      host.runOnUiThread(()->{
+        if (host.isFinishing() || host.isDestroyed()) { latch.countDown(); return; }
+        AlertDialog dialog=new AlertDialog.Builder(host)
+            .setTitle(zh?"核对签发端配对码":"Compare issuer code")
+            .setMessage(code+"\n\n"+(zh?"仅在可信签发端显示相同配对码时确认。不匹配请取消。":
+                "Confirm only if the trusted issuer shows this exact code. Otherwise cancel."))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(zh?"一致":"Codes match",(d,w)->confirmed.set(true))
+            .setOnDismissListener(d->latch.countDown()).show();
+        host.getWindow().getDecorView().postDelayed(()->{if(dialog.isShowing())dialog.dismiss();},90000);
+      });
+      if (!latch.await(91,TimeUnit.SECONDS) || !confirmed.get() || host.isDestroyed()) return;
+      Enrollment.write(out,DeviceSigner.proof(host,request));
+      DeviceSigner.accept(host,request,Enrollment.read(in));
+      message=zh?"设备授权已保存。用 /build export 验证，安装后切换签名。":
+          "Device authorized. Verify with /build export. Signing changes only after installation.";
+    } catch(Exception failure) {
+      message=zh?"未授权。确认签发端、配对码和当前版本后重试。":
+          "Not authorized. Check issuer, pairing code and installed version before retrying.";
+    } finally {busy.set(false);}
+    String notice=message;
+    host.runOnUiThread(()->Toast.makeText(host.getApplicationContext(),notice,Toast.LENGTH_LONG).show());
   }
 }

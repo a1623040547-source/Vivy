@@ -65,7 +65,8 @@ public class Updates extends BroadcastReceiver {
       PackageInfo info = installed(context);
       return info.packageName.equals(journal.getString("target"))
           && info.getLongVersionCode() == journal.getLong("version")
-          && certificate(info).equals(journal.getString("signer"));
+          && certificate(info).equals(journal.getString("signer"))
+          && DeviceSigner.ownsInstall(context);
     } catch (Exception unavailable) {
       return false;
     }
