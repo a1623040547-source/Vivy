@@ -65,6 +65,11 @@ public final class PersonalPackage {
 
   public static void manifest(File original, File result, long version, String ID)
       throws Exception {
+    manifest(original,result,version,ID,null);
+  }
+
+  static void manifest(File original, File result, long version, String ID, AndroidLibraries libraries)
+      throws Exception {
     if (version < 1 || version > 2100000000L) throw new IOException("Invalid Android version code");
     boolean update = AppIdentity.VIVY.equals(ID);
     String namespace = update ? AppIdentity.NAMESPACE : ID;
@@ -125,6 +130,7 @@ public final class PersonalPackage {
         qualify(component, "targetActivity", namespace);
       }
     }
+    if (libraries != null) libraries.merge(root,app);
     if (update) startup(app, ID);
     Transformer writer = TransformerFactory.newInstance().newTransformer();
     writer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");

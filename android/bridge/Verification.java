@@ -188,6 +188,36 @@ final class Verification {
       trials.add(entry.getKey(), entry.getValue().getJSONArray("checks"));
   }
 
+  // Resolve before planning tests so the immutable, reviewed revision includes every hash.
+  private void lockLibraries(JSONArray roots, JSONArray selectors, JSONArray actions, JSONArray live) {
+    int generation = a.generation;
+    JSONObject draft = source, task = a.task;
+    String prior = a.versions.live.optString(MavenGraph.PATH);
+    a.live.event("progress",a.outcomes.chinese() ? "正在解析原生依赖…" : "Resolving libraries…");
+    a.io.execute(() -> {
+      String lock = null, problem = null;
+      try {
+        lock = MavenGraph.resolve(a.getNoBackupFilesDir(),prior,roots);
+      } catch (Exception error) {
+        problem = error.getClass().getSimpleName() + ": " + error.getMessage();
+      }
+      String resolved = lock, diagnostic = problem;
+      a.runOnUiThread(() -> {
+        if (!a.running || a.isDestroyed() || generation!=a.generation || task!=a.task) return;
+        a.busy = false;
+        try {
+          if (!mounted() || draft!=a.versions.draft || resolved==null) {
+            fail(diagnostic==null ? "Workspace changed" : diagnostic);
+            return;
+          }
+          Distribution.checkTarget(a);
+          a.versions.apply(new JSONObject().put(MavenGraph.PATH,resolved));
+          start(selectors,actions,live);
+        } catch (Exception e) { fail("Dependency build: "+e.getMessage()); }
+      });
+    });
+  }
+
   void start(JSONArray selectors, JSONArray actions, JSONArray live) throws Exception {
     if (a.busy || a.hasCandidate()) throw new IllegalStateException();
     invalidate();
@@ -200,6 +230,14 @@ final class Verification {
     a.busy = true;
     a.evidence = "Checking project";
     try {
+      if (draft.has(MavenGraph.PATH) && !UpgradeJournal.checking(a)
+          && !draft.getString(MavenGraph.PATH).equals(a.versions.live.optString(MavenGraph.PATH))) {
+        JSONObject spec = new JSONObject(draft.getString(MavenGraph.PATH));
+        if (!spec.has("sha256")) {
+          lockLibraries(spec.getJSONArray("roots"),selectors,actions,live);
+          return;
+        }
+      }
       a.task
           .put("checks", actions == null ? new JSONArray() : actions)
           .put("selectors", selectors)

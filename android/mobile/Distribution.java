@@ -11,12 +11,20 @@ final class Distribution {
 
   static boolean requested(String text) {
     String command = text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    return command.equals("/build") || command.equals("/build vivy");
+    return command.equals("/build") || command.equals("/build vivy")
+        || command.equals("/build export") || command.startsWith("/build add ")
+        || command.startsWith("/build export add ");
   }
 
   static void begin(Main a) throws Exception {
     boolean zh = a.outcomes.chinese();
     boolean export = a.task.optBoolean("exportOnly");
+    String command = a.task.optBoolean("manual")
+        ? a.task.optString("requirement").trim().replaceAll("\\s+", " ") : "";
+    if (command.matches("(?i)/build export( add .+)?")) {
+      export = true;
+      a.task.put("exportOnly", true);
+    }
     String id = AppIdentity.VIVY;
     if (!id.equals(a.getPackageName()) || !id.equals(a.task.optString("distributionTarget")))
       throw new SecurityException();
@@ -40,6 +48,14 @@ final class Distribution {
       stop(a, zh ? "当前版本或签名已变化，未开始构建。" :
           "The installed version or signature changed. No build started.");
       return;
+    }
+    if (command.matches("(?i)/build (export )?add .+")) {
+      String idToAdd = command.replaceFirst("(?i)^/build (export )?add ","");
+      MavenGraph.parts(idToAdd);
+      String body = a.versions.draft.optString(MavenGraph.PATH);
+      JSONArray roots = body.isEmpty() ? new JSONArray() : new JSONObject(body).getJSONArray("roots");
+      a.versions.apply(new JSONObject().put(MavenGraph.PATH,
+          new JSONObject().put("roots",roots.put(idToAdd)).toString()));
     }
     String goal = export ? (zh ? "编译并导出 Vivy" : "Build and export Vivy")
         : (zh ? "编译并更新 Vivy" : "Build and update Vivy");

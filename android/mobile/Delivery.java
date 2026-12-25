@@ -187,6 +187,10 @@ final class Delivery {
     String text = saved ? (zh ? "已导出 " + name + "，未安装。" : "Exported " + name + " without installing.")
         : cancelled ? (zh ? "已取消导出，未安装。" : "Export cancelled. No installation.")
         : (zh ? "APK 导出失败，未安装。" : "Could not save APK. No installation.");
+    if (saved) text += "\nAPK " + a.task.optLong("apkBytes")
+        + (zh ? " · 工具链 " : " · compiler ") + a.task.optLong("compilerBytes")
+        + (zh ? " · 依赖缓存 " : " · library cache ") + a.task.optLong("libraryBytes")
+        + (zh ? " 字节" : " bytes");
     a.task.remove("saveApk");
     a.busy = false;
     a.evidence = text;
