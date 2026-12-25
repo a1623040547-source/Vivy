@@ -103,11 +103,6 @@ public final class PersonalPackage {
     attr(sdk, "targetSdkVersion", "36");
     root.removeChild(sdk);
     root.insertBefore(sdk, root.getFirstChild());
-    if (update) {
-      String receiverPermission = ID + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION";
-      attr(child(root, "permission", receiverPermission), "protectionLevel", "signature");
-      child(root, "uses-permission", receiverPermission);
-    }
     if (root.getElementsByTagName("application").getLength() != 1)
       throw new IOException("Expected one application in AndroidManifest.xml");
     Element app = child(root, "application", null);
@@ -245,6 +240,7 @@ public final class PersonalPackage {
                   "assets/CODEX-NOTICES.txt",
                   "assets/kit.xz",
                   "assets/kit.id",
+                  "assets/issuer.bin",
                   "assets/COMPONENTS.txt",
                   "assets/NOTICE-AAPT2.txt",
                   "assets/apksig.jar",
@@ -254,7 +250,7 @@ public final class PersonalPackage {
                   "lib/arm64-v8a/libaapt2.so"
                 }) {
               ZipEntry e = parent.getEntry(path);
-              if (e == null && (path.endsWith("/libgit.so") || path.endsWith("/GIT-COPYING.txt"))) continue;
+              if (e == null && (path.equals("assets/issuer.bin") || path.endsWith("/libgit.so") || path.endsWith("/GIT-COPYING.txt"))) continue;
               if (e == null) throw new IOException("Missing compiler input " + path);
               try (InputStream in = parent.getInputStream(e)) {
                 archive.add(path, in, path.endsWith(".xz") ? e : null);

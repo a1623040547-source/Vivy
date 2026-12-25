@@ -7,7 +7,7 @@ import java.security.cert.*;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.*;
 
-/** Public transcript shared with the offline issuer. No provider credentials. */
+/** Public transcript shared with the one-shot issuer. No provider credentials. */
 public final class Enrollment {
   public static final int PORT=38741;
   public static final String PACKAGE="app.vivy.android.dev";
@@ -86,7 +86,7 @@ public final class Enrollment {
         && Arrays.equals(certs.get(1).getEncoded(),req[2]) && !certs.get(0).equals(certs.get(1)));
     SigningCertificateLineage.SignerCapabilities caps=chain.getSignerCapabilities(certs.get(0));
     check(caps.hasInstalledData() && !caps.hasRollback() && !caps.hasAuth()
-        && !caps.hasSharedUid() && caps.hasPermission());
+        && !caps.hasSharedUid() && !caps.hasPermission());
     return chain;
   }
   private Enrollment() {}

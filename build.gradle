@@ -139,11 +139,26 @@ def sources = fileTree('.') {
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
 }
 tasks.register('packSeed') {
+    def endpoint = System.getenv('VIVY_ISSUER_URL') ?: ''
+    def cert = System.getenv('VIVY_ISSUER_CERT')
+    inputs.property('issuer', endpoint)
+    if (cert) inputs.file(file(cert))
+    outputs.dir(seed)
     inputs.files(sources)
     def snapshot = new File(seed, 'source.json')
     outputs.file(snapshot)
     doLast {
         seed.mkdirs()
+        def issuer = new File(seed, 'issuer.bin')
+        if (endpoint) {
+            def uri = new URI(endpoint)
+            if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.query || uri.fragment || !endpoint.endsWith('/'))
+                throw new GradleException('Expected an HTTPS issuer base URL ending in /')
+            def der = cert ? file(cert).withInputStream { stream ->
+                java.security.cert.CertificateFactory.getInstance('X.509').generateCertificate(stream).encoded
+            } : new byte[0]
+            issuer.withDataOutputStream { data -> data.writeUTF(endpoint); data.writeInt(der.length); data.write(der) }
+        } else project.delete(issuer)
         def files = new TreeMap<String,String>()
         sources.files.each { f ->
             def path = relativePath(f).replace(File.separator, '/')
@@ -199,7 +214,12 @@ def assembleSkills = tasks.register('assembleSkills') {
             def plan = type.getConstructor(Map, Map).newInstance(files, entries)
             project.delete(modules)
             modules.mkdirs()
-            new File(modules, 'AndroidManifest.xml').setText(plan.manifest,'UTF-8')
+            // Exclude the unused AndroidX receiver permission only during Gradle merging.
+            def manifest = plan.manifest.replace('</manifest>', '''
+                <permission xmlns:tools="http://schemas.android.com/tools" android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove"/>
+                <uses-permission xmlns:tools="http://schemas.android.com/tools" android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove"/>
+            </manifest>''')
+            new File(modules, 'AndroidManifest.xml').setText(manifest,'UTF-8')
             plan.sources.each { path, text ->
                 def out = new File(modules, 'sources/' + path)
                 out.parentFile.mkdirs()
