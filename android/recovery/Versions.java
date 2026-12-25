@@ -58,11 +58,18 @@ final class Versions {
               "Restored local interface",
               "Compatible changes from previous build",
               false);
+        if (hasTurns()) TurnStore.rebind(this);
         db.setTransactionSuccessful();
       } finally {
         db.endTransaction();
       }
     } else load();
+  }
+
+  private boolean hasTurns() {
+    try(Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='turn_runs'",null)) {
+      return c.moveToFirst();
+    }
   }
 
   private long packagedBase(long target) {

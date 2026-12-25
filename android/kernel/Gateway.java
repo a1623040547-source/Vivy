@@ -313,9 +313,11 @@ final class Gateway {
     }
   }
 
-  Reply decide(Object prompt, PromptCache cache, Images.Attachment image, String revision)
+  private String observation = "";
+  Reply decide(String result, Object prompt, PromptCache cache, Images.Attachment image, String revision)
       throws Exception {
     JSONObject cfg = config();
+    observation = result;
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     return complete(cfg, modelId(cfg), prompt, cache, image, false);
   }
@@ -338,6 +340,8 @@ final class Gateway {
       boolean probe)
       throws Exception {
     JSONObject r = completion(cfg, model, prompt, cache, image, probe, true);
+    if (!probe && !cache.family.equals("gemini"))
+      return new Reply(cache.dialogue.decision(r,cfg.getString("token")), PromptCache.usage(r));
     String content = ModelAdapter.content(cache.family, r);
     JSONObject action = ModelAdapter.action(content.replace(cfg.getString("token"), "[redacted]"));
     return new Reply(action, PromptCache.usage(r));
@@ -373,7 +377,9 @@ final class Gateway {
     } else body.put("model", model);
     cache.encode(body, prompt);
     if (!decision && gemini) body.remove("generationConfig");
-    if (decision && DEEPSEEK_URL.equals(url)) {
+    boolean tools = decision && !probe && !gemini && !cache.dialogue.textOnly;
+    if (tools) cache.dialogue.encode(body, observation);
+    if (decision && !tools && DEEPSEEK_URL.equals(url)) {
       body.put("response_format", new JSONObject().put("type", "json_object"));
       body.put("thinking", new JSONObject().put("type", "disabled"));
     }

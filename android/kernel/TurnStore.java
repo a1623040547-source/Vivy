@@ -200,15 +200,45 @@ final class TurnStore {
     return rows;
   }
 
-  static boolean latestInterrupted(Main a) {
-    if (!a.task.optString("status").matches("Interrupted|Provider failed|Cancelled")) return false;
-    try (Cursor c =
-        a.versions.db.rawQuery(
-            "SELECT 1 FROM turn_runs r WHERE thread=? AND job=? AND base=? AND context IS NOT NULL"
-                + " AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.thread=r.thread AND t.role='user'"
-                + " AND t.seq>r.seq)",
-            new String[] {a.thread, a.task.optString("taskId"), "" + a.versions.id})) {
-      return c.moveToFirst();
+  static final String RETRY="(?i)(?:请继续|继续|接着做|恢复本轮|再试试|再试一次|重试|resume|continue|retry|try again)[。.!！ ]*";
+
+  // A retry-only message is not a replacement objective. Never cross threads or
+  // skip a subsequent substantive user message to find an older failed turn.
+  static String latestJob(Main a) {
+    try (Cursor c=a.versions.db.rawQuery(
+        "SELECT t.body,r.job,r.base,r.context FROM turns t LEFT JOIN turn_runs r ON t.thread=r.thread AND t.seq=r.seq WHERE t.thread=? AND t.role='user' ORDER BY t.seq DESC LIMIT 8",
+        new String[]{a.thread})) {
+      while(c.moveToNext()) {
+        if (c.getString(0).trim().matches(RETRY)) continue;
+        return c.getLong(2)==a.versions.id && !c.isNull(3) ? c.getString(1) : "";
+      }
+    }
+    return "";
+  }
+
+  // An APK update invalidates source proofs. Rebind only intact, draft-free
+  // interrupted conversations. Edited branches stay in Workspace for merging.
+  static void rebind(Versions v) {
+    try (Cursor c=v.db.rawQuery("SELECT thread,job,base,head,context FROM turn_runs WHERE context IS NOT NULL AND base<>? AND branch IS NULL",
+        new String[]{""+v.id})) {
+      while (c.moveToNext()) {
+        try {
+          JSONObject t = new JSONObject(c.getString(4));
+          if (!matches(v.db,c.getString(0),t) || !recoverable(t) || t.has("projectId")
+              || t.has("skillCall") || t.has("merge") || t.has("goalId")
+              || t.optLong("base")!=c.getLong(2) || t.optBoolean("selectedDraft")
+              || t.optBoolean("sentMedia") || !t.optString("inFlightOp").isEmpty()
+              || !c.isNull(3) && !v.store.ref(c.getLong(2)).equals(c.getString(3))) continue;
+          JSONObject cp=t.optJSONObject("checkpoint");
+          if (cp!=null && (cp.optInt("changed")!=0 || cp.optInt("revision")!=0)) continue;
+          for(String k:new String[]{"verification","checks","selectors","requestLiveChecks","turnProposal","offeredDraft","contracts","skillBindings","attachedSkills","deliveryUnattempted"}) t.remove(k);
+          JSONObject fresh=new JSONObject().put("goal",t.getString("requirement"));
+          if(cp!=null && cp.has("turn")) fresh.put("turn",cp.getJSONObject("turn"));
+          t.put("base",v.id).put("checkpoint",fresh);
+          v.db.execSQL("UPDATE turn_runs SET base=?,context=?,head=NULL WHERE thread=? AND job=? AND base=?",
+              new Object[]{v.id,t.toString(),c.getString(0),c.getString(1),c.getLong(2)});
+        } catch(Exception stale) { /* keep the original, inaccessible checkpoint */ }
+      }
     }
   }
 

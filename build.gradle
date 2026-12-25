@@ -75,7 +75,7 @@ android {
         applicationId = 'app.vivy.android.dev'
         minSdk 28
         targetSdk 36
-        versionCode = (System.getenv('VIVY_CODE') ?: '66').toInteger()
+        versionCode = (System.getenv('VIVY_CODE') ?: '68').toInteger()
         versionName '1.0.0'
     }
     sourceSets.main {

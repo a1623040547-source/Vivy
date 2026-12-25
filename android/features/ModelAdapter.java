@@ -91,10 +91,108 @@ final class ModelAdapter {
     return parts.result();
   }
 
+  // Only explicitly registered calls may reach the worker. Reasoning stays in
+  // this task's volatile model history and is never treated as an action.
+  static final class Dialogue {
+    private JSONObject pending;
+    private final JSONArray pairs = new JSONArray();
+    private int size;
+    boolean textOnly;
+
+    void encode(JSONObject body, String receipt) throws Exception {
+      if (textOnly) return;
+      if (pending!=null) {
+        String id=pending.getJSONArray("tool_calls").getJSONObject(0).getString("id");
+        JSONObject result=new JSONObject().put("role","tool").put("tool_call_id",id).put("content",receipt);
+        size+=pending.toString().length()+receipt.length();
+        pairs.put(pending).put(result);
+        pending=null;
+        while (pairs.length()>16 || size>96000 && pairs.length()>2) {
+          size-=pairs.remove(0).toString().length()+pairs.remove(0).toString().length();
+        }
+      }
+      JSONArray messages=new JSONArray(body.getJSONArray("messages").toString());
+      JSONObject current=messages.getJSONObject(messages.length()-1);
+      if (!"user".equals(current.optString("role"))) throw new ModelFailure("protocol");
+      messages.remove(messages.length()-1);
+      for(int i=0;i<pairs.length();i++) messages.put(pairs.get(i));
+      current.put("content",current.getString("content")+
+          "\nAnswer questions directly. A pending task does not authorize resuming it. For work, call vivy_action with one Worker JSON decision. Use observed tool results, never claim an unverified effect.");
+      body.put("messages",messages.put(current));
+      JSONObject schema=new JSONObject("{type:'object',properties:{action:{type:'string',description:'One serialized JSON decision including op and arguments'}},required:['action'],additionalProperties:false}");
+      JSONObject function=new JSONObject().put("name","vivy_action").put("description","Submit one Vivy Worker operation for policy checks").put("parameters",schema);
+      body.put("tools",new JSONArray().put(new JSONObject().put("type","function").put("function",function)));
+    }
+
+    JSONObject decision(JSONObject response, String token) throws Exception {
+      Parts parts=new Parts(false);
+      parts.append(response,false);
+      JSONObject message=parts.normalized();
+      if (message.has("tool_calls")) {
+        if (textOnly) throw new ModelFailure("unsupported_tool");
+        String raw=message.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("arguments");
+        JSONObject a=actionArguments(raw.replace(token,"[redacted]"));
+        if (!a.optString("op").matches("answer|chat|blocked")) pending=message.put("role","assistant");
+        return a;
+      }
+      String text=message.getString("content").replace(token,"[redacted]").trim();
+      if (text.startsWith("{") || text.startsWith("[") || text.startsWith("```json")) return action(text);
+      if (text.startsWith("```")) {
+        try {return action(text);} catch(ModelFailure invalid) { if(text.contains("\"op\"")) throw invalid; }
+      }
+      return new JSONObject().put("op","answer").put("text",text);
+    }
+
+    private static JSONObject actionArguments(String raw) throws ModelFailure {
+      try {
+        JSONObject obj=object(raw);
+        if (obj.has("op")) return action(raw);
+        if (obj.length()==1 && obj.has("action")) return action(obj.getString("action"));
+      } catch (JSONException invalid) {}
+      throw new ModelFailure("invalid_decision");
+    }
+  }
+
   private static final class Parts {
     final boolean gemini;
     final StringBuilder text = new StringBuilder();
-    boolean finished;
+    boolean finished, expectsCall;
+    final StringBuilder reasoning = new StringBuilder(), args = new StringBuilder(), name = new StringBuilder();
+    String callId;
+
+    JSONObject normalized() throws Exception {
+      JSONObject message = new JSONObject();
+      if (gemini) return message.put("parts", new JSONArray().put(new JSONObject().put("text", result())));
+      if (name.length() > 0 || callId != null || expectsCall) {
+        if (!finished) throw new ModelFailure("incomplete_stream");
+        if (!"vivy_action".equals(name.toString()) || callId == null ||
+            !callId.matches("[a-zA-Z0-9_.:-]{1,200}")) throw new ModelFailure("unsupported_tool");
+        JSONObject fn = new JSONObject().put("name", name.toString()).put("arguments", args.toString());
+        message.put("tool_calls",new JSONArray().put(new JSONObject().put("id",callId)
+            .put("type","function").put("function",fn))).put("content",JSONObject.NULL);
+        if (reasoning.length()>0) message.put("reasoning_content",reasoning.toString());
+      } else message.put("content", result());
+      return message;
+    }
+
+    void collect(JSONArray calls) throws Exception {
+      if (calls.length()!=1) throw new ModelFailure("unsupported_tool");
+      JSONObject call=calls.getJSONObject(0);
+      if (call.optInt("index",0)!=0 || !"function".equals(call.optString("type","function")))
+        throw new ModelFailure("unsupported_tool");
+      if (!call.isNull("id") && !call.optString("id").isEmpty()) {
+        if (callId!=null && !callId.equals(call.getString("id"))) throw new ModelFailure("unsupported_tool");
+        callId=call.getString("id");
+      }
+      JSONObject f=call.optJSONObject("function");
+      if (f==null) return;
+      if (!f.isNull("name")) name.append(f.getString("name"));
+      if (!f.isNull("arguments")) {
+        if (!(f.opt("arguments") instanceof String)) throw new ModelFailure("protocol");
+        args.append(f.getString("arguments"));
+      }
+      if (name.length()>48 || args.length()>128000) throw new ModelFailure("response_limit");
+    }
     JSONObject usage;
 
     Parts(boolean gemini) {
@@ -103,7 +201,7 @@ final class ModelAdapter {
 
     String result() throws ModelFailure {
       String value = text.toString();
-      if (value.trim().isEmpty()) throw new ModelFailure("empty");
+      if (value.trim().isEmpty()) throw new ModelFailure(reasoning.length()>0 ? "reasoning_only" : "empty");
       return value;
     }
 
@@ -115,7 +213,7 @@ final class ModelAdapter {
       if (r.optJSONObject(key) != null) usage = r.getJSONObject(key);
       JSONArray choices = r.optJSONArray(gemini ? "candidates" : "choices");
       if (choices == null || choices.length() == 0) {
-        if (streaming && r.has(key)) return;
+        if (streaming && (r.has(key) || r.length()==0 || choices!=null)) return;
         throw new ModelFailure("protocol");
       }
       JSONObject choice = choices.getJSONObject(0);
@@ -126,7 +224,9 @@ final class ModelAdapter {
           case "length", "max_tokens", "max_output_tokens" -> throw new ModelFailure("truncated");
           case "content_filter", "safety", "blocklist", "recitation", "prohibited_content" ->
               throw new ModelFailure("refusal");
-          case "function_call", "tool_calls" -> throw new ModelFailure("unsupported_tool");
+          case "function_call" -> throw new ModelFailure("unsupported_tool");
+          case "tool_calls" -> { finished = true; expectsCall = true; }
+          case "insufficient_system_resource" -> throw new ModelFailure("unavailable");
           case "stop", "end_turn" -> finished = true;
           case "" -> {}
           default -> throw new ModelFailure("protocol");
@@ -139,7 +239,10 @@ final class ModelAdapter {
       if (!message.isNull("refusal") && !message.optString("refusal").isEmpty())
         throw new ModelFailure("refusal");
       JSONArray calls = message.optJSONArray("tool_calls");
-      if (calls != null && calls.length() != 0 || !message.isNull("function_call"))
+      if (!gemini && message.opt("reasoning_content") instanceof String)
+        reasoning.append(message.getString("reasoning_content"));
+      if (calls!=null && calls.length()!=0) collect(calls);
+      if (!message.isNull("function_call") || (!message.isNull("tool_calls") && calls==null))
         throw new ModelFailure("unsupported_tool");
       Object content = message.opt(gemini ? "parts" : "content");
       if (content instanceof String) text.append(content);
@@ -187,14 +290,12 @@ final class ModelAdapter {
         break;
       }
     }
-    String joined = parts.result();
-    JSONObject message = new JSONObject();
-    if (gemini) message.put("parts", new JSONArray().put(new JSONObject().put("text", joined)));
-    else message.put("content", joined);
+    JSONObject message = parts.normalized();
     return new JSONObject()
         .put(gemini ? "usageMetadata" : "usage", parts.usage)
         .put(
             gemini ? "candidates" : "choices",
-            new JSONArray().put(new JSONObject().put(gemini ? "content" : "message", message)));
+            new JSONArray().put(new JSONObject().put(gemini ? "content" : "message", message)
+                .put(gemini ? "finishReason" : "finish_reason",message.has("tool_calls") ? "tool_calls" : "stop")));
   }
 }

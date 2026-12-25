@@ -132,6 +132,9 @@ internal class ChatScreen private constructor(
     }
     private fun append(role: String, text: String, notice: Boolean = false) {
         if (!current()) return
+        val last = messages.optJSONObject(messages.length()-1)
+        if (role == "assistant" && last?.optString("role") == role &&
+            last.optString("text") == text.take(16000)) return
         binding.append(if (notice) "notice" else role, text.take(16000))
         val rows = JSONArray(messages.toString()).put(JSONObject().put("role",role).put("text",text.take(16000)))
         while(rows.length()>60 || rows.toString().length>90000) rows.remove(0)

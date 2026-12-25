@@ -94,14 +94,19 @@ final class ChatRequests {
     String goal = c.goal;
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
-    NativeCodex core = goal.startsWith("/codex ") ?
-        engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId)) : null;
+    NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId));
     pool.execute(
         () -> {
           if (c.cancelled) return;
           try {
-            Callable<Gateway.Reply> model = () -> c.transport.decide(c.prompt, c.profile, c.media, c.revision);
-            Gateway.Reply reply = core == null ? model.call() : core.decide(goal.substring(7),c.receipt,model);
+            JSONObject result = new JSONObject(c.receipt);
+            if (c.prompt instanceof JSONArray messages && messages.length() >= 4) {
+              String latest=messages.getJSONObject(messages.length()-1).optString("content");
+              int marker=latest.indexOf("Observation: ");
+              if (marker>=0) result.put("observation",latest.substring(marker,Math.min(latest.length(),marker+6400)));
+            }
+            Gateway.Reply reply = core.decide(goal,result.toString(),
+                observation -> c.transport.decide(observation,c.prompt,c.profile,c.media,c.revision));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
             a.runOnUiThread(() -> receive(c, null, error));
@@ -243,7 +248,11 @@ final class ChatRequests {
         || !c.revision.equals(c.transport.modelRevision())) return false;
     long delay = Math.max(problem.retryAfter, c.attempts == 1 ? 500 : 1500);
     if (delay > 5000) return false;
-    if (problem.needsRepair() && !c.repaired) {
+    if (problem.code.matches("empty|reasoning_only|tool_format|unsupported_tool|truncated|invalid_decision") && c.attempts<3) {
+      if (problem.code.equals("tool_format") || c.attempts==2) c.profile.dialogue.textOnly=true;
+      if (!c.repaired) c.prompt=problem.corrected(c.prompt);
+      c.repaired=true;
+    } else if (problem.needsRepair() && !c.repaired) {
       c.prompt = problem.corrected(c.prompt);
       c.repaired = true;
     } else if (!problem.temporary()) return false;

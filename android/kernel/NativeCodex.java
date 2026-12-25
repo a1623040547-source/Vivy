@@ -94,7 +94,9 @@ final class NativeCodex {
     check(event().getInt("id")==3);
   }
 
-  private void request(Socket s) throws Exception {
+  interface Provider { Gateway.Reply request(String observation) throws Exception; }
+
+  private String request(Socket s) throws Exception {
     s.setSoTimeout(5000);
     InputStream in = new BufferedInputStream(s.getInputStream());
     StringBuilder header = new StringBuilder();
@@ -121,10 +123,14 @@ final class NativeCodex {
       JSONArray items = req.getJSONArray("input");
       JSONObject last = items.getJSONObject(items.length()-1);
       check("function_call_output".equals(last.optString("type")) && ("call_"+step).equals(last.optString("call_id")));
+      Object output = last.get("output");
+      if (output instanceof JSONArray blocks) return blocks.getJSONObject(0).getString("text");
+      return last.getString("output");
     }
+    return "";
   }
 
-  Gateway.Reply decide(String goal, String receipt, Callable<Gateway.Reply> model) throws Exception {
+  Gateway.Reply decide(String goal, String receipt, Provider model) throws Exception {
     boolean invoking = false;
     try {
       arm();
@@ -134,15 +140,15 @@ final class NativeCodex {
         JSONObject result = new JSONObject("{success:true,contentItems:[{type:'inputText'}]}");
         JSONObject observation = new JSONObject(receipt);
         result.put("success", !observation.has("error") && observation.optBoolean("passed", true));
-        result.getJSONArray("contentItems").getJSONObject(0).put("text",text.substring(Math.max(0,text.length()-6000)));
+        result.getJSONArray("contentItems").getJSONObject(0).put("text",text.substring(Math.max(0,text.length()-12000)));
         writer.println(new JSONObject().put("id",10+step).put("result",result));
       }
       try (Socket s = listener.accept()) {
         peer = s;
-        request(s);
+        String observation = request(s);
         check(!closed);
         invoking = true;
-        Gateway.Reply reply = model.call();
+        Gateway.Reply reply = model.request(observation);
         invoking = false;
         check(!closed);
         String action = reply.action.toString();

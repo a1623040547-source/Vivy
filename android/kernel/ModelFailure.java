@@ -36,6 +36,8 @@ final class ModelFailure extends IOException {
         };
     if (http == 200 || http == 400 || http == 422) {
       String message = body.toLowerCase(Locale.ROOT);
+      if ((http==400 || http==422) && message.contains("tool") &&
+          (message.contains("not support") || message.contains("unsupported") || message.contains("unknown parameter"))) code="tool_format";
       if (message.contains("context_length")
           || message.contains("context length")
           || message.contains("context window")
@@ -65,7 +67,7 @@ final class ModelFailure extends IOException {
   }
 
   boolean needsRepair() {
-    return code.matches("invalid_decision|truncated|empty|unsupported_tool");
+    return code.matches("invalid_decision|truncated|empty|reasoning_only|unsupported_tool|tool_format");
   }
 
   boolean temporary() {
@@ -102,14 +104,16 @@ final class ModelFailure extends IOException {
               zh
                   ? "模型连接已变更，已丢弃旧结果。"
                   : "The model connection changed. Its old response was discarded.";
-          case "native_core" -> zh ? "原生 Codex 会话已停止。请检查已执行的操作，或去掉 /codex 使用默认引擎。" : "Native Codex stopped. Check completed actions or omit /codex to use the default engine.";
+          case "native_core" -> zh ? "Codex 核心未完成本轮通信，已保留任务。请检查已执行的操作后续跑。" : "Codex communication stopped. Review completed operations before resuming.";
+          case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
+          case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";
           case "rate_limit" -> zh ? "模型服务已限流。" : "The model service is rate limiting requests.";
           case "response_limit" -> zh ? "模型响应过大，已停止读取。" : "The response exceeded the size limit.";
           case "truncated" -> zh ? "模型输出被截断。" : "The model stopped at its output limit.";
           case "incomplete_stream" -> zh ? "模型响应流提前中断。" : "The model stream ended prematurely.";
           case "refusal" -> zh ? "模型服务拒绝了本次请求。" : "The model declined this request.";
-          case "empty" -> zh ? "模型没有返回正文。" : "The model returned no content.";
+          case "empty" -> zh ? "模型没有返回工具调用或最终答复，已保留进度。" : "The model returned no content.";
           case "protocol" -> zh ? "无法识别模型接口返回的数据。" : "The model response format was invalid.";
           case "unsupported_tool", "invalid_decision" ->
               zh ? "未获得完整可用的操作指令。" : "The model did not return a valid action.";

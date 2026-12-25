@@ -11,6 +11,7 @@ function iterate(start) {
     projectId: state.project?.id,
     targetKey:targetKey(state),
     manual: !!start.manual,
+    nativeCore: !!start.nativeCore,
     readOnly: !start.manual && inspectionOnly(start.requirement, true),
     inspectionSuggested: !start.manual && inspectionOnly(start.requirement),
     redirects: 0,
@@ -67,6 +68,7 @@ function iterate(start) {
     return;
   }
   if (saved?.goal) return restoreTask(saved, start);
+  if (session.nativeCore) return next();
   const trial=state.lastTrial;
   const request=session.requirement.trim();
   const continuation=/(?:继续|接着|完成|补齐|补充|修复|重新|处理|完善|补测|补验|重测|复测|重试|continue|resolve|recheck|finish|repair)/i.test(request);
@@ -370,6 +372,18 @@ function decision(action) {
       throw Error("Return one JSON object with op.");
     }
     if (action.op === "chat") action.op = "answer";
+    if (session.nativeCore && action.op === "answer" && action.cancel !== true) {
+      // A final message from Codex is terminal. It cannot approve a draft,
+      // discharge a pending delivery or create an execution goal.
+      const info=call("info");
+      if (info.changes.length && !session.draftQuestion) {
+        if (session.tested && session.testedRevision === session.revision) return reviewVerified();
+        return end(action.text,false,"Paused");
+      }
+      const open = session.work.outcome?.kind === "delivery" || session.hostFailure ||
+        session.work.criteria.length && !session.effect && !session.projectId;
+      return end(action.text,false,open ? "Paused" : "Completed",!!session.clarifying);
+    }
     if (session.declined.has(action.op))
       throw Error("The user declined this operation. Do not retry it.");
     preventReplay(session, action);
@@ -404,7 +418,7 @@ function decision(action) {
           (attempts && hostOperations.some(([name]) => name === action.op)))
         throw Error("Already attempted in this state. Use previous evidence or another approach.");
     }
-    if (reviewStop(session.projectId && action.op === "project"
+    if (!session.nativeCore && reviewStop(session.projectId && action.op === "project"
         ? {...action,op:action.action} : action)) return;
     if (!session.projectId && (["patch","write","batch"].includes(action.op) ||
         action.op === "skill" && action.action === "inject") &&

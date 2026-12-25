@@ -7,6 +7,7 @@ import org.json.*;
 // Provider adapters agree on the input token denominator. Reuse is decided by
 // the provider. We retain only counts, never prompts, responses or cache handles.
 final class PromptCache {
+  final ModelAdapter.Dialogue dialogue = new ModelAdapter.Dialogue();
   final String family, model, scope;
 
   PromptCache(String endpoint, String name) throws Exception {
