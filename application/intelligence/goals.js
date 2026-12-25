@@ -102,7 +102,8 @@ function checkOutcome(text, status, options) {
   if (!goal && !advice && !unproven && !s.hostFailure && (!s.state.pendingGoal || options.unrelated)) return false;
   if (!s.work.outcomeReview && s.steps < s.limit && !s.declined.size) {
     s.work.outcomeReview = true;
-    next({delivery:s.state.delivery, pendingGoal:s.state.pendingGoal, diagnostic:s.hostFailure,
+    next({...(status === "Failed" && s.state.skills?.length ? {catalog:recoveryCatalog(s)} : {}),
+      delivery:s.state.delivery, pendingGoal:s.state.pendingGoal, diagnostic:s.hostFailure,
       instruction:"Before ending, distinguish a question from an unfulfilled task. A reply or command suggestion is not execution. If this message requests work, take the available action yourself now. Use deliver for active-source builds even when unchanged. For an explanation or unrelated chat answer with unrelated:true. Never act on punctuation or frustration. If no route is available, report a concrete remaining dependency with blocked."});
     return true;
   }

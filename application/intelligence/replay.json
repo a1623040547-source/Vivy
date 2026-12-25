@@ -149,5 +149,14 @@
   "access changes survive repeated context limits without stale grants",
   "new evidence sustains long tasks without a clock or a fixed default cap",
   "alternating duplicate observations exhaust the inactivity window",
-  "explicit decision limits cannot be renewed"
+  "explicit decision limits cannot be renewed",
+  "unexplained pause triggers review without authorizing an action",
+  "grouped reads report progress without copying commentary into context",
+  "only the latest live state travels with retained tool observations",
+  "an explicit approval boundary still waits",
+  "answered questions are checked against prior decisions",
+  "unsupported capability claim reopens installed action discovery",
+  "project bulk reads stay inside the bound revision",
+  "nested project questions pass the same pause check",
+  "native planning exposes declared owners without the entire manifest"
 ]

@@ -270,7 +270,12 @@ function next(result, failed = false) {
     false, "Failed",
   );
   try {
-    if (s.steps && !s.manual) progress(localText("Preparing context…","正在整理上下文…"),"prepare");
+    if (s.steps) {
+      const outcome = failed ? result?.passed === false ? "check_failed" : "operation_failed"
+        : result?.review === "clarify" ? "question_review"
+        : result?.review === "blocked" ? "blocker_review" : undefined;
+      progress(localText("Preparing context…","正在整理上下文…"),"prepare",outcome);
+    }
     if (s.steps || s.restored || s.clarifying) s.state = call("state");
     if (s.targetKey !== targetKey(s.state))
       return end(localText("Reopen the original workspace.", "请重新打开本轮原有的工作空间。"),false,"Paused");

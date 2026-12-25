@@ -112,6 +112,7 @@ function continueWork(text, info, options) {
   s.redirects++;
   phase(proof || host ? "repair" : "inspect");
   return next({
+    ...(options.op === "blocked" && s.state.skills?.length ? {catalog:recoveryCatalog(s)} : {}),
     incomplete, capabilityCheck: probe, repairRequired: !!(host || proof),
     lastCheck: proof || undefined, hostFailure: host || undefined,
     suggestedRead: repairLocation(proof?.evidence || ""),
@@ -125,8 +126,19 @@ function continueWork(text, info, options) {
   });
 }
 
-// A request to pause is never consent. Reconsider unexplained stops once per
-// turn, using only host observations. A second question can still reach the
+function recoveryCatalog(s) {
+  const apps = s.state.skills || [];
+  const recent = s.receipts.slice(-4).map(r => r.receipt?.namespace);
+  const preferred = new Set([...(s.state.attachedSkills || []), ...recent]);
+  return [...apps].sort((a,b) => Number(preferred.has(b.id))-Number(preferred.has(a.id)))
+    .slice(0,8).map(({id,actions,resources}) => ({
+      id, actions, resources:Object.keys(resources || {}),
+      describe:{op:"skill",namespace:id,action:"describe"}
+    }));
+}
+
+// A request to pause is never consent. Reconsider an unexplained stop once
+// before waiting, using only host observations. A second question can still reach the
 // user on older models. Do not re-run tools, approvals or effects here.
 function reviewStop(action) {
   const s = session;
@@ -136,10 +148,11 @@ function reviewStop(action) {
   if (question) {
     const boundary = ["input","conflict","scope","approval","external"].includes(action.reason);
     const missing = typeof action.missingDecision === "string" && action.missingDecision.trim();
-    const duplicate = s.replies.some(r => r.reply && r.question.trim() === action.text?.trim());
+    const duplicate = s.replies.some(r => r.reply && r.question.trim() === String(action.text || "").trim());
     if (boundary && missing && !duplicate) return false;
-    if (s.questionReviewed) return false;
-    s.questionReviewed = true;
+    // A correction must not silence a later, unrelated question.
+    if (s.questionReviewed === s.steps - 1) return false;
+    s.questionReviewed = s.steps;
   } else {
     // Existing checkOutcome/continueWork already probe build and edit blockers.
     if (s.blockerReviewed || s.hostFailure || s.verification?.passed === false ||
@@ -147,14 +160,9 @@ function reviewStop(action) {
         s.state.delivery?.canBuildCurrent && !s.state.skills?.length)) return false;
     s.blockerReviewed = true;
   }
-  const apps = s.state.skills || [];
-  const recent = s.receipts.slice(-4).map(r => r.receipt?.namespace);
-  const preferred = new Set([...(s.state.attachedSkills || []), ...recent]);
-  const catalog = [...apps].sort((a,b) => Number(preferred.has(b.id))-Number(preferred.has(a.id)))
-    .slice(0,8).map(({id,actions,resources}) => ({id,actions,resources:Object.keys(resources || {})}));
   workNote(localText("Checking available tools and earlier decisions before pausing.",
     "正在核对已有决定和可用工具，检查能否继续。"));
-  next({review:action.op, catalog, observed:s.receipts.slice(-3), delivery:s.state.delivery,
+  next({review:action.op, catalog:recoveryCatalog(s), observed:s.receipts.slice(-3), delivery:s.state.delivery,
     instruction:"No permission was granted. Use existing choices within their scope. Continue authorized work or inspect alternatives (skill describe/resource) for technical obstacles. Respect explicit approval gates. For a real missing choice use clarify with reason input, conflict, scope, approval or external, missingDecision and text. For a verified blocker use blocked with the observed cause. Do not repeat uncertain effects."});
   return true;
 }

@@ -14,6 +14,7 @@ function replayCandidate(snapshot) {
   const state = {provider: {family: "compatible", model: "fixture"}, config: {}, decisionLimit: 10};
   let latestRequest, requestCount = 0;
   const checks = [], deliveries = [], answers = [], cases = [], external = [], skillCalls = [];
+  const publicNotes = [];
   const packageWrites = new Set();
   const identities = new Map(), resourceCalls = [];
   const keyOf = ({namespace,action,effectId}) => "skill." + namespace + "." + action + "." + effectId;
@@ -44,11 +45,16 @@ function replayCandidate(snapshot) {
       }
       case "state": return q.accessOnly ? {fullAccess:state.fullAccess} : state;
       case "list": return Object.keys(files);
+      case "read":
+        if (q.path === "application/skills/sandbox/skill.json")
+          return JSON.stringify({nativeAccess:{Engine:["Owner.java"]},other:"not for the probe"});
+        throw Error("Use fixture snapshot");
       case "info": return {changes, nativeChange: changes.includes(native), id:7, code:10};
       case "paths": return q.paths.map(path => ({path, exists:path in files, editable:path in files, native:path===native}));
       case "build": checks.push(q); return true;
       case "snapshot": return {source: files, original: {}, facts: {}};
-      case "draftQuestion": case "progress": return true;
+      case "draftQuestion": return true;
+      case "progress": if (q.phase === "note") publicNotes.push(q.text); return true;
       case "verify": return {project: {passed:true, pending:["liveVerification"]}, changed: changes,
         outcomes:{pending:[]}, scripts:{passed:true,pending:[]}, verification};
       case "deliver": deliveries.push(q); return {accepted:true};
@@ -1066,6 +1072,50 @@ function replayCandidate(snapshot) {
   for (let i=1; i<=6; i++) observePage(i, "Page " + i);
   expect(last().step === 6 && answers[beforeStall+1]?.checkpoint?.stop?.cause === "budget",
     "explicit decision limits cannot be renewed");
+  delete state.target;
+  delete state.delivery;
+  state.decisionLimit = 20;
+  const questionCount = answers.length;
+  const activityMarker = "Public progress 42";
+  const beforeTools = skillCalls.length;
+  start("Check the implementation");
+  choose({op:"clarify",text:"Can I inspect the files?"});
+  expect(answers.length === questionCount && observation().review === "clarify" &&
+    skillCalls.length === beforeTools, "unexplained pause triggers review without authorizing an action");
+  choose({op:"read",paths:[fixture,native,fixture],commentary:activityMarker});
+  const group = observation().files;
+  expect(group?.length === 2 && group[1].source === files[native] &&
+    publicNotes.includes(activityMarker) && !JSON.stringify(last()).includes(activityMarker),
+    "grouped reads report progress without copying commentary into context");
+  choose({op:"read",path:native});
+  expect(last().prompt.split("Live state: ").length === 2 && last().prompt.includes(fixture),
+    "only the latest live state travels with retained tool observations");
+  choose({op:"clarify",reason:"approval",missingDecision:"Publish outside the workspace",text:"Publish?"});
+  expect(answers.length === questionCount+1 && answers[questionCount].status === "Waiting" &&
+    skillCalls.length === beforeTools, "an explicit approval boundary still waits");
+  emit("start",{steps:0,profile:state.provider,messages:[],requirement:"dev",
+    dialogue:{goal:"Inspect a branch",question:"Which branch?"}});
+  choose({op:"clarify",reason:"input",missingDecision:"Branch",text:"Which branch?"});
+  expect(answers.length === questionCount+1 && observation().review === "clarify" &&
+    last().checkpoint.replies.some(r=>r.reply === "dev"),"answered questions are checked against prior decisions");
+  start("Inspect the installed handbook");
+  choose({op:"blocked",reason:"No tools available."});
+  expect(observation().review === "blocked" && observation().catalog.length > 0 &&
+    answers.length === questionCount+1,"unsupported capability claim reopens installed action discovery");
+  state.project = {id:"counter",type:"android",revision:"base",files:[path]};
+  start("Only inspect the project");
+  choose({op:"project",action:"read",paths:[path,path]});
+  expect(observation().files?.[0]?.body === counter && !foreignCommands,
+    "project bulk reads stay inside the bound revision");
+  choose({op:"project",action:"clarify",text:"May I read the next page?"});
+  expect(observation().review === "clarify" && answers.length === questionCount+1,
+    "nested project questions pass the same pause check");
+  delete state.project;
+  start("Inspect native access");
+  choose({op:"capabilities",paths:["application/skills/sandbox/native/New.java"]});
+  expect(observation().nativeAccess?.["application/skills/sandbox"]?.Engine[0] === "Owner.java" &&
+    !last().prompt.includes("not for the probe"),
+    "native planning exposes declared owners without the entire manifest");
   return JSON.stringify({passed:true, cases});
 }
 

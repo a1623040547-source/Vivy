@@ -67,6 +67,8 @@ private fun Usage(zh: Boolean, totals: JSONObject, current: JSONObject?, now: Lo
         Metric(t("Context preparation", "整理上下文"), prepare.displayTime(zh))
         Metric(t("Other phases", "其他阶段"), (total - model - tool - prepare).coerceAtLeast(0L).displayTime(zh))
         Metric(t("Retries / error events", "重试 / 错误记录"), "${totals.optInt("retries")} / ${totals.optInt("errors")}")
+        if (totals.has("pauseReviews"))
+            Metric(t("Pause requests reviewed", "暂停请求复核"), totals.optLong("pauseReviews").toString())
         Metric(t("Context reductions", "上下文压缩"), totals.optInt("compressions").toString())
         HorizontalDivider(Modifier.padding(vertical = 10.dp))
         Metric(t("Input tokens", "输入 Token"), amount("inputTokens", "inputsReported"))

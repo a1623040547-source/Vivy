@@ -49,6 +49,24 @@ final class TaskActivity {
     } catch (JSONException ignored) {}
   }
 
+  // Attach only fixed diagnostic codes to the current operation, never
+  // compiler output, received documents, or strings returned by a model.
+  static void result(Main a, String code) {
+    if (code.isEmpty() || a.task == null) return;
+    try {
+      JSONObject row = TaskTrace.last(a.task.optJSONArray("activity"));
+      if (row == null || row.has("code") || row.optInt("step") != a.steps) return;
+      switch (code) {
+        case "question_review": case "blocker_review":
+          TaskTrace.problem(row, code, 0, true);
+          break;
+        case "operation_failed": case "check_failed":
+          TaskTrace.problem(row, code, 0, false);
+          break;
+      }
+    } catch (JSONException ignored) {}
+  }
+
   static void skillResult(Main a, JSONObject result) {
     try {
       JSONObject row = TaskTrace.last(a.task.optJSONArray("activity"));
@@ -77,7 +95,15 @@ final class TaskActivity {
 
   static void finish(Main a, String result) {
     try {
-      mark(a, "end", outcome(result));
+      JSONObject row = outcome(result);
+      JSONObject cp = a.task == null ? null : a.task.optJSONObject("checkpoint");
+      JSONObject stop = cp == null ? null : cp.optJSONObject("stop");
+      if (stop != null && ("Paused".equals(result) || "Failed".equals(result))) {
+        String cause = stop.optString("cause");
+        if (cause.matches("stalled|budget|repeated|failures|dispatch|diagnostic|unconfirmed|blocked"))
+          row.put("code", cause);
+      }
+      mark(a, "end", row);
     } catch (JSONException ignored) {}
   }
 

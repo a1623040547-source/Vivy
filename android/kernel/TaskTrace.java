@@ -19,13 +19,18 @@ final class TaskTrace {
       "auth|timeout|context_limit|rate_limit|unavailable|service|network|tls|io|protocol|configuration"
           + "|invalid_decision|truncated|empty|unsupported_tool|changed|incomplete_stream|response_limit"
           + "|refusal|unconfirmed|partial|declined|invalid|unsupported|stale|api|failed|interrupted"
-          + "|cancelled|paused|waiting|completed|provider_failed|unknown");
+          + "|check_failed|operation_failed|question_review|blocker_review|stalled|budget|repeated"
+          + "|failures|dispatch|diagnostic|blocked|cancelled|paused|waiting|completed|provider_failed|unknown");
+  private static final Pattern ACTIONS = Pattern.compile(
+      "read|search|list|stat|write|edit|patch|remove|batch|project|verify|build|deliver|execute"
+          + "|inspect|run|history|capabilities|answer|finish|clarify|blocked|plan|goal|resume|skill"
+          + "|config|memory|knowledge|document|provider|invoke|image|screenshot|agent_test|upstream");
   private static final Pattern MODULES = Pattern.compile(
       "Agent\\.(Session|Goal|Controller|Context|Recovery|Permission)|Model\\.Gateway|Tool\\.Runtime"
           + "|Build|Verification|Workspace|Skill");
   private static final String[] METRICS = {
     "elapsedMs", "modelMs", "toolMs", "prepareMs", "requests", "retries", "compressions",
-    "errors", "inputTokens", "outputTokens", "hitTokens", "cacheInputTokens",
+    "errors", "pauseReviews", "inputTokens", "outputTokens", "hitTokens", "cacheInputTokens",
     "inputsReported", "outputsReported", "hitsReported"
   };
 
@@ -91,6 +96,8 @@ final class TaskTrace {
     String kind = row.optString("kind");
     add(t, "elapsedMs", ms);
     if (!kind.equals("end") && row.optString("level").equals("ERROR")) add(t, "errors", 1);
+    if ("question_review".equals(row.optString("code")) || "blocker_review".equals(row.optString("code")))
+      add(t, "pauseReviews", 1);
     String bucket = bucket(row);
     if (!bucket.equals("otherMs")) add(t, bucket, ms);
     if ("model".equals(kind)) {
@@ -174,6 +181,8 @@ final class TaskTrace {
       String kind = row.optString("kind");
       if (!KINDS.matcher(kind).matches()) continue;
       JSONObject entry = new JSONObject().put("kind", kind);
+      String op = row.optString("op");
+      if (ACTIONS.matcher(op).matches()) entry.put("op", op);
       String mod = row.optString("module");
       if (mod.startsWith("Skill.")) mod = "Skill";
       if (MODULES.matcher(mod).matches()) entry.put("module", mod);

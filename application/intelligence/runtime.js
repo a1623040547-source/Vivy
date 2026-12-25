@@ -1,6 +1,6 @@
 // Runs in a headless worker. Only the host can deliver a task or a provider result.
-function progress(text, phase) {
-  call("progress", { text, phase });
+function progress(text, phase, outcome) {
+  call("progress", { text, phase, outcome });
 }
 function receive(event, payload) {
   try {

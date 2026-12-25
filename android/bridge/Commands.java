@@ -158,6 +158,7 @@ final class Commands {
         }
         a.live.event("progress", q.getString("text"));
         String phase = q.optString("phase");
+        if ("prepare".equals(phase)) TaskActivity.result(a, q.optString("outcome"));
         TaskActivity.mark(a, phase.matches("inspect|edit|test|observe|repair|review|compress|prepare")
             ? phase : "progress");
         return true;

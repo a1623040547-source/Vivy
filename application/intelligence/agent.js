@@ -404,7 +404,8 @@ function decision(action) {
           (attempts && hostOperations.some(([name]) => name === action.op)))
         throw Error("Already attempted in this state. Use previous evidence or another approach.");
     }
-    if (reviewStop(action)) return;
+    if (reviewStop(session.projectId && action.op === "project"
+        ? {...action,op:action.action} : action)) return;
     if (!session.projectId && (["patch","write","batch"].includes(action.op) ||
         action.op === "skill" && action.action === "inject") &&
         Array.isArray(action.acceptance)) {
