@@ -18,6 +18,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
   protected void onActivityResult(int code, int result, Intent intent) {
     super.onActivityResult(code, result, intent);
+    if (connections.returned(code,result,intent)) return;
     buildTip.returned(code);
     if(code==LogExport.SAVE){LogExport.saved(this,result,intent);return;}
     if (skills.onResult(code, result)) return;

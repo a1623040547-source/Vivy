@@ -128,6 +128,7 @@ final class ModelFailure extends IOException {
   String describe(boolean zh) {
     String text =
         switch (code) {
+          case "folder" -> zh ? "连接文件夹已变化或不可用，请到模型连接重新选择并解锁。" : "Connection folder changed or unavailable. Reopen and unlock it in Connection.";
           case "auth" -> zh ? "模型服务拒绝了当前凭据或访问权限。" : "Model access was denied.";
           case "context_limit" ->
               zh ? "输入超过模型服务的限制。" : "The input exceeded the model service limit.";

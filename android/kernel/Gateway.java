@@ -27,7 +27,7 @@ final class Gateway {
   private volatile String pinned;
   private volatile long epoch;
 
-  private long epoch() {
+  long epoch() {
     return context.getSharedPreferences("vault",0).getLong("disconnectEpoch",0);
   }
 
@@ -65,7 +65,7 @@ final class Gateway {
     return g.generateKey();
   }
 
-  void configure(String endpoint, String token, String model, String pin)
+  void configure(String expected,String endpoint, String token, String model, String pin)
       throws Exception {
     if (endpoint.isEmpty()) {
       endpoint = DEEPSEEK_URL;
@@ -87,15 +87,16 @@ final class Gateway {
             .put("token", token)
             .put("model", model)
             .put("pin", pin);
-    storeSelection(defaultRevision(), seal(obj));
+    ConnectionFolder.store(this,expected, seal(obj));
   }
 
-  void disconnect() {
-    context.getSharedPreferences("vault", 0).edit().remove("model")
-        .putLong("disconnectEpoch",epoch()+1).apply();
+  boolean folderEnabled() { return context.getSharedPreferences("vault",0).contains("tree"); }
+
+  void disconnect(String expected) throws IOException {
+    ConnectionFolder.store(this,expected,"");
   }
 
-  private String seal(JSONObject obj) throws Exception {
+  String seal(JSONObject obj) throws Exception {
     Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
     c.init(Cipher.ENCRYPT_MODE, key());
     return encode(c.getIV()) + "." + encode(c.doFinal(obj.toString().getBytes("UTF-8")));
@@ -109,7 +110,7 @@ final class Gateway {
     return epoch==epoch() ? snapshot : "";
   }
 
-  private String defaultRevision() {
+  String defaultRevision() {
     return context.getSharedPreferences("vault", 0).getString("model", "");
   }
 
@@ -144,17 +145,8 @@ final class Gateway {
 
   void activateSelection(String expected, String prepared) throws IOException {
     if (!expected.equals(modelRevision())) throw new IOException("Changed connection");
-    storeSelection(expected,prepared);
+    ConnectionFolder.store(this,expected,prepared);
     if (pinned!=null) pinned=prepared;
-  }
-
-  private void storeSelection(String expected,String prepared) throws IOException {
-    if (!expected.equals(defaultRevision())) throw new IOException("Changed connection");
-    android.content.SharedPreferences prefs = context.getSharedPreferences("vault", 0);
-    if (!prefs.edit().putString("model", prepared).commit()) {
-      prefs.edit().putString("model", expected).apply();
-      throw new IOException("Could not persist selection");
-    }
   }
 
   static String encode(byte[] a) {
@@ -166,7 +158,11 @@ final class Gateway {
   }
 
   JSONObject config() throws Exception {
-    String[] parts = modelRevision().split("\\.");
+    return open(modelRevision());
+  }
+
+  JSONObject open(String revision) throws Exception {
+    String[] parts = revision.split("\\.");
     Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
     c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], 0)));
     return new JSONObject(new String(c.doFinal(Base64.decode(parts[1], 0)), "UTF-8"));
@@ -324,6 +320,7 @@ final class Gateway {
     URL url=new URL(endpoint.replaceFirst("/(chat/completions|responses)/?$","/images/generations"));
     JSONObject body=new JSONObject().put("model",model).put("prompt",prompt).put("n",1);
     byte[] payload=body.toString().getBytes("UTF-8");
+    ConnectionFolder.verify(this,cfg);
     HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
     connection=h;
     try {
@@ -356,6 +353,7 @@ final class Gateway {
 
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress)
       throws Exception {
+    ConnectionFolder.verify(this,cfg);
     HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
     connection = h;
     try {

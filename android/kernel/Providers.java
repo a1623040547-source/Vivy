@@ -269,9 +269,11 @@ final class Providers {
             a.gateway.probe(cfg, target, candidate);
             String prepared =
                 action.equals("validate") ? null : a.gateway.prepareSelection(cfg, target);
+            if (a.generation != g || !a.running || !a.busy) return;
+            if (prepared != null) a.gateway.activateSelection(expected, prepared);
             a.runOnUiThread(
                 () -> {
-                  if (!current(g, expected, action)) return;
+                  if (!current(g, prepared == null ? expected : prepared, action)) return;
                   try {
                     JSONObject result =
                         new JSONObject()
@@ -279,7 +281,6 @@ final class Providers {
                             .put("testedModel", target)
                             .put("changed", prepared != null);
                     if (prepared != null) {
-                      a.gateway.activateSelection(expected, prepared);
                       revision = prepared;
                       a.tasks.cache = candidate;
                       a.task.remove("cache");
