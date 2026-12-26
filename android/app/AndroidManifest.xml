@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <application android:label="@string/vi_name" android:icon="@mipmap/ic_vivy" android:roundIcon="@mipmap/ic_vivy" android:allowBackup="false"
+    <application android:label="Vivy" android:icon="@drawable/vivy" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="app.vivy.android.dev.diagnostics"
             android:exported="false" android:grantUriPermissions="true">
@@ -13,7 +13,7 @@
         <service android:name=".NativeProbeService" android:exported="false"
             android:process=":probe" android:isolatedProcess="true" android:stopWithTask="true"/>
         <receiver android:name=".Updates" android:exported="false"/>
-        <activity android:name=".Main" android:theme="@style/ViStart" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
