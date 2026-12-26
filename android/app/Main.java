@@ -147,6 +147,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.WHITE));
     SessionLog.start(getNoBackupFilesDir());
     if(state!=null)logTicket=state.getString("diagnostic");
     getOnBackPressedDispatcher()
@@ -186,6 +187,22 @@ public class Main extends androidx.activity.ComponentActivity {
               i.getSystemWindowInsetBottom());
           return i.consumeSystemWindowInsets();
         });
+    if (state == null) {
+      opening = (FrameLayout) getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
+      View mark = opening.getChildAt(0);
+      View line = opening.getChildAt(1);
+      line.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+        // Keep the system splash center unless the label needs the space.
+        float center = frame.getHeight() / 2f - frame.getPaddingTop();
+        float room = Math.max(0, t - line.getTextSize() / 2);
+        float size = Math.max(1, mark.getHeight());
+        float scale = Math.min(1, room / size);
+        mark.setScaleX(scale);
+        mark.setScaleY(scale);
+        mark.setTranslationY(Math.min(center, room - size * scale / 2) - mark.getTop() - size / 2);
+      });
+      frame.addView(opening);
+    }
     setContentView(frame);
     if (state != null) tasks.recreation = state.getString("modelWait");
     workspace.execute(() -> {
@@ -200,10 +217,25 @@ public class Main extends androidx.activity.ComponentActivity {
         runOnUiThread(this::startSession);
       } catch (Exception error) {
         runOnUiThread(() -> {
-          if (!isDestroyed() && !isFinishing()) message("Cannot open local storage");
+          if (isDestroyed() || isFinishing()) return;
+          dismissOpening();
+          DialogStyle.builder(this)
+              .setTitle("Cannot open local storage")
+              .setPositiveButton("Retry", (dialog, which) -> recreate())
+              .setNegativeButton("Close", (dialog, which) -> finish())
+              .setOnCancelListener(dialog -> finish())
+              .show();
         });
       }
     });
+  }
+
+  private FrameLayout opening;
+
+  private void dismissOpening() {
+    if (opening == null) return;
+    frame.removeView(opening);
+    opening = null;
   }
 
   private boolean foreground;
@@ -215,6 +247,7 @@ public class Main extends androidx.activity.ComponentActivity {
       local = new LocalRuntime(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
+      dismissOpening();
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {
@@ -433,6 +466,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void recover() {
+    dismissOpening();
     android.util.Log.w("VivyRecovery","Recovery requested",new Throwable());
     try {
       JSONArray rows = versions.history();
@@ -484,6 +518,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
   @Override
   protected void onDestroy() {
+    dismissOpening();
     pages.clear();
     previews.close();
     if (gateway != null) {

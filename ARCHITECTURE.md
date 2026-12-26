@@ -2,6 +2,10 @@
 
 Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。工程目录决定读取哪些规范和源码，会话记录本次工作的上下文，安装或激活决定用户正在使用哪一版。下文描述当前实现。模块、接口、质量策略和工程规范可以随需求一起修改。
 
+## 打开工作区
+
+桌面自适应图标由 android/app/res 下的 mipmap 资源提供。Main 使用 ViStart 接续系统启动画面，冷启动时用 vi_pending 显示黑白标记与 Sing my pleasure。后台打开本地存储并恢复工作区，界面就绪即移除占位。存储异常可重试或退出，版本异常沿用快照恢复。热返回直接回到当前界面。
+
 ## 从消息到实际操作
 
 1. [Main](android/app/Main.java) 管理 Android 生命周期，android/features 的 Compose 页面呈现会话、工具活动和输入。Sessions 切换会话，Tasks 建立任务，ChatRequests 关联任务、线程与请求，处理取消和恢复。
