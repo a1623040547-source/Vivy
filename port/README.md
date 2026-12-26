@@ -1,6 +1,12 @@
 # Android 直接移植实验
 
-独立分支 experiment/codex-native，基线 1d7db1c。仅对本机隔离 AVD VivyPort64，禁止发送实验 APK。应用 com.termux.terminal.vivyport 使用临时实验签名，min 28 / target 36，API 35 ARM64 4 KiB。未修改正式应用、凭据、系统权限设置或用户数据。
+当前 exp/native-workspace 在 VivyScroll 的合成会话中运行完整 app-server，仅用于隔离测试。应用 UID 下的子进程仍可访问应用私有数据，禁止连接真实账户和分发。按下文准备交叉编译树后，在 port64 中运行以下命令。将 VIVY_CODEX_INPUTS 指向独立实验目录并另行放入项目 Git 二进制与许可。构建 APK 前必须确认 app-server 和 codex-app-server.tree 来自同一源码与目标。
+
+    bash src/port/release.sh codex-app-server --bin codex-app-server
+    export REL="$L/local/codex-rs/target/aarch64-linux-android/release"
+    python3 src/port/runtime.py
+
+下方为移植基准的复现记录。独立分支 experiment/codex-native，基线 1d7db1c。仅对本机隔离 AVD VivyPort64，禁止发送实验 APK。应用 com.termux.terminal.vivyport 使用临时实验签名，min 28 / target 36，API 35 ARM64 4 KiB。未修改正式应用、凭据、系统权限设置或用户数据。
 
 ## 复现
 

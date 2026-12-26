@@ -1,13 +1,14 @@
 from pathlib import Path
-import os,subprocess,re,collections
+import os,shutil,re,collections
 dest=Path(os.environ['VIVY_CODEX_INPUTS'])
 elf=dest/'jniLibs/arm64-v8a/libvivycore.so'
 elf.parent.mkdir(parents=True,exist_ok=True)
-subprocess.run([os.environ['N']+'/llvm-strip','-o',elf,os.environ['REL']+'/vivy-core'],check=True)
+# port/release.sh already strips symbols. Preserve the tested binary exactly.
+shutil.copyfile(Path(os.environ['REL'])/'codex-app-server',elf)
 assets=dest/'assets'
 assets.mkdir(exist_ok=True)
 groups=collections.defaultdict(list)
-for name,version in sorted(set(re.findall(r'^([\w-]+) v([^ ]+)',Path('mobile.tree').read_text().replace('\n',' \n'),re.M))):
+for name,version in sorted(set(re.findall(r'^([\w-]+) v([^ ]+)',Path('codex-app-server.tree').read_text().replace('\n',' \n'),re.M))):
  d=Path('vendor')/(name+'-'+version)
  if not d.exists():continue
  for f in sorted(d.iterdir()):
