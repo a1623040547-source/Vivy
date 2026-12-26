@@ -46,7 +46,7 @@ function rememberFailure(result) {
     result?.instruction || "The operation returned no result.");
   const stage = result?.stage || s.lastOp || s.work.phase;
   s.failure = { step: s.steps, revision: s.revision, stage, reason };
-  const key = JSON.stringify([s.revision, stage, reason, s.skillAttempt]);
+  const key = JSON.stringify([s.revision, stage, reason, s.skillAttempt || s.lastAction]);
   const count = (s.failures.get(key) || 0) + 1;
   s.failures.set(key, count);
   return count;
@@ -185,11 +185,10 @@ function next(result, failed = false) {
   const count = failed ? rememberFailure(result) : 0;
   // Distinct resource probes can legitimately return the same diagnostic.
   // Track each request separately while retaining the inactivity window.
-  s.errors = failed ? (s.skillAttempt ? count : s.errors + 1) : 0;
   if (result !== undefined) {
     observeStep(s,result);
     const row = JSON.stringify(s.skillAttempt ? [s.skillAttempt,result] : result);
-    const reading = !failed && ["read","search","list","inspect","capabilities","verify"].includes(s.lastOp);
+    const reading = !failed && ["read","search","list","git_diff","git_grep"].includes(s.lastOp);
     if (!reading) {
       s.repeatedReads = 0;
       s.recentReads = [];
@@ -198,6 +197,7 @@ function next(result, failed = false) {
       s.repeatedReads = reads.includes(row) ? (s.repeatedReads || 0)+1 : 0;
       const previous = reads.lastIndexOf(row);
       if (previous >= 0) result = {...result,repeat:true,
+        unchanged:true,
         previousStep:(s.priorDecisions || 0)+s.steps-(reads.length-previous)};
       reads.push(row);
       if (reads.length>5) reads.shift();
@@ -210,8 +210,7 @@ function next(result, failed = false) {
     while (s.history.length > 1 && (s.history.length > 12 || JSON.stringify(s.history).length > 96000))
       s.history.shift();
   }
-  if (s.errors >= 4) return pause("failures");
-  if (count >= 3 || s.repeats >= 2) return pause("repeated");
+  if (count >= 3 || s.repeats >= 2 || s.repeatedReads >= 2) return pause("repeated");
   if (s.steps >= s.limit) return pause(s.state.idleWindow ? "stalled" : "budget");
   dispatchStep(s, ++s.steps, 0);
 }

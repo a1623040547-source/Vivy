@@ -1205,6 +1205,19 @@ function replayCandidate(snapshot) {
     more.start===page.next.start && more.source.startsWith("test line "+more.start+" ") &&
     last().checkpoint.receipts.slice(-1)[0].start===more.start,
     "source pages preserve line boundaries and resume cursors");
+  start("Inspect multiple files");
+  for (let i=0; i<4; i++) choose({op:"read",path:"android/kernel/Missing"+i+".java"});
+  choose({op:"read",path:native,start:2,end:4});
+  expect(JSON.parse(last().observation).source===files[native].split("\n").slice(1,4).join("\n"),
+    "distinct tool failures leave the next correction available");
+  const priorPause = answers.length;
+  choose({op:"read",path:native,start:5,end:7});
+  choose({op:"read",path:native,start:2,end:4});
+  const duplicatePage = JSON.parse(last().observation);
+  choose({op:"read",path:native,start:5,end:7});
+  expect(duplicatePage.unchanged && duplicatePage.previousStep===5 && answers.length===priorPause+1 &&
+      answers[priorPause].checkpoint?.stop?.cause==="repeated",
+    "alternating reads report prior evidence and stop when nothing changes");
   return JSON.stringify({passed:true, cases});
 }
 

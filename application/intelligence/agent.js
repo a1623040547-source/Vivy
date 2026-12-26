@@ -33,7 +33,6 @@ function iterate(start) {
     conflicts: (start.merge?.conflicts || state.workspace?.conflicts || []).map(c => c.path),
     files: state.project ? state.project.files || [] : environment.invoke({ op: "list" }).files,
     steps: start.steps,
-    errors: 0,
     history: [],
     tested: false,
   };
@@ -97,7 +96,6 @@ function resumeDraft(action) {
   session.previous = null;
   session.attempts.clear();
   session.failures.clear();
-  session.errors = 0;
   session.currentCheck = session.hostFailure = null;
   session.work = newWorkflow({ messages: [], requirement: session.requirement }, saved);
   restoreTask(saved);
@@ -318,7 +316,7 @@ function decision(action) {
     // after new evidence. The controller handles stalled observations.
     session.skillAttempt = null;
     if (action.op === "skill") session.skillAttempt = session.lastAction;
-    else {
+    else if (!["read","search","list","stat","diff","git_diff","git_grep"].includes(action.op)) {
       const signature = JSON.stringify([
         session.lastAction,
         call("info").changes,

@@ -154,7 +154,7 @@ function packObservation(s, limit) {
     if (n > 0 && n < lines.length) return JSON.stringify({
       partial:true, step, path:data.path, start, end:start+n-1, source:lines.slice(0,n).join("\n"),
       missing:[start+n,start+lines.length-1], next:{path:data.path,start:start+n,end:data.end},
-      repeat:data.repeat, previousStep:data.previousStep
+      repeat:data.repeat, previousStep:data.previousStep, unchanged:data.unchanged
     });
   }
   const recoverable = s.observations.has(step);
