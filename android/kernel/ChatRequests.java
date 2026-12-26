@@ -100,8 +100,7 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
-            if (c.media!=null) throw new ModelFailure("unsupported_tool");
-            Gateway.Reply reply = core.turn(goal,c.receipt,c.transport,c.revision,
+            Gateway.Reply reply = core.turn(goal,c.receipt,c.media,c.transport,c.revision,
                 text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
                 }));

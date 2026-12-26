@@ -200,18 +200,27 @@ final class Gateway {
     return new URL(url).getPath().replaceFirst("/$","").endsWith("/responses");
   }
 
-  byte[] responses(JSONObject request, String revision, ChatWire wire) throws Exception {
+  private static void attach(JSONObject request,Images.Attachment image,boolean responses) throws Exception {
+    if(image==null)return;
+    JSONObject row=new JSONObject().put("role","user").put("content","");
+    image.attach(new JSONObject().put("messages",new JSONArray().put(row)),"openai");
+    ChatWire.appendMedia(request,row.get("content"),responses);
+  }
+
+  byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image) throws Exception {
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
     if (!url.startsWith("https://")) throw new IOException("HTTPS provider required");
     if (usesResponses(url)) {
       request.put("model",modelId(cfg)).put("store",false).put("stream",true);
-      byte[] stream=exchange(url,cfg,request,false);
+      attach(request,image,true);
+      byte[] stream=ChatWire.events(exchange(url,cfg,request,false));
       ChatWire.validate(stream);
       return stream;
     }
     JSONObject body=wire.encode(request,modelId(cfg));
+    attach(body,image,false);
     return wire.decode(ModelAdapter.response(exchange(url,cfg,body,false,wire.names),false));
   }
 
@@ -377,9 +386,13 @@ final class Gateway {
     // Only legacy Gemini records lack a URL. Never forward those keys to another provider.
     boolean gemini = url.isEmpty();
     if (!gemini && usesResponses(url)) {
-      if (image!=null) throw new ModelFailure("unsupported_tool");
+
       JSONObject req=new JSONObject().put("model",model).put("input",prompt).put("stream",true).put("store",false);
-      String value=ChatWire.validate(exchange(url,cfg,req,false));
+      if(image!=null) {
+        req.put("input",new JSONArray().put(new JSONObject().put("role","user").put("content",prompt)));
+        attach(req,image,true);
+      }
+      String value=ChatWire.validate(ChatWire.events(exchange(url,cfg,req,false)));
       return new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("finish_reason","stop")
           .put("message",new JSONObject().put("content",value))));
     }

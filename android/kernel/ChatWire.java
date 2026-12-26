@@ -7,8 +7,40 @@ import org.json.*;
 // The thread, instructions, tool definitions and call history belong to Core.
 // This codec never creates a tool call or evaluates a proposed operation.
 final class ChatWire {
+  // Attachment bytes belong to one approved HTTPS exchange, never the rollout.
+  static void appendMedia(JSONObject request,Object content,boolean responses) throws JSONException {
+    JSONArray rows=request.getJSONArray(responses?"input":"messages");
+    if(!responses) { rows.put(message("user",content)); return; }
+    JSONArray parts=new JSONArray();
+    if(content instanceof String text) parts.put(new JSONObject().put("type","input_text").put("text",text));
+    else {
+      JSONArray blocks=(JSONArray)content;
+      for(int i=0;i<blocks.length();i++) {
+        JSONObject block=blocks.getJSONObject(i);
+        if(block.has("image_url")) parts.put(new JSONObject().put("type","input_image")
+            .put("image_url",block.getJSONObject("image_url").getString("url")));
+        else if(!block.getString("text").isEmpty())
+          parts.put(new JSONObject().put("type","input_text").put("text",block.getString("text")));
+      }
+    }
+    rows.put(message("user",parts).put("type","message"));
+  }
+
+  static byte[] events(byte[] raw) throws Exception {
+    String value=new String(raw,"UTF-8").trim();
+    if(!value.startsWith("{"))return raw;
+    JSONObject response=new JSONObject(value);
+    if(!"completed".equals(response.optString("status")))throw new ModelFailure("incomplete_stream");
+    JSONArray output=response.getJSONArray("output");
+    StringBuilder s=new StringBuilder(event("response.created",new JSONObject()
+        .put("response",new JSONObject().put("id",response.getString("id")))));
+    for(int i=0;i<output.length();i++)s.append(event("response.output_item.done",
+        new JSONObject().put("output_index",i).put("item",output.get(i))));
+    return s.append(event("response.completed",new JSONObject().put("response",response))).toString().getBytes("UTF-8");
+  }
+
   static String validate(byte[] stream) throws Exception {
-    StringBuilder text=new StringBuilder();
+    StringBuilder text=new StringBuilder(), items=new StringBuilder();
     for(String line:new String(stream,"UTF-8").split("\n")) {
       if(!line.startsWith("data:"))continue;
       String payload=line.substring(5).trim();
@@ -17,9 +49,13 @@ final class ChatWire {
       switch(event.optString("type")) {
         case "response.output_text.delta" -> text.append(event.getString("delta"));
         case "response.output_text.done" -> { if(text.length()==0)text.append(event.optString("text")); }
+        case "response.output_item.done" -> {
+          JSONObject item=event.getJSONObject("item");
+          if("message".equals(item.optString("type")))items.append(text(item.get("content")));
+        }
         case "response.completed" -> {
           if(!"completed".equals(event.getJSONObject("response").optString("status")))throw new ModelFailure("incomplete_stream");
-          return text.toString();
+          return text.length()==0 ? items.toString() : text.toString();
         }
         case "response.failed","error" -> throw new ModelFailure("protocol");
       }
@@ -28,21 +64,26 @@ final class ChatWire {
   }
 
   final Set<String> names=new HashSet<>();
+  private final Set<String> custom=new HashSet<>();
   private final Map<String,String> reasoning=new HashMap<>();
 
   JSONObject encode(JSONObject source,String model) throws Exception {
     JSONArray history=source.getJSONArray("input"), messages=new JSONArray(), tools=new JSONArray();
     String instructions=source.optString("instructions","");
     if (!instructions.isEmpty()) messages.put(message("system",instructions));
-    names.clear();
+    names.clear(); custom.clear();
     JSONArray specs=source.getJSONArray("tools");
     for(int i=0;i<specs.length();i++) {
       JSONObject spec=specs.getJSONObject(i);
-      if(!"function".equals(spec.optString("type"))) continue;
+      boolean raw="custom".equals(spec.optString("type"));
+      if(!raw && !"function".equals(spec.optString("type")))continue;
       String name=spec.getString("name");
       names.add(name);
+      if(raw)custom.add(name);
       JSONObject fn=new JSONObject().put("name",name).put("description",spec.optString("description"))
-          .put("parameters",spec.getJSONObject("parameters"));
+           .put("parameters",raw ? new JSONObject("{type:object,properties:{input:{type:string}},required:[input],additionalProperties:false}")
+              : spec.getJSONObject("parameters"));
+      if(raw)fn.put("description",fn.getString("description")+" Supply the raw tool input in input. "+spec.opt("format"));
       tools.put(new JSONObject().put("type","function").put("function",fn));
     }
     JSONObject pending=null;
@@ -54,17 +95,18 @@ final class ChatWire {
           String role=row.getString("role");
           messages.put(message(role.equals("developer")?"system":role,text(row.get("content"))));
         }
-        case "function_call" -> {
+        case "function_call","custom_tool_call" -> {
           String id=row.getString("call_id");
           if(pending==null) {
             pending=message("assistant",JSONObject.NULL).put("tool_calls",new JSONArray());
             messages.put(pending);
           }
           if(reasoning.containsKey(id)) pending.put("reasoning_content",reasoning.get(id));
-          JSONObject fn=new JSONObject().put("name",row.getString("name")).put("arguments",row.getString("arguments"));
+          JSONObject fn=new JSONObject().put("name",row.getString("name")).put("arguments",
+              row.has("input") ? new JSONObject().put("input",row.getString("input")).toString() : row.getString("arguments"));
           pending.getJSONArray("tool_calls").put(new JSONObject().put("id",id).put("type","function").put("function",fn));
         }
-        case "function_call_output" -> {
+        case "function_call_output","custom_tool_call_output" -> {
           pending=null;
           messages.put(message("tool",text(row.get("output"))).put("tool_call_id",row.getString("call_id")));
         }
@@ -109,7 +151,12 @@ final class ChatWire {
       String id=call.getString("id"),name=fn.getString("name");
       if(!ids.add(id)||!names.contains(name))throw new ModelFailure("unsupported_tool");
       if(!msg.isNull("reasoning_content")) reasoning.put(id,msg.getString("reasoning_content"));
-      output.put(new JSONObject().put("type","function_call").put("id","fc_"+UUID.randomUUID())
+      if(custom.contains(name)){
+        JSONObject args=new JSONObject(fn.getString("arguments"));
+        if(args.length()!=1 || !(args.opt("input") instanceof String))throw new ModelFailure("protocol");
+        output.put(new JSONObject().put("type","custom_tool_call").put("id","ctc_"+UUID.randomUUID())
+            .put("call_id",id).put("name",name).put("input",args.getString("input")));
+      } else output.put(new JSONObject().put("type","function_call").put("id","fc_"+UUID.randomUUID())
           .put("call_id",id).put("name",name).put("arguments",fn.getString("arguments")));
     }
     if(output.length()==0)throw new ModelFailure("empty");

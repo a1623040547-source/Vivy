@@ -64,6 +64,32 @@ final class ProviderTest {
       check(visible.contains("commentary") && visible.contains("Public progress") && !visible.contains("reasoning_content"));
       ChatWire.validate(events);
     }
+    JSONObject original=new JSONObject(core.toString());
+    core.getJSONArray("tools").put(new JSONObject("{type:custom,name:apply_patch,description:'raw patch'}"));
+    JSONObject declaration=codec.encode(core,"synthetic").getJSONArray("tools").getJSONObject(1).getJSONObject("function");
+    check(declaration.getJSONObject("parameters").getJSONObject("properties").has("input"));
+    String patch="*** Begin Patch\n*** Add File: greeting\n+你好\n*** End Patch";
+    JSONObject patchMsg=delta(0,"apply_patch",new JSONObject().put("input",patch).toString());
+    JSONObject response=new JSONObject().put("choices",new JSONArray().put(
+        new JSONObject().put("message",patchMsg).put("finish_reason","tool_calls")));
+    String encoded=new String(codec.decode(response),StandardCharsets.UTF_8);
+    check(encoded.contains("custom_tool_call"));
+    JSONObject raw=new JSONObject(encoded.split("\n\n")[1].substring(6)).getJSONObject("item");
+    check(raw.getString("input").equals(patch));
+    core.getJSONArray("input").put(raw).put(new JSONObject("{type:custom_tool_call_output,call_id:call_1,output:done}"));
+    JSONArray rows=codec.encode(core,"synthetic").getJSONArray("messages");
+    check(new JSONObject(rows.getJSONObject(1).getJSONArray("tool_calls").getJSONObject(0)
+        .getJSONObject("function").getString("arguments")).getString("input").equals(patch));
+    check(rows.getJSONObject(2).getString("tool_call_id").equals("call_1"));
+    JSONObject attached=new JSONObject().put("input",new JSONArray());
+    ChatWire.appendMedia(attached,new JSONArray("[{type:text,text:document},{type:image_url,image_url:{url:'data:image/jpeg;base64,AQ=='}}]"),true);
+    JSONArray parts=attached.getJSONArray("input").getJSONObject(0).getJSONArray("content");
+    check(parts.getJSONObject(0).getString("type").equals("input_text"));
+    check(parts.getJSONObject(1).getString("image_url").endsWith("AQ=="));
+    check(!core.toString().contains("AQ=="));
+    JSONObject nativeResponse=new JSONObject("{id:r1,status:completed,output:[{type:message,role:assistant,content:[{type:output_text,text:hi}]}]}");
+    check(ChatWire.validate(ChatWire.events(nativeResponse.toString().getBytes())).equals("hi"));
+    core=original;
     String valid="data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n";
     try {ChatWire.validate(valid.getBytes());throw new AssertionError();}catch(ModelFailure f){check(f.code.equals("incomplete_stream"));}
     check(ChatWire.validate((valid+"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n").getBytes()).equals("ok"));

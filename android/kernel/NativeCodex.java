@@ -26,6 +26,7 @@ final class NativeCodex {
   private volatile String turnId;
   private String baseHash;
   private volatile String recovery;
+  private volatile Images.Attachment media;
 
   // Bind a resumable wait to the original thread and its ordered model-visible
   // user inputs and tool receipts. Never replay a turn to rebuild missing history.
@@ -236,16 +237,18 @@ final class NativeCodex {
       check(!closed && !waitToken.isEmpty() && waits.edit().putString(waitToken,checkpoint).commit());
       byte[] result;
       try {
+      Images.Attachment oneShot=media;
+      media=null;
       long started=android.os.SystemClock.elapsedRealtime();
       int attempt=0;
       while (true) {
         try {
-          result=transport.responses(source,revision,wire);
+          result=transport.responses(source,revision,wire,oneShot);
           break;
         } catch (Exception problem) {
           ModelFailure failure=ModelFailure.classify(problem);
           long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
-          if (closed || !failure.temporary() ||
+          if (oneShot!=null || closed || !failure.temporary() ||
               delay>300000L-(android.os.SystemClock.elapsedRealtime()-started)) {
             providerFailure=failure;
             throw failure;
@@ -433,10 +436,11 @@ final class NativeCodex {
     return files.length()>0;
   }
 
-  Gateway.Reply turn(String goal,String receipt,Gateway transport,String revision,
+  Gateway.Reply turn(String goal,String receipt,Images.Attachment attachment,Gateway transport,String revision,
                      java.util.function.Consumer<String> progress) throws Exception {
     try {
       updates=progress;
+      media=attachment;
       if (child==null) start(goal,transport,revision);
       else {
         check(pending!=null && receipt!=null);
