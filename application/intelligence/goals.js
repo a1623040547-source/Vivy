@@ -55,7 +55,7 @@ function deliverCurrent(a) {
   const draft = a.source === "draft";
   if (draft) {
     if (!a.expected || typeof a.expected !== "object" || Array.isArray(a.expected) || !s.editedRevision || !call("info").changes.length ||
-        s.deliveryAttempted || a.resumeId || a.fresh || s.restored)
+        s.deliveryAttempted || a.resumeId || a.fresh)
       throw Error("Only deliver changes made in this turn.");
   } else if (a.source && a.source !== "current") throw Error("Unknown delivery source.");
   if (a.target !== live.delivery.target || typeof a.install !== "boolean")
