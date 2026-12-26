@@ -308,6 +308,30 @@ private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensio
         containerColor = Color(s.spec.paper), contentColor = ink,
         scrimColor = Color.Black.copy(alpha = .28f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        val sessions=s.host.sessions
+        val profile=remember(s){s.host.gateway.profileKey()}
+        var levels by remember(profile){mutableStateOf(emptyList<String>())}
+        LaunchedEffect(profile) {
+            val provider=s.host.gateway.transport()
+            val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching{provider.effortOptions().toList()}.getOrNull()
+            } ?: return@LaunchedEffect
+            levels=options
+            if(sessions.effort().isNotEmpty() && sessions.effort() !in options)
+                sessions.selectEffort(profile,"")
+        }
+        val chosen=sessions.effort()
+        if(levels.isNotEmpty() || chosen.isNotEmpty()) {
+            Text(if(zh) "推理强度" else "Reasoning effort",Modifier.padding(horizontal=22.dp),fontWeight=FontWeight.Medium)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=20.dp),
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                for (level in listOf("")+levels) {
+                    FilterChip(selected=chosen==level,enabled=!s.working,
+                        onClick={sessions.selectEffort(profile,level);close()},
+                        label={Text(effortLabel(level,zh))})
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().clickable(enabled=!s.working) {
             s.host.sessions.setPlanning(!s.host.sessions.planning())
             close()
@@ -339,6 +363,23 @@ private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensio
                 }
             }
         }
+    }
+}
+
+private fun effortLabel(level:String,zh:Boolean):String {
+    if (!zh) return level.ifEmpty{"Default"}.replaceFirstChar{it.uppercase()}
+    return when(level) {
+        "" -> "默认"
+        "none" -> "关闭"
+        "minimal" -> "最低"
+        "low" -> "低"
+        "medium" -> "中"
+        "high" -> "高"
+        "xhigh" -> "更高"
+        "max" -> "最大"
+        "ultra" -> "极高"
+        "persistent" -> "持续"
+        else -> level
     }
 }
 
@@ -578,6 +619,10 @@ private fun Composer(
         .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
         .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
         .padding(horizontal=4.dp,vertical=5.dp)) {
+        if (!s.trial && s.host.sessions.effort().isNotEmpty()) {
+            Text((if(zh)"推理强度 · " else "Reasoning · ")+effortLabel(s.host.sessions.effort(),zh),
+                Modifier.padding(start=16.dp,top=6.dp),color=ink,fontSize=14.sp)
+        }
         if (!s.trial && s.host.sessions.planning()) {
             Row(Modifier.fillMaxWidth().padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(if(zh) "计划模式" else "Plan mode",Modifier.weight(1f),color=ink)

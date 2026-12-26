@@ -10,6 +10,8 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 1. [Main](android/app/Main.java) 管理 Android 生命周期，android/features 的 Compose 页面呈现会话、工具活动和输入。Sessions 切换会话，Tasks 建立任务，ChatRequests 关联任务、线程与请求，处理取消和恢复。
 2. [NativeCodex](android/kernel/NativeCodex.java) 运行随 APK 提供的 ARM64 Codex app-server，通过标准输入输出交换事件。原生 thread 维护模型历史、工具调用与回执。Gateway 连接选定的模型服务。Android 负责连接凭据、平台操作和界面反馈。输入区的加号菜单按会话选择计划模式，任务启动时保存所选模式。每次 turn/start 显式传入 Codex 的 collaborationMode（plan 或 default），由核心提供模式指引、提问和计划条目。NativeTools 仅在计划回合开放只读探索与提问，并校验返回调用。切回执行后，下一条消息沿用原生线程与计划记录。
+
+   推理强度随会话与连接保存。加号菜单展示已知官方接口的档位，其他连接按同源 /models 中匹配型号的 supported_reasoning_levels 或 supported_reasoning_efforts 加载。未声明能力时不猜测。原生设置传 reasoning_effort，Responses 使用 reasoning.effort，Chat Completions 使用 reasoning_effort，DeepSeek 关闭思考时使用 thinking.type=disabled。默认选项不发送强度，连接变化或目录明确撤销时不沿用旧选择。
 3. 本地执行使用 Codex 的命令、标准输入和补丁工具。NativeTools 按当前环境声明可用接口。android/bridge 连接 Android 与 application/worker.json 装配的脚本。application/intelligence 处理调用、草稿与验证，application/evolution 提供环境和 Skill 操作，application/presentation 保存界面配置。
 4. 进程、网络和批量工作在后台执行。回到界面时核对原会话、任务和代次。后台会话的结果留在原会话。AppPages 管理页面进退，保留被覆盖页面的输入与滚动位置。编译由独立进程的 CompileActivity 执行，阶段通过本次启动的 ResultReceiver 返回。聊天页在消息与输入之间显示进度，抽屉覆盖整个会话。输入栏的停止按钮按当前工作取消任务或独立编译。切换界面、停止任务、等待系统结果有各自的状态。
 

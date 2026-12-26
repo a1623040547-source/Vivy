@@ -10,6 +10,7 @@ import org.json.*;
 // One official app-server thread and working tree per chat and provider selection.
 final class NativeCodex {
   final String task;
+  private final String effort;
   private final File home, binary, store;
   private volatile Thread proxyThread;
   private final String route = "/" + UUID.randomUUID() + "/v1";
@@ -184,6 +185,8 @@ final class NativeCodex {
     waitToken=token;
     host = a;
     task = id;
+    effort=a.gateway.profileKey().equals(a.task.optString("effortProfile")) &&
+        a.sessions.effort().equals(a.task.optString("effort")) ? a.sessions.effort() : "";
     chat=a.thread;
     log=SessionLog.of(a);
     userSeq=TurnStore.seq(a.task);
@@ -334,6 +337,12 @@ final class NativeCodex {
         throw providerFailure;
       }
       tools.scope(source);
+      JSONObject reasoning=source.optJSONObject("reasoning");
+      android.util.Log.i("VivyCore","effort requested="+(!effort.isEmpty())+" matched="+
+          (reasoning!=null && effort.equals(reasoning.optString("effort"))));
+      // Core's local tool profile and the selected provider can have different
+      // defaults and ranges. Only an explicit provider choice crosses the wire.
+      ChatWire.applyEffort(source,effort);
       if(!tools.checkout && host.access.full()){
         JSONObject previousInstall=ProjectBuild.last(host,chat,tools.workspace);
         if(previousInstall!=null)source.put("instructions",source.optString("instructions")+
@@ -626,7 +635,7 @@ final class NativeCodex {
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);
     JSONObject settings=new JSONObject().put("model","gpt-5.5")
-        .put("reasoning_effort",JSONObject.NULL).put("developer_instructions",JSONObject.NULL);
+        .put("reasoning_effort",effort.isEmpty()?JSONObject.NULL:effort).put("developer_instructions",JSONObject.NULL);
     JSONObject mode=new JSONObject().put("mode",tools.planning?"plan":"default").put("settings",settings);
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
         .put("collaborationMode",mode)

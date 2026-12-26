@@ -360,6 +360,23 @@ final class ProviderTest {
       plan.planning=false;
       check(profile.equals(plan.definitions.toString()));
     }
+    check(ChatWire.officialEfforts("api.deepseek.com","unknown").length==0);
+    check(ChatWire.officialEfforts("api.deepseek.com.example","deepseek-flash")==null);
+    check(ChatWire.officialEfforts("api.openai.com","gpt-5.5").length==4);
+    JSONObject catalog=new JSONObject("{data:[{id:other,supported_reasoning_levels:[low]},{id:active,supported_reasoning_levels:[{effort:max},max,invalid]}]}");
+    check(java.util.Arrays.equals(ChatWire.advertisedEfforts(catalog,"active"),new String[]{"max"}));
+    check(ChatWire.advertisedEfforts(catalog,"missing").length==0);
+    for(String level:new String[]{"","none","low","high","max"}) {
+      JSONObject req=new JSONObject("{tools:[],input:[],reasoning:{effort:medium}}");
+      ChatWire.applyEffort(req,level);
+      JSONObject sent=new ChatWire().encode(req,"deepseek-flash");
+      check(level.isEmpty()?!req.has("reasoning"):level.equals(req.getJSONObject("reasoning").getString("effort")));
+      check(level.isEmpty()?!sent.has("reasoning_effort"):level.equals(sent.getString("reasoning_effort")));
+      ChatWire.deepSeekThinking(sent);
+      if(level.isEmpty())check(!sent.has("thinking"));
+      else if(level.equals("none"))check(!sent.has("reasoning_effort") && sent.getJSONObject("thinking").getString("type").equals("disabled"));
+      else check(sent.getString("reasoning_effort").equals(level) && sent.getJSONObject("thinking").getString("type").equals("enabled"));
+    }
     System.out.println("Protocol checks: "+checks);
   }
 }

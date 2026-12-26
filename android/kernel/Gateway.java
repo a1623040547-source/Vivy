@@ -113,6 +113,21 @@ final class Gateway {
     return context.getSharedPreferences("vault", 0).getString("model", "");
   }
 
+  String profileKey() {
+    return java.util.UUID.nameUUIDFromBytes(modelRevision().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+  }
+
+  String[] effortOptions() throws Exception {
+    if(!ready())return new String[0];
+    JSONObject cfg=config();
+    String id=modelId(cfg),endpoint=cfg.optString("url");
+    if(id.isEmpty() || endpoint.isEmpty())return new String[0];
+    String[] official=ChatWire.officialEfforts(new URL(endpoint).getAuthority(),id);
+    if(official!=null)return official;
+    if(!endpoint.matches("https://.+/(chat/completions|responses)/?"))return new String[0];
+    return ChatWire.advertisedEfforts(models(cfg),id);
+  }
+
   static String modelId(JSONObject cfg) {
     String id = cfg.optString("model");
     return cfg.optString("url").isEmpty() && id.isEmpty() ? "gemini-flash-latest" : id;
@@ -254,6 +269,7 @@ final class Gateway {
       return stream;
     }
     JSONObject body=wire.encode(request,modelId(cfg));
+    if("api.deepseek.com".equalsIgnoreCase(new URL(url).getHost()))ChatWire.deepSeekThinking(body);
     attach(body,image,false);
     JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress),false);
     byte[] encoded=wire.decode(response);

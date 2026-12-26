@@ -11,7 +11,7 @@ import org.json.*;
 // Only the selected chat's work is mounted in the existing worker/installer keyspace.
 final class Sessions {
   private static final String LOCAL =
-      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open','workspace.link','plan.mode')";
+      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open','workspace.link','plan.mode','effort')";
   private final Main a;
   private SQLiteDatabase db;
   private int size;
@@ -30,7 +30,6 @@ final class Sessions {
     a = host;
   }
 
-  // One initial screen snapshot, consumed when its restored chat mounts.
   private final MutableState<Boolean> plan =
       SnapshotStateKt.mutableStateOf(false, SnapshotStateKt.structuralEqualityPolicy());
 
@@ -38,16 +37,37 @@ final class Sessions {
 
   void setPlanning(boolean enabled) {
     if(a.running)return;
-    String chat=a.thread;
     plan.setValue(enabled);
+    preference("plan.mode",Boolean.toString(enabled));
+  }
+
+  private final MutableState<String> effort =
+      SnapshotStateKt.mutableStateOf("",SnapshotStateKt.structuralEqualityPolicy());
+
+  String effort() {
+    String stored=effort.getValue();
+    return !stored.isEmpty() && stored.startsWith(a.gateway.profileKey()+"/")
+        ? stored.substring(stored.indexOf('/')+1) : "";
+  }
+
+  void selectEffort(String profile,String level) {
+    if(a.running || !a.gateway.profileKey().equals(profile))return;
+    String stored=level.isEmpty()?"":profile+"/"+level;
+    effort.setValue(stored);
+    preference("effort",stored);
+  }
+
+  private void preference(String key,String value) {
+    String chat=a.thread;
     a.workspace.execute(() -> {
       if(chat.equals(a.versions.get("context.id","initial")))
-        a.versions.put("plan.mode",Boolean.toString(enabled));
+        a.versions.put(key,value);
       else db.execSQL("INSERT OR REPLACE INTO chat_state(thread,k,v) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM chat_state WHERE thread=?)",
-          new Object[]{chat,"plan.mode",Boolean.toString(enabled),chat});
+          new Object[]{chat,key,value,chat});
     });
   }
 
+  // One initial screen snapshot, consumed when its restored chat mounts.
   private String composer;
   private java.util.Map<Integer,JSONObject> initialTurns;
   String takeComposer() {
@@ -94,6 +114,7 @@ final class Sessions {
     }
     size = length(a.thread);
     a.conversation = window(size);
+    effort.setValue(v.get("effort",""));
     plan.setValue(Boolean.parseBoolean(v.get("plan.mode","false")));
     composer = v.get("composer", "");
     a.skills.getLibrary().restoreSelection(v.get("skills.attached","[]"));

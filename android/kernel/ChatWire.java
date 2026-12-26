@@ -148,6 +148,52 @@ final class ChatWire {
         +host+"; configured model ID: "+model+". Upstream model identity is not independently verified.\n"+instructions);
   }
 
+  static void applyEffort(JSONObject request,String level) throws JSONException {
+    JSONObject reasoning=request.optJSONObject("reasoning");
+    if(reasoning!=null) {
+      reasoning.remove("effort");
+      if(reasoning.length()==0)request.remove("reasoning");
+    }
+    if(!level.isEmpty())request.put("reasoning",(reasoning==null?new JSONObject():reasoning).put("effort",level));
+  }
+
+  static void deepSeekThinking(JSONObject body) throws JSONException {
+    if(!body.has("reasoning_effort"))return;
+    boolean off="none".equals(body.optString("reasoning_effort"));
+    if(off)body.remove("reasoning_effort");
+    body.put("thinking",new JSONObject().put("type",off?"disabled":"enabled"));
+  }
+
+  static String[] officialEfforts(String host,String model) {
+    if("api.deepseek.com".equalsIgnoreCase(host)) {
+      if(model.matches("deepseek-(flash|v4-pro)"))return new String[]{"none","low","high","max"};
+      return new String[0];
+    }
+    if("api.openai.com".equalsIgnoreCase(host)) {
+      if(model.matches("gpt-5\\.[245]"))return new String[]{"low","medium","high","xhigh"};
+      if(model.matches("o3|o4-mini|gpt-5|gpt-5\\.1"))return new String[]{"low","medium","high"};
+    }
+    return null;
+  }
+
+  static String[] advertisedEfforts(JSONObject catalogue,String id) throws JSONException {
+    JSONArray rows=catalogue.optJSONArray("data");
+    for(int i=0;rows!=null && i<rows.length();i++) {
+      JSONObject row=rows.optJSONObject(i);
+      if(row==null || !id.equals(row.optString("id")))continue;
+      JSONArray levels=row.optJSONArray("supported_reasoning_levels");
+      if(levels==null)levels=row.optJSONArray("supported_reasoning_efforts");
+      Set<String> result=new java.util.LinkedHashSet<>();
+      for(int j=0;levels!=null && j<levels.length();j++) {
+        JSONObject option=levels.optJSONObject(j);
+        String level=option==null?levels.optString(j):option.optString("effort");
+        if(level.matches("none|minimal|low|medium|high|xhigh|max|ultra|persistent"))result.add(level);
+      }
+      return result.toArray(new String[0]);
+    }
+    return new String[0];
+  }
+
   JSONObject encode(JSONObject source,String model) throws Exception {
     JSONArray history=source.getJSONArray("input"), messages=new JSONArray(), tools=new JSONArray();
     String instructions=source.optString("instructions","");
@@ -203,7 +249,10 @@ final class ChatWire {
       JSONObject m=messages.getJSONObject(i);
       if("assistant".equals(m.optString("role")))restore(m);
     }
-    return new JSONObject().put("model",model).put("messages",messages).put("tools",tools).put("stream",true);
+    JSONObject body=new JSONObject().put("model",model).put("messages",messages).put("tools",tools).put("stream",true);
+    JSONObject reasoning=source.optJSONObject("reasoning");
+    if(reasoning!=null && !reasoning.isNull("effort"))body.put("reasoning_effort",reasoning.getString("effort"));
+    return body;
   }
 
   private static JSONObject message(String role,Object value)throws JSONException {

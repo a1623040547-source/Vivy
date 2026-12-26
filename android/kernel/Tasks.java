@@ -369,6 +369,8 @@ final class Tasks {
                 .put("base", a.versions.id)
                 .put("taskId", java.util.UUID.randomUUID().toString())
                 .put("requirement", requirement)
+                .put("effort",a.sessions.effort())
+                .put("effortProfile",a.gateway.profileKey())
                 .put("planMode", !manual && a.sessions.planning())
                 .put("historyEnd", a.sessions.count())
                 .put("attachedSkills", a.skills.getLibrary().attached())
