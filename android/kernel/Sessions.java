@@ -75,6 +75,14 @@ final class Sessions {
         && a.requests.state(a.thread) == null) {
       TurnStore.interrupted(v, a.thread, a.task);
     }
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+      for (var entry : a.getSharedPreferences("reading",0).getAll().entrySet()) {
+        String[] parts = String.valueOf(entry.getValue()).split(" ",2);
+        if (parts.length == 2) try {
+          readingPositions.put(entry.getKey(),new Reading(parts[1],Integer.parseInt(parts[0])));
+        } catch (NumberFormatException ignored) {}
+      }
+    }
     size = length(a.thread);
     a.conversation = window(size);
     composer = v.get("composer", "");
@@ -123,7 +131,20 @@ final class Sessions {
     else db.delete("chat_state","thread=? AND k='pin'",new String[]{id});
   }
 
-  final android.util.LruCache<String,int[]> readingPositions=new android.util.LruCache<>(32);
+  // Position is keyed by transcript sequence and row identity, never by a transient list index.
+  record Reading(String key, int offset) {}
+  private final java.util.Map<String,Reading> readingPositions = new java.util.concurrent.ConcurrentHashMap<>();
+  Reading reading(String id) { return readingPositions.get(id); }
+  void rememberReading(String id, String key, int offset) {
+    Reading next = key == null ? null : new Reading(key,offset);
+    Reading old = next == null ? readingPositions.remove(id) : readingPositions.put(id,next);
+    if (java.util.Objects.equals(old,next)) return;
+    a.workspace.execute(() -> {
+      var edit = a.getSharedPreferences("reading",0).edit();
+      if (next == null) edit.remove(id); else edit.putString(id,offset+" "+key);
+      edit.apply();
+    });
+  }
 
   JSONArray storedRows() throws Exception {
     JSONArray items = new JSONArray();
@@ -151,21 +172,8 @@ final class Sessions {
 
   JSONArray older(int offset, int limit) throws Exception {
     int last = size - Math.max(0, offset);
-    JSONArray rows = new JSONArray();
-    if (last <= 0) return rows;
-    try (Cursor c =
-        db.rawQuery(
-            "SELECT role,body FROM turns WHERE thread=? AND seq>? AND seq<=? ORDER BY seq",
-            new String[] {
-              a.thread, "" + Math.max(0, last - Math.min(60, Math.max(1, limit))), "" + last
-            })) {
-      while (c.moveToNext())
-        rows.put(
-            new JSONObject()
-                .put("role", c.getString(0))
-                .put("text", c.getString(1)));
-    }
-    return rows;
+    if (last <= 0) return new JSONArray();
+    return new JSONArray(TurnStore.transcript(db,a.thread,Math.max(1,last-Math.min(60,Math.max(1,limit))+1),last));
   }
 
   JSONObject history(JSONObject q) throws Exception {
@@ -369,7 +377,7 @@ final class Sessions {
 
   private void erase(String id) {
     ExportedBuild.forget(a,id);
-    readingPositions.remove(id);
+    rememberReading(id,null,0);
     a.attachments.erase(id);
     ConversationHistory.forget(db, id);
     AcceptanceLedger.erase(db, id);

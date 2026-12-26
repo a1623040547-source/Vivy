@@ -1,6 +1,11 @@
 package app.vivy.android
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -13,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -24,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private const val PAGE_SIZE = 12
+
 
 internal fun openSkillLibrary(s: ChatScreen) {
     val host = s.host
@@ -88,22 +94,48 @@ internal fun openSkillLibrary(s: ChatScreen) {
 
     host.pages.open(t("Skills", "技能空间"), scroll = false) { root ->
         val attached = remember(library.revision) { library.selected(all) }
-        var filter by remember { mutableStateOf(false) }
+        val pager = rememberPagerState { 2 }
+        val scope = rememberCoroutineScope()
         var query by remember { mutableStateOf("") }
         SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Filter(t("All", "全部"), !filter, ink) { filter = false }
-            Filter(t("This chat", "当前会话") + "  " + attached.size, filter, ink) { filter = true }
-        }
-        val needle = query.trim()
-        val items = remember(filter, attached, needle) {
-            (if (filter) all else entries).filter {
-                (!filter || it.id in attached) && (it.name.contains(needle, true) ||
-                    it.id.contains(needle, true) || it.description.contains(needle, true))
+        val titles = listOf(t("All", "全部"), t("This chat", "当前会话") + "  " + attached.size)
+        val inset = with(LocalDensity.current) { 12.dp.roundToPx().toFloat() }
+        val edges = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+        Row(Modifier.fillMaxWidth().selectableGroup().drawBehind {
+            val a = edges[0] ?: return@drawBehind
+            val b = edges[1] ?: return@drawBehind
+            val fraction = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+            val x = a.first + (b.first - a.first) * fraction
+            val width = a.second + (b.second - a.second) * fraction
+            val y = size.height - 1.dp.toPx()
+            drawLine(ink, Offset(x, y), Offset(x + width, y), 2.dp.toPx(), StrokeCap.Round)
+        }) {
+            titles.forEachIndexed { index, title ->
+                val active = pager.settledPage == index
+                Box(Modifier.onGloballyPositioned {
+                    edges[index] = it.positionInParent().x + inset to (it.size.width - 2 * inset)
+                }.selectable(active, role = Role.Tab) {
+                    if (pager.settledPage != index || pager.isScrollInProgress)
+                        scope.launch { pager.animateScrollToPage(index) }
+                }.heightIn(min = 48.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(title, color = ink.copy(alpha = if (active) 1f else .65f),
+                        fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
-        key(filter, needle) {
-            SkillGrid(items, attached, ink, zh) { if (root.isShowing) visit(root, it) }
+        val needle = query.trim()
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            val items = remember(page, attached, needle) {
+                (if (page == 1) all else entries).filter {
+                    (page == 0 || it.id in attached) && (it.name.contains(needle, true) ||
+                        it.id.contains(needle, true) || it.description.contains(needle, true))
+                }
+            }
+            key(needle) {
+                SkillGrid(items, attached, ink, zh, page == 1 && attached.isEmpty() && needle.isEmpty()) {
+                    if (root.isShowing) visit(root, it)
+                }
+            }
         }
     }
 }
@@ -130,55 +162,27 @@ private fun MemberList(host: Main, item: InstalledSkill, children: List<Installe
 }
 
 @Composable
-private fun Filter(title: String, active: Boolean, ink: Color, choose: () -> Unit) {
-    Column(Modifier.semantics { selected = active }.clickable(role = Role.Tab, onClick = choose)
-        .heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
-        Text(title, Modifier.padding(vertical = 12.dp), color = ink.copy(alpha = if (active) 1f else .65f),
-            fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-        Box(Modifier.size(20.dp, 2.dp).background(if (active) ink else Color.Transparent))
-    }
-}
-
-@Composable
 private fun SkillGrid(
-    items: List<InstalledSkill>, attached: Set<String>, ink: Color, zh: Boolean,
+    items: List<InstalledSkill>, attached: Set<String>, ink: Color, zh: Boolean, emptyChat: Boolean,
     open: (InstalledSkill) -> Unit
 ) {
-    val count = items.size
-    if (count == 0) {
+    if (items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(if (zh) "暂无匹配的技能" else "No matching skills", color = ink.copy(alpha = .58f))
+            Text(if (emptyChat) (if (zh) "此会话尚未添加技能" else "No skills added to this chat")
+                else if (zh) "暂无匹配的技能" else "No matching skills", color = ink.copy(alpha = .65f))
         }
         return
     }
-    val pages = (count + PAGE_SIZE - 1) / PAGE_SIZE
-    val pager = rememberPagerState(pageCount = { pages })
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
-            val start = page * PAGE_SIZE
-            LazyVerticalGrid(columns = GridCells.Adaptive(132.dp), modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items((count - start).coerceIn(0, PAGE_SIZE), key = { items[start + it].id }) {
-                    val skill = items[start + it]
-                    SkillTile(skill, skill.id in attached, ink, zh) {
-                        open(skill)
-                    }
-                }
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val available = (maxWidth / (88.dp * scale)).toInt().coerceAtLeast(1)
+        val columns = if (maxWidth < 480.dp) available.coerceAtMost(3) else available
+        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 12.dp)) {
+            items(items.size, key = { items[it].id }) {
+                val skill = items[it]
+                SkillTile(skill, skill.id in attached, ink, zh) { open(skill) }
             }
-        }
-        if (pages > 1) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            fun go(offset: Int) {
-                scope.launch { pager.animateScrollToPage((pager.currentPage + offset).coerceIn(0, pages - 1)) }
-            }
-            IconButton({ go(-1) }, Modifier.semantics { contentDescription = if (zh) "上一页" else "Previous page" },
-                enabled = pager.currentPage > 0) { Glyph("arrow", LocalContentColor.current, Modifier.rotate(90f)) }
-            Text("${pager.currentPage + 1} / $pages", Modifier.padding(horizontal = 16.dp),
-                color = ink.copy(alpha = .65f), fontSize = 14.sp)
-            IconButton({ go(1) }, Modifier.semantics { contentDescription = if (zh) "下一页" else "Next page" },
-                enabled = pager.currentPage < pages - 1) { Glyph("arrow", LocalContentColor.current, Modifier.rotate(-90f)) }
         }
     }
 }
@@ -190,11 +194,11 @@ private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boo
         .semantics { if (active) stateDescription = if (zh) "已接入" else "In this chat" }
         .clickable(role = Role.Button, onClick = open).padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        val shape = RoundedCornerShape(23.dp)
+        val shape = RoundedCornerShape(18.dp)
         Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.size(64.dp).background(ink.copy(alpha = .04f), shape)
+            Box(Modifier.size(54.dp).background(ink.copy(alpha = .04f), shape)
                 .border(1.dp, ink.copy(alpha = .055f), shape), contentAlignment = Alignment.Center) {
-                SkillIcon(item.icon, name, Modifier.size(34.dp))
+                SkillIcon(item.icon, name, Modifier.size(30.dp))
             }
             if (active) Canvas(Modifier.align(Alignment.BottomEnd).size(22.dp)
                 .background(ink, CircleShape).border(2.dp, Color.White, CircleShape)) {
@@ -203,9 +207,18 @@ private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boo
                 drawLine(Color.White, Offset(10*u,15*u), Offset(16*u,8*u), 2*u, StrokeCap.Round)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        val style = LocalTextStyle.current.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        BoxWithConstraints(contentAlignment = Alignment.TopCenter) {
+            val measure = androidx.compose.ui.text.rememberTextMeasurer()
+            val label = remember(name, style, constraints.maxWidth, measure) {
+                val cut = name.lastIndexOf('-')
+                if (cut > 0 && measure.measure(name, style, softWrap = false).size.width > constraints.maxWidth)
+                    name.substring(0,cut+1) + "\n" + name.substring(cut+1) else name
+            }
+            Text(label, Modifier.clearAndSetSemantics { text=androidx.compose.ui.text.AnnotatedString(name) },
+                style = style, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

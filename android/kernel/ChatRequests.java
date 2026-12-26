@@ -47,6 +47,7 @@ final class ChatRequests {
     NativeTools tools;
     boolean reviewed;
     boolean parked, ready, waitingForUser;
+    String preview = "";
     long received, detachedAttempt;
     volatile boolean cancelled;
     Gateway.Reply result;
@@ -113,7 +114,9 @@ final class ChatRequests {
                 text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
                 }), text -> a.runOnUiThread(() -> {
-                  if (!c.cancelled && calls.get(c.thread)==c && c.owns()) a.live.streaming(TurnStore.seq(a.task),text);
+                  if (c.cancelled || calls.get(c.thread)!=c) return;
+                  c.preview = text;
+                  if (c.owns()) a.live.streaming(TurnStore.seq(a.task),text);
                 }));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
@@ -217,6 +220,7 @@ final class ChatRequests {
     a.steps = a.task.optInt("steps");
     a.tasks.cache = c.profile;
     a.live.event("resumed", true);
+    if (!c.ready) a.live.streaming(TurnStore.seq(a.task), c.preview);
     if (c.detachedAttempt != 0) {
       TaskActivity.request(a, c.attempts, c.goal.length(), c.detachedAttempt);
       c.detachedAttempt = 0;
@@ -304,6 +308,7 @@ final class ChatRequests {
     } catch (JSONException invalid) {
       c.error = new ModelFailure("protocol");
     }
+    if (c.error != null) retainPartial(c);
     calls.remove(c.thread);
     a.busy = false;
     if (c.error != null) {
@@ -354,9 +359,15 @@ final class ChatRequests {
     }
   }
 
+  private void retainPartial(Call c) {
+    if (c.preview.isBlank() || !c.owns()) return;
+    TurnStore.publish(a,c.thread,TurnStore.seq(a.task),c.taskId,"partial-"+java.util.UUID.randomUUID(),c.preview);
+    c.preview = "";
+  }
+
   void cancelCurrent() {
     Call c = calls.get(a.thread);
-    if (c != null && !c.parked) drop(c.thread);
+    if (c != null && !c.parked) { retainPartial(c); drop(c.thread); }
   }
 
   void drop(String thread) {

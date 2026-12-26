@@ -226,13 +226,22 @@ final class TurnStore {
         .put("activity", rows);
   }
 
-  static Map<Integer, JSONObject> page(Main a, int first, int last) throws JSONException {
+  static java.util.List<JSONObject> transcript(SQLiteDatabase db,String thread,int first,int last) throws JSONException {
+    var rows = new java.util.ArrayList<JSONObject>();
+    try (Cursor c=db.rawQuery("SELECT role,body FROM turns WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq",
+        new String[]{thread,""+first,""+last})) {
+      while (c.moveToNext()) rows.add(new JSONObject().put("role",c.getString(0)).put("text",c.getString(1)));
+    }
+    return rows;
+  }
+
+  static Map<Integer, JSONObject> activityPage(SQLiteDatabase db,String thread,long base,int first,int last) throws JSONException {
     Map<Integer, JSONObject> rows = new HashMap<>();
     try (Cursor c =
-        a.versions.db.rawQuery(
+        db.rawQuery(
             "SELECT seq,job,status,activity,context IS NOT NULL AND base=? FROM turn_runs"
                 + " WHERE thread=? AND seq BETWEEN ? AND ?",
-            new String[] {"" + a.versions.id, a.thread, "" + first, "" + last})) {
+            new String[] {"" + base, thread, "" + first, "" + last})) {
       while (c.moveToNext())
         rows.put(
             c.getInt(0),
@@ -242,6 +251,11 @@ final class TurnStore {
                 .put("activity", new JSONArray(c.getString(3)))
                 .put("resumable", c.getInt(4) != 0));
     }
+    return rows;
+  }
+
+  static Map<Integer, JSONObject> page(Main a, int first, int last) throws JSONException {
+    Map<Integer,JSONObject> rows = activityPage(a.versions.db,a.thread,a.versions.id,first,last);
     JSONObject t = a.task;
     int seq = seq(t);
     if (seq >= first

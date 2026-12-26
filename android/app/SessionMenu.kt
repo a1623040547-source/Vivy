@@ -1,6 +1,10 @@
 package app.vivy.android
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,6 +44,34 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Calendar
 
+// Main pass runs after content (selection, scrolling) and before the Material drawer.
+// Only hand an inward horizontal drag from the leading edge to its anchored drag state.
+// Android retains priority for system back. Never request gesture exclusion.
+private fun Modifier.drawerEdge(drawer: DrawerState, rtl: Boolean) = pointerInput(drawer, rtl) {
+    val edge = 24.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (drawer.isOpen || drawer.isAnimationRunning) return@awaitEachGesture
+        val atEdge = (if (rtl) size.width - down.position.x else down.position.x) <= edge
+        var reject = !atEdge
+        while (true) {
+            val event = awaitPointerEvent()
+            val next = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!next.pressed) break
+            val delta = next.position - down.position
+            if (next.isConsumed || event.changes.size > 1 || abs(delta.y) >= viewConfiguration.touchSlop)
+                reject = true
+            if (abs(delta.x) < viewConfiguration.touchSlop) continue
+            val inward = if (rtl) -delta.x else delta.x
+            if (!reject && inward > abs(delta.y) * 1.5f) return@awaitEachGesture
+            // Draggable may retry after a consumed slop event. Keep the direction
+            // locked for this gesture, after descendants had first use of the move.
+            reject = true
+            next.consume()
+        }
+    }
+}
+
 // Drawer contents belong to the live activity. The trial screen has the same
 // header layout, but never reads other chats or registers a gesture handler.
 @Composable
@@ -62,8 +94,8 @@ internal fun ChatNavigation(
                 (sheetWidth > 0 && drawer.currentOffset > -sheetWidth.toFloat())
         }
     }
-    LaunchedEffect(drawer.targetValue) {
-        if (drawer.targetValue == DrawerValue.Open) focus.clearFocus()
+    LaunchedEffect(drawer.isOpen) {
+        if (drawer.isOpen) focus.clearFocus()
     }
     // A partially dragged sheet already exposes titles from other conversations.
     if (showing) DisposableEffect(s) {
@@ -97,7 +129,7 @@ internal fun ChatNavigation(
             }
         ) {
             // Only the drawer owns navigation while it covers the toolbar.
-            Box(Modifier.safeDrawingPadding().then(if (showing) Modifier.clearAndSetSemantics { } else Modifier)) {
+            Box(Modifier.drawerEdge(drawer, androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl).safeDrawingPadding().then(if (showing) Modifier.clearAndSetSemantics { } else Modifier)) {
                 content {
                     if (s.current() && !panelOpen) {
                         focus.clearFocus()

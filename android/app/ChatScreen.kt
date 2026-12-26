@@ -81,6 +81,8 @@ internal class ChatScreen private constructor(
     private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()
 
     internal data class PublicItem(val key:String,val body:String)
+    var restoredPage = emptyList<JSONObject>()
+    var historyReady by mutableStateOf(true)
     val publicRows=mutableStateMapOf<Int,List<PublicItem>>()
     var streamingSeq by mutableIntStateOf(0)
     var streamingText by mutableStateOf("")
@@ -95,8 +97,36 @@ internal class ChatScreen private constructor(
     private fun groupPublic(rows: List<Array<String>>) =
         rows.groupBy({ it[0].toInt() }, { PublicItem(it[1], it[2]) })
 
-    private fun loadPublic(first:Int,last:Int) {
+    private fun restoreEarlier(seq: Int, first: Int, last: Int) {
+        historyReady=false
+        val thread=host.thread
+        val db=host.versions.db
+        val base=host.versions.id
+        host.workspace.execute {
+            if (!db.isOpen) return@execute
+            val from=(seq-12).coerceAtLeast(1)
+            val page=runCatching {
+                Triple(TurnStore.transcript(db,thread,from,first-1),
+                    groupPublic(TurnStore.publicPage(db,thread,from,last)),
+                    TurnStore.activityPage(db,thread,base,from,first-1))
+            }
+            host.runOnUiThread {
+                if (!current() || thread!=host.thread) return@runOnUiThread
+                page.onSuccess { (earlier,loaded,activities) ->
+                    restoredPage=earlier
+                    loaded.forEach { (seq,items) ->
+                        publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
+                    }
+                    activities.forEach { (seq,row) -> bindActivity(seq,row) }
+                }
+                historyReady=true
+            }
+        }
+    }
+
+    private fun loadPublic(first:Int,last:Int,initial:Boolean=false) {
         if(trial || last<first)return
+        if (initial) historyReady=false
         val thread=host.thread
         val db=host.versions.db
         host.workspace.execute {
@@ -106,6 +136,7 @@ internal class ChatScreen private constructor(
                 if(current() && thread==host.thread) page.forEach { (seq,items) ->
                     publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
                 }
+                if (initial) historyReady=true
             }
         }
     }
@@ -193,8 +224,12 @@ internal class ChatScreen private constructor(
             if (restored == null) loadActivities(n - messages.length() + 1, n)
             else {
                 val initial = host.sessions.takePublic()
-                if (initial == null) loadPublic(n - messages.length() + 1, n)
-                else publicRows.putAll(groupPublic(initial))
+                val first = n - messages.length() + 1
+                val saved = host.sessions.reading(host.thread)?.key()?.substringBefore('/')?.toIntOrNull()
+                if (initial != null) publicRows.putAll(groupPublic(initial))
+                if (saved != null && saved in 1 until first) {
+                    restoreEarlier(saved,first,n)
+                } else if (initial == null) loadPublic(first,n,initial=true)
                 restored.forEach { (seq, row) -> bindActivity(seq, row) }
             }
         }
@@ -267,7 +302,7 @@ internal class ChatScreen private constructor(
     }
 
     fun event(name:String,payload:Any?) {
-        if(name in setOf("begin","cancel","failed","status","answer","discarded")) streaming(0,"")
+        if(name in setOf("begin","cancel","failed","answer","discarded")) streaming(0,"")
         val text=payload.toString()
         when(name) {
             "begin" -> {

@@ -311,12 +311,13 @@ final class NativeCodex {
             if(closed)return;
             publicText.append(chunk);
             long now=android.os.SystemClock.elapsedRealtime();
-            if(now-last[0]>=250) { preview.accept(publicText.toString()); last[0]=now; }
+            if(now-last[0]>=80) { preview.accept(publicText.toString()); last[0]=now; }
           },sample->{
             samples.add(sample);
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
           }));
+          if (publicText.length() > 0) preview.accept(publicText.toString());
           log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000);
           break;
         } catch (Exception problem) {
@@ -329,6 +330,7 @@ final class NativeCodex {
             providerFailure=failure;
             throw failure;
           }
+          preview.accept("");
           log.event("retry","waiting",span,failure.code,failure.http,attempt,0,delay);
           updates.accept(failure.code+" · retry "+attempt+" · "+delay+" ms");
           long until=android.os.SystemClock.elapsedRealtime()+delay;
@@ -338,7 +340,6 @@ final class NativeCodex {
         }
       }
       } finally {
-        preview.accept("");
         check(waits.edit().remove(waitToken).commit());
       }
       OutputStream out=s.getOutputStream();
@@ -572,9 +573,10 @@ final class NativeCodex {
             checkedPatches.add(item.getString("id"));
           if ("agentMessage".equals(type) && op.equals("item/completed")) {
             if(!item.optString("text").trim().isEmpty())log.event("feedback","ok",item.optString("id"),"",0,0,0,0);
-            if ("commentary".equals(item.optString("phase")))
+            if ("commentary".equals(item.optString("phase"))) {
+              preview.accept("");
               TurnStore.publish(host,chat,userSeq,task,item.getString("id"),item.getString("text"));
-            else answer=item.getString("text");
+            } else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
