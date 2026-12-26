@@ -145,6 +145,23 @@ public class Main extends androidx.activity.ComponentActivity {
     if (gateway != null) state.putString("modelWait", requests.recreation());
   }
 
+  private View opening;
+  private void surface(int color) {
+    frame.setBackgroundColor(color);
+    getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
+    getWindow().setStatusBarColor(color);
+    getWindow().setNavigationBarColor(color);
+    getWindow().getDecorView().setSystemUiVisibility(Color.luminance(color)<.5 ? 0 :
+        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  }
+
+  private void readySurface() {
+    if(opening==null)return;
+    frame.removeView(opening);
+    opening=null;
+    if(live!=null)surface(live.getSpec().getPaper());
+  }
+
   public void onCreate(Bundle state) {
     super.onCreate(state);
     SessionLog.start(getNoBackupFilesDir());
@@ -170,14 +187,15 @@ public class Main extends androidx.activity.ComponentActivity {
               }
             });
     frame = new FrameLayout(this);
-    boolean night = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-    int background = night ? Color.rgb(23,24,26) : Color.WHITE;
-    frame.setBackgroundColor(background);
-    getWindow().setStatusBarColor(background);
-    getWindow().setNavigationBarColor(background);
-    getWindow().getDecorView().setSystemUiVisibility(night ? 0 :
-        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    surface(getColor(R.color.vi_paper));
+    opening=getLayoutInflater().inflate(R.layout.vi_pending,frame,false);
+    View label=((ViewGroup)opening).getChildAt(1);
+    int half=Math.round(144*getResources().getDisplayMetrics().density);
+    opening.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+      boolean fits=label.getTop()>=(b-t)/2+half && r-l>=2*half;
+      label.setVisibility(fits ? View.VISIBLE : View.INVISIBLE);
+    });
+    frame.addView(opening);
     frame.setOnApplyWindowInsetsListener(
         (v, i) -> {
           v.setPadding(
@@ -201,7 +219,15 @@ public class Main extends androidx.activity.ComponentActivity {
         runOnUiThread(this::startSession);
       } catch (Exception error) {
         runOnUiThread(() -> {
-          if (!isDestroyed() && !isFinishing()) message("Cannot open local storage");
+          if (isDestroyed() || isFinishing()) return;
+          readySurface();
+          boolean zh=getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
+          new AlertDialog.Builder(this)
+              .setTitle(zh?"工作区未能打开":"Workspace unavailable")
+              .setMessage(zh?"请检查设备存储空间后重试。":"Check available storage and try again.")
+              .setPositiveButton(zh?"重试":"Retry",(d,w)->recreate())
+              .setNegativeButton(zh?"退出":"Close",(d,w)->finish())
+              .setOnCancelListener(d->finish()).show();
         });
       }
     });
@@ -216,6 +242,7 @@ public class Main extends androidx.activity.ComponentActivity {
       local = new LocalRuntime(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
+      readySurface();
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {
@@ -434,6 +461,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void recover() {
+    readySurface();
     android.util.Log.w("VivyRecovery","Recovery requested",new Throwable());
     try {
       JSONArray rows = versions.history();
@@ -485,6 +513,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
   @Override
   protected void onDestroy() {
+    readySurface();
     pages.clear();
     previews.close();
     if (gateway != null) {

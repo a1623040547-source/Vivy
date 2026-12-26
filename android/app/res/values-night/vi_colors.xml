@@ -1,0 +1,6 @@
+<resources>
+    <color name="vi_paper">#101123</color>
+    <color name="vi_ink">#EBEAFF</color>
+    <color name="vi_dot">#95FFDF</color>
+    <color name="vi_caption">#BABCD2</color>
+</resources>
