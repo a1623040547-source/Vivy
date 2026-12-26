@@ -1,8 +1,8 @@
-"""Offline model tape for a disposable test-only copy with a separate development pin."""
+"""Offline model tape for a disposable test-only copy with the public development identity."""
 from pathlib import Path
 if Path.cwd().name != 'fixture' or (Path.cwd()/'.git').exists() or Path(__file__).resolve().parent.parent == Path.cwd():
  raise SystemExit('Requires an isolated fixture copy')
-if '97ac564e55a34697a3604a27c9e9d9e1a2505c79a0e2426e1989c7d60a9220ab' not in Path('android/compiler/DeviceSigner.java').read_text():
+if Path('development/public-dev.p12').read_bytes() != (Path(__file__).resolve().parents[1]/'development/public-dev.p12').read_bytes():
  raise SystemExit('Unexpected test identity')
 p=Path('android/kernel/Gateway.java')
 s=p.read_text().replace('return context.getSharedPreferences("vault", 0).getString("model", "");','return "fixture";').replace('JSONObject config() throws Exception {','''JSONObject config() throws Exception {

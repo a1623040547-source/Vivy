@@ -240,7 +240,7 @@ public final class PersonalPackage {
                   "assets/CODEX-NOTICES.txt",
                   "assets/kit.xz",
                   "assets/kit.id",
-                  "assets/issuer.bin",
+                  "assets/public-dev.p12",
                   "assets/COMPONENTS.txt",
                   "assets/NOTICE-AAPT2.txt",
                   "assets/apksig.jar",
@@ -250,7 +250,7 @@ public final class PersonalPackage {
                   "lib/arm64-v8a/libaapt2.so"
                 }) {
               ZipEntry e = parent.getEntry(path);
-              if (e == null && (path.equals("assets/issuer.bin") || path.endsWith("/libgit.so") || path.endsWith("/GIT-COPYING.txt"))) continue;
+              if (e == null && (path.endsWith("/libgit.so") || path.endsWith("/GIT-COPYING.txt"))) continue;
               if (e == null) throw new IOException("Missing compiler input " + path);
               try (InputStream in = parent.getInputStream(e)) {
                 archive.add(path, in, path.endsWith(".xz") ? e : null);

@@ -109,12 +109,8 @@ final class UpgradeJournal {
       PackageInfo installed = Updates.installed(a);
       String signer = Updates.certificate(candidate);
       if (!DeviceSigner.owns(a,a.builder.ready)) throw new SecurityException("Unapproved signing identity");
-      if (Updates.certificate(installed).equals(signer)) {
-        AppIdentity.requireUpdate(installed.packageName,candidate.packageName,
-            installed.getLongVersionCode(),version,Updates.certificate(installed),signer);
-      } else if (!AppIdentity.VIVY.equals(target) || !target.equals(installed.packageName)
-          || version!=AppIdentity.nextCode(installed.getLongVersionCode()))
-        throw new SecurityException("Invalid rotation target");
+      AppIdentity.requireUpdate(installed.packageName, candidate.packageName,
+          installed.getLongVersionCode(), version, Updates.certificate(installed), signer);
       journal.put("signer", signer);
     }
     v.db.beginTransaction();

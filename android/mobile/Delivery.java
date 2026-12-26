@@ -19,10 +19,10 @@ final class Delivery {
     return new JSONObject().put("target", cap.target).put("label", AppIdentity.LABEL)
         .put("installedBuild", cap.targetCode)
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
-        .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.canRequestUpdate())
+        .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.localReady())
         .put("exported", ExportedBuild.describe(a))
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
-        .put("canBuildCurrent", cap.canRequestUpdate());
+        .put("canBuildCurrent", cap.localReady());
   }
 
   private static JSONObject error(String msg) throws JSONException {

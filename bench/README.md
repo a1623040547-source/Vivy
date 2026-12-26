@@ -79,5 +79,3 @@ challenge 从数字 seed 生成三文件约束、显示文本、整型比例与�
 `node bench/terminal.mjs` 独立检查 512 种会话状态组合下正文是否原样送到宿主，不评价回答质量。
 
 在上述隔离副本运行 `python bench/local-mlx.py /本地模型目录` 替代 provider.py。需要 Apple Silicon、mlx-lm 和本地 Qwen3 MLX 权重。仅对测试模拟器映射端口。脚本只接受回环连接，不传入账号、密钥或个人会话。模型自行生成响应和工具调用，日志仅含计数与时间。检查实际工具记录和保存的产物，另评回答是否符合事实。不要将离线模型结果外推到指定在线服务。
-
-在 PATH 中使用 Android Build Tools 36.0.0 和 JDK，运行 `python3 bench/rotation.py /隔离测试包.apk`。脚本在临时目录用两套一次性身份签发轮换证明，检查 API 32、33 和 37 的验证结果。仅验证签名格式，不安装、不读取项目密钥，也不证明设备上的数据迁移。

@@ -16,7 +16,10 @@ def inspect(apk):
     manifest = subprocess.check_output(["aapt", "dump", "badging", apk], text=True)
     package, version = re.match(r"package: name='([^']+)' versionCode='(\d+)'", manifest).groups()
     with zipfile.ZipFile(apk) as z:
-        if any(k.lower().endswith((".jks", ".keystore", ".p12", ".pk8", ".pem")) for k in z.namelist()):
+        identity = "assets/public-dev.p12"
+        if z.namelist().count(identity) != 1 or z.read(identity) != (Path(__file__).resolve().parents[2]/"development/public-dev.p12").read_bytes():
+            raise ValueError("Wrong public development identity")
+        if any(k != identity and k.lower().endswith((".jks", ".keystore", ".p12", ".pk8", ".pem")) for k in z.namelist()):
             raise ValueError("Unexpected key material or certificate file")
         if z.namelist().count("assets/source.json") != 1 or not z.read("classes.dex").startswith(b"dex"):
             raise ValueError("Missing source tree or executable")

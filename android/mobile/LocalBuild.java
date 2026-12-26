@@ -37,8 +37,6 @@ final class LocalBuild {
   enum Status {
     READY("ready", "Preflight passed. Use /build export to compile and verify without installing.",
         "预检通过。发送 /build export 可实际编译并验签，不安装。"),
-    MIGRATION("identityRequired", "You can compile now. The first signed update will ask you to verify your identity.",
-        "可以编译。第一次更新时，应用会提示你验证身份。"),
     SIGNING_MISMATCH("signingMismatch", "Signing identity differs or is absent. Check the installed build and signer. Do not uninstall.",
         "签名缺失或不匹配。核对安装版本和签名来源，请勿卸载或清除数据。"),
     KEYSTORE("keystoreUnavailable", "Unlock the device and retry /build status. If it persists, report this code. Do not clear data.",
@@ -86,7 +84,7 @@ final class LocalBuild {
   }
 
   static boolean canCompile(Status status) {
-    return status == Status.READY || status == Status.MIGRATION
+    return status == Status.READY
         || status == Status.SIGNING_MISMATCH || status == Status.KEYSTORE;
   }
 
@@ -119,7 +117,6 @@ final class LocalBuild {
           && a.getCacheDir().getUsableSpace()<450L*1024*1024) return Status.STORAGE;
     } catch (Exception error) { return Status.PAYLOAD; }
     try {
-      if (DeviceSigner.needsMigration(a)) return Status.MIGRATION;
       return DeviceSigner.ownsInstall(a) ? Status.READY : Status.SIGNING_MISMATCH;
 
     } catch (SecurityException mismatch) {

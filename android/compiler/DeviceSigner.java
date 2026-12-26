@@ -7,7 +7,6 @@ import android.content.pm.Signature;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import com.android.apksig.ApkSigner;
-import com.android.apksig.SigningCertificateLineage;
 import com.android.apksig.ApkVerifier;
 import com.android.apksig.apk.ApkUtils;
 import com.android.apksig.util.DataSources;
@@ -29,95 +28,19 @@ import javax.security.auth.x500.X500Principal;
 public final class DeviceSigner {
 
   private static final String PROVIDER = "AndroidKeyStore";
-  private static final String KEY_ALIAS = "vivy.update.local";
-  private static final String DEVICE="vivy.update.device";
+  private static final String KEY_ALIAS = "vivy";
+  private static final String PUBLIC_PASSWORD = "public-dev";
 
   private DeviceSigner() {}
 
-  private static File receipt(Context c) {
-    return new File(c.getNoBackupFilesDir(),"update.lineage");
-  }
-
-  private static String alias(Context c) {
-    return receipt(c).exists() ? DEVICE : KEY_ALIAS;
-  }
-
-  static boolean needsMigration(Context c) throws Exception {
-    PackageInfo info=installed(c);
-    return AppIdentity.VIVY.equals(info.packageName) && !receipt(c).exists()
-        && !vault().containsAlias(KEY_ALIAS) && !info.signingInfo.hasMultipleSigners()
-        && info.signingInfo.getSigningCertificateHistory().length==1;
-  }
-
-  static synchronized byte[] prepare(Context c,byte[] hello) throws Exception {
-    Enrollment.check(needsMigration(c));
-    PackageInfo info=installed(c);
-    KeyPairGenerator generator=KeyPairGenerator.getInstance("EC",PROVIDER);
-    generator.initialize(new KeyGenParameterSpec.Builder(DEVICE,KeyProperties.PURPOSE_SIGN)
-        .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
-        .setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA512).build());
-    if (!vault().containsAlias(DEVICE)) generator.generateKeyPair();
-    X509Certificate cert=(X509Certificate)vault().getCertificate(DEVICE);
-    Enrollment.check(cert!=null);
-    return Enrollment.request(info.getLongVersionCode(),info.signingInfo.getApkContentsSigners()[0].toByteArray(),
-        cert.getEncoded(),hello);
-  }
-
-  static synchronized byte[] proof(Context c,byte[] request) throws Exception {
-    Enrollment.check(needsMigration(c));
-    KeyStore ks=vault();
-    PrivateKey key=(PrivateKey)ks.getKey(DEVICE,null);
-    Enrollment.check(key!=null && key.getEncoded()==null &&
-        Arrays.equals(ks.getCertificate(DEVICE).getEncoded(),Enrollment.unpack(request,5)[2]));
-    return Enrollment.sign(key,request);
-  }
-
-  static synchronized void accept(Context c,byte[] request,byte[] grant) throws Exception {
-    Enrollment.check(needsMigration(c));
-    Enrollment.validate(grant,request);
-    checkIdentity(c,grant,false);
-    File tmp=File.createTempFile("grant",".tmp",c.getNoBackupFilesDir());
-    try {
-      Files.write(tmp.toPath(),grant);
-      Files.move(tmp.toPath(),receipt(c).toPath(),StandardCopyOption.ATOMIC_MOVE);
-    } finally { tmp.delete(); }
-  }
-
-  private static boolean history(PackageInfo info,byte[] issuer,byte[] device) {
-    Signature[] h=info.signingInfo.getSigningCertificateHistory();
-    return h!=null && h.length==2 && Arrays.equals(issuer,h[0].toByteArray())
-        && Arrays.equals(device,h[1].toByteArray());
-  }
-
-  private static SigningCertificateLineage checkIdentity(Context c,byte[] grant,boolean allowInstalled) throws Exception {
-    PackageInfo info=installed(c);
-    byte[] request=Enrollment.unpack(grant,3)[0];
-    SigningCertificateLineage chain=Enrollment.validate(grant,request);
-    byte[][] fields=Enrollment.unpack(request,5);
-    X509Certificate device=(X509Certificate)vault().getCertificate(DEVICE);
-    Enrollment.check(AppIdentity.VIVY.equals(info.packageName) && device!=null &&
-        Arrays.equals(fields[2],device.getEncoded()));
-    if (allowInstalled && matches(AppIdentity.VIVY,info,device)) {
-      Enrollment.check(history(info,fields[1],fields[2]));
-    } else {
-      long base=info.getLongVersionCode();
-      Enrollment.check(matches(AppIdentity.VIVY,info,Enrollment.certificate(fields[1])) &&
-          info.signingInfo.getSigningCertificateHistory().length==1 &&
-          Arrays.equals(fields[0],Enrollment.unpack(Enrollment.request(base,fields[1],fields[2],fields[3]),5)[0]));
-    }
-    return chain;
-  }
-
-  private static SigningCertificateLineage chain(Context c) throws Exception {
-    return receipt(c).exists() ? checkIdentity(c,Files.readAllBytes(receipt(c).toPath()),true) : null;
-  }
-
   private static KeyStore identity(Context context) throws Exception {
-    KeyStore store=vault();
-    String name=alias(context);
-    if (!AppIdentity.VIVY.equals(context.getPackageName()) || !store.isKeyEntry(name) ||
-        (chain(context)==null && !matches(AppIdentity.VIVY,installed(context),
-          (X509Certificate)store.getCertificate(name)))) throw new SecurityException("Local signing identity unavailable");
+    KeyStore store = KeyStore.getInstance("PKCS12");
+    try (java.io.InputStream in = context.getAssets().open("public-dev.p12")) {
+      store.load(in, PUBLIC_PASSWORD.toCharArray());
+    }
+    if (store.size() != 1 || !store.isKeyEntry(KEY_ALIAS)
+        || !matches(AppIdentity.VIVY, installed(context), (X509Certificate) store.getCertificate(KEY_ALIAS)))
+      throw new SecurityException("Public development identity does not match the installed APK");
     return store;
   }
 
@@ -145,7 +68,7 @@ public final class DeviceSigner {
   }
 
   private static X509Certificate certificate(Context context) throws Exception {
-    return (X509Certificate) identity(context).getCertificate(alias(context));
+    return (X509Certificate) identity(context).getCertificate(KEY_ALIAS);
   }
 
   public static boolean ownsInstall(Context context) throws Exception {
@@ -178,11 +101,6 @@ public final class DeviceSigner {
             .getPackageManager()
             .getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
     if (!matches(target, info, cert)) return false;
-    if (AppIdentity.VIVY.equals(target)) {
-      SigningCertificateLineage approved=chain(context);
-      if (approved!=null && (!history(info,approved.getCertificatesInLineage().get(0).getEncoded(),cert.getEncoded())
-          || !Arrays.equals(approved.getBytes(),SigningCertificateLineage.readFromApkFile(apk).getBytes()))) return false;
-    }
     ApkVerifier.Result result =
         new ApkVerifier.Builder(apk).setMinCheckedPlatformVersion(28).build().verify();
     return result.isVerified()
@@ -193,7 +111,7 @@ public final class DeviceSigner {
   public static synchronized void sign(Context context, File unsigned, File output)
       throws Exception {
     signTarget(context, unsigned, output, AppIdentity.VIVY, installed(context),
-        identity(context), alias(context), null);
+        identity(context), KEY_ALIAS, PUBLIC_PASSWORD.toCharArray());
   }
 
   static synchronized void signProject(Context context, File unsigned, File output, String id)
@@ -232,8 +150,7 @@ public final class DeviceSigner {
     }
 
     X509Certificate cert = (X509Certificate) store.getCertificate(alias);
-    SigningCertificateLineage approved=prior==null ? null : chain(context);
-    if (prior != null && approved==null && !matches(target, prior, cert))
+    if (prior != null && !matches(target, prior, cert))
       throw new SecurityException("Vivy's installed signing key does not match");
     PrivateKey key = (PrivateKey) store.getKey(alias, password);
     if (cert == null || key == null) throw new SecurityException("Signing key is unavailable");
@@ -248,11 +165,10 @@ public final class DeviceSigner {
           .setOutputApk(pending)
           .setMinSdkVersion(28)
           .setV1SigningEnabled(false)
-          .setV2SigningEnabled(approved==null)
+          .setV2SigningEnabled(true)
           .setV3SigningEnabled(true)
           .setV4SigningEnabled(false)
           .setLibraryPageAlignmentBytes(16384);
-      if (approved!=null) builder.setMinSdkVersionForRotation(28).setSigningCertificateLineage(approved);
       builder.build().sign();
       if (!owns(context, pending, target, cert))
         throw new SecurityException("APK verification failed");

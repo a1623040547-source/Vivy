@@ -15,8 +15,8 @@ public final class SelfUpdateTest {
           java.nio.file.Files.newOutputStream(file))) {
         for (String path : new String[]{"lib/arm64-v8a/libvivycore.so", "assets/CODEX-NOTICES.txt", "assets/source.json", "assets/kit.xz", "assets/kit.id",
             "assets/compiler.bin", "assets/apksig.jar", "assets/xz.jar", "lib/arm64-v8a/libaapt2.so",
-            "lib/arm64-v8a/libjrun.so", "assets/vivy-open-test.p12"}) {
-          if (!embedded && path.endsWith(".p12")) continue;
+            "lib/arm64-v8a/libjrun.so", "assets/public-dev.p12", "assets/unexpected.p12"}) {
+          if (!embedded && path.equals("assets/unexpected.p12")) continue;
           zip.putNextEntry(new java.util.zip.ZipEntry(path));
           zip.write(1);
           zip.closeEntry();

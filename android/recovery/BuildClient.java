@@ -41,7 +41,7 @@ final class BuildClient {
       }
       next = code;
       local = status;
-      if (canRequestUpdate()) {
+      if (localReady()) {
         route = "localUpdate";
         detail = "Update this installation after Android confirmation. Reopen it to run saved checks."
             + " New runtime permissions require separate authorization.";
@@ -49,10 +49,6 @@ final class BuildClient {
         route = LocalBuild.canCompile(status) ? "compileOnly" : "unavailable";
         detail = report(a.outcomes.chinese());
       }
-    }
-
-    boolean canRequestUpdate() {
-      return localReady() || local == LocalBuild.Status.MIGRATION;
     }
 
     boolean localReady() {
@@ -66,7 +62,6 @@ final class BuildClient {
           .put("androidRelease",android.os.Build.VERSION.RELEASE).put("pageBytes", page).put("abi", abi).put("api", sdk).put("process64", is64)
           .put("diagnose", "/build status")
           .put("canCompile",LocalBuild.canCompile(local)).put("canSignUpdate",localReady())
-          .put("requiresIdentity",local == LocalBuild.Status.MIGRATION)
           .put("currentPackage", target)
           .put("installedBuild", targetCode)
           .put("nextBuild", next);

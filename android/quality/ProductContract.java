@@ -50,9 +50,15 @@ public final class ProductContract {
   }
 
   public static void verifyPayload(ZipFile apk) throws IOException {
-    if (apk.getEntry("assets/vivy-open-test.p12") != null)
-      throw new IOException("Signing credentials in update");
-    for (String path : Arrays.asList("lib/arm64-v8a/libvivycore.so", "assets/CODEX-NOTICES.txt", "assets/source.json", "assets/kit.xz", "assets/kit.id",
+    int stores = 0;
+    for (Enumeration<? extends ZipEntry> entries = apk.entries(); entries.hasMoreElements();) {
+      String name = entries.nextElement().getName();
+      if (name.equals("assets/public-dev.p12")) stores++;
+      else if (name.toLowerCase(Locale.ROOT).matches(".*[.](p12|pk8|keystore|jks|pem|key)$"))
+        throw new IOException("Signing credentials in update");
+    }
+    if (stores != 1) throw new IOException("Expected exactly one public development identity");
+    for (String path : Arrays.asList("assets/public-dev.p12", "lib/arm64-v8a/libvivycore.so", "assets/CODEX-NOTICES.txt", "assets/source.json", "assets/kit.xz", "assets/kit.id",
         "assets/compiler.bin", "assets/apksig.jar", "assets/xz.jar",
         "lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libjrun.so")) {
       ZipEntry file = apk.getEntry(path);

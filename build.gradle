@@ -27,34 +27,14 @@ def outDir = file(System.getenv('VIVY_OUT') ?: "${System.properties['user.home']
 layout.buildDirectory.set(outDir)
 def seed = new File(outDir, 'seed')
 def modules = new File(outDir, 'installed-apps')
-def testIdentity = new File(outDir.parentFile, 'signing/vivy.p12')
-def identity = tasks.register('createDevelopmentIdentity') {
+// Intentionally redistributable. Never stage a different store from the host.
+def publicIdentity = file('development/public-dev.p12')
+def verifyIdentity = tasks.register('verifyDevelopmentIdentity') {
+    inputs.file(publicIdentity)
     doLast {
-        if (testIdentity.isFile()) return
-        testIdentity.parentFile.mkdirs()
-        def command = [new File(System.getProperty('java.home'), 'bin/keytool').absolutePath,
-            '-J-Dkeystore.pkcs12.legacy','-genkeypair', '-alias', 'vivy', '-keyalg', 'EC',
-            '-groupname', 'secp256r1', '-dname', 'CN=Vivy Development Only',
-            '-validity', '9000', '-storetype', 'PKCS12', '-keystore', testIdentity.absolutePath,
-            '-storepass', 'vivy-open-test', '-noprompt']
-        if (new ProcessBuilder(command).inheritIO().start().waitFor() != 0)
-            throw new GradleException('Could not prepare the isolated development identity')
-    }
-}
-def stageIdentity = tasks.register('stageIdentity') {
-    dependsOn identity
-    // Sign outside the package. Never include a signing store in the source or assets.
-    doLast {
-        def store = java.security.KeyStore.getInstance('PKCS12')
-        testIdentity.withInputStream { store.load(it, 'vivy-open-test'.toCharArray()) }
-        if (store.size() != 1 || !store.isKeyEntry('vivy'))
-            throw new GradleException('Use an isolated Vivy development identity only')
-        def cert = store.getCertificate('vivy')
-        // Preserve update compatibility with the distributed development builds.
-        def fingerprint = java.security.MessageDigest.getInstance('SHA-256').digest(cert.encoded).encodeHex().toString()
-        if (cert.subjectX500Principal.name != 'CN=Vivy Development Only' &&
-                fingerprint != '7e609c68478f6e27d553a192efddabf6f700274520211d06935a36fa4f86e005')
-            throw new GradleException('Use an isolated Vivy development identity only')
+        if (java.security.MessageDigest.getInstance('SHA-256').digest(publicIdentity.bytes).encodeHex().toString()
+                != 'dc2bc67e39d9b6793cdf643372e0e47d602905b0c9bcf1c420331e41d1dc8187')
+            throw new GradleException('Expected the public Vivy development identity')
     }
 }
 // Keep application entry points stable across native upgrades and device checks.
@@ -75,7 +55,7 @@ android {
         applicationId = 'app.vivy.android.dev'
         minSdk 28
         targetSdk 36
-        versionCode = (System.getenv('VIVY_CODE') ?: '68').toInteger()
+        versionCode = (System.getenv('VIVY_CODE') ?: '150').toInteger()
         versionName '1.0.0'
     }
     sourceSets.main {
@@ -86,10 +66,10 @@ android {
     }
     signingConfigs {
         development {
-            storeFile testIdentity
-            storePassword 'vivy-open-test'
+            storeFile publicIdentity
+            storePassword 'public-dev'
             keyAlias 'vivy'
-            keyPassword 'vivy-open-test'
+            keyPassword 'public-dev'
         }
     }
     buildTypes.release.signingConfig signingConfigs.development
@@ -139,26 +119,16 @@ def sources = fileTree('.') {
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
 }
 tasks.register('packSeed') {
-    def endpoint = System.getenv('VIVY_ISSUER_URL') ?: ''
-    def cert = System.getenv('VIVY_ISSUER_CERT')
-    inputs.property('issuer', endpoint)
-    if (cert) inputs.file(file(cert))
+    dependsOn verifyIdentity
+    inputs.file(publicIdentity)
     outputs.dir(seed)
     inputs.files(sources)
     def snapshot = new File(seed, 'source.json')
     outputs.file(snapshot)
     doLast {
+        project.delete(seed)
         seed.mkdirs()
-        def issuer = new File(seed, 'issuer.bin')
-        if (endpoint) {
-            def uri = new URI(endpoint)
-            if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.query || uri.fragment || !endpoint.endsWith('/'))
-                throw new GradleException('Expected an HTTPS issuer base URL ending in /')
-            def der = cert ? file(cert).withInputStream { stream ->
-                java.security.cert.CertificateFactory.getInstance('X.509').generateCertificate(stream).encoded
-            } : new byte[0]
-            issuer.withDataOutputStream { data -> data.writeUTF(endpoint); data.writeInt(der.length); data.write(der) }
-        } else project.delete(issuer)
+        project.copy { from publicIdentity; into seed }
         def files = new TreeMap<String,String>()
         sources.files.each { f ->
             def path = relativePath(f).replace(File.separator, '/')
@@ -169,8 +139,8 @@ tasks.register('packSeed') {
     }
 }
 preBuild.dependsOn packSeed, hostRules
-preBuild.dependsOn stageIdentity
-tasks.matching { it.name.startsWith('validateSigning') }.configureEach { dependsOn stageIdentity }
+preBuild.dependsOn verifyIdentity
+tasks.matching { it.name.startsWith('validateSigning') }.configureEach { dependsOn verifyIdentity }
 
 // Treat all Java supplied by a candidate as source only.
 tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-proc:none'] }

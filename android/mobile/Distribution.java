@@ -51,13 +51,6 @@ final class Distribution {
     BuildClient.Capabilities build = a.builder.capabilities();
     boolean check = command.equalsIgnoreCase("/build check");
     if (check) a.task.put("compileOnly", true);
-    if (!check && build.local == LocalBuild.Status.MIGRATION) {
-      UpdateIdentity.request(a, zh, () -> {
-        try { begin(a); }
-        catch (Exception e) { a.builder.pause(zh ? "更新未开始，草稿已保留。" : "Update not started. Draft saved."); }
-      });
-      return;
-    }
     if (check ? !LocalBuild.canCompile(build.local) : !build.localReady()) {
       stop(a, build.detail);
       return;
