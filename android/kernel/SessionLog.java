@@ -83,6 +83,16 @@ final class SessionLog {
     catch(Exception e){dropped.incrementAndGet();}
   }
   final String project,chat,turn;
+  private long build;
+  private String app="",skill="";
+  SessionLog skill(String namespace) {
+    SessionLog tagged=new SessionLog(this);
+    tagged.skill=id(namespace);
+    return tagged;
+  }
+  private SessionLog(SessionLog source) {
+    chat=source.chat;turn=source.turn;project=source.project;build=source.build;app=source.app;
+  }
   private static String id(String value) {
     return value==null||value.isEmpty()?"":UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
   }
@@ -98,7 +108,10 @@ final class SessionLog {
   }
   static SessionLog of(Main a) {
     JSONObject t=a.task==null?new JSONObject():a.task;
-    return new SessionLog(t.optString("projectId"),a.thread,t.optString("taskId"));
+    SessionLog scope=new SessionLog(t.optString("projectId"),a.thread,t.optString("taskId"));
+    scope.app=id(a.getPackageName());
+    scope.build=a.versions==null?0:a.versions.code;
+    return scope;
   }
   static String span(){return UUID.randomUUID().toString();}
   static String operation(String command) {
@@ -116,6 +129,7 @@ final class SessionLog {
       try{
         if(out==null||bytes>=SEGMENT)open(new File(dir,String.format(Locale.ROOT,"%019d.jsonl",seq+1)));
         JSONObject row=new JSONObject().put("seq",++seq).put("at",at).put("monoNs",mono)
+            .put("schema",1).put("app",app).put("build",build).put("skill",skill)
             .put("project",project).put("session",chat).put("turn",turn).put("kind",kind)
             .put("span",kind.equals("turn")?turn:span.isEmpty()?span():id(span))
             .put("parent",kind.equals("turn")?chat:turn).put("status",status)
@@ -166,7 +180,31 @@ final class SessionLog {
     }
     return "";
   }
+  // Aggregate the same filtered retained records without returning raw rows to the model.
+  // An attempt ending is distinct from a verified installation or user acceptance.
+  private static final class Metrics {
+    int events,errors,modelResponses,toolResults,completed,installed;
+    long modelMs;
+    void add(JSONObject row) {
+      events++;
+      String kind=row.optString("kind"),status=row.optString("status");
+      if(status.equals("error"))errors++;
+      if(kind.equals("turn")&&row.optString("code").equals("completed"))completed++;
+      if(kind.equals("install")&&status.equals("ok"))installed++;
+      if(!status.equals("ok")&&!status.equals("error"))return;
+      if(kind.equals("tool"))toolResults++;
+      if(kind.equals("model")){modelResponses++;modelMs+=row.optLong("ms");}
+    }
+    JSONObject result() throws JSONException {
+      return new JSONObject().put("events",events).put("errorEvents",errors)
+          .put("modelResponses",modelResponses).put("modelMsTotal",modelMs)
+          .put("toolResults",toolResults).put("completedTurnEvents",completed).put("installedEvents",installed);
+    }
+  }
   JSONObject query(JSONObject args,OutputStream export) throws Exception {
+    Metrics metrics=export==null && args.optBoolean("metrics")?new Metrics():null;
+    String selected=args.optString("skill");
+    long buildFilter=args.optLong("build",-1);
     long after=args.optLong("after",0), single=args.optLong("seq",-1);
     int limit=Math.max(1,Math.min(32,args.optInt("limit",12)));
     String kind=args.optString("kind"),subtree=args.optString("subtree");
@@ -182,13 +220,16 @@ final class SessionLog {
           long n=row.getLong("seq");
           if(n<=after || (single>=0 && n!=single) || !kind.isEmpty()&&!kind.equals(row.getString("kind")))continue;
           if(!subtree.isEmpty()&&!subtree.equals(row.getString("turn"))&&!subtree.equals(row.getString("span"))&&!subtree.equals(chat))continue;
-          if(export!=null)export.write((line+"\n").getBytes(StandardCharsets.UTF_8));
+          if(!selected.isEmpty()&&!selected.equals(row.optString("skill")))continue;
+          if(buildFilter>=0&&buildFilter!=row.optLong("build",-1))continue;
+          if(metrics!=null)metrics.add(row);
+          else if(export!=null)export.write((line+"\n").getBytes(StandardCharsets.UTF_8));
           else if(rows.length()>=limit)return new JSONObject().put("rows",rows).put("next",cursor);
           else rows.put(row);
           total++;cursor=n;
         }
       }
     }
-    return new JSONObject().put("rows",rows).put("count",total);
+    return new JSONObject().put("rows",rows).put("count",total).put("metrics",metrics==null?null:metrics.result());
   }
 }

@@ -24,7 +24,7 @@ final class NativeTools {
         guidance=notes.toString();
       }
     }
-    add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Use next as after. Up to 32 rows.","{kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
+    add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Filter by build number or skill ID. Use next as after. Up to 32 rows. metrics:true summarizes matching retained events without rows.","{metrics:boolean,build:integer,skill:string,kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
     if(external) {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");

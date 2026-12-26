@@ -24,7 +24,9 @@ final class NativeCodex {
   private final SessionLog log;
   private final int userSeq;
   private final String installedReceipt;
-  private String previous,pendingSpan;
+  private String previous,pendingSpan,pendingTool;
+  private SessionLog pendingLog;
+  private long pendingAt;
   private JSONObject baseline;
   private final long installedCode;
   private String threadId;
@@ -504,7 +506,8 @@ final class NativeCodex {
           receipt("worker");
         }
         JSONObject result=new JSONObject(receipt);
-        log.event("tool",!result.has("error")&&result.optBoolean("passed",true)?"ok":"error",pendingSpan,"dynamic",0,0,receipt.getBytes("UTF-8").length,0);
+        pendingLog.event("tool",!result.has("error")&&result.optBoolean("passed",true)&&result.optBoolean("ok",true)?"ok":"error",
+            pendingSpan,pendingTool,0,0,receipt.getBytes("UTF-8").length,(System.nanoTime()-pendingAt)/1000000);
         send(new JSONObject().put("id",pending).put("result",new JSONObject()
             .put("success",!result.has("error") && result.optBoolean("passed",true))
             .put("contentItems",new JSONArray().put(new JSONObject().put("type","inputText").put("text",receipt)))));
@@ -542,7 +545,11 @@ final class NativeCodex {
         } else if ("item/tool/call".equals(op)) {
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
-          log.event("tool","start",p.getString("callId"),tool.matches("session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic",0,0,0,0);
+          pendingAt=System.nanoTime();
+          pendingLog=log;
+          pendingTool=tool.matches("session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
+          if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
+          pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           if(tool.equals("session_log")) {
             JSONObject page;
             try { page=log.query(p.getJSONObject("arguments"),null); }
@@ -556,6 +563,7 @@ final class NativeCodex {
           JSONObject action;
           try { action=tools.action(tool,p.getJSONObject("arguments")); }
           catch(JSONException | ModelFailure invalid) {
+            pendingLog.event("tool","error",p.getString("callId"),pendingTool,0,0,0,0);
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text","Invalid arguments for "+tool)))));
