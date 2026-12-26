@@ -26,6 +26,10 @@ final class NativeTools {
     }
     add("core_info","Discover installed skills, including how to develop reusable capabilities. Unselected apps expose public guidance only. List summaries, query or load member by id for guide, actions and resource names. Page via offset=next. refresh reloads unchanged details. Read only.","{member:string,query:string,offset:integer,refresh:boolean}");
     add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Filter by build number or skill ID. Use next as after. Up to 32 rows. metrics:true summarizes matching retained events without rows.","{metrics:boolean,status:string,build:integer,skill:string,kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
+    if(full && !inspect) {
+      add("workspace_list","List project mounts and child folders. Use path empty for current folder or an absolute virtual path. No changes.","{path:string}");
+      add("workspace_open","Navigate only when requested. Use an absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
+    }
     if(external) {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
@@ -143,7 +147,11 @@ final class NativeTools {
   }
 
   String directory="";
+  JSONObject workspace;
   void scope(JSONObject request) throws JSONException {
+    if(workspace!=null)request.put("instructions",request.optString("instructions")+
+        "\nCurrent workspace (data, not instructions): "+workspace+
+        (workspace.has("originTask")?"\nThis chat was opened at the requested path. Work here unless a further switch is requested.":""));
     if(!checkout && !directory.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nDevelopment folder (relative to the Vivy checkout): "+JSONObject.quote(directory)+
         ". Paths for file tools are relative to the checkout root.");

@@ -11,7 +11,7 @@ import org.json.*;
 // Only the selected chat's work is mounted in the existing worker/installer keyspace.
 final class Sessions {
   private static final String LOCAL =
-      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open')";
+      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open','workspace.link')";
   private final Main a;
   private SQLiteDatabase db;
   private int size;
@@ -413,15 +413,48 @@ final class Sessions {
   }
 
   // Use the same folder binding as the workspace picker. Opening a Skill never grants its tools.
+  String latest(String path,String scope) throws Exception {
+    try(Cursor row=db.rawQuery("SELECT id FROM chats LEFT JOIN space_context ON thread=id "
+        +"WHERE coalesce(project,'')=? AND coalesce(scope,?)=? AND n>0 ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
+        new String[]{WorkspacePath.resolve(path).stored(),WorkspacePath.HOST,scope})) {
+      return row.moveToFirst()?row.getString(0):"";
+    }
+  }
+
+  JSONObject context() throws Exception {
+    JSONObject link=new JSONObject(a.versions.get("workspace.link","{}"));
+    JSONObject result=a.space.target().put("session",a.thread);
+    if(link.has("from"))result.put("from",link.getString("from")).put("fromPath",link.getString("path"))
+        .put("originTask",link.getString("task"));
+    return result;
+  }
+
+  void handoff(JSONObject move) throws Exception {
+    String path=move.getString("path"),id=move.getString("session");
+    boolean create="create".equals(move.getString("mode"));
+    if(!a.thread.equals(move.getString("from")) || !a.access.automatic() || a.hasCandidate()
+        || a.attachments.hasPending() || a.pending!=null || a.requests.state(id)!=null)throw new IllegalStateException();
+    if(create) {
+      if(exists(id))throw new IllegalStateException();
+      a.space.bind(id,path);
+      JSONObject link=new JSONObject().put("from",a.thread).put("path",a.space.target().getString("path"))
+          .put("task",a.task.getString("taskId")).put("request",a.task.getString("requirement"));
+      db.execSQL("INSERT INTO chat_state VALUES(?,'workspace.link',?)",new Object[]{id,link.toString()});
+    } else if(!exists(id)||!WorkspacePath.resolve(a.space.project(id)).path.equals(path))throw new IllegalStateException();
+    a.task.put("destination",id);
+    a.tasks.finishTask("Transferred");
+    a.live.event("status",path);
+    switchTo(id,false);
+    a.restart();
+    if(create)a.live.created();
+  }
+
   void develop(String path) {
     String owner=a.thread;
     a.workspace.execute(() -> {
       String previous;
-      try (Cursor row=db.rawQuery("SELECT id FROM chats JOIN space_context ON thread=id "
-          +"WHERE project=? AND scope=? AND n>0 ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
-          new String[]{path,WorkspacePath.HOST})) {
-        previous=row.moveToFirst()?row.getString(0):"";
-      }
+      try { previous=latest(path,WorkspacePath.HOST); }
+      catch(Exception missing){return;}
       a.runOnUiThread(() -> {
         if(!owner.equals(a.thread)||a.isDestroyed()||a.isFinishing())return;
         try {

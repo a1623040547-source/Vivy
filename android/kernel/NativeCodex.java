@@ -407,8 +407,23 @@ final class NativeCodex {
       }
     }
     File cwd=root;
-    if(tools.checkout && !tools.directory.isEmpty()) {
-      cwd=new File(root,tools.directory);
+    String directory=tools.directory;
+    if(!tools.checkout) {
+      // Document-backed and restricted chats have no shell. Mirror only their
+      // ancestor instructions so Core discovers the same scope at thread start.
+      WorkspacePath path=WorkspacePath.resolve(tools.workspace.getString("path"));
+      JSONObject docs=path.host()?baseline:host.space.documents(tools.workspace);
+      directory=path.root;
+      Files.createDirectories(root.toPath().resolve(directory));
+      Files.createDirectory(root.toPath().resolve(".git"));
+      for(File folder=new File(root,directory);;folder=folder.getParentFile()) {
+        String key=root.toPath().relativize(folder.toPath().resolve("AGENTS.md")).toString();
+        if(docs.has(key))SourceTree.write(root.toPath().resolve(key),key,docs.getString(key));
+        if(folder.equals(root))break;
+      }
+    }
+    if(!directory.isEmpty()) {
+      cwd=new File(root,directory);
       check(cwd.isDirectory() && cwd.getCanonicalFile().toPath().startsWith(root.getCanonicalFile().toPath()));
     }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
@@ -572,9 +587,47 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("workspace_list|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
           if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
+          if(tool.equals("workspace_list")||tool.equals("workspace_open")) {
+            JSONObject result;
+            boolean moving=tool.equals("workspace_open");
+            String problem="Check the workspace path and access.";
+            try {
+              JSONObject args=p.getJSONObject("arguments");
+              tools.action(tool,new JSONObject(args.toString()));
+              JSONObject here=tools.workspace;
+              String requested=args.getString("path");
+              if(!host.access.full() || moving && requested.isEmpty())throw new IOException();
+              result=host.space.directory(requested.isEmpty()?here.getString("path"):requested);
+              String scope=result.getString("scope"),path=result.getString("path");
+              result.remove("scope");
+              if(moving){
+                String mode=args.getString("mode");
+                problem="Use mode create, switch or return.";
+                if(!mode.matches("create|switch|return"))throw new IOException();
+                problem="Current turn has uncommitted edits. Finish this turn before switching.";
+                if(tools.checkout && delta().length()>0)throw new IOException();
+                problem="No matching destination chat. Check the session path and origin.";
+                String id=mode.equals("create")?UUID.randomUUID().toString():
+                    mode.equals("return")?(path.equals(here.optString("fromPath"))?here.optString("from"):""):
+                    host.sessions.latest(path,scope);
+                if(id.isEmpty()||chat.equals(id))throw new IOException();
+                result=new JSONObject().put("op",tool).put("mode",mode).put("session",id)
+                    .put("from",chat).put("path",path);
+              }
+            }catch(Exception unavailable){
+              result=new JSONObject().put("error",problem+" No navigation occurred.");
+            }
+            boolean ok=!result.has("error");
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",ok).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",result.toString())))));
+            log.event("tool",ok?"ok":"error",p.getString("callId"),tool,0,0,0,0);
+            if(ok && moving)return new Gateway.Reply(result,usage());
+            continue;
+          }
           if(tool.equals("core_info")) {
             JSONObject arguments=p.getJSONObject("arguments");
             String build=tools.buildContext;

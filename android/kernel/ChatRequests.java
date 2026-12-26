@@ -87,6 +87,7 @@ final class ChatRequests {
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
+    c.tools.workspace=a.sessions.context();
     String target=a.task.optString("targetId");
     if(target.startsWith(WorkspacePath.HOST+"/"))c.tools.directory=target.substring(WorkspacePath.HOST.length()+1);
     calls.put(c.thread, c);
@@ -326,6 +327,10 @@ final class ChatRequests {
       if (!op.matches("[a-z][a-z0-9_]{0,47}")) throw new IOException();
       if (c.media != null && c.media.preview != null)
         a.outcomes.observed("attachment.send", c.media.source);
+      if(op.equals("workspace_open")) {
+        a.sessions.handoff(decision);
+        return;
+      }
       if(op.equals("install_update")) {
         a.task.put("updateCall",decision.remove("updateCall"));
         a.task.put("updateProvider",java.util.UUID.nameUUIDFromBytes(c.revision.getBytes("UTF-8")).toString());

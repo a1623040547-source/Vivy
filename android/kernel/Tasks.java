@@ -126,6 +126,21 @@ final class Tasks {
     String pending = recreation;
     recreation = null;
     if (a.requests.onScreenReady() || UpgradeJournal.resume(a)) return;
+    if(queued==null && !a.running && !a.busy && a.task.length()==0 && a.gateway.ready()) {
+      try {
+        JSONObject link=new JSONObject(a.versions.get("workspace.link","{}"));
+        if(link.has("request") && a.thread.equals(a.versions.get("context.id","")) && a.sessions.count()==0) {
+          String request=link.getString("request");
+          if(a.space.target().optBoolean("unavailable"))throw new IOException();
+          begin(request);
+          if(a.task.has("taskId")) {
+            link.remove("request");
+            a.versions.put("workspace.link",link.toString());
+          }
+          return;
+        }
+      } catch(Exception invalid){a.message("Workspace unavailable");return;}
+    }
     if(queued==null && !a.running && !a.busy && !a.hasCandidate() && a.gateway.ready()) {
       try {
         if(UpgradeJournal.claim(a)) {
@@ -336,7 +351,10 @@ final class Tasks {
         if (!continuing && !manual && project.equals(a.task.optString("projectId")))
           dialogue = a.dialogue.reply(requirement);
         if (project.isEmpty() && !continuing) {
-          if (dialogue == null || dialogue.optBoolean("stale"))
+          boolean savedHere = !manual && sameChat && a.task.optLong("base",-1)==a.versions.id
+              && ("Draft saved".equals(a.task.optString("status")) || "Transferred".equals(a.task.optString("status")))
+              && a.versions.changes().length()>0;
+          if (!savedHere && (dialogue == null || dialogue.optBoolean("stale")))
             a.versions.resetDraftToLive();
           else a.versions.load();
         }

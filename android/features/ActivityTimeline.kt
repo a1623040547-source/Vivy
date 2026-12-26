@@ -93,6 +93,7 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
 private fun summary(status: String, zh: Boolean): String {
     fun t(en: String, cn: String) = if (zh) cn else en
     return when (status) {
+        "Transferred" -> t("Switched chat", "已切换会话")
         "Interrupted" -> t("Interrupted", "已中断")
         "Cancelled", "Declined" -> t("Stopped", "已停止")
         "Paused" -> t("Paused", "已暂停")

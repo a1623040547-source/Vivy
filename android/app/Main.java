@@ -433,6 +433,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void recover() {
+    android.util.Log.w("VivyRecovery","Recovery requested",new Throwable());
     try {
       JSONArray rows = versions.history();
       String[] items = new String[rows.length() + 1];

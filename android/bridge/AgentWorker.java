@@ -114,6 +114,7 @@ final class AgentWorker extends WebView {
                       + Uri.parse(m.sourceId()).getLastPathSegment()
                       + " line "
                       + m.lineNumber();
+              android.util.Log.w("VivyRecovery","Worker error at line "+m.lineNumber());
               if (checked) host.frame.post(() -> host.health(AgentWorker.this));
             }
             return true;

@@ -16,12 +16,13 @@ final class ProjectFiles {
 
   private static void path(String path) throws IOException {
     if (!safe(path)
-        || !(path.startsWith("files/")
+        || !(path.equals("AGENTS.md") || path.startsWith("files/")
+            || path.matches("android/(?!app/res/)(?:[A-Za-z0-9_-]+/)*AGENTS[.]md")
             || path.startsWith("android/")
                 && Versions.editable(path)
                 && path.matches(".*[.](java|kt|xml)")))
       throw new IOException(
-          "Use a project Java, Kotlin or XML path under android/ or a note under files/.");
+          "Use a project Java, Kotlin or XML path under android/ a note under files/, or AGENTS.md at the root or in a source folder.");
   }
 
   static void validate(JSONObject source) throws Exception {

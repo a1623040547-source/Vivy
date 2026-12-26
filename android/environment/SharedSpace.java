@@ -121,6 +121,30 @@ final class SharedSpace {
     return h.data(h.one("app/" + path.project));
   }
 
+  JSONObject documents(JSONObject target) throws Exception {
+    WorkspacePath path=WorkspacePath.resolve(target.getString("path"));
+    SpaceHistory h=historyFor(path);
+    SpaceHistory.Entry entry=h.one("app/"+path.project);
+    String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);
+    if(!(h.scope+"/"+path.project+suffix).equals(target.getString("id"))
+        || !entry.rev.equals(target.getString("revision")))throw new IOException("Project changed");
+    return h.data(entry);
+  }
+
+  JSONObject directory(String directory) throws Exception {
+    if(!directory.startsWith("/"))throw new IOException("Use an absolute workspace path");
+    WorkspacePath path=WorkspacePath.resolve(directory);
+    JSONObject files=filesAt(path);
+    if(!path.root.isEmpty())path.snapshot(files);
+    JSONArray mounts=new JSONArray().put(WorkspacePath.HOST);
+    for(SpaceHistory.Entry e:localProjects())if(e.item.startsWith("app/"))mounts.put("/local/"+e.item.substring(4));
+    if(connected())for(SpaceHistory.Entry e:rows(null,false))
+      if(e.item.startsWith("app/"))mounts.put("/shared/"+e.item.substring(4));
+    String scope=path.host()?WorkspacePath.HOST:historyFor(path).scope;
+    return new JSONObject().put("path",path.path).put("scope",scope)
+        .put("projects",mounts).put("folders",new JSONArray(path.folders(files)));
+  }
+
   List<String> folders(String directory) throws Exception {
     WorkspacePath path = WorkspacePath.resolve(directory);
     return path.folders(filesAt(path));

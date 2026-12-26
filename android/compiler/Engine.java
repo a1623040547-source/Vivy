@@ -304,7 +304,8 @@ final class Engine {
       File src = directory(new File(job, "src"));
       for (Iterator<String> keys = source.keys(); keys.hasNext(); ) {
         String path = keys.next();
-        if (!path.startsWith("android/")) continue;
+        // Directory instructions travel in the source archive, never in the compiler/resource inputs.
+        if (!path.startsWith("android/") || path.endsWith("/AGENTS.md")) continue;
         if (!sourcePath(path)) throw new IOException("Unsupported input " + path);
         File next = new File(src, path);
         directory(next.getParentFile());
