@@ -26,7 +26,14 @@ function transaction(input, editable, install, work, memory, seen) {
     else {
       if (typeof text !== "string" || !text.trim() || text.length > 96000)
         throw Error("Invalid size for " + path);
-      if (path.endsWith(".json")) JSON.parse(text);
+      if (path.endsWith(".json")) {
+        try { JSON.parse(text); }
+        catch (error) {
+          const hint = path.startsWith("application/tools/") ?
+            " Tool fields: description, inputs, steps, tests. See prompt_trace module operations." : "";
+          throw Error(path + ": " + error.message + ". Use valid JSON without trailing commas." + hint);
+        }
+      }
       source.set(path, text);
     }
     if (text === (input.source[path] ?? null)) staged.delete(path);

@@ -1,7 +1,11 @@
 function guideExample(op, fields) {
   return JSON.stringify(environment.example(op, fields));
 }
-function accessGuide(state) {
+function accessGuide(state, functions = false) {
+  if (functions) return (state.fullAccess === true
+    ? "Full Access: on. Proceed within the request."
+    : "Full Access: off. Vivy handles required approvals.") +
+    " Respect refusals. Use host UI for login, selection and approvals.";
   const mode = state.fullAccess === true
     ? "Full Access: on. Carry out the user's goal without permission prompts between steps, including API calls and writes to connected services. Verify results." +
       (state.project ? "" : " For requested runtime changes include apply:true with finish. Omit apply for preview, drafts or a pending user decision.")

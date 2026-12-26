@@ -97,7 +97,7 @@ final class ModelAdapter {
   enum Tool {
     search_source("search", "Search one exact substring, never a description. If empty retry a shorter literal. Compare definitions and references before editing.", "pattern"),
     read_source("read", "Read the file at a workspace path before editing.", "path"),
-    write_source("write", "Create a project file, or replace a previously read file with complete text. Use for new Android Java/Kotlin, Manifest, resources, application/native-libraries.json (roots: fixed group:artifact:version strings), tools and checks.", "path", "value"),
+    write_source("write", "Create a project file, or replace a previously read file with complete text. Use for new Android Java/Kotlin, Manifest, resources, application/native-libraries.json (roots: fixed group:artifact:version strings), tools and checks. For application/tools/<name>.json use description, inputs (field to type), steps (op and fields referencing $arg or $step), tests (args, expect).", "path", "value"),
     edit_source("patch", "Replace a unique literal at an exact path returned by search_source. Saves a draft only.", "path", "find", "replace"),
     workspace_patch("workspace_patch","Official Codex apply_patch. Supply path and a complete *** Begin Patch, *** Update File: path, @@, lines with +/- or space, *** End Patch block. One existing file.", "path","input"),
     android_shell("android_shell","Simple ls of /vivy or relative paths returns live draft names or file metadata. For project contents use read_source and search_source. Other commands run for 3s in an isolated Android UID without workspace, network or persistent files. Full Access skips app approval.","cmd"),
