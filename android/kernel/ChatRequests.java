@@ -139,30 +139,32 @@ final class ChatRequests {
     a.sessions.changed();
   }
 
-  // Only a pending model exchange can be resumed after Activity recreation.
-  // This in-memory key grants no authority across a cold launch or an APK change.
-  static final class Recreation {
-    final String task, thread, model;
-    final long base;
-    Recreation(String task, String thread, String model, long base) {
-      this.task=task; this.thread=thread; this.model=model; this.base=base;
-    }
-    boolean matches(Main host) {
-      return host.versions.id==base && thread.equals(host.thread)
-          && task.equals(host.task.optString("taskId"))
-          && model.equals(host.gateway.modelRevision())
-          && "Interrupted".equals(host.task.optString("status"))
-          && !host.task.has("inFlightOp") && !host.task.optBoolean("userStopped");
-    }
+  // Saved instance state identifies one already checkpointed model wait.
+  // No connection material, request body or tool arguments enter the Bundle.
+  private String waitId() {
+    try {
+      JSONArray identity = new JSONArray().put(a.versions.code).put(a.versions.id)
+          .put(a.thread).put(a.task.getString("taskId")).put(a.task.getInt("steps"))
+          .put(a.gateway.modelRevision());
+      return Gateway.hash(identity.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    } catch (Exception invalid) { return ""; }
   }
 
-  Recreation recreation() {
+  String recreation() {
     Call c=calls.get(a.thread);
     if (c==null || !c.owns() || !a.running || !a.busy || c.media!=null || c.waitingForUser
         || a.hasCandidate() || a.task.optBoolean("sentMedia") || a.task.optBoolean("manual")
         || a.task.has("distributionTarget") || a.task.has("inFlightOp")
-        || !a.task.has("checkpoint") || c.recoveryStarted>=0) return null;
-    return new Recreation(c.taskId,c.thread,c.revision,c.base);
+        || !a.task.has("checkpoint") || c.recoveryStarted>=0
+        || !c.revision.equals(a.gateway.modelRevision()) || c.base!=a.versions.id) return null;
+    return waitId();
+  }
+
+  boolean restoring(String saved) {
+    return saved!=null && !saved.isEmpty() && "Interrupted".equals(a.task.optString("status"))
+        && a.task.has("checkpoint") && !a.task.has("inFlightOp") && !a.task.optBoolean("userStopped")
+        && !a.task.has("distributionTarget") && !a.task.optBoolean("sentMedia")
+        && saved.equals(waitId());
   }
 
   boolean canPark() {

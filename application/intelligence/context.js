@@ -38,6 +38,9 @@ function recentConversation(messages, limit = 12) {
   const recent = [];
   while (turns.length) {
     let turn = turns.pop();
+    // Host commands whose result was a notice have no conversational reply.
+    // Keep them in the transcript, never replay them as pending instructions.
+    if (turn.length === 1 && turn[0].role === "user" && /^\s*\/\w/.test(turn[0].text)) continue;
     if (!recent.length && turn.length > limit)
       turn = limit === 1 ? turn.slice(-1) : [turn[0], ...turn.slice(1 - limit)];
     if (recent.length + turn.length > limit) break;
@@ -206,7 +209,7 @@ function modelPrompt(s) {
   while (true) {
     history = level === 3 ? [] : !level ? dialogue : dialogue.slice(level === 1 ? -7 : -3)
       .map(({role,content},i,rows) => ({role,content:excerpt(content,i===rows.length-1 ? 1600 : 560)}));
-    let {instructions, task, update} = decisionPrompt(s, level);
+    let {instructions, task, update, changes} = decisionPrompt(s, level);
     const observationLimit = [44000,9500,2200,960][level];
     const pairs = level === 0 ? retained.slice() : [];
     const compact = level || s.compacted || s.restored;
@@ -252,7 +255,18 @@ function modelPrompt(s) {
     const previous = level && current.content.length > 400 ?
       {role:"assistant",content:JSON.stringify({op:s.lastOp, abbreviated:true})} : current;
     const tail = s.lastAction ? [previous,result] : [];
-    if (!tail.length) first.content = result.content + "\n" + task;
+    if (level < 2 && s.profile.format === "turns" && s.profile.family !== "gemini" && !s.projectId) {
+      // The provider adapter replaces the trailing synthetic turn with real
+      // tool pairs. Keep authoritative workspace facts in the retained prefix.
+      first.content = task + "\nWorkspace data: " + JSON.stringify({
+        target:s.state.target, build:s.state.build, fullAccess:s.state.fullAccess,
+        inspectionOnly:!!(s.readOnly || s.draftQuestion), capabilities:s.state.buildCapabilities,
+        revision:s.revision, changes:changes.slice(0,32),
+        verification:s.verification && {stage:s.verification.stage, passed:s.verification.passed},
+        failure:s.failure, interruption:s.interruption, denied:[...s.declined]
+      }) + (tail.length ? "" : "\n" + (s.restored || s.draftQuestion || s.unfinished || s.state.lastTrial ||
+          s.work.active || s.state.attachedSkills?.length ? result.content : observation));
+    } else if (!tail.length) first.content = result.content + "\n" + task;
     else if (s.turns && !level && !s.compacted) first.content = s.turns[1].content;
     messages = [head,first,...pairs,...tail];
     const rendered = () => [head,first,...history,...messages.slice(2)];

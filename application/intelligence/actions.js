@@ -76,8 +76,12 @@ for (const [op, args, help, run] of [
     "Probe the installed host, build route and permissions on up to 8 current or proposed paths. No edits or external effects.",
     (a) => capabilities(a.paths)],
   ["state", {}, "Read active state and permissions", () => call("state")],
-  ["prompt_trace", {}, "List loaded policy modules, tool dependencies and character counts",
-    a => policyHelp(a.module)],
+  ["prompt_trace", {}, "List policy modules or read a guide by module id",
+    a => {
+      if (a.action !== undefined || a.module !== undefined && (typeof a.module !== "string" || !a.module.trim()))
+        throw Error("prompt_trace accepts an optional module id, not an action. Omit module for the list. It cannot execute tools.");
+      return policyHelp(a.module);
+    }],
   ["agent_test", {}, "Replay candidate agent decisions in a disposable isolate with fixture responses. No UI, real requests, edits or activation.", testCandidateAgent],
   [
     "run",

@@ -141,8 +141,9 @@ public class Main extends androidx.activity.ComponentActivity {
   }, "VivyWorkspace"));
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
-  @Override public Object onRetainCustomNonConfigurationInstance() {
-    return requests.recreation();
+  @Override protected void onSaveInstanceState(Bundle state) {
+    super.onSaveInstanceState(state);
+    if (gateway != null) state.putString("modelWait", requests.recreation());
   }
 
   public void onCreate(Bundle state) {
@@ -191,8 +192,7 @@ public class Main extends androidx.activity.ComponentActivity {
       scheduler.open();
       attachments.open();
       sessions.restore();
-      if (getLastCustomNonConfigurationInstance() instanceof ChatRequests.Recreation pending)
-        tasks.recreation = pending;
+      if (state != null) tasks.recreation = state.getString("modelWait");
       space.open();
       gateway = new Gateway(this);
       local = new LocalRuntime(this);

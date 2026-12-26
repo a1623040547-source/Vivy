@@ -99,6 +99,7 @@ final class ModelAdapter {
   // this task's volatile model history and is never treated as an action.
   // The provider and the core must see the same names and argument shapes.
   enum Tool {
+    list_source("list", "List editable project paths in this workspace. No arguments."),
     search_source("search", "Search one exact substring, never a description. If empty retry a shorter literal. Compare definitions and references before editing.", "pattern"),
     read_source("read", "Read workspace source. Optional start and end are inclusive 1-based lines. For partial results continue with next.", "path"),
     write_source("write", "Create a project file, or replace a previously read file with complete text. Use for new Android Java/Kotlin, Manifest, resources, application/native-libraries.json (roots: fixed group:artifact:version strings), tools and checks. For application/tools/<name>.json use description, inputs (field to type), steps (op and fields referencing $arg or $step), tests (args, expect).", "path", "value"),
@@ -109,7 +110,7 @@ final class ModelAdapter {
     git_grep("git_grep","Run Git grep with a literal pattern and line numbers in one previously read file.","path","pattern"),
     install_update("install_update", "Build and update this phone from the edited draft when requested. Android asks for confirmation. Supply every changed preview setting and its exact value in expected, or sourceOnly true if unchanged.", "expected"),
     export_apk("export_apk", "Export this edited draft via Android Save, never install. expected is an object containing every changed preview setting by name and its exact requested value. Use sourceOnly true only if the preview is unchanged.", "expected"),
-    vivy_action(null, "Additional operations only. Arguments for tool discovery: {\"op\":\"discover\"}. To list installed apps: {\"op\":\"skill\",\"action\":\"list\"}. For guides: {\"op\":\"prompt_trace\"}. Supply extension arguments alongside op.", "op");
+    vivy_action(null, "Extensions only. Use op for installed app operations or local extensions. For local file primitives use op=discover. For policy documentation use op=prompt_trace and optional module id.", "op");
 
     final String op;
     final String description;

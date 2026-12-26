@@ -92,6 +92,9 @@ final class ProviderTest {
     }
     reject(prefix+event(delta(0,"export_apk","{}"),null)+end,"invalid_decision");
     reject(prefix+event(delta(0,"export_apk","{\"expected\":\"\"}"),null)+end,"invalid_decision");
+    check(new ModelAdapter.Dialogue().decision(parse(prefix+event(delta(0,"list_source","{}"),null)+end),"synthetic")
+        .getString("op").equals("list"));
+    reject(prefix+event(delta(0,"list_source","{\"path\":\"extra\"}"),null)+end,"invalid_decision");
     JSONObject argsForExtension = new JSONObject().put("op","sample.measure").put("value","Mixed");
     JSONObject routed = new ModelAdapter.Dialogue().decision(parse(prefix +
         event(delta(0,"vivy_action",argsForExtension.toString()),null)+end),"synthetic");

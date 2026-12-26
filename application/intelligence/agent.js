@@ -204,22 +204,25 @@ function answer(text, status = "Completed", options = {}) {
   if (typeof text !== "string" || !text.trim())
     throw Error("Supply an answer.");
   const s = session;
+  const failed = s.verification?.passed === false || s.hostFailure?.tool === "deliver" || s.rejectedEdit;
+  const explored = s.profile?.format === "turns" && s.receipts?.some(r =>
+    ["discover","prompt_trace","search","list","read","git_grep","git_diff","batch"].includes(r.op));
   if (status === "Completed" && !options.cancel && !options.unrelated && !options.proposal &&
-      (s.editedRevision || s.rejectedEdit) && !s.tested && !s.deliveryAttempted && !s.handoff && !s.deliveryReviewed &&
-      !s.restored && !s.manual && !s.projectId && !s.readOnly && !s.declined.size &&
-      s.state.delivery?.canBuildCurrent && s.steps < s.limit) {
-    const changes = call("info").changes;
-    if (!changes.length && s.rejectedEdit) {
-      s.deliveryReviewed = true;
-      return next({draftReview:{changes, status:"The write failed; no changes persisted.",
-        instruction:"Check the actual project and last error. Repair the edit now if possible. Report a concrete blocker if you cannot proceed."}});
-    }
-    if (changes.length) {
-      s.deliveryReviewed = true;
+      !s.handoff && !s.manual && !s.projectId && !s.readOnly && !s.declined.size &&
+      (s.editedRevision || failed || explored) && !s.tested && !s.deliveryAttempted &&
+      !s.restored && s.state.delivery?.canBuildCurrent && s.steps < s.limit) {
+    const review = failed ? "failure" : s.editedRevision ? "draft" : "inspection";
+    const reviewed = s.deliveryReviewed ||= new Set();
+    if (!reviewed.has(review)) {
+      reviewed.add(review);
+      const changes = call("info").changes;
       return next({draftReview:{changes, changedPreviewSettings:s.previewChanges,
-        status:"Draft saved only. No build or installation submitted.",
-        instruction:"Compare this draft with the original request. If the user requested installation on this phone and the changes match, call install_update now. Use export_apk only for a requested file. Otherwise answer accurately, without claiming or promising unperformed actions."}});
+        revision:s.revision, verification:s.verification, failure:s.hostFailure || s.failure,
+        status:failed ? "Operation failed; inspect the error." : changes.length ?
+          "Draft saved only. No build or installation submitted." : "No source changes.",
+        instruction:"Compare the evidence with the latest user request. For a question answer directly. If requested work remains, continue with the appropriate tools now or explain a concrete blocker. Do not claim unverified results."}});
     }
+    if (failed) status = "Failed";
   }
   if (options.proposal) session.suggestion = options.proposal;
   end(text, false, options.cancel ? "Cancelled" : status, !!options.unrelated);
