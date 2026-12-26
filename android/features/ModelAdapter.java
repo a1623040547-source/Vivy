@@ -65,6 +65,10 @@ final class ModelAdapter {
     try {
       JSONObject action = object(text);
       String op = action.optString("op");
+      // Namespaced workspace operations use the same transaction, target and
+      // read/write checks as an explicit one-element batch.
+      if (op.length()<=64 && op.matches("[a-z][a-zA-Z0-9_]*(?:[.][a-zA-Z0-9_]+)+"))
+        return new JSONObject().put("op","batch").put("actions",new JSONArray().put(action));
       if (action.opt("op") instanceof String
           && op.matches("[a-z][a-z0-9_]{0,47}")
           && (!op.matches("answer|chat")
@@ -105,7 +109,7 @@ final class ModelAdapter {
     git_grep("git_grep","Run Git grep with a literal pattern and line numbers in one previously read file.","path","pattern"),
     install_update("install_update", "Build and update this phone from the edited draft when requested. Android asks for confirmation. Supply every changed preview setting and its exact value in expected, or sourceOnly true if unchanged.", "expected"),
     export_apk("export_apk", "Export this edited draft via Android Save, never install. expected is an object containing every changed preview setting by name and its exact requested value. Use sourceOnly true only if the preview is unchanged.", "expected"),
-    vivy_action(null, "Other available operations. Supply op and operation parameters at top level.", "op");
+    vivy_action(null, "Other operations. Use op discover to list local tools. Supply op (including qualified names) and its parameters at top level.", "op");
 
     final String op;
     final String description;

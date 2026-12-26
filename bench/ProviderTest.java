@@ -86,6 +86,13 @@ final class ProviderTest {
     }
     reject(prefix+event(delta(0,"export_apk","{}"),null)+end,"invalid_decision");
     reject(prefix+event(delta(0,"export_apk","{\"expected\":\"\"}"),null)+end,"invalid_decision");
+    JSONObject argsForExtension = new JSONObject().put("op","sample.measure").put("value","Mixed");
+    JSONObject routed = new ModelAdapter.Dialogue().decision(parse(prefix +
+        event(delta(0,"vivy_action",argsForExtension.toString()),null)+end),"synthetic");
+    check(routed.getString("op").equals("batch") && routed.getJSONArray("actions").length()==1);
+    JSONObject local=routed.getJSONArray("actions").getJSONObject(0);
+    check(local.getString("op").equals("sample.measure") && local.getString("value").equals("Mixed"));
+    reject(prefix+event(delta(0,"vivy_action","{op:'sample..invalid'}"),null)+end,"invalid_decision");
     ModelAdapter.Dialogue creating=new ModelAdapter.Dialogue();
     creating.decision(parse(prefix+event(delta(0,"write_source",new JSONObject("{path:'note',value:'body'}").toString()),null)+end),"synthetic");
     JSONObject afterWrite=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'},{role:'assistant',content:'copy'},{role:'user',content:'receipt'}]}");
