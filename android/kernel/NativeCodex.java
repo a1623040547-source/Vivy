@@ -229,6 +229,7 @@ final class NativeCodex {
 
   Gateway.Reply decide(String goal, String receipt, Provider model, java.util.function.Consumer<String> progress) throws Exception {
     boolean invoking = false;
+    String phase = step == 0 ? "core_start" : "core_receipt";
     try {
       arm();
       if (step == 0) start(goal);
@@ -242,6 +243,7 @@ final class NativeCodex {
         result.getJSONArray("contentItems").getJSONObject(0).put("text",text);
         writer.println(new JSONObject().put("id",10+step).put("result",result));
       }
+      phase = "core_request";
       try (Socket s = listener.accept()) {
         peer = s;
         validateRequest(s);
@@ -251,6 +253,7 @@ final class NativeCodex {
         // matching the outstanding call ID, send its exact bounded receipt.
         Gateway.Reply reply = model.request(receipt);
         invoking = false;
+        phase = "core_response";
         check(!closed);
         JSONObject args = new JSONObject(reply.action.toString());
         String op = reply.action.getString("op");
@@ -279,6 +282,7 @@ final class NativeCodex {
         out.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nContent-Length: "+bytes.length+"\r\n\r\n").getBytes("UTF-8"));
         out.write(bytes);
         out.flush();
+        phase = "core_event";
         JSONObject e = event();
         while ("item/completed".equals(e.optString("method"))) {
           progress.accept(e.getJSONObject("params").getString("summary"));
@@ -301,7 +305,7 @@ final class NativeCodex {
       if (invoking) throw error;
       if (error instanceof SocketTimeoutException) throw new ModelFailure("core_timeout");
       if (error instanceof EOFException || error instanceof SocketException) throw new ModelFailure("core_closed");
-      throw new ModelFailure("native_core");
+      throw new ModelFailure(phase);
     }
   }
 

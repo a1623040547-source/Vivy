@@ -129,6 +129,10 @@ private fun ActivityStep(
     val attempt = row.optInt("attempt")
     val detail = when {
         count > 1 -> null
+        row.has("sameAs") -> if (zh) "与第 ${row.optInt("sameAs")} 步内容相同" else "Unchanged since step ${row.optInt("sameAs")}"
+        row.has("savedFiles") -> if (zh) "已保存 ${row.optInt("savedFiles")} 个文件" else "Saved ${row.optInt("savedFiles")} files"
+        row.has("sourceChars") -> if (zh) "已读取 ${row.optInt("sourceChars")} 个字符" else "Read ${row.optInt("sourceChars")} characters"
+        row.has("matched") -> if (zh) "匹配 ${row.optInt("matched")} 项" else "${row.optInt("matched")} matches"
         row.has("code") && row.optString("kind") == "model" -> ModelFailure(row.optString("code")).describe(zh)
         row.optString("code") == "truncated" -> if (zh) "只收到了部分结果" else "Received a partial result"
         attempt > 1 -> if (zh) "第 $attempt 次请求" else "Attempt $attempt"

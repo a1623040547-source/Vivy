@@ -160,7 +160,17 @@ function next(result, failed = false) {
     if (s.steps) {
       const outcome = failed ? result?.passed === false ? "check_failed" : "operation_failed"
         : undefined;
-      progress(localText("Preparing context…","正在整理上下文…"),"prepare",outcome);
+      const metrics = {};
+      if (!failed && result) {
+        if (s.lastOp==="read" && typeof result.source==="string") {
+          metrics.sourceChars = result.source.length;
+          const prior = (s.recentReads || []).lastIndexOf(JSON.stringify(result));
+          if (prior >= 0) metrics.sameAs = s.steps + (s.priorDecisions || 0) - s.recentReads.length + prior;
+        }
+        if (result.saved?.length) metrics.savedFiles = result.saved.length;
+        if (s.lastOp==="search" && Array.isArray(result.result)) metrics.matched = result.result.length;
+      }
+      progress(localText("Preparing context…","正在整理上下文…"),"prepare",outcome,metrics);
     }
     if (s.steps || s.restored || s.clarifying) s.state = call("state");
     if (s.targetKey !== targetKey(s.state))

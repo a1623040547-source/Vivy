@@ -73,8 +73,7 @@ final class PlatformExecutor {
   void invoke(JSONObject args) {
     if(args==null) args=new JSONObject();
     if ("android_shell".equals(args.optString("tool"))) {
-      if (current!=null || host.busy || !host.authorized || host.task.optBoolean("manual") ||
-          host.workspaces.editing()!=null) throw new SecurityException();
+      if (current!=null || host.busy || !host.authorized || host.task.optBoolean("manual")) throw new SecurityException();
       String cmd=args.optString("cmd","");
       String path=args.optString("stdin_path","");
       if (!path.isEmpty() && (!Versions.editable(path) || !host.versions.draft.has(path)))

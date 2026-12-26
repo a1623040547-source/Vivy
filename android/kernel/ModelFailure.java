@@ -83,7 +83,7 @@ final class ModelFailure extends IOException {
 
   boolean temporary() {
     return retryAfter <= 300_000
-        && code.matches("native_core|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
+        && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
   }
 
   // Regenerate a complete, smaller action. No part of the rejected action is
@@ -95,7 +95,8 @@ final class ModelFailure extends IOException {
       if ("system".equals(system.optString("role"))) {
         system.put("content", system.getString("content") +
             "\nPrevious response rejected (" + code + "). No action ran. " +
-            "Send a single registered function call and wait for its result, or plain final text.");
+            "Send a single registered function call and wait for its result, or plain final text." +
+            (code.equals("invalid_decision") ? " A function call requires its registered name and arguments. Use name for the function identifier. The op field belongs only inside arguments for vivy_action." : ""));
         return turns;
       }
     }
@@ -127,7 +128,11 @@ final class ModelFailure extends IOException {
                   : "The model connection changed. Its old response was discarded.";
           case "core_timeout" -> zh ? "等待 Codex 核心超时，任务已保存。" : "Codex timed out. Task saved.";
           case "core_closed" -> zh ? "Codex 连接提前关闭，任务已保存。" : "Codex connection closed early. Task saved.";
-          case "native_core" -> zh ? "Codex 核心未完成本轮通信，已保留任务。请检查已执行的操作后续跑。" : "Codex communication stopped. Review completed operations before resuming.";
+          case "core_start" -> zh ? "无法启动本地 Codex 会话。" : "Cannot start the local Codex session.";
+          case "core_receipt" -> zh ? "无法提交工具回执。" : "Cannot submit the tool receipt.";
+          case "core_request" -> zh ? "本地请求与当前工具调用不匹配。" : "Local request did not match the outstanding call.";
+          case "core_response" -> zh ? "无法向本地 Codex 返回模型响应。" : "Cannot deliver the response to Codex.";
+          case "core_event" -> zh ? "本地 Codex 返回了意外事件，未执行本次操作。" : "Unexpected Codex event. This action was not dispatched.";
           case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";

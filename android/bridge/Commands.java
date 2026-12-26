@@ -169,7 +169,7 @@ final class Commands {
         }
         a.live.event("progress", q.getString("text"));
         String phase = q.optString("phase");
-        if ("prepare".equals(phase)) TaskActivity.result(a, q.optString("outcome"));
+        if ("prepare".equals(phase)) TaskActivity.result(a, q.optString("outcome"), q.optJSONObject("metrics"));
         TaskActivity.mark(a, phase.matches("inspect|edit|test|observe|repair|review|compress|prepare")
             ? phase : "progress");
         return true;
@@ -253,7 +253,18 @@ final class Commands {
         String name = q.getString("name");
         if (PlatformExecutor.NAME.equals(name)) {
           if (a.hasCandidate() || a.task.optBoolean("draftQuestion")) throw new IOException();
-          a.executor.invoke(q.optJSONObject("args"));
+          JSONObject args = q.optJSONObject("args");
+          if (args != null && "android_shell".equals(args.optString("tool"))) {
+            return (AgentWorker.Work) () -> {
+              if (a.workspaces.editing() != null) throw new SecurityException();
+              return () -> {
+                if (a.hasCandidate() || a.task.optBoolean("draftQuestion")) throw new SecurityException();
+                a.executor.invoke(args);
+                return true;
+              };
+            };
+          }
+          a.executor.invoke(args);
           return true;
         }
         if (Operations.isAttachment(name)) throw new IOException("Requires live user tap");

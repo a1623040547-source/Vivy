@@ -59,11 +59,13 @@ final class TaskActivity {
 
   // Attach only fixed diagnostic codes to the current operation, never
   // compiler output, received documents, or strings returned by a model.
-  static void result(Main a, String code) {
-    if (code.isEmpty() || a.task == null) return;
+  static void result(Main a, String code, JSONObject metrics) {
+    if (a.task == null) return;
     try {
       JSONObject row = TaskTrace.last(a.task.optJSONArray("activity"));
       if (row == null || row.has("code") || row.optInt("step") != a.steps) return;
+      if (metrics != null && "tool".equals(row.optString("kind")))
+        TaskTrace.counters(metrics,row,"sourceChars","savedFiles","matched","sameAs");
       switch (code) {
         case "question_review": case "blocker_review":
           TaskTrace.problem(row, code, 0, true);
