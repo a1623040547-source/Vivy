@@ -108,6 +108,7 @@ final class ChatRequests {
     core.tools.buildContext=c.tools.buildContext;
     core.tools.workspace=c.tools.workspace;
     core.requireWait=c.reconnecting;
+    if(c.reconnecting)core.takeReply(current);
     pool.execute(
         () -> {
           if (c.cancelled) return;

@@ -25,6 +25,31 @@ final class ModelFailure extends IOException {
     this.retryAfter = retryAfter;
   }
 
+  // Keep only the official discriminant. Error messages may contain request data.
+  static String terminal(JSONObject turn) {
+    String status=turn.optString("status");
+    if ("interrupted".equals(status)) return "turn_interrupted";
+    if ("completed".equals(status)) return "turn_empty";
+    if (!"failed".equals(status)) return "turn_invalid";
+    JSONObject error=turn.optJSONObject("error");
+    Object info=error==null?null:error.opt("codexErrorInfo");
+    if (info instanceof JSONObject tagged && tagged.length()==1) info=tagged.keys().next();
+    return switch(String.valueOf(info)) {
+      case "httpConnectionFailed" -> "rpc_connect";
+      case "responseStreamConnectionFailed" -> "rpc_stream_connect";
+      case "responseStreamDisconnected" -> "rpc_stream_lost";
+      case "responseTooManyFailedAttempts" -> "rpc_stream_exhausted";
+      case "contextWindowExceeded" -> "context_limit";
+      case "unauthorized" -> "auth";
+      case "rateLimitExceeded" -> "rate_limit";
+      default -> "turn_failed";
+    };
+  }
+
+  static boolean transportLoss(String code) {
+    return code.equals("rpc_connect") || code.startsWith("rpc_stream_");
+  }
+
   static ModelFailure service(int http, String body, String retryHeader) {
     String code =
         switch (http) {

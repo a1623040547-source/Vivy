@@ -231,7 +231,10 @@ final class Gateway {
     };
   }
 
-  int received, retained, responseStatus;
+  volatile int received, retained, responseStatus;
+  private volatile ModelAdapter.Transfer reading;
+  int receivedNow(){ ModelAdapter.Transfer t=reading; return t==null?received:t.bytes; }
+  int retainedNow(){ ModelAdapter.Transfer t=reading; return t==null?retained:t.chars; }
   byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage) throws Exception {
     received=retained=responseStatus=0;
@@ -342,6 +345,7 @@ final class Gateway {
         sse=first==':' || first=='d' || first=='e';
       }
       ModelAdapter.Transfer in=new ModelAdapter.Transfer(raw,sse);
+      reading=in;
       try (in) {
         if(sse) {
           if(!gemini && usesResponses(url))return ChatWire.receive(in,progress).toString().getBytes("UTF-8");
@@ -357,7 +361,7 @@ final class Gateway {
           buf.write(chunk, 0, count);
         }
         return buf.toByteArray();
-      } finally { received=in.bytes; retained=in.chars; }
+      } finally { received=in.bytes; retained=in.chars; reading=null; }
     } finally {
       connection = null;
       h.disconnect();

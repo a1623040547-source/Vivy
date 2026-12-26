@@ -41,6 +41,18 @@ final class NativeCodex {
   private String activeSpan;
   private long activeSince;
   private boolean resumeWait;
+  private int activeAttempt;
+  // A failed local stream can end before HTTPS finishes. Only the original
+  // in-flight request may supply this one-shot result, never a delivered action.
+  private boolean retainReply;
+  private byte[] undelivered;
+  synchronized void takeReply(NativeCodex previous) {
+    if(previous!=null && waitToken.equals(previous.waitToken) && previous.resumeWait){
+      undelivered=previous.undelivered;
+      previous.undelivered=null;
+      samples.addAll(previous.samples);
+    }
+  }
   boolean requireWait;
 
   synchronized boolean canReconnect(String key) {
@@ -50,10 +62,11 @@ final class NativeCodex {
     resumeWait=false;
     host.getSharedPreferences("native_wait",0).edit().remove(waitToken).apply();
   }
-  private synchronized void beginRequest(String span,long started) throws IOException {
+  private synchronized void beginRequest(String span,long started,int attempt) throws IOException {
     check(!closed);
     activeSpan=span;
     activeSince=started;
+    activeAttempt=attempt;
   }
   private synchronized boolean endRequest(){
     boolean active=activeSpan!=null;
@@ -63,7 +76,7 @@ final class NativeCodex {
   private synchronized void interruptRequest(String reason){
     if(activeSpan==null)return;
     log.event("model",reason.isEmpty()?"cancelled":"error",activeSpan,reason,
-        upstream.responseStatus,0,upstream.received,(System.nanoTime()-activeSince)/1000000);
+        upstream.responseStatus,activeAttempt,0,(System.nanoTime()-activeSince)/1000000,upstream.receivedNow(),upstream.retainedNow());
     activeSpan=null;
   }
 
@@ -234,6 +247,7 @@ final class NativeCodex {
   synchronized void close() {
     if(closed)return;
     closed = true;
+    notifyAll();
     if(proxyThread!=null) proxyThread.interrupt();
     interruptRequest("");
     if(!resumeWait)discardWait();
@@ -367,6 +381,12 @@ final class NativeCodex {
       log.event("checkpoint","ok","","",0,0,0,0);
       byte[] result;
       try {
+      if(undelivered!=null) {
+        if(!requireWait)throw new ModelFailure("changed");
+        result=undelivered;
+        undelivered=null;
+        log.event("recovery","ok","","reply_reused",0,0,result.length,0);
+      } else {
       Images.Attachment oneShot=media;
       media=null;
       long started=android.os.SystemClock.elapsedRealtime();
@@ -374,7 +394,7 @@ final class NativeCodex {
       while (true) {
         String span=SessionLog.span();
         long sent=System.nanoTime();
-        beginRequest(span,sent);
+        beginRequest(span,sent,attempt);
         log.event("model","start",span,"",0,source.getJSONArray("input").length(),length,0);
         try {
           StringBuilder publicText=new StringBuilder();
@@ -389,9 +409,15 @@ final class NativeCodex {
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
           }));
-          if(!endRequest())return;
+          synchronized(this){
+            if(!endRequest())return;
+            log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
+            if(retainReply){
+              undelivered=result;
+              return;
+            }
+          }
           if (publicText.length() > 0) preview.accept(publicText.toString());
-          log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
           break;
         } catch (Exception problem) {
           if(!endRequest())return;
@@ -413,8 +439,12 @@ final class NativeCodex {
           check(!closed);
         }
       }
+      }
       } finally {
-        synchronized(this){if(!closed)discardWait();}
+        synchronized(this){
+          if(!closed && !retainReply)discardWait();
+          if(retainReply){retainReply=false;notifyAll();}
+        }
       }
       OutputStream out=s.getOutputStream();
       out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "+result.length+"\r\n\r\n").getBytes("UTF-8"));
@@ -591,6 +621,7 @@ final class NativeCodex {
 
   Gateway.Reply turn(String goal,String receipt,JSONObject snapshot,Images.Attachment attachment,Gateway transport,String revision,
                      java.util.function.Consumer<String> progress,java.util.function.Consumer<String> live) throws Exception {
+    String terminal=null;
     try {
       updates=progress;
       preview=live;
@@ -774,7 +805,15 @@ final class NativeCodex {
           if(tools.checkout)action.put("workspaceEdits",delta());
           return new Gateway.Reply(action,usage());
         } else if ("turn/completed".equals(op)) {
-          check("completed".equals(p.getJSONObject("turn").getString("status")) && answer!=null);
+          JSONObject finished=p.getJSONObject("turn");
+          if(!Objects.equals(turnId,finished.optString("id")) || !threadId.equals(p.optString("threadId"))) {
+            terminal="rpc_binding";
+            throw new IOException();
+          }
+          if(!"completed".equals(finished.optString("status")) || answer==null) {
+            terminal=ModelFailure.terminal(finished);
+            throw new IOException();
+          }
           turnId=null;
           receipt(p.getJSONObject("turn").getString("id"));
           JSONObject action=new JSONObject().put("op","answer").put("text",answer);
@@ -790,11 +829,28 @@ final class NativeCodex {
         if(!closed && providerFailure==null){
           Process proc=child;
           boolean exited=proc!=null && !proc.isAlive();
-          String reason=exited?"child_exit":e instanceof EOFException?"rpc_eof":
-              e instanceof ModelFailure?"core_event":"rpc_invalid";
-          log.event("recovery","error","",reason,0,exited?proc.exitValue():0,0,0);
-          resumeWait=(activeSpan!=null || exportSent) && (exited || e instanceof EOFException)
+          String reason=terminal!=null?terminal:exited?"child_exit":e instanceof EOFException?"rpc_eof":
+              e instanceof ModelFailure?"core_event":e instanceof JSONException?"rpc_json":
+              e instanceof IOException?"rpc_io":"rpc_invalid";
+          log.event("recovery","error",activeSpan==null?"":activeSpan,reason,0,
+              exited?proc.exitValue():0,0,activeSpan==null?0:(System.nanoTime()-activeSince)/1000000,
+              activeSpan==null?-1:upstream.receivedNow(),activeSpan==null?-1:upstream.retainedNow());
+          // A failed turn may omit codexErrorInfo while the loopback request is
+          // still waiting. No response has reached Core in this state. Resume
+          // only if that same request subsequently yields a validated reply.
+          boolean localLoss=ModelFailure.transportLoss(reason)
+              || ("turn_failed".equals(reason) && activeSpan!=null);
+          resumeWait=(activeSpan!=null || exportSent) &&
+              (localLoss || terminal==null && (exited || e instanceof EOFException))
               && attachment==null && !requireWait;
+          if(resumeWait && localLoss && activeSpan!=null) {
+            retainReply=true;
+            while(retainReply && !closed) {
+              try { wait(); }
+              catch(InterruptedException stop){ Thread.currentThread().interrupt();break; }
+            }
+            if(closed || undelivered==null)resumeWait=false;
+          }
           interruptRequest("core_closed");
         }
         close();

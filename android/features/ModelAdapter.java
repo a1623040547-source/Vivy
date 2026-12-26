@@ -13,7 +13,8 @@ final class ModelAdapter {
   // retained payload separately. Only counters cross into diagnostics.
   static final class Transfer extends FilterInputStream {
     static final int EVENT=2*1024*1024, JSON=4*1024*1024, STREAM=64*1024*1024;
-    int bytes, chars, line;
+    volatile int bytes, chars;
+    int line;
     final boolean sse;
     Transfer(InputStream in,boolean sse){super(in);this.sse=sse;}
     public int read() throws IOException {

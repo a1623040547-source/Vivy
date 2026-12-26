@@ -95,6 +95,13 @@ final class ProviderTest {
   }
 
   public static void main(String[] ignored) throws Exception {
+    for(String tag:new String[]{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected","responseTooManyFailedAttempts","contextWindowExceeded","unauthorized","unknown"}) {
+      JSONObject failed=new JSONObject().put("status","failed").put("error",new JSONObject().put("message","not public")
+          .put("codexErrorInfo",new JSONObject().put(tag,new JSONObject())));
+      String reason=ModelFailure.terminal(failed);
+      check(ModelFailure.transportLoss(reason)==(tag.startsWith("http")||tag.startsWith("response")));
+      check(!ModelFailure.transportLoss(ModelFailure.terminal(failed.put("status","interrupted"))));
+    }
     // An exported artifact can repair only one ordered call/result pair.
     JSONObject exportCall=new JSONObject("{type:function_call,call_id:save,name:project_export}");
     JSONObject unknown=new JSONObject("{type:function_call_output,call_id:save,output:aborted}");
