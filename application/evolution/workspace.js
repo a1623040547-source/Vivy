@@ -94,7 +94,7 @@ function runBatch(actions) {
           ? "filesystem." + a.op
           : a.op;
         const result = env.execute(name, a);
-        if (a.op !== "search" || actions.length !== 1) return result;
+        if (a.op !== "search") return result;
         // Exact results remain distinct from bounded suggestions. Search never
         // authorizes a write and does not silently redirect any edit.
         const hits = result.slice();
@@ -223,6 +223,28 @@ function readGroup(a) {
   commit(outcome);
   return {files:rows};
 }
+// A search suggestion carries no read or write grant. Keep only scoped paths,
+// never source, across misses within this revision.
+function searchReceipt(a, hits) {
+  const scope = JSON.stringify([session.revision, a.root || ""]);
+  if (session.searchScope !== scope) {
+    session.searchScope = scope;
+    session.searchPaths = [];
+    session.lastMiss = null;
+  }
+  const exact = hits[0]?.matched ? [] : hits;
+  const search = {literal:a.pattern, matches:exact.length, alternatives:exact.length ? [] : hits};
+  if (hits.length) {
+    session.searchPaths = [...new Set(hits.map(h=>h.path).concat(session.searchPaths))].slice(0,6);
+    session.lastMiss = null;
+  } else {
+    search.previousPaths = session.searchPaths;
+    search.repeated = session.lastMiss === a.pattern;
+    search.hint = "Read a previous matching file or search for an existing shorter literal. A proposed replacement may not exist yet.";
+    session.lastMiss = a.pattern;
+  }
+  return {result:exact, search};
+}
 function workspaceAction(a) {
   // A single range never grants multi-file access.
   if (a.op === "read" && Array.isArray(a.paths) && a.paths.length === 1 &&
@@ -250,9 +272,10 @@ function workspaceAction(a) {
   if (a.op !== "batch" && Array.isArray(outcome.result))
     outcome.result = outcome.result[0];
   if (a.op === "read") return { path: raw.corrected?.[0] || a.path, side: a.side, source: outcome.result };
-  if (a.op === "search" && (!outcome.result?.length || outcome.result[0]?.matched)) {
-    outcome.search = {literal:a.pattern, matches:0, alternatives:outcome.result};
-    outcome.result = [];
+  if (Array.isArray(outcome.result)) {
+    if (a.op === "search") Object.assign(outcome, searchReceipt(a,outcome.result));
+    if (a.op === "batch") outcome.result = outcome.result.map((value,i) =>
+      a.actions[i].op === "search" && Array.isArray(value) ? searchReceipt(a.actions[i],value) : value);
   }
   return outcome;
 }

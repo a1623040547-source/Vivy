@@ -205,6 +205,19 @@ function restoreTask(saved, start = {}) {
 function answer(text, status = "Completed", options = {}) {
   if (typeof text !== "string" || !text.trim())
     throw Error("Supply an answer.");
+  const s = session;
+  if (status === "Completed" && !options.cancel && !options.unrelated && !options.proposal &&
+      s.editedRevision && !s.tested && !s.deliveryAttempted && !s.handoff && !s.deliveryReviewed &&
+      !s.restored && !s.manual && !s.projectId && !s.readOnly && !s.declined.size &&
+      s.state.delivery?.canBuildCurrent && s.steps < s.limit) {
+    const changes = call("info").changes;
+    if (changes.length) {
+      s.deliveryReviewed = true;
+      return next({draftReview:{changes, changedPreviewSettings:s.previewChanges,
+        status:"Draft saved only. No build or installation submitted.",
+        instruction:"Compare this draft with the original request. If the user requested installation on this phone and the changes match, call install_update now. Use export_apk only for a requested file. Otherwise answer accurately, without claiming or promising unperformed actions."}});
+    }
+  }
   if (options.proposal) session.suggestion = options.proposal;
   end(text, false, options.cancel ? "Cancelled" : status, !!options.unrelated);
 }
@@ -228,6 +241,7 @@ function completed(action, result) {
     ? result.saved.length
     : !!result?.saved;
   if (changed) {
+    session.previewChanges = result.evidence?.changedPreviewSettings;
     session.editedRevision = session.revision = (session.revision || 0) + 1;
     session.tested = false;
     session.work.active = true;

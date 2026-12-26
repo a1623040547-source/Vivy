@@ -87,6 +87,12 @@ final class ProviderTest {
     check(keys.getJSONObject("caption").getString("type").equals("string"));
     check(keys.getJSONObject("height").getString("type").equals("number"));
     check(keys.getJSONObject("active").getString("type").equals("boolean"));
+    JSONObject follow = new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'},{role:'assistant',content:'copy'},{role:'user',content:'receipt'}]}");
+    scoped.encode(follow,new JSONObject().put("draftReview",new JSONObject().put("status","draft only")).toString());
+    JSONArray draftRows=follow.getJSONArray("messages");
+    check(draftRows.getJSONObject(draftRows.length()-1).getString("content").contains("draft only"));
+    check(draftRows.getJSONObject(draftRows.length()-2).getString("role").equals("tool"));
+    check(draftRows.getJSONObject(1).getString("content").equals("goal"));
     // Raw local Qwen fixtures from the isolated Android runs, never dispatched.
     ModelAdapter.Dialogue multi=new ModelAdapter.Dialogue();
     for (String sample:new String[]{"mixed","search"}) {
