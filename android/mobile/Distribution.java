@@ -125,7 +125,7 @@ final class Distribution {
     }
     if (!a.valid || a.builder.ready == null || !a.verification.coversPlan()) {
       a.clearCandidate();
-      stop(a, a.evidence);
+      if (!Delivery.repairDraft(a, a.evidence)) stop(a, a.evidence);
       return true;
     }
     boolean zh = a.outcomes.chinese();

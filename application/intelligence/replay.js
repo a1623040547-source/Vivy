@@ -588,6 +588,11 @@ function replayCandidate(snapshot) {
   choose({op:"export_apk"});
   expect(deliveries.length === beforeDraft+1 && deliveries[beforeDraft].source==="draft" &&
     deliveries[beforeDraft].expected.title==="revised" && deliveries[beforeDraft].install===false,"one export for current turn edits");
+  emit("deliveryFailure",{draftFailed:true,installerInvoked:false,error:"Invalid operation"});
+  choose({op:"patch",path:fixture,find:"edited fixture",replace:"corrected fixture"});
+  choose({op:"export_apk",expected:{sourceOnly:true}});
+  expect(deliveries.length===beforeDraft+2 && !deliveries.at(-1).install && files[fixture]==="corrected fixture",
+    "repair a failed preflight before repeating requested export");
   files[fixture]=originalFile;
   changes.length=0;
   files[fixture]="ambient luminosity";

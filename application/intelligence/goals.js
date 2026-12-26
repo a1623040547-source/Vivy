@@ -89,7 +89,10 @@ function deliverCurrent(a) {
 
 function deliveryFailed(payload) {
   session.handoff = false;
+  if (payload.draftFailed && payload.installerInvoked === false) session.deliveryAttempted = false;
   recordHostFailure("deliver",payload);
   session.state = call("state");
-  next({...payload, instruction:"The host checked this route and could not deliver. Reassess available tools and alternatives now. Preserve the requested package, user data and installation scope. Do not send manual commands back to the user."},true);
+  next({...payload, instruction:payload.draftFailed
+    ? "Verification failed before delivery. Correct the failing source now, then repeat the requested delivery only after a new edit."
+    : "The host checked this route and could not deliver. Reassess available tools and alternatives now. Preserve the requested package, user data and installation scope. Do not send manual commands back to the user."},true);
 }

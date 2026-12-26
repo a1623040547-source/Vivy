@@ -183,7 +183,7 @@ function transaction(input, editable, install, work, memory, seen) {
       typeof run !== "function" ||
       !help
     )
-      throw Error("Invalid operation " + name);
+      throw Error("Invalid operation " + name + ". Use env.register(uniqueName, help, run). The third argument must be a function taking (args, env).");
     tools.set(name, { help, run });
   }
   const env = {

@@ -85,6 +85,8 @@ final class Delivery {
     String goal = q.optString("goal").trim();
     if (goal.isEmpty()) return error("Missing delivery goal");
     String intent = action + "/" + target + "/" + install;
+    if (task.has("repairIntent") && !intent.equals(task.optString("repairIntent")))
+      return error("Keep the original delivery scope while repairing a draft.");
     if (intent.equals(task.optString("lastDelivery")))
       return error("This attempt already ran. Use its evidence or another route.");
     String resume = q.optString("resumeId");
@@ -115,6 +117,8 @@ final class Delivery {
     }
     if (draft) {
       String revision = Distribution.revision(a);
+      if (revision.equals(task.optString("failedBuildRevision")))
+        return error("The same draft already failed verification. Repair it before submitting again.");
       if (!revision.equals(task.optString("writtenRevision")))
         return error("Draft changed since the last edit in this turn. Read it again before editing.");
       JSONObject settings;
@@ -152,6 +156,26 @@ final class Delivery {
       }
     });
     return new JSONObject().put("ok",true).put("accepted",true);
+  }
+
+  // Only a failed check before installation may return a draft to the live turn.
+  // Cancellation and installer callbacks must never trigger a new submission.
+  static boolean repairDraft(Main a, String message) {
+    JSONObject t=a.task;
+    if (!a.running || !a.authorized || t.optBoolean("manual") || !t.optBoolean("deliveryStarted")
+        || !t.has("deliveryRevision") || t.has("failedBuildRevision") || t.has("transfer")
+        || a.steps>=t.optInt("limit") || !a.thread.equals(t.optString("thread"))) return false;
+    try {
+      Distribution.checkTarget(a);
+      t.put("repairIntent",t.getString("lastDelivery")).put("failedBuildRevision",t.getString("deliveryRevision")).put("status","Running");
+      for (String key : new String[]{"distribution","distributionPin","distributionTarget","exportOnly",
+          "deliveryRevision","deliveryStarted","lastDelivery","distribute"}) t.remove(key);
+      a.busy=false;
+      a.versions.put("task",t.toString());
+      a.agent.event("deliveryFailure",new JSONObject().put("error",message)
+          .put("draftFailed",true).put("installerInvoked",false));
+      return true;
+    } catch (Exception invalid) { return false; }
   }
 
   static boolean reconsider(Main a, String message) {
