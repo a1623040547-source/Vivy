@@ -144,9 +144,7 @@ internal fun ConversationUI(s:ChatScreen) {
     val panel=spec.panels.firstOrNull { it.id==s.bindings.optString("panel") }
     if (!s.trial || s.interactivePreview) BackHandler(enabled=panel!=null) { s.close() }
     LaunchedEffect(panel) { if (panel!=null) focus.clearFocus() }
-    MaterialTheme(colorScheme=if(ink.luminance()>paper.luminance())darkColorScheme(
-        surface=paper,background=paper,onSurface=ink,onBackground=ink,primary=Color(spec.accent),
-        onPrimary=paper,surfaceContainer=paper,onSurfaceVariant=ink.copy(alpha=.74f)) else lightColorScheme(
+    MaterialTheme(colorScheme=lightColorScheme(
         surface=paper, background=paper, onSurface=ink, onBackground=ink, primary=Color(spec.accent),
         surfaceContainer=paper, onSurfaceVariant=ink.copy(alpha=.68f))) {
         Surface(Modifier.fillMaxSize(), color=paper, contentColor=ink) {
@@ -584,7 +582,7 @@ private fun Composer(
                     contentAlignment=Alignment.Center) {
                     val background = if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f)
                     Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
-                        Glyph(if(s.working) "stop" else "send", if(ready) Color(s.spec.paper) else ink.copy(alpha=.36f))
+                        Glyph(if(s.working) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
                     }
                 }
             }

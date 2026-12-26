@@ -71,7 +71,7 @@ internal class ChatScreen private constructor(
     @JvmField var checked = false
     @JvmField var fault = ""
     @JvmField var expected = JSONArray()
-    val spec = ScreenSpec(source, host.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+    val spec = ScreenSpec(source)
     private val behavior = Behavior(this,source)
     val rendered = mutableSetOf<String>()
     var bindings by mutableStateOf(JSONObject())

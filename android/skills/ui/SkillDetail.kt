@@ -93,8 +93,8 @@ internal fun SkillDetail(
                     modifier = Modifier.semantics {
                         contentDescription = t("Use in this chat", "接入当前会话")
                     }, colors = SwitchDefaults.colors(
-                        checkedTrackColor = ink, checkedThumbColor = MaterialTheme.colorScheme.surface,
-                        uncheckedTrackColor = ink.copy(alpha = .15f), uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+                        checkedTrackColor = ink, checkedThumbColor = Color.White,
+                        uncheckedTrackColor = ink.copy(alpha = .15f), uncheckedThumbColor = Color.White,
                         uncheckedBorderColor = Color.Transparent))
             }
             HorizontalDivider(color = ink.copy(alpha = .10f))
@@ -107,7 +107,7 @@ internal fun SkillDetail(
             }
             Spacer(Modifier.height(22.dp))
             if(item.starter.isNotBlank()||item.actions.isNotEmpty()||item.tools.isNotEmpty()||item.scripts.isNotEmpty()) Button(use, Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = MaterialTheme.colorScheme.surface)) {
+                colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = Color.White)) {
                 Text(if (s.draft.isBlank()) t("Try in chat", "在对话中试用") else t("Use with my draft", "用于当前草稿"),
                     fontSize = 16.sp, fontWeight = FontWeight.Medium)
             }

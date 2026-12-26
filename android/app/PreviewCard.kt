@@ -116,7 +116,7 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
                         Text(label, Modifier.background(fill, CircleShape)
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                             fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 19.sp,
-                            color = (if (primary) MaterialTheme.colorScheme.surface else ink).copy(alpha = if (interactive) 1f else .5f))
+                            color = (if (primary) Color.White else ink).copy(alpha = if (interactive) 1f else .5f))
                     }
                 }
                 if (open) action(label, "open", true)

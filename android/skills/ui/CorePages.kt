@@ -50,7 +50,7 @@ internal object CorePages:SkillPages {
             return
         }
         if(route=="review") {
-            Text(if(zh)"先记录用户想完成的操作。用同一设备和负载比较修改前后，检查小屏、大字、深浅色、读屏、键盘和返回取消。" else "Compare the same task and load. Check small screens, large text, theme, screen reader, keyboard and back cancellation.")
+            Text(if(zh)"先记录用户想完成的操作。用同一设备和负载比较修改前后，检查小屏、大字、读屏、键盘和返回取消。" else "Compare the same task and load. Check small screens, large text, screen reader, keyboard and back cancellation.")
             Text(if(zh)"用截图比较层级和可读性，用录屏检查动效，用帧跟踪测量卡顿和输入延迟。可观测性页面提供任务事件与耗时，无法替代渲染测量和用户反馈。" else "Compare hierarchy in screenshots, motion in recordings and latency in frame traces. Observability provides task timing. Check rendering and user feedback separately.")
             return
         }
