@@ -248,6 +248,10 @@ final class NativeCodex {
         String observation = request(s);
         check(!closed);
         invoking = true;
+        // The core can abbreviate text in the middle of a JSON string. request()
+        // already matched the outstanding call ID. Forward that call's bounded
+        // original result intact when its textual rendering has changed.
+        if (step > 0 && !receipt.equals(observation)) observation = receipt;
         Gateway.Reply reply = model.request(step == 0 ? receipt : observation);
         invoking = false;
         check(!closed);

@@ -164,5 +164,6 @@
   "project bulk reads stay inside the bound revision",
   "nested project questions preserve the original text",
   "native planning exposes declared owners without the entire manifest",
-  "conversation ends once without an execution receipt"
+  "conversation ends once without an execution receipt",
+  "source pages preserve line boundaries and resume cursors"
 ]

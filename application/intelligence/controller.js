@@ -213,7 +213,7 @@ function dispatchStep(active, step, retry) {
     call("request", {
       step,
       checkpoint: checkpoint(),
-      observation: active.lastAction ? packObservation(active, 14000) : "{}",
+      observation: active.lastAction ? packObservation(active, 10500) : "{}",
       prompt,
     });
   } catch (error) {

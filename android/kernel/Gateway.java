@@ -348,7 +348,10 @@ final class Gateway {
     }
     String content = ModelAdapter.content(cache.family, r);
     JSONObject action = ModelAdapter.action(content.replace(cfg.getString("token"), "[redacted]"));
-    return new Reply(action, PromptCache.usage(r));
+    Reply reply = new Reply(action, PromptCache.usage(r));
+    if (!probe && action.opt("commentary") instanceof String visible)
+      reply.commentary = visible;
+    return reply;
   }
 
   // Ordinary module calls return provider text, independent of the agent protocol.
@@ -381,7 +384,7 @@ final class Gateway {
     } else body.put("model", model);
     cache.encode(body, prompt);
     if (!decision && gemini) body.remove("generationConfig");
-    boolean tools = decision && !probe && !gemini && !cache.dialogue.textOnly;
+    boolean tools = decision && !probe && !gemini;
     if (tools) {
       cache.dialogue.encode(body, observation);
       if ("openai".equals(cache.family)) body.put("parallel_tool_calls",false);

@@ -138,6 +138,12 @@ final class ProviderTest {
         check(sample.equals("mixed") && error.code.equals("unsupported_tool"));
       }
     }
+    ModelAdapter.Dialogue pages = new ModelAdapter.Dialogue();
+    JSONObject page=delta(0,"read_source","{\"path\":\"file\",\"start\":22,\"end\":26}");
+    JSONObject range=pages.decision(parse(prefix+event(page,null)+end),"synthetic");
+    check(range.getInt("start")==22 && range.getInt("end")==26);
+    reject(prefix+event(delta(0,"read_source","{\"path\":\"file\",\"start\":3,\"end\":2}"),null)+end,"invalid_decision");
+    reject(prefix+event(delta(0,"read_source","{\"path\":\"file\",\"start\":\"3\"}"),null)+end,"invalid_decision");
     JSONObject reads=delta(0,"search_source","{\"pattern\":\"one\"}");
     reads.getJSONArray("tool_calls").put(delta(1,"read_source","{\"path\":").getJSONArray("tool_calls").getJSONObject(0).put("id","call_2"));
     JSONObject continuation=delta(1,"","\"b\"}");

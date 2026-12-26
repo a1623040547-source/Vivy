@@ -1195,6 +1195,16 @@ function replayCandidate(snapshot) {
   choose({op:"answer",text:"Read and inspect the selected project."});
   expect(answers.length===beforeChat+1 && answers[answers.length-1].status==="Completed" &&
     !answers[answers.length-1].effect, "conversation ends once without an execution receipt");
+  files[native] = Array.from({length:1000},(_,i) => "test line " + (i+1) + " 😀").join("\n");
+  start("Inspect a long file");
+  choose({op:"read",path:native});
+  const page = JSON.parse(last().observation);
+  choose({op:"read",...page.next});
+  const more = JSON.parse(last().observation);
+  expect(page.partial && page.next.start===page.end+1 && page.missing[1]===1000 &&
+    more.start===page.next.start && more.source.startsWith("test line "+more.start+" ") &&
+    last().checkpoint.receipts.slice(-1)[0].start===more.start,
+    "source pages preserve line boundaries and resume cursors");
   return JSON.stringify({passed:true, cases});
 }
 

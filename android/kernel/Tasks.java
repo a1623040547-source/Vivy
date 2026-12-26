@@ -111,6 +111,7 @@ final class Tasks {
   }
 
   private String queued;
+  ChatRequests.Recreation recreation;
 
   void changeThread() {
     a.attachments.detach();
@@ -122,7 +123,13 @@ final class Tasks {
   }
 
   void ready() {
+    ChatRequests.Recreation pending = recreation;
+    recreation = null;
     if (a.requests.onScreenReady() || UpgradeJournal.resume(a)) return;
+    if (pending != null && queued == null && pending.matches(a) && a.gateway.ready()) {
+      resumeTurn(pending.task);
+      return;
+    }
     if (queued != null) {
       String text = queued;
       queued = null;

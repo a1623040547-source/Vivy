@@ -157,10 +157,15 @@ function packObservation(s, limit) {
       repeat:data.repeat, previousStep:data.previousStep
     });
   }
+  const recoverable = s.observations.has(step);
+  let end = Math.min(text.length,limit);
+  // Account for quoting a serialized receipt inside a JSON tool result.
+  while (end > 1 && JSON.stringify(text.slice(0,end)).length > limit) end = Math.floor(end*.9);
+  if (/[\udc00-\udfff]/.test(text[end])) end--;
   return JSON.stringify({partial:true, chars:text.length, step,
-    recover:s.observations.has(step) ? {op:"history",action:"observation",step,offset:0,length:4000}
+    recover:recoverable ? {op:"history",action:"observation",step,offset:end,length:4000}
       : "Read a smaller original range.",
-    excerpt:excerpt(text,limit)});
+    excerpt:recoverable ? text.slice(0,end) : excerpt(text,end)});
 }
 
 // Build incrementally for prefix caching. When a budget shrinks, first evict

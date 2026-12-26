@@ -163,7 +163,20 @@ final class ModelAdapter {
     private JSONObject singleUser;
     private int prefixLength = 2;
     private final java.util.Set<String> ids = new java.util.HashSet<>();
-    boolean textOnly;
+    // The worker has repacked its own context. Shrink the provider copy too.
+    // Keep assistant/receipt groups intact, including all parallel call IDs.
+    private int historyBudget = 96000;
+    void compact() throws JSONException {
+      historyBudget = Math.max(2048, Math.min(size,historyBudget)/2);
+      trim();
+    }
+    private void trim() throws JSONException {
+      while (size>historyBudget && pairs.length()>0) {
+        int group = 1+pairs.getJSONObject(0).getJSONArray("tool_calls").length();
+        if (group>=pairs.length()) break;
+        for (int i=0;i<group;i++) size-=pairs.remove(0).toString().length();
+      }
+    }
     private boolean serialUsed;
     private boolean rejectedBatch;
     boolean retryAllowed() { return !serialUsed || rejectedBatch; }
@@ -196,7 +209,6 @@ final class ModelAdapter {
     }
 
     void encode(JSONObject body, String receipt) throws Exception {
-      if (textOnly) return;
       // A worker progress check follows a proposed final answer, not another tool call.
       JSONObject review=null;
       if (pending==null && receiptOnly && receipt!=null && receipt.contains("\"draftReview\"")) {
@@ -231,10 +243,7 @@ final class ModelAdapter {
           pairs.put(result);
         }
         pending=null;
-        while (pairs.length()>calls.length()+1 && size>96000) {
-          int group=1+pairs.getJSONObject(0).getJSONArray("tool_calls").length();
-          for(int i=0;i<group;i++) size-=pairs.remove(0).toString().length();
-        }
+        trim();
       }
       JSONArray messages=new JSONArray(body.getJSONArray("messages").toString());
       JSONObject current=messages.getJSONObject(messages.length()-1);
@@ -272,7 +281,6 @@ final class ModelAdapter {
       parts.append(response,false);
       JSONObject message=parts.normalized();
       if (message.has("tool_calls")) {
-        if (textOnly) throw new ModelFailure("unsupported_tool");
         JSONArray calls=message.getJSONArray("tool_calls"), actions=new JSONArray();
         java.util.Set<String> incoming=new java.util.HashSet<>();
         boolean reject=false;
@@ -331,7 +339,7 @@ final class ModelAdapter {
       String text=message.getString("content").replace(token,"[redacted]").trim();
       // A provider may leak an undecoded call envelope as the entire reply.
       // Never run or display it as a successful final answer.
-      if (!textOnly && text.startsWith("<tool_call>") &&
+      if (text.startsWith("<tool_call>") &&
           (text.endsWith("</tool_call>") || !text.contains("</tool_call>")))
         throw new ModelFailure("invalid_decision");
       if (text.startsWith("{") || text.startsWith("```json") || text.startsWith("[{")) {

@@ -110,7 +110,7 @@ final class Distribution {
     String installed = pin.getString("installed");
     if (!id.equals(pin.getString("target")) || !id.equals(a.task.getString("distributionTarget"))
         || !installed.equals(identity(a))
-        || (!a.task.optBoolean("compileOnly") && !DeviceSigner.ownsInstall(a))
+        || (!a.task.optBoolean("compileOnly") && !a.builder.capabilities().localReady())
         || a.task.has("transfer") && !id.equals(a.task.getJSONObject("transfer").getString("target")))
       throw new SecurityException();
   }

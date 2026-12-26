@@ -139,6 +139,32 @@ final class ChatRequests {
     a.sessions.changed();
   }
 
+  // Only a pending model exchange can be resumed after Activity recreation.
+  // This in-memory key grants no authority across a cold launch or an APK change.
+  static final class Recreation {
+    final String task, thread, model;
+    final long base;
+    Recreation(String task, String thread, String model, long base) {
+      this.task=task; this.thread=thread; this.model=model; this.base=base;
+    }
+    boolean matches(Main host) {
+      return host.versions.id==base && thread.equals(host.thread)
+          && task.equals(host.task.optString("taskId"))
+          && model.equals(host.gateway.modelRevision())
+          && "Interrupted".equals(host.task.optString("status"))
+          && !host.task.has("inFlightOp") && !host.task.optBoolean("userStopped");
+    }
+  }
+
+  Recreation recreation() {
+    Call c=calls.get(a.thread);
+    if (c==null || !c.owns() || !a.running || !a.busy || c.media!=null || c.waitingForUser
+        || a.hasCandidate() || a.task.optBoolean("sentMedia") || a.task.optBoolean("manual")
+        || a.task.has("distributionTarget") || a.task.has("inFlightOp")
+        || !a.task.has("checkpoint") || c.recoveryStarted>=0) return null;
+    return new Recreation(c.taskId,c.thread,c.revision,c.base);
+  }
+
   boolean canPark() {
     Call c = calls.get(a.thread);
     return c != null
@@ -256,12 +282,11 @@ final class ChatRequests {
     if (delay > 300_000L - (now - c.recoveryStarted)) return false;
     if (problem.needsRepair()) {
       if (++c.repairs > 2) return false;
-      boolean tools = !c.profile.dialogue.textOnly && !"gemini".equals(c.profile.family);
+      boolean tools = !"gemini".equals(c.profile.family);
       c.prompt=problem.corrected(c.originalPrompt,tools);
     } else if (!problem.temporary()) return false;
     if (c.firstIssue == null) c.firstIssue = problem.code;
     a.task.put("modelRetries", a.task.optInt("modelRetries")+1);
-    a.versions.put("task", a.task.toString());
     TaskActivity.mark(a, "retry", new JSONObject().put("reason", problem.code)
         .put("attempt", c.attempts + 1).put("delayMs", delay));
     c.ready = false;
@@ -285,7 +310,7 @@ final class ChatRequests {
         .put("lastContextStep", c.step)
         .put("retryContextStep", c.step)
         .put("contextRetryCount", count + 1);
-    a.versions.put("task", a.task.toString());
+    c.profile.dialogue.compact();
     a.agent.event(
         "contextOverflow", new JSONObject().put("code", c.error.code).put("step", c.step));
     return true;
