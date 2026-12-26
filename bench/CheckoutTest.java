@@ -15,6 +15,8 @@ public final class CheckoutTest {
     Files.writeString(root.resolve("build/log.txt"),"x".repeat(4096));
     if(javax.tools.ToolProvider.getSystemJavaCompiler().run(null,null,null,"-d",root.resolve("build").toString(),root.resolve(path).toString())!=0)throw new AssertionError();
     if(SourceTree.diff(root,source,200,notes::add).length()!=0 || Files.size(root.resolve(image))!=8)throw new AssertionError();
+    if(!SourceTree.editable("application/skills/example/AGENTS.md") ||
+        SourceTree.editable("application/../AGENTS.md"))throw new AssertionError();
     Files.writeString(root.resolve("Extra.kt"),"class Extra");
     Files.writeString(root.resolve("android/app/New.kt"),"class New");
     Files.delete(root.resolve(path));

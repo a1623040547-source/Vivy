@@ -406,6 +406,11 @@ final class NativeCodex {
         SourceTree.write(path,name,baseline.getString(name));
       }
     }
+    File cwd=root;
+    if(tools.checkout && !tools.directory.isEmpty()) {
+      cwd=new File(root,tools.directory);
+      check(cwd.isDirectory() && cwd.getCanonicalFile().toPath().startsWith(root.getCanonicalFile().toPath()));
+    }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     // Use a profile present in the pinned Core catalog so the native
     // apply_patch handler is registered. Gateway sets the selected wire model.
@@ -416,7 +421,7 @@ final class NativeCodex {
     Files.move(config,new File(store,"config.toml").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     proxyThread=new Thread(()->proxy(transport,revision),"VivyResponses");
     proxyThread.start();
-    ProcessBuilder pb=new ProcessBuilder(binary.getPath(),"--listen","stdio://").directory(root);
+    ProcessBuilder pb=new ProcessBuilder(binary.getPath(),"--listen","stdio://").directory(cwd);
     pb.environment().clear();
     for (String key:new String[]{"CODEX_HOME","TMPDIR","HOME"}) pb.environment().put(key,canonical.getPath());
     pb.environment().put("CODEX_HOME",store.getCanonicalPath());
@@ -446,7 +451,7 @@ final class NativeCodex {
     reader=new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
     request(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
     send(new JSONObject().put("method","initialized"));
-    JSONObject params=new JSONObject().put("cwd",root.getAbsolutePath());
+    JSONObject params=new JSONObject().put("cwd",cwd.getAbsolutePath());
     JSONObject thread;
     recovery=host.getSharedPreferences("native_wait",0).getString(waitToken,null);
     check(recovery==null || state.isFile());

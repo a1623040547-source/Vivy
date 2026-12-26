@@ -53,7 +53,8 @@ final class SourceTree {
 
   static boolean editable(String k) {
     if ("application/tests/conversation.json".equals(k)) return false;
-    return SkillAssembly.nativePath(k)
+    return k.equals("AGENTS.md") || k.matches("(android|application)/(?:[A-Za-z0-9_-]{1,48}/){0,6}AGENTS[.]md")
+        || SkillAssembly.nativePath(k)
         || k.matches("android/(?:[a-zA-Z0-9_]{1,48}/){1,6}[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](java|kt)")
         || k.equals("android/app/AndroidManifest.xml")
         || k.matches(

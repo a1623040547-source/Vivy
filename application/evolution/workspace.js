@@ -1,7 +1,8 @@
 const editable = (path) =>
   typeof path === "string" &&
   path !== "application/tests/conversation.json" &&
-  (/^application\/(?:[\w-]{1,48}\/){0,5}[\w-]{1,48}\.(js|json)$/.test(path) ||
+  (path === "AGENTS.md" || /^(android|application)\/(?:[\w-]{1,48}\/){0,6}AGENTS[.]md$/.test(path) ||
+    /^application\/(?:[\w-]{1,48}\/){0,5}[\w-]{1,48}\.(js|json)$/.test(path) ||
     /^application\/skills\/[a-z][a-z0-9_]{0,30}\/[\w-]{1,48}\.svg$/.test(path) ||
     /^application\/skills\/[a-z][a-z0-9_]{0,30}\/native\/(?:[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](?:java|kt)|AndroidManifest[.]xml)$/.test(path) ||
     /^android\/(?:[a-zA-Z0-9_]{1,48}\/){1,6}[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](java|kt)$/.test(path) ||

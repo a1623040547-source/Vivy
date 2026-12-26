@@ -144,9 +144,9 @@ final class NativeTools {
 
   String directory="";
   void scope(JSONObject request) throws JSONException {
-    if(!directory.isEmpty())request.put("instructions",request.optString("instructions")+
+    if(!checkout && !directory.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nDevelopment folder (relative to the Vivy checkout): "+JSONObject.quote(directory)+
-        ". Inspect the existing implementation and tests there. Keep edits inside this folder. The installed catalog describes the running revision, not pending edits.");
+        ". Paths for file tools are relative to the checkout root.");
     if(!buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);

@@ -418,15 +418,15 @@ final class Sessions {
     a.workspace.execute(() -> {
       String previous;
       try (Cursor row=db.rawQuery("SELECT id FROM chats JOIN space_context ON thread=id "
-          +"WHERE project=? AND scope=? ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
+          +"WHERE project=? AND scope=? AND n>0 ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
           new String[]{path,WorkspacePath.HOST})) {
         previous=row.moveToFirst()?row.getString(0):"";
       }
       a.runOnUiThread(() -> {
         if(!owner.equals(a.thread)||a.isDestroyed()||a.isFinishing())return;
         try {
-          if(path.equals(a.space.currentProject()))return;
-          if(previous.isEmpty())fresh(path);else open(previous);
+          if(!previous.isEmpty())open(previous);
+          else if(!path.equals(a.space.currentProject()))fresh(path);
         } catch(Exception unavailable) { a.message("Workspace unavailable"); }
       });
     });
