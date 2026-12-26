@@ -142,7 +142,11 @@ final class NativeTools {
         "\nContinue verification of the original goal using this installed workspace. Do not repeat completed effects. Check the changed behavior and report evidence or repair remaining defects.");
   }
 
+  String directory="";
   void scope(JSONObject request) throws JSONException {
+    if(!directory.isEmpty())request.put("instructions",request.optString("instructions")+
+        "\nDevelopment folder (relative to the Vivy checkout): "+JSONObject.quote(directory)+
+        ". Inspect the existing implementation and tests there. Keep edits inside this folder. The installed catalog describes the running revision, not pending edits.");
     if(!buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);

@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SkillDetail(
     s: ChatScreen, item: InstalledSkill, attached: Boolean, ink: Color, zh: Boolean,
-    pages:SkillPages?, navigate:(String)->Unit, children:List<InstalledSkill>,visit:(InstalledSkill)->Unit, toggle: () -> Unit, use: () -> Unit
+    develop:()->Unit, pages:SkillPages?, navigate:(String)->Unit, children:List<InstalledSkill>,visit:(InstalledSkill)->Unit, toggle: () -> Unit, use: () -> Unit
 ) {
     val muted = ink.copy(alpha = .62f)
     fun t(en: String, cn: String) = if (zh) cn else en
@@ -40,7 +40,9 @@ internal fun SkillDetail(
         }
         Spacer(Modifier.height(22.dp))
         Text(item.description, color = ink, fontSize = 16.sp, lineHeight = 25.sp)
-        Spacer(Modifier.height(24.dp))
+        TextButton(develop) { Text(t("Develop in workspace", "在工作区继续开发")) }
+        Text(item.workspace, color = muted, fontSize = 13.sp)
+        Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = ink.copy(alpha = .10f))
         for(child in children) TextButton({visit(child)}) {Text(child.name+"   ·   "+child.description)}
         if(pages!=null && item.pages.isNotEmpty()) {

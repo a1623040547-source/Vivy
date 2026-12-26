@@ -15,8 +15,9 @@ internal data class InstalledSkill(
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview"
 ) {
+    val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
-        .put("name", name).put("description", description)
+        .put("name", name).put("description", description).put("workspace",workspace)
         .put("members",JSONArray(members)).put("hostTools",JSONArray(hostTools)).put("requires",JSONArray(requires))
         .put("actions", JSONArray(actions)).put("tools", JSONArray(tools)).put("scripts", JSONArray(scripts))
         .put("resources",JSONObject(resources)).put("agentGuide", agentGuide).put("actionSpecs", actionSpecs)

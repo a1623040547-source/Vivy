@@ -52,6 +52,7 @@ final class CoreCatalog {
           .put("guideBytes",m.optString("agentGuide").getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
       if(!ok)row.put("reason",id.equals("agent")?"connection_required":external?"external_project":inspect?"inspection":"unavailable");
       if(!key.isEmpty()) {
+        row.put("workspace",m.opt("workspace"));
         row.put("agentGuide",m.opt("agentGuide")).put("members",m.opt("members"));
         if(!scoped.contains(id)){
           rows.put(row.put("selected",false));

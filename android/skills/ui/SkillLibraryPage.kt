@@ -115,7 +115,12 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
                             }
                         }
                     } else pages.SaveableStateProvider(target) {
-                    SkillDetail(s, selected, active, ink, zh, provider, {route=it},
+                    SkillDetail(s, selected, active, ink, zh, {
+                        if(s.current()) {
+                            exit()
+                            s.host.sessions.develop(selected.workspace)
+                        }
+                    }, provider, {route=it},
                         children=all.filter { it.id in selected.members }.sortedBy {selected.members.indexOf(it.id)},
                         visit={child->val next=child.id+"/"+child.binding
                             if(next !in stack.split("|"))stack+="|"+next},

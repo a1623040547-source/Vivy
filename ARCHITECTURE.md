@@ -71,6 +71,8 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 [核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
+新建与维护使用同一开发流程。先定位所属工作区和版本，检查已有能力、依赖及规范，复用、组合或实现改动，在草稿上验证。需要原生更新时构建并安装，重新发现、打开并调用，按输出和反馈继续迭代。当前内嵌技能的源目录为 /vivy/application/skills/<id>。技能详情沿用工作区目录绑定，返回该目录最近的开发会话，没有则在这里新建会话。安装清单来自当前生效源码，不能把未安装的草稿视为已发布。需要跨目录修改时选择上层工作区。外部项目继续保留各自来源，未建立发布关系时不推断其归属。
+
 技能空间显示根节点。ui.home 指向声明的首个页面，overview 为概览，ui.pages 列出包内路由。SkillPages 由已编译模块提供页面，缺失时保留介绍。页面栈按安装绑定区分，浏览与选用分开。Git 页面使用现有快照与 GitSession，发布前由本人核准。Web 页面复用既有 HTTPS 浏览器。应用汇总只向人返回聚合值，Agent 的 session_log 仍限定项目和会话。
 
 core_info 在当前任务内按需列出已安装技能的公开摘要与指引，按 query 搜索、offset 翻页，member 读取指引和可用动作。重复结果只提示未变化，refresh 允许重读。摘要不包含未选择应用的操作说明。纯指引仍按偏好附加，超出当轮预算的成员可通过目录获取。选择、版本和工具权限不由查询改变。
