@@ -18,6 +18,7 @@ internal class BuildModule : SkillModule, SkillPages {
     override val id = "build"
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
+    override val inlineInGroup = true
     override val routes = setOf("build")
 
     @Composable override fun Page(host:Main, route:String, zh:Boolean, hasDraft:Boolean, startChat:()->Unit, open:(String)->Unit) {

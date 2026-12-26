@@ -14,13 +14,7 @@
   ],
   "ui": {
     "home": "observability",
-    "pages": [
-      "overview",
-      "observability",
-      "metrics",
-      "evaluation",
-      "diagnostics"
-    ]
+    "pages": ["overview", "observability"]
   },
   "nativeEntry": "ObservabilityModule"
 }

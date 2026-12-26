@@ -83,8 +83,36 @@ internal fun openSkillLibrary(s: ChatScreen) {
             if (supported(route)) provider?.Page(host, route, zh, s.draft.isNotBlank(), { if (page.isShowing) startChat(root, item) }, open)
             else {
                 provider?.Home(host, item, zh, open)
-                if (children.isNotEmpty()) MemberList(children, ink) { child ->
-                    if (page.isShowing) visit(root, child)
+                for (child in children) key(child.id) {
+                    val module = host.skills.module(child.id) as? SkillPages
+                    val inline = module?.inlineInGroup == true && child.home in child.pages && child.home in module.routes
+                    var expanded by remember { mutableStateOf(false) }
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).clickable(role = Role.Button) {
+                            if (page.isShowing) {
+                                if (inline) expanded = !expanded else visit(root, child)
+                            }
+                        }.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SkillIcon(child.icon, child.name, Modifier.size(22.dp))
+                            Text(child.name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                            Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp)
+                                .rotate(if (!inline) -90f else if (expanded) 180f else 0f))
+                        }
+                        if (inline) IconButton({ if (page.isShowing) options(root, child) },
+                            Modifier.semantics { contentDescription = child.name + t(" settings", "设置") }) {
+                            Text("•••", color = ink)
+                        }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(expanded) {
+                        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            module?.Page(host, child.home, zh, s.draft.isNotBlank(),
+                                { if (page.isShowing) startChat(root, child) },
+                                { if (page.isShowing) visit(root, child, it) })
+                        }
+                    }
                 }
             }
         }
@@ -124,7 +152,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
         val needle = query.trim()
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             val items = remember(page, attached, needle) {
-                (if (page == 1) all else entries).filter {
+                (if (page == 1 || needle.isNotEmpty()) all else entries).filter {
                     (page == 0 || it.id in attached) && (it.name.contains(needle, true) ||
                         it.id.contains(needle, true) || it.description.contains(needle, true))
                 }
@@ -135,27 +163,6 @@ internal fun openSkillLibrary(s: ChatScreen) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MemberList(children: List<InstalledSkill>, ink: Color, visit: (InstalledSkill) -> Unit) {
-    Column {
-        for (child in children) {
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { visit(child) }
-                .heightIn(min = 60.dp).padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SkillIcon(child.icon, child.name, Modifier.size(22.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(child.name, color=ink, fontSize=16.sp, lineHeight=24.sp, fontWeight=FontWeight.Medium)
-                    Text(child.description, color=ink.copy(alpha=.69f), fontSize=14.sp, lineHeight=20.sp)
-                }
-                Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
-            }
-        }
-        HorizontalDivider()
     }
 }
 

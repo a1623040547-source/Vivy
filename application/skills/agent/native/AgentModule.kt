@@ -18,6 +18,7 @@ internal class AgentModule : SkillModule, SkillPages {
     override val id = "agent"
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
+    override val inlineInGroup = true
     override val routes = setOf("agent")
 
     @Composable override fun Page(host:Main, route:String, zh:Boolean, hasDraft:Boolean, startChat:()->Unit, open:(String)->Unit) {

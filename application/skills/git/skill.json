@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "hostApi": 1,
-  "ui": {"home": "repository", "pages": ["overview", "snapshot", "repository"]},
+  "ui": {"home": "repository", "pages": ["overview", "repository"]},
   "runtime": "compiled",
   "nativeEntry": "GitModule",
   "requires": [

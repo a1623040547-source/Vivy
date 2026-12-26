@@ -16,6 +16,7 @@ import org.json.JSONObject
 /** Only compiled modules supply pages. Route IDs are local to their installed binding. */
 internal interface SkillPages {
     val routes:Set<String>
+    val inlineInGroup: Boolean get() = false
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit) {}
     @Composable fun Page(host:Main, route:String, zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {}
 }
@@ -27,8 +28,8 @@ internal interface SkillPages {
 
 @Composable internal fun SkillField(label: String, value: String) {
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1.2f), fontWeight = FontWeight.Medium)
         Text(value.ifBlank { "—" }, Modifier.weight(1f), textAlign = TextAlign.End,
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }

@@ -28,19 +28,8 @@ internal fun SkillDetail(
     val muted = ink.copy(alpha = .62f)
     fun t(en: String, cn: String) = if (zh) cn else en
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 24.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Box(Modifier.size(76.dp).background(ink.copy(alpha = .045f), RoundedCornerShape(23.dp)),
-                contentAlignment = Alignment.Center) {
-                SkillIcon(item.icon, item.name, Modifier.size(48.dp))
-            }
-            Column {
-                Text(item.name, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = ink)
-                Spacer(Modifier.height(5.dp))
-                Text("v" + item.version, color = muted, fontSize = 14.sp)
-            }
-        }
-        Spacer(Modifier.height(22.dp))
-        Text(item.description, color = ink, fontSize = 16.sp, lineHeight = 25.sp)
+        SkillField(t("Version", "版本"), item.version)
+        if (item.pages.isEmpty()) Text(item.description, color = ink)
         TextButton(develop) { Text(t("Develop in workspace", "在工作区继续开发")) }
         Text(item.workspace, color = muted, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
@@ -85,13 +74,6 @@ internal fun SkillDetail(
                         uncheckedBorderColor = Color.Transparent))
             }
             HorizontalDivider(color = ink.copy(alpha = .10f))
-            if (item.starter.isNotBlank() && s.draft.isBlank()) {
-                Spacer(Modifier.height(26.dp))
-                Text(t("Try asking", "试试这样问"), color = muted, fontSize = 14.sp)
-                Spacer(Modifier.height(10.dp))
-                Text(item.starter, Modifier.fillMaxWidth().background(ink.copy(alpha = .045f), RoundedCornerShape(16.dp))
-                    .padding(16.dp), fontSize = 15.sp, lineHeight = 23.sp, color = ink)
-            }
             Spacer(Modifier.height(22.dp))
             if(item.starter.isNotBlank()||item.actions.isNotEmpty()||item.tools.isNotEmpty()||item.scripts.isNotEmpty()) Button(use, Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = Color.White)) {

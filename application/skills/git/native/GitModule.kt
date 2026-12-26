@@ -11,25 +11,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 
 internal class GitModule : SkillModule, AccountService, SkillPages {
-    override val routes=setOf("snapshot","repository")
-    @Composable override fun Home(host:Main,item:InstalledSkill,zh:Boolean,open:(String)->Unit) {
-        TextButton({open("snapshot")}) { Text(if(zh)"当前项目快照" else "Project snapshot") }
-        TextButton({open("repository")}) { Text(if(zh)"仓库与提交" else "Repositories and commits") }
-    }
+    override val routes = setOf("repository")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en
         val source=remember { runCatching { host.skills.workspace.pin() }.getOrNull() }
         Text(source?.label ?: t("Project unavailable","项目不可用"))
         if(source==null)return
-        if(route=="snapshot") {
-            var count by remember { mutableIntStateOf(-1) }
-            LaunchedEffect(source) { count=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){source.files().size} }
-            if(count>=0) SkillHeading(t("Local snapshot","本地快照"),t("$count files","共 $count 个文件"))
-            SkillField(t("Revision","修订"),source.revision)
-            SkillField(t("GitHub", "GitHub"),if(GitHubAuth.connected(host))t("Connected","已连接") else t("Not connected","未连接"))
-            return
+        var expanded by remember { mutableStateOf(false) }
+        TextButton({ expanded=!expanded }) {
+            Text(t("Project snapshot", "当前项目快照") + if(expanded)"  −" else "  +")
         }
-        TextButton({ open("snapshot") }) { Text(t("Project snapshot", "当前项目快照") + "   ›") }
+        if(expanded) {
+            var count by remember { mutableIntStateOf(-1) }
+            LaunchedEffect(source) {
+                val files=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
+                    runCatching { source.files().size }.getOrDefault(-2)
+                }
+                count=if(source.current())files else -2
+            }
+            if(count == -2) Text(t("Snapshot unavailable","快照不可用"))
+            if(count>=0) SkillField(t("Files","文件"),count.toString())
+            SkillField(t("Revision","修订"),source.revision)
+        }
         var valid by remember { mutableStateOf(true) }
         DisposableEffect(Unit) { onDispose { valid=false } }
         var busy by remember { mutableStateOf(false) }

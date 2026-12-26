@@ -17,11 +17,7 @@
   },
   "ui": {
     "home": "interaction",
-    "pages": [
-      "overview",
-      "interaction",
-      "review"
-    ]
+    "pages": ["overview", "interaction"]
   },
   "nativeEntry": "MobileDesignModule"
 }

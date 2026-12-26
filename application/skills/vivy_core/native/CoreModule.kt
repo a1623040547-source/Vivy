@@ -24,7 +24,15 @@ internal class CoreModule : SkillModule, SkillPages {
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (zh) "当前工作区" else "Current workspace", style = MaterialTheme.typography.labelLarge)
             Text(path ?: if (zh) "目录不可用" else "Folder unavailable", style = MaterialTheme.typography.headlineMedium)
-            Text("Build " + host.skills.installedBuild, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val revision = host.skills.target()?.optString("revision").orEmpty()
+            if (revision.isNotBlank()) Text((if(zh)"修订 " else "Revision ") + revision.take(12), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val info = host.skills.buildInfo()
+            Text(listOf(
+                if(host.skills.fullAccess) (if(zh)"完全访问" else "Full access") else (if(zh)"受限" else "Limited"),
+                if(host.skills.connectionConfigured) (if(zh)"连接已配置" else "Configured") else (if(zh)"未配置连接" else "Not configured")
+            ).joinToString("  ·  "),style=MaterialTheme.typography.bodyMedium)
+            Text("Vivy  ·  " + host.skills.installedBuild + if(info.optBoolean("canCompile")) " → " + info.optString("nextBuild") else "",
+                style=MaterialTheme.typography.labelLarge)
         }
     }
 
