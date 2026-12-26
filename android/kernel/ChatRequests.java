@@ -97,7 +97,7 @@ final class ChatRequests {
     String goal = c.goal;
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
-    NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId));
+    NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId()));
     pool.execute(
         () -> {
           if (c.cancelled) return;
@@ -156,10 +156,13 @@ final class ChatRequests {
   }
 
   boolean restoring(String saved) {
-    return saved!=null && !saved.isEmpty() && "Interrupted".equals(a.task.optString("status"))
+    if(!a.access.full())return false;
+    String token=waitId();
+    if(token.isEmpty() || !a.getSharedPreferences("native_wait",0).getBoolean(token,false))return false;
+    return (saved==null || saved.equals(token)) && "Interrupted".equals(a.task.optString("status"))
         && a.task.has("checkpoint") && !a.task.has("inFlightOp") && !a.task.optBoolean("userStopped")
         && !a.task.has("distributionTarget") && !a.task.optBoolean("sentMedia")
-        && saved.equals(waitId());
+        && !a.task.optBoolean("manual") && !a.task.has("projectId");
   }
 
   boolean canPark() {

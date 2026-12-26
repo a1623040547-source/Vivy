@@ -26,7 +26,7 @@ final class NativeCodex {
   private volatile String turnId;
   private String baseHash;
   private java.nio.channels.FileChannel lease;
-  private final String chat;
+  private final String chat, waitToken;
 
   private static String digest(JSONObject snapshot) throws Exception {
     TreeMap<String,String> files=new TreeMap<>();
@@ -79,15 +79,16 @@ final class NativeCodex {
   private volatile ModelFailure providerFailure;
   private volatile java.util.function.Consumer<String> updates;
 
-  NativeCodex(Main a, String id) {
+  NativeCodex(Main a, String id, String token) {
+    waitToken=token;
     host = a;
     task = id;
     chat=a.thread;
     baseline = a.versions.draft;
     permitted = a.access.automatic() && !a.task.has("projectId") && !a.task.optBoolean("readOnly");
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
-    store = new File(a.getNoBackupFilesDir(), "codex/"+UUID.nameUUIDFromBytes(
-        (a.thread+"\n"+a.gateway.modelRevision()).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
+        a.gateway.modelRevision().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
     binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
   }
 
@@ -144,6 +145,7 @@ final class NativeCodex {
     if(closed)return;
     closed = true;
     if(proxyThread!=null) proxyThread.interrupt();
+    host.getSharedPreferences("native_wait",0).edit().remove(waitToken).apply();
     try { if (listener != null) listener.close(); } catch (IOException ignored) {}
     try { if (peer != null) peer.close(); } catch (IOException ignored) {}
     Process p=child;
@@ -165,6 +167,16 @@ final class NativeCodex {
         clean(home);
       }
     });
+  }
+
+  private static File chatDirectory(Main a,String id) {
+    return new File(a.getNoBackupFilesDir(),"codex/"+UUID.nameUUIDFromBytes(
+        id.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+  }
+
+  static void forget(Main a,String id) {
+    File dir=chatDirectory(a,id);
+    cleanup.execute(()->clean(dir));
   }
 
   private static void clean(File dir) {
@@ -200,7 +212,13 @@ final class NativeCodex {
       in.readFully(body);
       check(permitted && host.access.full());
       JSONObject source=new JSONObject(new String(body,"UTF-8"));
+      // The native request now includes all completed tool outputs. Only this
+      // network wait is resumable, never a command, install or partial reply.
+      remember();
+      android.content.SharedPreferences waits=host.getSharedPreferences("native_wait",0);
+      check(!closed && !waitToken.isEmpty() && waits.edit().putBoolean(waitToken,true).commit());
       byte[] result;
+      try {
       long started=android.os.SystemClock.elapsedRealtime();
       int attempt=0;
       while (true) {
@@ -221,6 +239,9 @@ final class NativeCodex {
             Thread.sleep(Math.max(1,Math.min(250,until-android.os.SystemClock.elapsedRealtime())));
           check(!closed);
         }
+      }
+      } finally {
+        check(waits.edit().remove(waitToken).commit());
       }
       OutputStream out=s.getOutputStream();
       out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "+result.length+"\r\n\r\n").getBytes("UTF-8"));
@@ -260,7 +281,7 @@ final class NativeCodex {
     File state=new File(store,"thread-id");
     File canonical = new File("/data/data/"+host.getPackageName()+"/cache/"+home.getName());
     if (!Files.isSameFile(home.toPath(),canonical.toPath())) canonical=home;
-    File parent=new File("/data/data/"+host.getPackageName()+"/no_backup/codex/"+store.getName());
+    File parent=new File("/data/data/"+host.getPackageName()+"/no_backup/codex/"+store.getParentFile().getName()+"/"+store.getName());
     if(!Files.isSameFile(parent.toPath(),store.toPath()))parent=store;
     root=new File(parent,"project");
     boolean reuse=restore();

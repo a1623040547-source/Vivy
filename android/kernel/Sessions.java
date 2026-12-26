@@ -440,6 +440,7 @@ final class Sessions {
         }
       }
       a.requests.drop(id);
+      NativeCodex.forget(a,id);
       changed();
     } catch (Exception e) {
       a.message("Could not delete the conversation.");
