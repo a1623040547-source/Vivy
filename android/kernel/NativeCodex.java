@@ -25,6 +25,21 @@ final class NativeCodex {
   private String threadId;
   private volatile String turnId;
   private String baseHash;
+  private volatile String recovery;
+
+  // Bind a resumable wait to the original thread and its ordered model-visible
+  // user inputs and tool receipts. Never replay a turn to rebuild missing history.
+  private String proof(JSONObject request) throws Exception {
+    JSONArray history=request.getJSONArray("input"), facts=new JSONArray().put(threadId);
+    for(int i=0;i<history.length();i++){
+      JSONObject row=history.getJSONObject(i);
+      String type=row.getString("type");
+      if(type.endsWith("_call_output")) facts.put(row.optString("call_id")).put(row.get("output"));
+      if("user".equals(row.optString("role"))) facts.put(row.get("content"));
+    }
+    check(facts.length()>1);
+    return Gateway.hash(facts.toString().getBytes("UTF-8"));
+  }
   private java.nio.channels.FileChannel lease;
   private final String chat, waitToken;
 
@@ -212,7 +227,13 @@ final class NativeCodex {
       // network wait is resumable, never a command, install or partial reply.
       remember();
       android.content.SharedPreferences waits=host.getSharedPreferences("native_wait",0);
-      check(!closed && !waitToken.isEmpty() && waits.edit().putBoolean(waitToken,true).commit());
+      String checkpoint=proof(source);
+      if(recovery!=null && !recovery.equals(checkpoint)) {
+        providerFailure=new ModelFailure("changed");
+        throw providerFailure;
+      }
+      recovery=null;
+      check(!closed && !waitToken.isEmpty() && waits.edit().putString(waitToken,checkpoint).commit());
       byte[] result;
       try {
       long started=android.os.SystemClock.elapsedRealtime();
@@ -263,6 +284,12 @@ final class NativeCodex {
     }
   }
 
+  private static File alias(File actual,File candidate) {
+    try { if(Files.isSameFile(actual.toPath(),candidate.toPath()))return candidate; }
+    catch(IOException | SecurityException unavailable) { /* Secondary user or work profile. */ }
+    return actual;
+  }
+
   private void start(String goal, Gateway transport, String revision) throws Exception {
     check(permitted && host.access.full() && binary.canExecute() && home.mkdir());
     check(store.isDirectory() || store.mkdirs());
@@ -276,9 +303,9 @@ final class NativeCodex {
     }
     File state=new File(store,"thread-id");
     File canonical = new File("/data/data/"+host.getPackageName()+"/cache/"+home.getName());
-    if (!Files.isSameFile(home.toPath(),canonical.toPath())) canonical=home;
+    canonical=alias(home,canonical);
     File parent=new File("/data/data/"+host.getPackageName()+"/no_backup/codex/"+store.getParentFile().getName()+"/"+store.getName());
-    if(!Files.isSameFile(parent.toPath(),store.toPath()))parent=store;
+    parent=alias(store,parent);
     root=new File(parent,"project");
     boolean reuse=restore();
     if (!reuse) {
@@ -336,6 +363,8 @@ final class NativeCodex {
     send(new JSONObject().put("method","initialized"));
     JSONObject params=new JSONObject().put("cwd",root.getAbsolutePath());
     JSONObject thread;
+    recovery=host.getSharedPreferences("native_wait",0).getString(waitToken,null);
+    check(recovery==null || state.isFile());
     if (state.isFile()) {
       String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
       UUID.fromString(id);
@@ -355,7 +384,7 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
-        .put("input",new JSONArray().put(new JSONObject().put("type","text").put("text",goal)))).getJSONObject("turn").getString("id");
+        .put("input",recovery!=null ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",goal)))).getJSONObject("turn").getString("id");
   }
 
   private JSONObject delta() throws Exception {

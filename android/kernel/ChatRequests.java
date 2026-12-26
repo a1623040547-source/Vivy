@@ -137,7 +137,7 @@ final class ChatRequests {
   private String waitId() {
     try {
       JSONArray identity = new JSONArray().put(a.versions.code).put(a.versions.id)
-          .put(a.thread).put(a.task.getString("taskId")).put(a.task.getInt("steps"))
+          .put(a.thread).put(a.task.getString("taskId"))
           .put(a.gateway.modelRevision());
       return Gateway.hash(identity.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     } catch (Exception invalid) { return ""; }
@@ -154,9 +154,9 @@ final class ChatRequests {
   }
 
   boolean restoring(String saved) {
-    if(!a.access.full())return false;
+
     String token=waitId();
-    if(token.isEmpty() || !a.getSharedPreferences("native_wait",0).getBoolean(token,false))return false;
+    if(token.isEmpty() || !a.getSharedPreferences("native_wait",0).contains(token))return false;
     return (saved==null || saved.equals(token)) && "Interrupted".equals(a.task.optString("status"))
         && a.task.has("checkpoint") && !a.task.has("inFlightOp") && !a.task.optBoolean("userStopped")
         && !a.task.has("distributionTarget") && !a.task.optBoolean("sentMedia")
