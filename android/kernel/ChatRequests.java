@@ -34,6 +34,7 @@ final class ChatRequests {
     final String receipt;
     final String goal = a.task.optString("requirement");
     final long base = a.versions.id;
+    final JSONObject draft = a.versions.draft; // Versions replaces the snapshot on commit.
     final long started = SystemClock.elapsedRealtime();
     final int step = a.steps;
     final PromptCache profile = a.tasks.cache;
@@ -50,14 +51,12 @@ final class ChatRequests {
     volatile boolean cancelled;
     Gateway.Reply result;
     ModelFailure error;
-    String firstIssue;
     int attempts;
 
 
 
     Call(Images.Attachment attachment, String observation) {
       media = attachment;
-      if (a.task.optInt("lastContextStep", -1) == step) firstIssue = "context_limit";
       JSONObject cp = a.task.optJSONObject("checkpoint");
       receipt = observation;
       JSONObject work = cp == null ? null : cp.optJSONObject("work");
@@ -104,9 +103,11 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
-            Gateway.Reply reply = core.turn(goal,c.receipt,c.media,c.transport,c.revision,
+            Gateway.Reply reply = core.turn(goal,c.receipt,c.draft,c.media,c.transport,c.revision,
                 text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
+                }), text -> a.runOnUiThread(() -> {
+                  if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.preview(a,text);
                 }));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
@@ -263,9 +264,6 @@ final class ChatRequests {
             .put("attempts", c.attempts)
             .put("millis", SystemClock.elapsedRealtime() - c.started);
     if (c.error != null && c.error.http > 0) report.put("http", c.error.http);
-    if (c.firstIssue != null)
-      report.put(c.error == null ? "recoveredFrom" : "firstIssue", c.firstIssue);
-    if (c.firstIssue != null && c.error == null) a.task.put("lastRecovery", report);
     a.task.put("callReport", report);
   }
 

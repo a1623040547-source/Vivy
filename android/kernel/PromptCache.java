@@ -67,6 +67,13 @@ final class PromptCache {
   }
 
   static void accumulate(JSONObject totals, JSONObject sample) throws JSONException {
+    JSONObject grouped=sample.optJSONObject("cache");
+    if (grouped!=null) {
+      for(String key:new String[]{"requests","reported","hitTokens","inputTokens","missTokens"})
+        if(grouped.has(key))totals.put(key,totals.optLong(key)+grouped.getLong(key));
+      if(totals.optLong("inputTokens")>0)totals.put("hitRate",(double)totals.optLong("hitTokens")/totals.getLong("inputTokens"));
+      return;
+    }
     totals.put("requests", totals.optLong("requests") + 1);
     if (!sample.has("hitTokens")) return;
     long input = totals.optLong("inputTokens") + sample.getLong("inputTokens");

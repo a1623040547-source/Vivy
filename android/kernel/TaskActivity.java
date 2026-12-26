@@ -126,6 +126,18 @@ final class TaskActivity {
 
   // A public update is a display annotation. It never closes the current timer,
   // enters the model context or gets included in the diagnostics export.
+  static void preview(Main a,String text) {
+    if (!a.running || a.task==null || a.live==null)return;
+    JSONObject row=TaskTrace.last(a.task.optJSONArray("activity"));
+    if(row==null)return;
+    String value=text.replaceAll("\\s+"," ").trim();
+    if(value.isEmpty() || PRIVATE.matcher(value).find()) {
+      if(row.remove("preview")==null)return;
+    } else try { row.put("preview",value.substring(0,Math.min(value.length(),180))); }
+    catch(JSONException invalid){return;}
+    a.live.publishActivity();
+  }
+
   static void note(Main a, String text) {
     if (!a.running || a.task == null || text == null) return;
     try {

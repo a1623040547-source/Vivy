@@ -1,66 +1,8 @@
-// Profiles are part of the editable agent. Exact model overrides are scoped to
-// a provider family. Keep Chat Completions roles intact across tool calls.
-function modelProfile({ family, model } = {}) {
-  const defaults = {
-    deepseek: { format: "turns", window: 132000 },
-    gemini: { format: "turns", window: 120000 },
-    openai: { format: "turns", window: 120000 },
-    compatible: { format: "turns", window: 90000 },
-  };
-  const overrides = {
-    "deepseek/deepseek-flash": { window: 144000 },
-    "openai/o1-mini": { format: "text" },
-    "openai/o1-preview": { format: "text" },
-  };
-  return {
-    family,
-    model,
-    ...(defaults[family] || defaults.compatible),
-    ...overrides[family + "/" + model],
-  };
-}
-
-// Keep complete user/assistant turns. If even the latest turn is too
-// large, shorten individual texts, preserving their roles and both ends.
 function shorten(text) {
   const chars = Array.from(text);
   const keep = Math.max(1, Math.floor(chars.length / 4));
   return chars.slice(0, keep).join("") + " […] " + chars.slice(-keep).join("");
 }
-function recentConversation(messages, limit = 12) {
-  limit = Number.isInteger(limit) ? Math.max(1, Math.min(30, limit)) : 12;
-  const turns = [];
-  for (const { role, text, seq } of messages) {
-    if (!["user", "assistant"].includes(role) || typeof text !== "string") continue;
-    if (role === "user" || !turns.length) turns.push([]);
-    turns[turns.length - 1].push({ role, text, seq });
-  }
-  const recent = [];
-  while (turns.length) {
-    let turn = turns.pop();
-    // Host commands whose result was a notice have no conversational reply.
-    // Keep them in the transcript, never replay them as pending instructions.
-    if (turn.length === 1 && turn[0].role === "user" && /^\s*\/\w/.test(turn[0].text)) continue;
-    if (!recent.length && turn.length > limit)
-      turn = limit === 1 ? turn.slice(-1) : [turn[0], ...turn.slice(1 - limit)];
-    if (recent.length + turn.length > limit) break;
-    if (recent.length && JSON.stringify([...turn, ...recent]).length > 12000) break;
-    recent.unshift(...turn);
-  }
-  while (JSON.stringify(recent).length > 12000) {
-    const row = recent.reduce((a, b) => a.text.length >= b.text.length ? a : b);
-    row.text = shorten(row.text);
-  }
-  // Keep large answers addressable by seq instead of sending entire essays repeatedly.
-  for (const row of recent) {
-    if (row.seq && row.role === "assistant" && row.text.length > 2000) {
-      row.total = row.text.length;
-      row.text = excerpt(row.text, 1500);
-    }
-  }
-  return JSON.stringify(recent);
-}
-
 function trimReplies(replies, oversized) {
   while (replies.length > 1 && oversized()) replies.shift();
   if (!replies.length) return;

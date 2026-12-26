@@ -52,26 +52,6 @@ final class Sessions {
       TurnStore.interrupted(v, a.thread, a.task);
     }
     size = length(a.thread);
-    // Build 17 persisted the last question as a summary, but no transcript.
-    // Recover only a complete, attributable exchange. Do not fabricate missing turns.
-    if (size == 0
-        && "Waiting".equals(a.task.optString("status"))
-        && a.thread.equals(a.task.optString("thread"))
-        && !a.task.optBoolean("manual")
-        && v.get("dialogue", "").isEmpty()
-        && !a.task.optString("requirement").isEmpty()
-        && a.task.optString("summary").length() > 0
-        && a.task.optString("summary").length() < 160) {
-      db.beginTransaction();
-      try {
-        insert(1, "user", a.task.getString("requirement"));
-        insert(2, "assistant", a.task.getString("summary"));
-        db.setTransactionSuccessful();
-      } finally {
-        db.endTransaction();
-      }
-      size = 2;
-    }
     a.conversation = window(size);
   }
 
@@ -257,27 +237,40 @@ final class Sessions {
     changed();
   }
 
-  void saveInput() {
-    if (db == null || !db.isOpen() || a.live == null) return;
+  void queueInput() {
+    String thread=a.thread, draft=a.live.getDraft();
+    int count=size;
+    boolean pending=a.attachments.hasPending();
+    a.workspace.execute(() -> {
+      db.beginTransactionNonExclusive();
+      try {
+        if (thread.equals(a.versions.get("context.id","initial")) && length(thread)==count)
+          saveInput(thread,count,draft,pending);
+        db.setTransactionSuccessful();
+      } finally { db.endTransaction(); }
+    });
+  }
+
+  private void saveInput(String thread, int size, String draft, boolean pending) {
     if (size == 0) {
-      String input = a.live.getDraft().trim();
+      String input = draft.trim();
       boolean skills = !"[]".equals(a.versions.get("skills.attached", "[]"));
-      if (input.isEmpty() && !a.attachments.hasPending() && !skills) {
-        db.delete("chats", "id=? AND n=0", new String[] {a.thread});
+      if (input.isEmpty() && !pending && !skills) {
+        db.delete("chats", "id=? AND n=0", new String[] {thread});
         db.execSQL("DELETE FROM kv WHERE k='composer'");
         return;
       }
       boolean zh = a.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
-      String fallback = a.attachments.hasPending()
+      String fallback = pending
           ? (zh ? "附件草稿" : "Attachment draft")
           : (zh ? "已选择技能" : "Skills selected");
       db.execSQL(
           "INSERT OR IGNORE INTO chats(id,title,updated,n) VALUES(?,?,?,0)",
           new Object[] {
-            a.thread, input.isEmpty() ? fallback : title(input), System.currentTimeMillis()
+            thread, input.isEmpty() ? fallback : title(input), System.currentTimeMillis()
           });
     }
-    a.versions.put("composer", a.live.getDraft());
+    a.versions.put("composer", draft);
   }
 
   private boolean switchable() {
@@ -358,7 +351,7 @@ final class Sessions {
             && a.thread.equals(handoff.optJSONObject("task").optString("thread")))
           db.execSQL("DELETE FROM kv WHERE k='upgrade'");
       } else {
-        saveInput();
+        if (a.live != null) saveInput(prior,size,a.live.getDraft(),a.attachments.hasPending());
         if (size > 0 || exists(prior)) {
           db.execSQL(
               "INSERT OR REPLACE INTO chat_state(thread,k,v) VALUES(?,'chat.status',?)",

@@ -70,7 +70,6 @@ function selfTest() {
     environment.verify() &&
     qualityCatalog().includes("agent_test") &&
     localCatalog().some((t) => t.name === "filesystem.patch") &&
-    modelProfile().format === "turns" &&
     hostOperations.every(([name]) => environment.example(name).op === name) &&
     editable("application/presentation/screen.json") &&
     !editable("../outside")

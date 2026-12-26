@@ -1,6 +1,9 @@
 from pathlib import Path
 import os,shutil,re,collections
 dest=Path(os.environ['VIVY_CODEX_INPUTS'])
+for path in ('jniLibs/arm64-v8a/libgit.so','assets/GIT-COPYING.txt'):
+ if not (dest/path).is_file() or not (dest/path).stat().st_size:
+  raise SystemExit('Prepare Git with port/git-input.sh first: '+path)
 elf=dest/'jniLibs/arm64-v8a/libvivycore.so'
 elf.parent.mkdir(parents=True,exist_ok=True)
 # port/release.sh already strips symbols. Preserve the tested binary exactly.

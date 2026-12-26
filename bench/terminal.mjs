@@ -35,7 +35,7 @@ for(let n=0;n<512;n++){
   const [{op,value}]=events
   assert.equal(op,'end')
   assert.equal(value.summary,text)
-  assert.equal(value.status,'Completed')
+  assert.equal(value.status,n&128?'Failed':'Completed')
   assert(!value.notice && !value.propose && !value.apply && !value.effect)
 }
 console.log('512 terminal message combinations passed')

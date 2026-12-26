@@ -180,7 +180,8 @@ internal fun ActivityTimeline(
         rows.filter { it.optString("kind") != "handoff" && !(it.optString("kind") == "end" && it.optString("code") in setOf("", "completed")) }
     }
     val note = remember(steps) {
-        steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
+        steps.lastOrNull()?.optString("preview")?.takeIf { it.isNotBlank() }
+            ?: steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
     if (steps.isEmpty() && !running && !resume) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }

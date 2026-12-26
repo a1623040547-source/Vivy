@@ -397,7 +397,6 @@ final class Tasks {
               "requestLiveChecks",
               "retryContextStep",
               "contextRetryCount",
-              "lastContextStep",
               "modelRetries",
               "callReport",
               "lastRecovery"
@@ -447,8 +446,7 @@ final class Tasks {
               .put("steps", a.steps)
               .put("historyEnd", a.task.optInt("historyEnd", 0))
               .put("messages", a.sessions.contextWindow(a.task.optInt("historyEnd", 0)))
-              .put("proposal", proposal)
-              .put("profile", cache.profile());
+              .put("proposal", proposal);
       if (a.task.has("merge")) start.put("merge", a.task.getJSONObject("merge"));
       if (continuing && previous.optBoolean("feedback"))
         start.put("feedback", true).put("cardSummary", previous.optString("summary"))

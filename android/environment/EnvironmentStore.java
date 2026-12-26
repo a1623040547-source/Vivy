@@ -45,22 +45,6 @@ final class EnvironmentStore {
               + " FROM work_refs WHERE thread=old.thread AND owner=old.owner; END");
       db.execSQL(
           "CREATE TABLE IF NOT EXISTS chat_state(thread TEXT,k TEXT,v TEXT,PRIMARY KEY(thread,k))");
-      // Import Build 22 history in one transaction. A failed import retains all old rows.
-      List<Long> ids = new ArrayList<>();
-      try (Cursor c =
-          db.rawQuery("SELECT id FROM versions WHERE source NOT LIKE 'rev:%' ORDER BY id", null)) {
-        while (c.moveToNext()) ids.add(c.getLong(0));
-      }
-      for (long id : ids) {
-        try (Cursor c =
-            db.rawQuery("SELECT parent,source FROM versions WHERE id=?", new String[] {"" + id})) {
-          if (!c.moveToFirst()) throw new IOException("Missing history");
-          JSONObject source = new JSONObject(c.getString(1));
-          String rev = commit(source, ref(c.getLong(0)), "");
-          if (!same(source, read(rev))) throw new IOException("Import mismatch");
-          db.execSQL("UPDATE versions SET source=? WHERE id=?", new Object[] {PREFIX + rev, id});
-        }
-      }
       TurnStore.open(db);
       collect();
       db.setTransactionSuccessful();

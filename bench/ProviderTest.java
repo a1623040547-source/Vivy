@@ -133,6 +133,26 @@ final class ProviderTest {
     check(batch.getJSONObject(5).getString("tool_call_id").equals("a") && batch.getJSONObject(5).getString("content").equals("first"));
     core.put("input",new JSONArray().put(history.getJSONObject(2)));
     check(codec.encode(core,"synthetic").getJSONArray("messages").length()==1);
+    NativeTools enabled=new NativeTools(true,false,false,new JSONArray(
+        "[{skill:git,action:status,help:read},{skill:web,action:open,help:open},{operation:'model.info',help:info}]"));
+    JSONObject selection=new JSONObject("{namespace:git,action:status,args:{}}");
+    check(enabled.action("selected_app",selection).getString("op").equals("skill"));
+    check(enabled.action("app_operation",new JSONObject("{name:'model.info',args:{}}")).getString("op").equals("invoke"));
+    try {full.action("selected_app",new JSONObject("{namespace:git,action:status,args:{}}"));throw new AssertionError();}
+    catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+    try {enabled.action("selected_app",new JSONObject("{namespace:web,action:open,args:{workspaceEdits:{}}}"));throw new AssertionError();}
+    catch(JSONException rejected){check(true);}
+    StringBuilder visibleText=new StringBuilder();
+    String data=event(new JSONObject("{content:visible,reasoning_content:private}"),null)+event(new JSONObject(),"stop")+done;
+    JSONObject withoutUsage=ModelAdapter.stream(new ByteArrayInputStream(data.getBytes()),false,null,visibleText::append);
+    check("visible".equals(visibleText.toString()) && withoutUsage.isNull("usage"));
+    String masked="data: {type:'response.reasoning_text.delta',delta:hidden}\n\n";
+    String completed="data: {type:'response.completed',response:{status:completed,id:abc,usage:{input_tokens:91},output:[{type:message}]}}\n\n";
+    visibleText.setLength(0);
+    JSONObject responseEvent=ChatWire.receive(new ByteArrayInputStream((masked+valid+completed).getBytes()),visibleText::append);
+    check("ok".equals(visibleText.toString()) && responseEvent.getJSONObject("usage").getInt("input_tokens")==91);
+    try {ChatWire.receive(new ByteArrayInputStream(valid.getBytes()),null);throw new AssertionError();}
+    catch(ModelFailure stopped){check(stopped.code.equals("incomplete_stream"));}
     System.out.println("Protocol checks: "+checks);
   }
 }

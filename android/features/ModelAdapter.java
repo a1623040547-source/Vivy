@@ -58,28 +58,6 @@ final class ModelAdapter {
     return (JSONObject) value;
   }
 
-  static JSONObject action(String content) throws ModelFailure {
-    String text = content.trim();
-    if (text.startsWith("```") && text.endsWith("```") && text.length() >= 6)
-      text = text.substring(3, text.length() - 3).replaceFirst("(?i)^json\\s*", "").trim();
-    try {
-      JSONObject action = object(text);
-      String op = action.optString("op");
-      // Namespaced workspace operations use the same transaction, target and
-      // read/write checks as an explicit one-element batch.
-      if (op.length()<=64 && op.matches("[a-z][a-zA-Z0-9_]*(?:[.][a-zA-Z0-9_]+)+"))
-        return new JSONObject().put("op","batch").put("actions",new JSONArray().put(action));
-      if (action.opt("op") instanceof String
-          && op.matches("[a-z][a-z0-9_]{0,47}")
-          && (!op.matches("answer|chat")
-              || action.opt("text") instanceof String
-                  && !action.optString("text").trim().isEmpty())) return action;
-    } catch (JSONException invalid) {
-      // The raw output is deliberately excluded from the repair request.
-    }
-    throw new ModelFailure("invalid_decision");
-  }
-
   static JSONObject response(byte[] bytes, boolean gemini) throws Exception {
     String text =
         StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().trim();
@@ -226,6 +204,11 @@ final class ModelAdapter {
   }
 
   static JSONObject stream(InputStream input,boolean gemini,java.util.Set<String> names)throws Exception {
+    return stream(input,gemini,names,null);
+  }
+
+  static JSONObject stream(InputStream input,boolean gemini,java.util.Set<String> names,
+      java.util.function.Consumer<String> progress)throws Exception {
     BufferedReader reader =
         new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
     Parts parts = new Parts(gemini);
@@ -247,7 +230,11 @@ final class ModelAdapter {
         String data = event.toString().trim();
         event.setLength(0);
         if (data.equals("[DONE]")) break;
-        if (!data.isEmpty()) parts.append(object(data), true);
+        if (!data.isEmpty()) {
+          int before=parts.text.length();
+          parts.append(object(data), true);
+          if(progress!=null && parts.text.length()>before) progress.accept(parts.text.substring(before));
+        }
       }
       if (line == null) {
         if (!parts.finished) throw new ModelFailure("incomplete_stream");

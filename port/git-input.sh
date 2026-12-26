@@ -1,6 +1,5 @@
 #!/bin/bash
-# Optional local experiment only. Before redistribution supply corresponding
-# source and build instructions for the GPL Git executable.
+# Required for the native checkout. Distribute corresponding source and build instructions.
 set -eu
 test -n "$VIVY_CODEX_INPUTS"
 d=$1

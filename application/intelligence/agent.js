@@ -22,9 +22,6 @@ function iterate(start) {
     restored: !!saved,
     observations: new Map(),
     historyEnd: start.historyEnd || 0,
-    context: recentConversation(start.messages, state.config["context.recentMessages"]),
-    profile: modelProfile(start.profile),
-
     memory: {},
     work: newWorkflow(start, saved),
     revision: 0,
@@ -37,7 +34,6 @@ function iterate(start) {
     tested: false,
   };
   session.initialFiles = session.files;
-  session.anchors = conversationBrief(start, session);
   if (start.interrupted) return resumeInterrupted(start, saved || {});
   if (state.project) {
     session.unfinished = "";

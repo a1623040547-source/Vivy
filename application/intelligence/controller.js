@@ -30,12 +30,6 @@ function creditProgress(s, result, failed, row) {
   return true;
 }
 
-function budgetHint(s) {
-  if (!s.state.idleWindow) return "Decisions left including this one: " + (s.limit - s.steps + 1);
-  return s.limit - s.steps < 5 ? "No recent progress. Use prior evidence and change approach." :
-    "Adaptive budget. Continue while making progress.";
-}
-
 function diagnostic(text) {
   return String(text || "").replace(/[\u0000-\u001f\s]+/g, " ")
     .replace(/\b(?:sk-[\w-]+|Bearer\s+\S+|data:\S+)/gi, "[redacted]").trim().slice(0, 480);
@@ -181,7 +175,6 @@ function next(result, failed = false) {
     if (!s.projectId) throw error;
     return stopWithNotice(localText("Reopen the project in Workspace.", "请在工作空间中重新打开项目。"));
   }
-  s.profile = modelProfile(s.state.provider);
   const count = failed ? rememberFailure(result) : 0;
   // Distinct resource probes can legitimately return the same diagnostic.
   // Track each request separately while retaining the inactivity window.
@@ -226,6 +219,19 @@ function dispatchStep(active, step, retry) {
         if (path.startsWith("application/tools/") && path.endsWith(".json")) modules[path] = readSource(path);
       try { extensions = localCatalog(modules, true); }
       catch { extensions = localCatalog({}, true); } // malformed draft modules must remain repairable
+      for (const app of active.state.skills || []) {
+        if (!active.state.attachedSkills?.includes(app.id)) continue;
+        for (const action of app.actions) {
+          const {description,effect,fields,required,format} = app.specs[action];
+          extensions.push({skill:app.id,action,help:JSON.stringify({description,effect,fields,required,format})});
+        }
+        for (const name of [...(app.tools || []),...(app.scripts || [])])
+          extensions.push({skill:app.id,action:"run",entry:name,help:"Run installed tool with named args."});
+        for (const name of Object.keys(app.resources || {}))
+          extensions.push({skill:app.id,action:"resource",entry:name,help:app.resources[name]});
+      }
+      for (const [operation,help] of Object.entries(active.state.operations || {}))
+        if (!operation.startsWith("attachment.")) extensions.push({operation,help});
     }
     call("request", {
       extensions, inspect: !!(active.readOnly || active.draftQuestion),

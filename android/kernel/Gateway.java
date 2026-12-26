@@ -207,7 +207,8 @@ final class Gateway {
     ChatWire.appendMedia(request,row.get("content"),responses);
   }
 
-  byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image) throws Exception {
+  byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
+      java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage) throws Exception {
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
@@ -215,21 +216,26 @@ final class Gateway {
     if (usesResponses(url)) {
       request.put("model",modelId(cfg)).put("store",false).put("stream",true);
       attach(request,image,true);
-      byte[] stream=ChatWire.events(exchange(url,cfg,request,false));
+      byte[] raw=exchange(url,cfg,request,false,null,progress);
+      byte[] stream=ChatWire.events(raw);
       ChatWire.validate(stream);
+      usage.accept(PromptCache.usage(new JSONObject(new String(raw,"UTF-8"))));
       return stream;
     }
     JSONObject body=wire.encode(request,modelId(cfg));
     attach(body,image,false);
-    return wire.decode(ModelAdapter.response(exchange(url,cfg,body,false,wire.names),false));
+    JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress),false);
+    byte[] encoded=wire.decode(response);
+    usage.accept(PromptCache.usage(response));
+    return encoded;
   }
 
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini)
       throws Exception {
-    return exchange(url,cfg,obj,gemini,null);
+    return exchange(url,cfg,obj,gemini,null,null);
   }
 
-  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names)
+  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress)
       throws Exception {
     HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
     connection = h;
@@ -313,12 +319,9 @@ final class Gateway {
                 }
               };
           if (!gemini && usesResponses(url)) {
-            ByteArrayOutputStream events=new ByteArrayOutputStream();
-            byte[] buffer=new byte[8192];
-            for(int n;(n=bounded.read(buffer))!=-1;) events.write(buffer,0,n);
-            return events.toByteArray();
+            return ChatWire.receive(bounded,progress).toString().getBytes("UTF-8");
           }
-          return ModelAdapter.stream(bounded, gemini, names).toString().getBytes("UTF-8");
+          return ModelAdapter.stream(bounded,gemini,names,progress).toString().getBytes("UTF-8");
         }
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
@@ -345,7 +348,6 @@ final class Gateway {
 
   static final class Reply {
     final JSONObject action, usage;
-    String commentary = "";
 
     Reply(JSONObject action, JSONObject usage) {
       this.action = action;
@@ -354,13 +356,8 @@ final class Gateway {
   }
 
   void probe(JSONObject cfg, String model, PromptCache profile) throws Exception {
-    String prompt =
-        "Vivy model check. Return only this JSON object: {\"op\":\"answer\",\"text\":\"OK\"}";
-    JSONObject body=completion(cfg,model,prompt,profile,null,true);
-    Reply result=new Reply(ModelAdapter.action(ModelAdapter.content(profile.family,body)
-        .replace(cfg.getString("token"),"[redacted]")),PromptCache.usage(body));
-    if (!result.action.optString("op").matches("answer|chat")
-        || result.action.optString("text").trim().isEmpty())
+    JSONObject body=completion(cfg,model,"Reply with OK.",profile,null,true);
+    if (ModelAdapter.content(profile.family,body).trim().isEmpty())
       throw new JSONException("Invalid model probe");
   }
 

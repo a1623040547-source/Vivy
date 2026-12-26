@@ -1,7 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.termux.terminal.vivyisolation">
-  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
-  <application android:extractNativeLibs="true" android:allowBackup="false">
-    <activity android:name="com.termux.terminal.Isolated" android:exported="true"/>
-    <service android:name="com.termux.terminal.Isolated$Probe" android:exported="false" android:isolatedProcess="true"/>
-  </application>
-</manifest>

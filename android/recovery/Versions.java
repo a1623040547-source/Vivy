@@ -292,17 +292,7 @@ final class Versions {
     return rows;
   }
 
-  static boolean editable(String k) {
-    if ("application/tests/conversation.json".equals(k)) return false;
-    return SkillAssembly.nativePath(k)
-        || k.matches("android/(?:[a-zA-Z0-9_]{1,48}/){1,6}[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](java|kt)")
-        || k.equals("android/app/AndroidManifest.xml")
-        || k.matches(
-            "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)")
-        || k.matches("application/skills/[a-z][a-z0-9_]{0,30}/[a-zA-Z0-9_-]{1,48}[.]svg")
-        || k.matches("application/presentation/[a-zA-Z0-9_-]{1,48}\\.compose")
-        || k.matches("application/(?:[A-Za-z0-9_-]{1,48}/){0,5}[A-Za-z0-9_-]{1,48}\\.(js|json)");
-  }
+  static boolean editable(String k) { return SourceTree.editable(k); }
 
   static final Set<String> REQUIRED =
       new HashSet<>(

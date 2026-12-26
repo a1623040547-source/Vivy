@@ -77,10 +77,6 @@ final class ModelFailure extends IOException {
     return new ModelFailure("configuration");
   }
 
-  boolean needsRepair() {
-    return code.matches("invalid_decision|truncated|empty|reasoning_only|unsupported_tool|tool_format");
-  }
-
   boolean temporary() {
     return retryAfter <= 300_000
         && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
@@ -88,30 +84,6 @@ final class ModelFailure extends IOException {
 
   // Regenerate a complete, smaller action. No part of the rejected action is
   // echoed, executed or spliced into the next model response.
-  Object corrected(Object prompt, boolean tools) throws JSONException {
-    if (tools && prompt instanceof JSONArray) {
-      JSONArray turns = new JSONArray(prompt.toString());
-      JSONObject system = turns.getJSONObject(0);
-      if ("system".equals(system.optString("role"))) {
-        system.put("content", system.getString("content") +
-            "\nPrevious response rejected (" + code + "). No action ran. " +
-            "Send a single registered function call and wait for its result, or plain final text." +
-            (code.equals("invalid_decision") ? " A function call requires its registered name and arguments. Use name for the function identifier. The op field belongs only inside arguments for vivy_action." : ""));
-        return turns;
-      }
-    }
-    String suffix =
-        "\nNo action ran for this decision. Do not return only reasoning. "
-            + (code.equals("truncated") ? "Output reached its limit. Split the work. " : "")
-            + "Return exactly one complete, concise JSON object with op. No commentary, "
-            + "native tool calls, or code fences. For long edits use a smaller patch.";
-    if (prompt instanceof String) return prompt + suffix;
-    JSONArray turns = new JSONArray(prompt.toString());
-    JSONObject last = turns.getJSONObject(turns.length() - 1);
-    last.put("content", last.getString("content") + suffix);
-    return turns;
-  }
-
   String describe(boolean zh) {
     String text =
         switch (code) {

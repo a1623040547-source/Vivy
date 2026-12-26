@@ -1,15 +1,3 @@
-// A conversation owns its development target. Installed tools and reference
-// material belong to the running environment, independently of that target.
-function targetGuide(state) {
-  const t = state?.target;
-  if (!t) return "";
-  const scope = t.root
-    ? "Edit only files under root, using complete source paths including the root prefix. Read related dependencies elsewhere in the same tree when necessary."
-    : "The working directory is the source root. Use paths relative to it.";
-  return "\nWorking directory " + JSON.stringify(t) + ". " + scope +
-    " Scope publication to this directory. Calling an installed app does not switch directories. Never silently substitute another target.";
-}
-
 function skillResource(a,installed) {
   const {namespace,name,query = "",offset = 0,limit = 4} = a;
   if (!skillName(namespace) || !skillName(name) || !Number.isSafeInteger(offset) || offset < 0 ||

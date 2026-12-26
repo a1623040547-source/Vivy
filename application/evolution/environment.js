@@ -29,14 +29,11 @@ const environment = (() => {
   function catalog() {
     return Array.from(tools.values(), ({ op, description }) => ({example:example(op),description}));
   }
-  function promptCatalog() {
-    return catalog().filter(tool => tool.example.op !== "resume");
-  }
   function verify() {
     return (
       ["list", "read", "write", "observe"].every((k) => tools.has(k)) &&
       Array.from(tools.values()).every((t) => t.check() === true)
     );
   }
-  return { register, invoke, example, catalog, promptCatalog, verify };
+  return { register, invoke, example, catalog, verify };
 })();

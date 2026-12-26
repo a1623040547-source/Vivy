@@ -69,7 +69,6 @@ final class SharedSpace {
       if (granted(uri)) {
         history = new SpaceHistory(db, id);
         name = prefs.getString("name", "Vivy");
-        sync(false);
       } else status = msg("Access expired. Choose the folder again.", "目录授权失效，请重新选择。");
     }
   }

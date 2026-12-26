@@ -329,7 +329,6 @@ final class Providers {
       result
           .put("action", action)
           .put("ok", !result.has("error"))
-          .put("profile", a.tasks.cache.profile())
           .put("model", a.tasks.cache.model);
       a.busy = false;
       a.agent.event("provider", result);

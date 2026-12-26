@@ -22,6 +22,7 @@ final class NativeCodex {
   private final Main host;
   private final NativeTools tools;
   private JSONObject baseline;
+  private final long installedCode;
   private String threadId;
   private volatile String turnId;
   private String baseHash;
@@ -57,7 +58,7 @@ final class NativeCodex {
     if(!tools.checkout){remember();return;}
     JSONObject changes=delta();
     JSONObject state=new JSONObject().put("base",baseHash).put("item",id).put("task",task)
-        .put("version",host.versions.code).put("changes",changes);
+        .put("version",installedCode).put("changes",changes);
     java.nio.file.Path tmp=Files.createTempFile(store.toPath(),"receipt",".tmp");
     Files.write(tmp,state.toString().getBytes("UTF-8"));
     Files.move(tmp,new File(store,"completed.json").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
@@ -70,7 +71,7 @@ final class NativeCodex {
     if (!file.isFile() || !root.isDirectory()) return false;
     check(!Files.isSymbolicLink(root.toPath()) && file.length()<=Versions.MAX_BYTES*6L);
     JSONObject saved=new JSONObject(new String(Files.readAllBytes(file.toPath()),"UTF-8"));
-    if(saved.getLong("version")!=host.versions.code) return false;
+    if(saved.getLong("version")!=installedCode) return false;
     JSONObject pending=saved.getJSONObject("changes");
     if(!baseHash.equals(saved.getString("base"))) return delta().length()==0;
     JSONObject actual=delta();
@@ -94,14 +95,41 @@ final class NativeCodex {
   private File root;
   private static final ExecutorService cleanup = Executors.newSingleThreadExecutor();
   private volatile ModelFailure providerFailure;
-  private volatile java.util.function.Consumer<String> updates;
+  private volatile java.util.function.Consumer<String> updates, preview;
+  private final Queue<JSONObject> samples=new ConcurrentLinkedQueue<>();
+
+  private JSONObject usage() throws JSONException {
+    JSONObject total=new JSONObject();
+    for(JSONObject sample;(sample=samples.poll())!=null;) {
+      PromptCache.accumulate(total,sample);
+      for(String k:new String[]{"inputTokens","outputTokens","hitTokens"})
+        if(sample.has(k)) total.put("sum_"+k,total.optLong("sum_"+k)+sample.getLong(k));
+    }
+    JSONObject counters=new JSONObject();
+    for(String k:new String[]{"inputTokens","outputTokens","hitTokens"})
+      if(total.has("sum_"+k))counters.put(k,total.getLong("sum_"+k));
+    return counters.put("requests",total.optInt("requests")).put("cache",total);
+  }
+
+  private static String summary(JSONObject item) {
+    Set<String> details=new LinkedHashSet<>();
+    String command=item.optString("command","");
+    java.util.regex.Matcher matches=java.util.regex.Pattern.compile(
+        "(?:^|[\\s'\";|])((?:git|ls|cat|grep|sed|find|javac|python3|rg|diff|patch|cargo|gradle|wc|head|tail|pwd)(?=\\s|$|['\"])|(?:android|application)/[A-Za-z0-9_./-]+)").matcher(command);
+    while(matches.find() && details.size()<6)details.add(matches.group(1));
+    JSONArray changes=item.optJSONArray("changes");
+    for(int i=0;changes!=null && i<changes.length();i++)
+      details.add(new File(changes.optJSONObject(i).optString("path")).getName());
+    return item.optString("type")+" "+item.optString("status")+" "+String.join(" · ",details)
+        +(item.isNull("exitCode")?"":" · exit "+item.optInt("exitCode"));
+  }
 
   NativeCodex(Main a, String id, String token, NativeTools tools) {
     waitToken=token;
     host = a;
     task = id;
     chat=a.thread;
-    baseline = a.versions.draft;
+    installedCode=a.versions.code;
     this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
@@ -251,7 +279,14 @@ final class NativeCodex {
       int attempt=0;
       while (true) {
         try {
-          result=tools.checked(transport.responses(source,revision,wire,oneShot));
+          StringBuilder publicText=new StringBuilder();
+          long[] last={0};
+          result=tools.checked(transport.responses(source,revision,wire,oneShot,chunk -> {
+            if(publicText.length()>=360 || closed)return;
+            publicText.append(chunk);
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(now-last[0]>=250) { preview.accept(publicText.toString()); last[0]=now; }
+          },samples::add));
           break;
         } catch (Exception problem) {
           ModelFailure failure=ModelFailure.classify(problem);
@@ -269,6 +304,7 @@ final class NativeCodex {
         }
       }
       } finally {
+        preview.accept("");
         check(waits.edit().remove(waitToken).commit());
       }
       OutputStream out=s.getOutputStream();
@@ -327,13 +363,13 @@ final class NativeCodex {
       }
       check(root.mkdir());
     }
-    if(tools.checkout && !reuse)
-    for (Iterator<String> it=baseline.keys();it.hasNext();) {
-      String name=it.next();
-      java.nio.file.Path path=root.toPath().resolve(name).normalize();
-      check(path.startsWith(root.toPath()));
-      Files.createDirectories(path.getParent());
-      Files.write(path,baseline.getString(name).getBytes("UTF-8"));
+    if(tools.checkout && !reuse) {
+      for (Iterator<String> it=baseline.keys();it.hasNext();) {
+        String name=it.next();
+        java.nio.file.Path path=root.toPath().resolve(name).normalize();
+        check(path.startsWith(root.toPath()));
+        SourceTree.write(path,name,baseline.getString(name));
+      }
     }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     // Use a profile present in the pinned Core catalog so the native
@@ -395,32 +431,10 @@ final class NativeCodex {
   }
 
   private JSONObject delta() throws Exception {
-    JSONObject edits=new JSONObject();
-    java.nio.file.Path base=root.toPath();
-    int bytes=0;
-    try (java.util.stream.Stream<java.nio.file.Path> walk=Files.walk(base)) {
-      Iterator<java.nio.file.Path> it=walk.iterator();
-      while (it.hasNext()) {
-        java.nio.file.Path path=it.next();
-        if (path.startsWith(base.resolve(".git"))) continue;
-        check(!Files.isSymbolicLink(path));
-        if (Files.isDirectory(path)) continue;
-        check(Files.isRegularFile(path) && Files.size(path)<=Versions.MAX_BYTES-bytes);
-        byte[] data=Files.readAllBytes(path);
-        bytes+=data.length;
-        String value=new String(data,"UTF-8");
-        check(Arrays.equals(data,value.getBytes("UTF-8")));
-        String key=base.relativize(path).toString();
-        if (!value.equals(baseline.opt(key))) edits.put(key,value);
-      }
-    }
-    for (Iterator<String> it=baseline.keys();it.hasNext();) {
-      String path=it.next();
-      if (!Files.exists(base.resolve(path))) edits.put(path,JSONObject.NULL);
-    }
-
-    return edits;
+    return SourceTree.diff(root.toPath(),baseline,Versions.MAX_BYTES,
+        message -> { if (reported.add(message)) updates.accept(message); });
   }
+  private final Set<String> reported=new HashSet<>();
 
   private boolean inside(String raw) throws IOException {
     File f=new File(raw);
@@ -440,17 +454,17 @@ final class NativeCodex {
     return files.length()>0;
   }
 
-  Gateway.Reply turn(String goal,String receipt,Images.Attachment attachment,Gateway transport,String revision,
-                     java.util.function.Consumer<String> progress) throws Exception {
+  Gateway.Reply turn(String goal,String receipt,JSONObject snapshot,Images.Attachment attachment,Gateway transport,String revision,
+                     java.util.function.Consumer<String> progress,java.util.function.Consumer<String> live) throws Exception {
     try {
       updates=progress;
+      preview=live;
       media=attachment;
-      if (child==null) start(goal,transport,revision);
+      if (child==null) { baseline=snapshot; start(goal,transport,revision); }
       else {
         check(pending!=null && receipt!=null);
-        check(chat.equals(host.thread) && task.equals(host.task.optString("taskId")));
         if(tools.checkout) {
-          JSONObject next=host.versions.draft;
+          JSONObject next=snapshot;
           // Worker transactions can update the draft. Reconcile only the
           // difference against the live checkout, preserving the Git index.
           baseline=next;
@@ -462,8 +476,7 @@ final class NativeCodex {
             java.nio.file.Path path=root.toPath().resolve(name);
             if(!next.has(name))Files.delete(path);
             else {
-              Files.createDirectories(path.getParent());
-              Files.write(path,next.getString(name).getBytes("UTF-8"));
+              SourceTree.write(path,name,next.getString(name));
             }
           }
           receipt("worker");
@@ -491,10 +504,7 @@ final class NativeCodex {
             if ("commentary".equals(item.optString("phase"))) progress.accept(item.getString("text"));
             else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
-            progress.accept(type+" "+item.optString("status")+" "+
-                (type.equals("commandExecution")?item.optString("command","").trim().split("\\s+",2)[0]:
-                 item.optJSONArray("changes")!=null && item.getJSONArray("changes").length()>0 ?
-                 item.getJSONArray("changes").getJSONObject(0).optString("path"):""));
+            progress.accept(summary(item));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
           boolean accepted=op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
               && checkedPatches.remove(p.getString("itemId")) && p.isNull("grantRoot");
@@ -505,7 +515,7 @@ final class NativeCodex {
           String tool=p.getString("tool");
           JSONObject action;
           try { action=tools.action(tool,p.getJSONObject("arguments")); }
-          catch(JSONException invalid) {
+          catch(JSONException | ModelFailure invalid) {
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text","Invalid arguments for "+tool)))));
@@ -513,7 +523,7 @@ final class NativeCodex {
           }
           pending=m.get("id");
           if(tools.checkout)action.put("workspaceEdits",delta());
-          return new Gateway.Reply(action,new JSONObject());
+          return new Gateway.Reply(action,usage());
         } else if ("turn/completed".equals(op)) {
           check("completed".equals(p.getJSONObject("turn").getString("status")) && answer!=null);
           turnId=null;
@@ -521,7 +531,7 @@ final class NativeCodex {
           JSONObject action=new JSONObject().put("op","answer").put("text",answer);
           if(tools.checkout)action.put("workspaceEdits",delta());
           close();
-          return new Gateway.Reply(action,new JSONObject());
+          return new Gateway.Reply(action,usage());
         }
       }
       throw new EOFException();

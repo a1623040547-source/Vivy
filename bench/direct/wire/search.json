@@ -1,1 +1,0 @@
-{"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "c3ce8c55fea0437192eafb333b8f1fe1", "type": "function", "function": {"name": "search_source", "arguments": "{\"pattern\": \"What\\u2019s on your mind?\"}"}}]}, "finish_reason": "tool_calls"}]}

@@ -58,7 +58,7 @@ public final class ProductContract {
         throw new IOException("Signing credentials in update");
     }
     if (stores != 1) throw new IOException("Expected exactly one public development identity");
-    for (String path : Arrays.asList("assets/public-dev.p12", "lib/arm64-v8a/libvivycore.so", "assets/CODEX-NOTICES.txt", "assets/source.json", "assets/kit.xz", "assets/kit.id",
+    for (String path : Arrays.asList("assets/public-dev.p12", "lib/arm64-v8a/libvivycore.so", "assets/CODEX-NOTICES.txt", "lib/arm64-v8a/libgit.so", "assets/GIT-COPYING.txt", "assets/source.json", "assets/kit.xz", "assets/kit.id",
         "assets/compiler.bin", "assets/apksig.jar", "assets/xz.jar",
         "lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libjrun.so")) {
       ZipEntry file = apk.getEntry(path);

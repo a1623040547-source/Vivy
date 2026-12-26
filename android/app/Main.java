@@ -182,24 +182,38 @@ public class Main extends androidx.activity.ComponentActivity {
           return i.consumeSystemWindowInsets();
         });
     setContentView(frame);
+    if (state != null) tasks.recreation = state.getString("modelWait");
+    workspace.execute(() -> {
+      try {
+        versions = new Versions(this);
+        scheduler.open();
+        attachments.open();
+        sessions.restore();
+        space.open();
+        builder.refresh();
+        runOnUiThread(this::startSession);
+      } catch (Exception error) {
+        runOnUiThread(() -> {
+          if (!isDestroyed() && !isFinishing()) message("Cannot open local storage");
+        });
+      }
+    });
+  }
+
+  private boolean foreground;
+
+  private void startSession() {
+    if (isDestroyed() || isFinishing()) return;
     try {
-      versions = new Versions(this);
-      workspace.execute(builder::refresh);
-      scheduler.open();
-      attachments.open();
-      sessions.restore();
-      if (state != null) tasks.recreation = state.getString("modelWait");
-      space.open();
       gateway = new Gateway(this);
       local = new LocalRuntime(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
+      if (foreground) Updates.watch(this);
+      space.sync(false);
     } catch (Exception e) {
-      if (versions == null) message("Cannot open local storage");
-      else {
         message("Vivy could not start this version. Choose a recovery snapshot.");
         recover();
-      }
     }
   }
 
@@ -441,18 +455,20 @@ public class Main extends androidx.activity.ComponentActivity {
   @Override
   protected void onResume() {
     super.onResume();
-    Updates.watch(this);
+    foreground = true;
+    if (live != null) Updates.watch(this);
   }
 
   @Override
   protected void onPause() {
+    foreground = false;
     Updates.unwatch(this);
     super.onPause();
   }
 
   @Override
   protected void onStop() {
-    if (versions != null) sessions.saveInput();
+    if (live != null) sessions.queueInput();
     super.onStop();
   }
 
@@ -472,9 +488,9 @@ public class Main extends androidx.activity.ComponentActivity {
     requests.close();
     projectBuild.clear();
     space.close();
-    workspace.shutdownNow();
+    workspace.execute(() -> { if (versions != null) versions.db.close(); });
+    workspace.shutdown();
     io.shutdownNow();
-    if (versions != null) versions.db.close();
     super.onDestroy();
   }
 }

@@ -9,38 +9,6 @@ function excerpt(value, size) {
   return text.slice(0, left) + " […] " + text.slice(right);
 }
 
-function termsIn(text) {
-  const terms = new Set();
-  for (const word of text.toLowerCase().match(/[a-z0-9._-]{3,}|[\u3400-\u9fff]{2,}/g) || []) {
-    if (/^[\u3400-\u9fff]/.test(word)) {
-      for (let i = 1; i < word.length && terms.size < 96; i++)
-        terms.add(word.slice(i-1, i+1));
-    } else if (!/^(the|and|can|you|please|this|that|for|with|what|how|are)$/.test(word)) terms.add(word);
-    if (terms.size >= 96) break;
-  }
-  return terms;
-}
-
-// Retain user decisions verbatim with their source positions. Ranking controls
-// which older lines fit, never authorization, completion or a test result.
-function conversationBrief(start, s) {
-  const recent = JSON.parse(s.context);
-  const included = new Set(recent.map(m => m.seq));
-  const desired = termsIn(s.requirement + " " + s.goal);
-  const choices = [];
-  for (const m of start.messages) {
-    if (m.role !== "user" || !m.seq || included.has(m.seq) || !m.text) continue;
-    const text = m.text.toLowerCase();
-    const correction = /必须|不要|不能|禁止|保留|改为|改成|仍然|依然|需要|只允许|确认|\b(must|keep|never|instead|only|don't|do not|require)\b/i.test(text);
-    let rank = 0;
-    for (const term of desired) if (text.includes(term)) rank += 2;
-    if (!rank && !correction) continue;
-    choices.push({ seq:m.seq, rank:rank + (correction ? 3 : 0), quote:excerpt(m.text,240) });
-  }
-  return choices.sort((a,b) => b.rank-a.rank || b.seq-a.seq).slice(0,5)
-    .sort((a,b) => a.seq-b.seq).map(({seq,quote}) => ({seq,quote}));
-}
-
 function actionDigest(s, result) {
   const item = {step:(s.priorDecisions || 0) + s.steps, op:s.lastOp, revision:s.revision};
   if (item.op === "skill" && result?.tool === "skill")

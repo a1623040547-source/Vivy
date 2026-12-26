@@ -125,18 +125,12 @@ final class TaskScheduler {
         v.db.rawQuery(
             "SELECT body FROM pending_work WHERE thread=? ORDER BY rowid DESC LIMIT 1",
             new String[] {a.thread})) {
-      boolean legacy = !c.moveToFirst();
-      String raw = legacy ? v.get("unfinished", "") : c.getString(0);
+      if (!c.moveToFirst()) return null;
+      String raw = c.getString(0);
       if (raw.isEmpty()) return null;
       job = new JSONObject(raw);
       if (!a.thread.equals(job.optString("thread")) || job.optJSONObject("checkpoint") == null)
         return null;
-      if (legacy) {
-        if (job.optString("taskId").isEmpty())
-          job.put("taskId", java.util.UUID.randomUUID().toString());
-        store(job);
-      }
-      if (!v.get("unfinished", "").isEmpty()) v.put("unfinished", "");
     }
     if (job.optBoolean("cancelled") || job.optLong("base") != a.versions.id
         || (!job.optBoolean("planning") && !job.has("revision") && job.optJSONObject("draft")==null))
