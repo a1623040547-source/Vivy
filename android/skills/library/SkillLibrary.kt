@@ -104,11 +104,16 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
     }
 
     fun catalog() = JSONArray(forTurn().map { it.manifest() })
-    fun selected(entries: List<InstalledSkill>): Set<String> {
-        val saved = runCatching { JSONArray(host.versions.get("skills.attached", "[]")) }
+    private var selection: Set<String> = emptySet()
+
+    fun restoreSelection(text: String) {
+        val saved = runCatching { JSONArray(text) }
             .getOrElse { JSONArray() }
-        val ids = List(saved.length()) { saved.optString(it) }.toSet()
-        return entries.map { it.id }.filterTo(linkedSetOf(), ids::contains)
+        selection = List(saved.length()) { saved.optString(it) }.toSet()
+    }
+
+    fun selected(entries: List<InstalledSkill>): Set<String> {
+        return entries.map { it.id }.filterTo(linkedSetOf(), selection::contains)
     }
 
     fun attached() = JSONArray(selected(installed()))
@@ -120,6 +125,7 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
         val after = if (enabled) before + id else before - id
         if (before == after) return
         host.versions.put("skills.attached", JSONArray(after).toString())
+        selection = after
         revision++
     }
 }

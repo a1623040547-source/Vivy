@@ -190,6 +190,7 @@ public class Main extends androidx.activity.ComponentActivity {
         attachments.open();
         sessions.restore();
         space.open();
+        space.currentProject();
         builder.refresh();
         runOnUiThread(this::startSession);
       } catch (Exception error) {
@@ -212,8 +213,8 @@ public class Main extends androidx.activity.ComponentActivity {
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {
-        message("Vivy could not start this version. Choose a recovery snapshot.");
-        recover();
+      message("Vivy could not start this version. Choose a recovery snapshot.");
+      recover();
     }
   }
 
@@ -329,7 +330,10 @@ public class Main extends androidx.activity.ComponentActivity {
         } else recover();
       } else if (live.checked && agent.checked() && live.fault.isEmpty() && agent.fault().isEmpty()) {
         if (activation.ready()) return;
-        versions.put("healthy", "" + versions.id);
+        long healthy = versions.id;
+        workspace.execute(() -> {
+          if (versions.id == healthy) versions.put("healthy", Long.toString(healthy));
+        });
         tasks.ready();
       }
       return;

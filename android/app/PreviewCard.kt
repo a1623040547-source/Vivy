@@ -131,7 +131,14 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
 internal fun EditingStrip(screen: ChatScreen, zh: Boolean) {
     if (screen.trial || !screen.current()) return
     val host = screen.host
-    val editing = remember(screen, host.thread, host.previews.revision) { host.editingCard() } ?: return
+    val thread = host.thread
+    val dispatcher = remember(screen) { host.workspace.asCoroutineDispatcher() }
+    val editing = key(screen, thread, host.previews.revision) {
+        produceState<JSONObject?>(null, thread) {
+            val card = withContext(dispatcher) { host.editingCard() }
+            if (host.thread == thread && screen.current()) value = card
+        }.value
+    } ?: return
     val ink = Color(screen.spec.ink)
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)
         .background(ink.copy(alpha = .05f), RoundedCornerShape(16.dp))

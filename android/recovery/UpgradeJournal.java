@@ -258,6 +258,7 @@ final class UpgradeJournal {
   // system intents or paid operations are replayed here. Only the isolated checks run.
   static boolean resume(Main a) {
     if (a.running || a.busy || a.preview != null) return false;
+    if (!a.task.optString("status").matches("Installing|Checking update|Cancelled")) return false;
     Versions v = a.versions;
     try {
       JSONObject h = read(v.db, KEY);

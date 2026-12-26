@@ -30,6 +30,22 @@ final class Sessions {
     a = host;
   }
 
+  // One initial screen snapshot, consumed when its restored chat mounts.
+  private String composer;
+  private java.util.Map<Integer,JSONObject> initialTurns;
+
+  String takeComposer() {
+    String text = composer;
+    composer = null;
+    return text != null ? text : a.versions.get("composer", "");
+  }
+
+  java.util.Map<Integer,JSONObject> takeTurns() {
+    var rows = initialTurns;
+    initialTurns = null;
+    return rows;
+  }
+
   void restore() throws Exception {
     Versions v = a.versions;
     db = v.db;
@@ -53,6 +69,9 @@ final class Sessions {
     }
     size = length(a.thread);
     a.conversation = window(size);
+    composer = v.get("composer", "");
+    a.skills.getLibrary().restoreSelection(v.get("skills.attached","[]"));
+    initialTurns = TurnStore.page(a, size - a.conversation.length() + 1, size);
   }
 
   private int length(String thread) {

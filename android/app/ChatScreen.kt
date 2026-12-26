@@ -24,7 +24,7 @@ private sealed interface ScreenBinding {
     fun append(role: String, text: String) {}
 
     class Live(private val host: Main) : ScreenBinding {
-        override val draft get() = host.versions.get("composer", "")
+        override val draft get() = host.sessions.takeComposer()
         override val messages get() = host.conversation
         override val data get() = host.versions.data
         override fun owns(screen: ChatScreen) = host.live === screen
@@ -158,7 +158,9 @@ internal class ChatScreen private constructor(
     fun start() {
         if (!trial) {
             val n = host.sessions.count()
-            loadActivities(n - messages.length() + 1, n)
+            val restored = host.sessions.takeTurns()
+            if (restored == null) loadActivities(n - messages.length() + 1, n)
+            else restored.forEach { (seq, row) -> bindActivity(seq, row) }
         }
         if (visit != null) {
             visit.mount(this)

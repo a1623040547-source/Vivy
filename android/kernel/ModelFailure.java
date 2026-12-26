@@ -82,8 +82,6 @@ final class ModelFailure extends IOException {
         && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
   }
 
-  // Regenerate a complete, smaller action. No part of the rejected action is
-  // echoed, executed or spliced into the next model response.
   String describe(boolean zh) {
     String text =
         switch (code) {
