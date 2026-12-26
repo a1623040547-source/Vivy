@@ -94,12 +94,17 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
-    for(String name:new String[]{"workspace_open","workspace_list"}) {
+    for(String name:new String[]{"workspace_open","workspace_list","workspace_create_android"}) {
       check(full.definitions.toString().contains(name));
       for(NativeTools scope:new NativeTools[]{limited,inspect,project})
         try { scope.action(name,new JSONObject());throw new AssertionError(); }
         catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
     }
+    NativeTools standalone=new NativeTools(true,true,false,new JSONArray());
+    check("export".equals(standalone.action("project_export",new JSONObject()).getString("action")));
+    for(NativeTools scope:new NativeTools[]{limited,inspect,full,project})
+      try {scope.action("project_export",new JSONObject());throw new AssertionError();}
+      catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
     JSONObject verify=full.action("check_build",new JSONObject("{criterion:visible,checks:[{op:actionable,selector:requirement,criterion:1}]}"));
     check(verify.getBoolean("compileOnly") && verify.getString("op").equals("build"));
     for(NativeTools scope:new NativeTools[]{project,inspect})try {

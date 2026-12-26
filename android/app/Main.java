@@ -258,6 +258,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
   private void dismissOpening() {
     if (opening == null) return;
+    opening.animate().cancel();
     frame.removeView(opening);
     opening = null;
   }
@@ -271,7 +272,22 @@ public class Main extends androidx.activity.ComponentActivity {
       local = new LocalRuntime(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
-      dismissOpening();
+      // Fade over the first usable chat layout, without delaying input.
+      if (opening != null) {
+        FrameLayout stage = opening;
+        live.view.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+          @Override public boolean onPreDraw() {
+            stage.getViewTreeObserver().removeOnPreDrawListener(this);
+            if (opening == stage) {
+              if (!android.animation.ValueAnimator.areAnimatorsEnabled()) dismissOpening();
+              else stage.animate().alpha(0f).setDuration(180)
+                  .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                  .withEndAction(Main.this::dismissOpening).start();
+            }
+            return true;
+          }
+        });
+      }
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {

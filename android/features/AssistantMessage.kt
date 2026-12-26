@@ -46,6 +46,98 @@ private fun prose(value: String, spec: ScreenSpec): AnnotatedString = buildAnnot
     }
 }
 
+private val separator = Regex(":?-{3,}:?")
+private val quote = Regex("^ {0,3}> ?(.*)$")
+
+// Only consider pipes outside inline code. Keep the source untouched for copy/history.
+private fun cells(source: String): List<String> {
+    val line = source.trim()
+    if ('|' !in line) return emptyList()
+    val result = mutableListOf<String>()
+    var code = false
+    var start = if (line.startsWith('|')) 1 else 0
+    for (i in start until line.length) {
+        if (i > 0 && line[i - 1] == '\\') continue
+        if (line[i] == '`') code = !code
+        if (!code && line[i] == '|') {
+            result.add(line.substring(start, i).trim().replace("\\|", "|"))
+            start = i + 1
+        }
+    }
+    if (start < line.length) result.add(line.substring(start).trim().replace("\\|", "|"))
+    return result
+}
+
+private data class Block(val body: String, val quoted: Boolean = false,
+                         val rows: List<List<String>> = emptyList())
+
+private fun blocks(source: String): List<Block> = buildList {
+    val lines = source.lines()
+    var start = 0
+    fun flush(i: Int) {
+        val body = lines.subList(start, i).joinToString("\n").trim('\n')
+        if (body.isNotEmpty()) add(Block(body))
+    }
+    var i = 0
+    while (i < lines.size) {
+        if (quote.matches(lines[i])) {
+            flush(i)
+            val body = mutableListOf<String>()
+            while (i < lines.size) {
+                val match = quote.matchEntire(lines[i]) ?: break
+                body.add(match.groupValues[1])
+                i++
+            }
+            add(Block(body.joinToString("\n"), true))
+        } else {
+            val head = cells(lines[i])
+            val rule = if (head.size >= 2 && i + 1 < lines.size) cells(lines[i + 1]) else emptyList()
+            if (rule.isEmpty() || rule.size != head.size || !rule.all(separator::matches)) {
+                i++
+                continue
+            }
+            flush(i)
+            val rows = mutableListOf(head)
+            i += 2
+            while (i < lines.size && '|' in lines[i] && !quote.matches(lines[i])) {
+                rows.add(cells(lines[i++]))
+            }
+            add(Block("", rows = rows))
+        }
+        start = i
+    }
+    flush(i)
+}
+
+@Composable
+private fun MessageBlock(block: Block, spec: ScreenSpec) {
+    val ink = Color(spec.ink)
+    if (block.rows.isEmpty()) {
+        val body = remember(block.body, spec) { prose(block.body, spec) }
+        val style = if (!block.quoted) Modifier else Modifier.fillMaxWidth()
+            .background(Color(spec.bubble), RoundedCornerShape(10.dp)).padding(12.dp)
+        Text(body, style, color = ink, fontSize = spec.body.sp,
+            lineHeight = (spec.body + 9).sp, letterSpacing = (-.1).sp)
+        return
+    }
+    val count = block.rows.first().size
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxOf(maxWidth / count, 112.dp)
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            block.rows.forEachIndexed { index, row ->
+                Row(Modifier.background(if (index == 0) Color(spec.bubble) else Color.Transparent)) {
+                    repeat(count) { col ->
+                        Text(prose(row.getOrNull(col).orEmpty(), spec), Modifier.width(width).padding(9.dp),
+                            color = ink, fontSize = (spec.body - 1).sp, lineHeight = (spec.body + 6).sp,
+                            fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+                Spacer(Modifier.width(width * count).height(1.dp).background(ink.copy(alpha = .12f)))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun AssistantMessage(text: String, spec: ScreenSpec) {
     val ink = Color(spec.ink)
@@ -53,9 +145,7 @@ internal fun AssistantMessage(text: String, spec: ScreenSpec) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         parts.forEachIndexed { index, part ->
             if (index % 2 == 0) {
-                val body = remember(part, spec) { prose(part.trim('\n', '\r'), spec) }
-                if (body.isNotEmpty()) Text(body, color = ink, fontSize = spec.body.sp,
-                    lineHeight = (spec.body + 9).sp, letterSpacing = (-.1).sp)
+                remember(part) { blocks(part) }.forEach { MessageBlock(it, spec) }
             } else {
                 val header = part.substringBefore('\n', "").trim()
                 val language = header.takeIf { it.matches(Regex("[a-zA-Z0-9+#._-]{1,24}")) }

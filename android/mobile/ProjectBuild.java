@@ -132,6 +132,12 @@ final class ProjectBuild {
       a.message(text("Check the package ID and Android manifest.", "请检查应用包名与清单文件。"));
       return;
     }
+    target = packageId;
+    a.io.execute(() -> prepare(workspace,packageId,files));
+  }
+
+  private void prepare(String workspace, String packageId, JSONObject files) {
+    File inputFile = null;
     try {
       String owner = "owner:" + packageId;
       if (workspace.isEmpty() || !workspace.equals(signing().getString(owner, workspace)))
@@ -153,22 +159,21 @@ final class ProjectBuild {
               .getBytes(StandardCharsets.UTF_8);
       if (input.length > 2300000)
         throw new IOException(text("Project exceeds the 2.3 MB build limit.", "项目超出 2.3 MB 构建上限。"));
-      target = packageId;
-      version = code;
-      if (signing().edit().putString(owner, workspace).commit()) launch(input);
-      else fail(text("Could not bind the signing identity.", "无法保存签名归属。"));
+      if (!signing().edit().putString(owner, workspace).commit())
+        throw new IOException(text("Could not bind the signing identity.", "无法保存签名归属。"));
+      inputFile = CompileActivity.createJob(a);
+      Files.write(inputFile.toPath(), input);
+      File prepared = inputFile;
+      a.runOnUiThread(() -> {
+        if (target != packageId || a.isDestroyed()) { prepared.delete(); return; }
+        job = prepared;
+        version = code;
+        try { a.buildTip.launch(CompileActivity.request(a, prepared), BUILD); }
+        catch (Exception failure) { fail(failure.getMessage()); }
+      });
     } catch (Exception e) {
-      fail(e.getMessage());
-    }
-  }
-
-  private void launch(byte[] input) {
-    try {
-      job = CompileActivity.createJob(a);
-      Files.write(job.toPath(), input);
-      a.buildTip.launch(CompileActivity.request(a, job), BUILD);
-    } catch (Exception failure) {
-      fail(failure.getMessage());
+      if (inputFile != null) inputFile.delete();
+      a.runOnUiThread(() -> { if (target == packageId) fail(e.getMessage()); });
     }
   }
 

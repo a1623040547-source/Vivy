@@ -4,7 +4,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 ## 打开工作区
 
-桌面自适应图标由 android/app/res 下的 mipmap 资源提供。Main 使用 ViStart 接续系统启动画面，冷启动时用 vi_pending 显示黑白标记与 Sing my pleasure。后台打开本地存储并恢复工作区，界面就绪即移除占位。存储异常可重试或退出，版本异常沿用快照恢复。热返回直接回到当前界面。
+桌面自适应图标由 android/app/res 下的 mipmap 资源提供。Main 使用 ViStart 接续系统启动画面，冷启动时用 vi_pending 显示黑白标记与 Sing my pleasure。后台打开本地存储并恢复工作区，首帧布局就绪后淡出占位，系统关闭动画时直接移除。存储异常可重试或退出，版本异常沿用快照恢复。热返回直接回到当前界面。
 
 ## 从消息到实际操作
 
@@ -19,7 +19,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 在完全访问的开发会话中，workspace_list 返回项目和子目录。workspace_open 的 create 在指定目录建立新会话，关联来源会话与任务，继续处理原需求。switch 打开该目录已有的最近会话，return 按来源 ID 返回。这两种切换不代发消息。当前回合尚有未提交编辑时，先结束这一轮。人从目录选择器、技能开发页进入同一套会话和目录绑定。
 
-Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
+Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。系统保存后返回实际字节数、包名、版本和源码修订，取消及编译失败分别返回诊断。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
 
 [SourceTree](android/kernel/SourceTree.java) 比较检出树和原快照，回传工程源码差异。Git 可观察临时生成物，常规编译中间文件留在工作区。Versions 管理生效版本和草稿。选择技能不改变工作路径，切换目录也不会自动授予技能权限。
 
@@ -40,7 +40,7 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 技能空间展示根节点，ui.home 选择入口，ui.pages 声明可进入的页面。成员可继续组合。
 
-Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当前会话的真实工具定义返回能力，选择技能后按需提供指引、资源与操作。人从 ui.home 进入页面，通过 SkillModule 与 Agent 共享能力和状态。页面导航、接入会话和开发源码是三种独立操作。
+Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当前会话的真实工具定义返回能力，选择技能后按需提供指引、资源与操作。人从 ui.home 进入页面，通过 SkillModule 与 Agent 共享能力和状态。内置成员的原生页面、图形和领域操作位于各自的 Skill 包，宿主提供路由、通用控件和会话数据服务。页面导航、接入会话和开发源码是三种独立操作。
 
 每个应用以 `application/skills/<id>/skill.json` 为入口，声明 `schema` 2、`hostApi` 1、与目录一致的 `id`、版本、名称、说明和 `runtime`。名称、说明、试用示例和调用指引支持追加 `Zh` 的本地化字段。
 
