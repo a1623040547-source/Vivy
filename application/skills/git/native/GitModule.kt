@@ -18,7 +18,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         Text(source?.label ?: t("Project unavailable","项目不可用"))
         if(source==null)return
         var expanded by remember { mutableStateOf(false) }
-        TextButton({ expanded=!expanded }) {
+        TextButton({ expanded=!expanded }, contentPadding = PaddingValues(vertical = 8.dp)) {
             Text(t("Project snapshot", "当前项目快照") + if(expanded)"  −" else "  +")
         }
         if(expanded) {

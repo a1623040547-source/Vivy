@@ -91,7 +91,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             "sameReadResults" to t("Repeated reads","重复读取")).filter{m.optLong(it.first)>0}
         if(counters.isNotEmpty()) {
             var details by remember(aggregate){mutableStateOf(false)}
-            TextButton({ details=!details }){Text(t("Usage details","用量明细")+if(details)"  −" else "  +")}
+            TextButton({ details=!details }, contentPadding = PaddingValues(vertical = 8.dp)){Text(t("Usage details","用量明细")+if(details)"  −" else "  +")}
             if(details) Column { for((key,label) in counters) SkillField(label,m.optString(key)) }
         }
         if(m.optBoolean("segmentsExpired")||m.optLong("lost")>0)Text(t("Incomplete log · retained records only","日志不完整，仅统计保留部分"))
@@ -110,7 +110,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 }
             }
             var show by remember(log){ mutableStateOf(false) }
-            TextButton({show=!show}){ Text(t("Diagnostic events","诊断事件")+if(show)"  −" else "  +") }
+            TextButton({show=!show}, contentPadding = PaddingValues(vertical = 8.dp)){ Text(t("Diagnostic events","诊断事件")+if(show)"  −" else "  +") }
             if(show) Diagnostics(log,zh)
         }
     }

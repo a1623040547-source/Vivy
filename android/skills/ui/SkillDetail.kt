@@ -30,7 +30,7 @@ internal fun SkillDetail(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 24.dp)) {
         SkillField(t("Version", "版本"), item.version)
         if (item.pages.isEmpty()) Text(item.description, color = ink)
-        TextButton(develop) { Text(t("Develop in workspace", "在工作区继续开发")) }
+        TextButton(develop, contentPadding = PaddingValues(vertical = 8.dp)) { Text(t("Develop in workspace", "在工作区继续开发")) }
         Text(item.workspace, color = muted, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = ink.copy(alpha = .10f))
