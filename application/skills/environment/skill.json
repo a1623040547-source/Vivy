@@ -1,0 +1,25 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "id": "environment",
+  "name": "Environment",
+  "version": "1.0.0",
+  "runtime": "runtime",
+  "description": "Workspace, files and execution",
+  "descriptionZh": "工作区、文件与执行环境",
+  "agentGuide": "Use the offered Codex tools in the checkout. External projects use scoped project tools. Generated files stay in the workspace.",
+  "hostTools": [
+    "exec_command",
+    "apply_patch",
+    "project_list",
+    "read",
+    "search"
+  ],
+  "ui": {
+    "home": "overview",
+    "pages": [
+      "overview",
+      "environment"
+    ]
+  }
+}

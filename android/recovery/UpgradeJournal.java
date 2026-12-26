@@ -330,6 +330,20 @@ final class UpgradeJournal {
   // Consume only a verified transaction for the active task and unchanged model connection.
   static boolean claim(Main a)throws Exception {
     JSONObject t=a.task;
+    if(t==null)return false;
+    if(t.optBoolean("reviewInstalled")) {
+      JSONObject receipt=t.optJSONObject("installedReceipt"),journal=read(a.versions.db,KEY);
+      return !t.optString("status").matches("Cancelled|Declined|Paused|Failed")
+          && journal.optString("state").matches("verified|awaitingEvidence|failedChecks")
+          && journal.optLong("version")==a.versions.code && receipt!=null
+          && journal.getString("source").equals(receipt.optString("sourceDigest"))
+          && journal.getString("apkSha256").equals(receipt.optString("apkSha256"))
+          && receipt.optBoolean("installed") && receipt.optLong("to")==a.versions.code
+          && (receipt.getString("transaction")+"/"+a.versions.code).equals(journal.optString("reviewClaim"))
+          && t.getString("taskId").equals(journal.optString("taskId")) && a.thread.equals(t.optString("thread"))
+          && !t.optBoolean("userStopped") && a.space.projectInfo().length()==0 && a.versions.changes().length()==0
+          && UUID.nameUUIDFromBytes(a.gateway.modelRevision().getBytes(StandardCharsets.UTF_8)).toString().equals(t.optString("updateProvider"));
+    }
     if(!t.has("updateCall")||t.has("projectId")||t.optBoolean("manual")||t.optBoolean("userStopped")
         || !t.optString("status").matches("Activated|Awaiting evidence|Interrupted")
         || !a.thread.equals(t.optString("thread")) || a.space.projectInfo().length()!=0
@@ -350,7 +364,7 @@ final class UpgradeJournal {
         .put("diagnostic",h.getJSONObject("verification").optString("evidence").substring(0,
             Math.min(1600,h.getJSONObject("verification").optString("evidence").length())));
     JSONObject next=new JSONObject(t.toString()).put("installedReceipt",receipt).put("reviewInstalled",true);
-    for(String key:new String[]{"updateCall","updateProvider","distribution","distributionPin","distributionTarget",
+    for(String key:new String[]{"updateCall","distribution","distributionPin","distributionTarget",
         "exportOnly","deliveryRevision","deliveryStarted","lastDelivery","distribute","transfer","acceptance",
         "inFlightOp","candidate","checkpoint","writtenRevision","goalId","goalKind","goalTarget","goalInstall",
         "acceptanceId","deliveryUnattempted","repairIntent","previous","failedBuildRevision"})next.remove(key);
@@ -423,6 +437,8 @@ final class UpgradeJournal {
       a.live.event("failed", "The update is installed. I couldn't save the check results.");
       return true;
     }
+    // Installation proves the binary and recorded checks, not the user's experience.
+    SessionLog.of(a).event("assessment","end","","pending",0,0,0,0);
     String notice = verified
             ? (zh ? "已安装，保存的检查均已通过。" : "Installed. Saved checks passed.")
             : pending

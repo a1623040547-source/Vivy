@@ -1,8 +1,63 @@
 package app.vivy.android
 
 import org.json.JSONObject
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
 
-internal class GitModule : SkillModule, AccountService {
+internal class GitModule : SkillModule, AccountService, SkillPages {
+    override val routes=setOf("snapshot","repository")
+    @Composable override fun Home(host:Main,item:InstalledSkill,zh:Boolean,open:(String)->Unit) {
+        TextButton({open("snapshot")}) { Text(if(zh)"当前项目快照" else "Project snapshot") }
+        TextButton({open("repository")}) { Text(if(zh)"仓库与提交" else "Repositories and commits") }
+    }
+    @Composable override fun Page(host:Main,route:String,zh:Boolean) {
+        fun t(en:String,cn:String)=if(zh)cn else en
+        val source=remember { runCatching { host.skills.workspace.pin() }.getOrNull() }
+        Text(source?.label ?: t("Project unavailable","项目不可用"))
+        if(source==null)return
+        if(route=="snapshot") {
+            var count by remember { mutableIntStateOf(-1) }
+            LaunchedEffect(source) { count=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){source.files().size} }
+            if(count>=0) Text(t("$count files","共 $count 个文件"))
+            return
+        }
+        var valid by remember { mutableStateOf(true) }
+        DisposableEffect(Unit) { onDispose { valid=false } }
+        var busy by remember { mutableStateOf(false) }
+        var repo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+        var branch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+        var connected by remember { mutableStateOf(GitHubAuth.connected(host)) }
+        var result by remember { mutableStateOf<JSONObject?>(null) }
+        fun run(action:String) {
+            if(busy || !source.current())return
+            busy=true
+            val guide=SkillGuide(host,{valid}) { receipt -> result=receipt; busy=false }
+            execute(guide,JSONObject().put("action",action).put("repo",repo).put("branch",branch))
+        }
+        if(!connected) {
+            Button({ GitHubAuth.connect(host,""){connected=GitHubAuth.connected(host)} }) {
+                Text(t("Connect GitHub","连接 GitHub"))
+            }
+            return
+        }
+        TextButton({run("repositories")},enabled=!busy){Text(t("List repositories","列出仓库"))}
+        result?.optJSONArray("repositories")?.let { rows ->
+            for(i in 0 until rows.length()){
+                val name=rows.getJSONObject(i).getString("name")
+                TextButton({repo=name;result=null}){Text(name)}
+            }
+        }
+        OutlinedTextField(repo,{repo=it;result=null},enabled=!busy,label={Text("owner/repo")})
+        OutlinedTextField(branch,{branch=it;result=null},enabled=!busy,label={Text(t("Branch","分支"))})
+        Button({run("preview")},enabled=!busy&&repo.isNotBlank()){Text(t("Compare","比较快照"))}
+        result?.let { r ->
+            if(!r.optBoolean("ok")) Text(r.optString("code","error"))
+            else if(r.has("branch")) {
+                Text(listOf("repository","branch","added","updated","head","status","verified").filter { r.has(it) }.joinToString("\n"){it+" · "+r.optString(it)})
+                if(!r.has("changed"))Button({run("publish")},enabled=!busy){Text(t("Review publication","核对发布"))}
+            }
+        }
+    }
     override val id = "git"
     override val actions = setOf("status", "connect", "query", "request", "repositories", "preview", "publish")
 

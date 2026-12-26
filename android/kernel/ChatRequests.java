@@ -87,6 +87,11 @@ final class ChatRequests {
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
+    if(a.task.optBoolean("reviewInstalled")) {
+      a.task.remove("reviewInstalled");
+      a.task.remove("updateProvider");
+      a.versions.put("task",a.task.toString());
+    }
     calls.put(c.thread, c);
     submit(c);
   }

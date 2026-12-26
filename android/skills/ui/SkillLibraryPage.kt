@@ -35,18 +35,26 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
     val focus = LocalFocusManager.current
     val ink = Color(s.spec.ink)
     val library = s.host.skills.library
-    val entries = remember(s, zh) { library.installed() }
-    val attached = remember(s, entries, library.revision) { library.selected(entries) }
+    val all=remember(s,zh){library.installed()}
+    val entries=remember(all) {
+        val children=all.flatMap { it.members }.toSet()
+        all.filter { it.id==CoreCatalog.ID || it.id !in children }.sortedBy { it.id!=CoreCatalog.ID }
+    }
+    val attached = remember(s, all, library.revision) { library.selected(all) }
     var filter by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var detail by remember { mutableStateOf<InstalledSkill?>(null) }
+    var stack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val target=stack.substringAfterLast("|")
+    val detail=all.find { it.id+"/"+it.binding==target }
+    var route by androidx.compose.runtime.saveable.rememberSaveable(target) { mutableStateOf("") }
+    val pages=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     fun t(en: String, cn: String) = if (zh) cn else en
     fun exit() {
         focus.clearFocus()
         close()
     }
     fun back() {
-        if (detail != null) detail = null else exit()
+        if(route.isNotEmpty()) route="" else if (detail != null) stack=stack.substringBeforeLast("|","") else exit()
     }
     fun prepare(starter: String, item: InstalledSkill? = null) {
         if (!s.current()) return
@@ -93,7 +101,7 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 val needle = query.trim()
                 val items = remember(entries, filter, attached, needle) {
-                    entries.filter {
+                    (if(filter)all else entries).filter {
                         (!filter || it.id in attached) && (it.name.contains(needle, true) ||
                             it.id.contains(needle, true) || it.description.contains(needle, true))
                     }
@@ -101,17 +109,30 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
                 Box(if (selected != null) Modifier.clearAndSetSemantics { } else Modifier) {
                     key(filter, needle) {
                         SkillGrid(items, attached, !filter && needle.isEmpty() && entries.size < PAGE_SIZE, ink, zh,
-                            open = { focus.clearFocus(); detail = it },
+                            open = { focus.clearFocus(); stack=it.id+"/"+it.binding },
                             create = ::create)
                     }
                 }
                 if (selected != null) Surface(Modifier.fillMaxSize(), color = Color(s.spec.paper)) {
                     val active = selected.id in attached
-                    SkillDetail(s, selected, active, ink, zh,
+                    val provider=s.host.skills.module(selected.id) as? SkillPages ?: CorePages.takeIf {selected.id in it.routes && selected.pages.any { page->page in it.routes }}
+                    if(route.isNotEmpty() && provider!=null && route in provider.routes && route in selected.pages) {
+                        pages.SaveableStateProvider(target+"/"+route) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                                verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                                provider.Page(s.host,route,zh)
+                            }
+                        }
+                    } else pages.SaveableStateProvider(target) {
+                    SkillDetail(s, selected, active, ink, zh, provider, {route=it},
+                        children=all.filter { it.id in selected.members }.sortedBy {selected.members.indexOf(it.id)},
+                        visit={child->val next=child.id+"/"+child.binding
+                            if(next !in stack.split("|"))stack+="|"+next},
                         toggle = { if (s.current()) library.setAttached(selected.id, !active) },
                         use = { prepare(selected.starter.ifBlank {
                             t("Use ${selected.name} to ", "使用「${selected.name}」帮我")
                         }, selected) })
+                    }
                 }
             }
         }

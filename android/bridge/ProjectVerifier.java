@@ -108,6 +108,7 @@ final class ProjectVerifier {
 
   static SkillAssembly assembly(JSONObject src) throws Exception {
     Map<String, String> entries = new TreeMap<>(), files = new HashMap<>();
+    Map<String,java.util.List<String>> graph=new HashMap<>();
     for (Iterator<String> it = src.keys(); it.hasNext(); ) {
       String path = it.next();
       files.put(path,src.getString(path));
@@ -115,12 +116,20 @@ final class ProjectVerifier {
       if (id == null) continue;
       JSONObject app = new JSONObject(src.getString(path));
       if (!id.equals(app.optString("id"))) throw new IOException("Skill identity mismatch " + path);
+      java.util.List<String> members=new java.util.ArrayList<>();
+      if(app.has("members")){
+        if(app.optInt("schema")!=2||app.optInt("hostApi")!=1)throw new IOException("Invalid member schema "+id);
+        org.json.JSONArray children=app.getJSONArray("members");
+        for(int i=0;i<children.length();i++)members.add(children.getString(i));
+      }
+      graph.put(id,members);
       if ("compiled".equals(app.optString("runtime"))) {
         if (app.optInt("schema") != 2 || app.optInt("hostApi") != 1)
           throw new IOException("Unsupported skill API " + path);
         entries.put(id,app.getString("nativeEntry"));
       }
     }
+    SkillAssembly.checkMembers(graph);
     return new SkillAssembly(files, entries);
   }
 

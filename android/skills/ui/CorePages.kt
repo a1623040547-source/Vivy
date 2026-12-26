@@ -1,0 +1,94 @@
+package app.vivy.android
+
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import org.json.JSONObject
+import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Only compiled modules supply pages. Route IDs are local to their installed binding. */
+internal interface SkillPages {
+    val routes:Set<String>
+    @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit)
+    @Composable fun Page(host:Main, route:String, zh:Boolean)
+}
+
+internal object CorePages:SkillPages {
+    override val routes=setOf("agent","environment","build")+setOf("observability","metrics","evaluation")
+    private fun title(key:String,zh:Boolean)=when(key) {
+        "agent" -> if(zh)"Agent 与会话" else "Agent and session"
+        "environment" -> if(zh)"工作区" else "Workspace"
+        "build" -> if(zh)"构建与更新" else "Build and update"
+        "metrics" -> if(zh)"会话指标" else "Session metrics"
+        "evaluation" -> if(zh)"目标证据" else "Goal evidence"
+        else -> if(zh)"事件与诊断" else "Events and diagnostics"
+    }
+    @Composable override fun Home(host:Main,item:InstalledSkill,zh:Boolean,open:(String)->Unit) {
+        for(route in item.pages.filter {it in routes})TextButton({open(route)}) { Text(title(route,zh)) }
+    }
+    @Composable override fun Page(host:Main,route:String,zh:Boolean) {
+        Text(title(route,zh),style=MaterialTheme.typography.titleLarge)
+        val log=remember(host.thread){SessionLog.of(host)}
+        if(route in setOf("metrics","observability","evaluation")) {
+            var aggregate by remember { mutableStateOf(false) }
+            var cursor by remember { mutableLongStateOf(0L) }
+            var errorOnly by remember { mutableStateOf(false) }
+            var page by remember { mutableStateOf<JSONObject?>(null) }
+            LaunchedEffect(log,route,cursor,errorOnly,aggregate) {
+                page=null
+                val request=JSONObject().put("metrics",route!="observability").put("after",cursor).put("limit",16)
+                if(errorOnly)request.put("status","error")
+                page=withContext(Dispatchers.IO){runCatching {if(aggregate)log.appMetrics() else log.query(request,null)}.getOrNull()?:JSONObject().put("error",true)}
+            }
+            if(route=="observability") {
+                TextButton({cursor=0;errorOnly=!errorOnly}){Text(if(errorOnly)"All / 全部" else "Errors / 错误")}
+                Button({LogExport.open(host,log.project,false)}){Text(if(zh)"保存会话日志" else "Save session log")}
+                TextButton({LogExport.open(host,log.project,true)}){Text(if(zh)"分享会话日志" else "Share session log")}
+            }
+            if(route!="observability") TextButton({aggregate=!aggregate}) {
+                Text(if(aggregate) (if(zh)"查看当前会话" else "Show current session") else (if(zh)"查看应用汇总" else "Show application totals"))
+            }
+            val data=page?:return
+            if(data.has("error")) { Text(if(zh)"暂无可用记录" else "Records unavailable");return }
+            val rows=data.getJSONArray("rows")
+            for(i in 0 until rows.length()) {
+                val row=rows.getJSONObject(i)
+                var expanded by remember(row.getLong("seq")){mutableStateOf(false)}
+                TextButton({expanded=!expanded}){Text(listOf("#"+row.optString("seq"),"kind","status","code","http")
+                    .joinToString("  "){if(it.startsWith("#"))it else row.optString(it)})}
+                if(expanded)Text(row.toString(2))
+            }
+            if(data.has("next"))TextButton({cursor=data.getLong("next")}){Text(if(zh)"下一页" else "Next page")}
+            if(route!="observability") {
+                val m=data.getJSONObject("metrics")
+                Text(if(aggregate) (if(zh)"整个应用 · 保留区间" else "Application · retained window") else (if(zh)"当前会话 · 保留区间" else "Current session · retained window"))
+                if(m.optBoolean("segmentsExpired")||m.optLong("lost")>0)Text(if(zh)"记录不完整" else "Incomplete history")
+                val values=if(route=="evaluation")m.getJSONObject("evaluation") else m
+                val labels=if(route=="evaluation") listOf("sample","verified","failed","pending","active","cancelled","verifiedRate","coverage")
+                    else listOf("events","errorEvents","modelResponses","http400","withoutResponse","toolResults","uniqueToolSuccess","lookups","repeated","lookupBytes","inputTokens","outputTokens","firstPublicMeanMs","sameReadResults","lost")
+                val cn=if(route=="evaluation") listOf("样本","已验证","失败","待证据","进行中","取消","已验证率","可判定覆盖率")
+                    else listOf("记录","错误记录","模型尝试","HTTP 400","未获响应","已结束工具调用","工具成功","查找","重复查找","载入字节","输入 Token","输出 Token","首条公开消息均值（毫秒）","重复读取结果","丢失记录")
+                if(route=="evaluation")Text(if(zh)"仅统计有评价记录的任务。编译和安装不能代替体验验收。" else "Only assessed tasks count. A build or install does not prove the user goal.")
+                for((i,k) in labels.withIndex()) {
+                    val value=when {
+                        values.isNull(k) -> if(zh)"暂无数据" else "No data"
+                        k=="verifiedRate"||k=="coverage" -> "%.1f%%".format(values.getDouble(k)*100)
+                        else -> values.optString(k)
+                    }
+                    Text((if(zh)cn[i] else k)+"   "+value)
+                }
+            }
+            return
+        }
+        val external=host.task.has("projectId")
+        val state=CoreCatalog(host.skills.library.directory(),host.versions.code,host.gateway.ready(),host.task.optString("status"),external,false,host.access.full())
+        val build=if(route=="build"&&!external)Delivery.describe(host,host.builder.capabilities(),null).toString() else ""
+        val detail=state.query(JSONObject().put("member",route),JSONArray(),build).getJSONArray("members").getJSONObject(0)
+        Text("Build "+host.versions.code)
+        Text(detail.optString("reason",if(zh)"可用" else "Available"))
+        if(route=="agent") Text("Codex · "+detail.optString("status"))
+        if(route=="environment") Text(detail.optString("mode"))
+        detail.optJSONObject("state")?.let { info -> for(key in info.keys())Text(key+"   "+info.optString(key)) }
+    }
+}

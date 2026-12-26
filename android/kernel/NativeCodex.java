@@ -24,6 +24,8 @@ final class NativeCodex {
   private final SessionLog log;
   private final int userSeq;
   private final String installedReceipt;
+  private final CoreCatalog catalog;
+  private final Set<String> observedReads=new HashSet<>();
   private String previous,pendingSpan,pendingTool;
   private SessionLog pendingLog;
   private long pendingAt;
@@ -139,6 +141,8 @@ final class NativeCodex {
     userSeq=TurnStore.seq(a.task);
     installedReceipt=a.task.optString("installedReceipt","");
     installedCode=a.versions.code;
+    catalog=new CoreCatalog(a.skills.getLibrary().directory(),installedCode,a.gateway.ready(),a.task.optString("status"),
+        a.task.has("projectId"),a.task.optBoolean("readOnly")||a.task.optBoolean("draftQuestion"),tools.checkout);
     this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
@@ -302,7 +306,11 @@ final class NativeCodex {
             publicText.append(chunk);
             long now=android.os.SystemClock.elapsedRealtime();
             if(now-last[0]>=250) { preview.accept(publicText.toString()); last[0]=now; }
-          },samples::add));
+          },sample->{
+            samples.add(sample);
+            if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
+            if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
+          }));
           log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000);
           break;
         } catch (Exception problem) {
@@ -524,6 +532,11 @@ final class NativeCodex {
           android.util.Log.i("VivyCore",op+" "+type+" "+item.optString("status"));
           if(type.matches("commandExecution|fileChange")) {
             int exit=item.optInt("exitCode",0);
+            String operation=SessionLog.operation(item.optString("command"));
+            if(op.endsWith("completed")&&exit==0&&type.equals("commandExecution")&&operation.matches("(?:rg|find|grep|sed|cat|ls|head|tail|wc)(?:[+](?:rg|find|grep|sed|cat|ls|head|tail|wc))*")&&!item.isNull("aggregatedOutput")){
+              String digest=Gateway.hash((item.optString("command")+"\0"+item.optString("aggregatedOutput")).getBytes("UTF-8"));
+              log.event("read","ok",item.optString("id"),observedReads.add(digest)?"":"repeat",0,0,0,0);
+            }
             log.event("tool",op.endsWith("started")?"start":exit==0&&!"failed".equals(item.optString("status"))?"ok":"error",
                 item.optString("id"),type.equals("fileChange")?"apply_patch":SessionLog.operation(item.optString("command")),0,exit,0,0);
           }
@@ -532,6 +545,7 @@ final class NativeCodex {
           if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
             checkedPatches.add(item.getString("id"));
           if ("agentMessage".equals(type) && op.equals("item/completed")) {
+            if(!item.optString("text").trim().isEmpty())log.event("feedback","ok",item.optString("id"),"",0,0,0,0);
             if ("commentary".equals(item.optString("phase")))
               TurnStore.publish(host,chat,userSeq,task,item.getString("id"),item.getString("text"));
             else answer=item.getString("text");
@@ -549,7 +563,17 @@ final class NativeCodex {
           pendingLog=log;
           pendingTool=tool.matches("session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
           if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
-          pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
+          if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
+          if(tool.equals("core_info")) {
+            JSONObject data=catalog.query(p.getJSONObject("arguments"),tools.definitions,tools.buildContext);
+            log.event("discovery",data.has("error")?"error":"ok",p.getString("callId"),
+                data.has("unchanged")?"repeat":p.getJSONObject("arguments").optString("member").isEmpty()?"search":"load",
+                0,0,data.toString().getBytes("UTF-8").length,0);
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",!data.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",data.toString())))));
+            continue;
+          }
           if(tool.equals("session_log")) {
             JSONObject page;
             try { page=log.query(p.getJSONObject("arguments"),null); }

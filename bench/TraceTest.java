@@ -39,12 +39,20 @@ public class TraceTest {
     check(lines.length==46);
     for(String l:lines){ long n=new JSONObject(l).getLong("seq");check(n>=seq);seq=n+1; }
     JSONObject summary=a.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
-    check(summary.getInt("events")==46 && summary.getInt("toolResults")==45 && summary.getLong("modelMsTotal")==23 && summary.getInt("errorEvents")==1);
+    check(summary.getInt("events")==46 && summary.getInt("toolResults")==1 && summary.getLong("modelMsTotal")==23 && summary.getInt("errorEvents")==1);
     c.skill("sample").event("tool","ok",id,"selected_app",0,0,0,12);
     String skill=c.query(new JSONObject("{kind:tool}"),null).getJSONArray("rows").getJSONObject(0).getString("skill");
     check(!skill.isEmpty()&&!skill.equals("sample"));
     JSONObject filter=new JSONObject("{metrics:true}").put("skill",skill);
     check(c.query(filter,null).getInt("count")==1 && a.query(filter,null).getInt("count")==0);
+    for(int i=0;i<10;i++){
+      SessionLog scope=new SessionLog("eval","session","task"+i);
+      for(int j=0;j<2;j++)scope.event("assessment","end","",i<6?"verified":i<8?"failed":"pending",0,0,0,0);
+    }
+    JSONObject stats=new SessionLog("eval","session","").query(new JSONObject("{metrics:true}"),null)
+        .getJSONObject("metrics").getJSONObject("evaluation");
+    check(stats.getInt("sample")==10&&stats.getDouble("verifiedRate")==0.6&&stats.getDouble("coverage")==0.8);
+    System.out.println(stats);
     File[] files=new File(root,"diagnostics").listFiles();
     Arrays.sort(files);check(files.length==16);
     System.out.println("16 segments, 60000 background events, 46 filtered records, scoped pages, subtree, single and export OK");

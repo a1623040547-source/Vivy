@@ -11,10 +11,13 @@ internal data class InstalledSkill(
     val id: String, val version: String, val name: String, val description: String,
     val starter: String, val icon: String?, val actions: List<String>,
     val tools: List<String>, val scripts: List<String>, val agentGuide: String,
-    val resources: Map<String,String>, val actionSpecs: JSONObject, val binding: String, val extensions: List<TextAction>
+    val resources: Map<String,String>, val actionSpecs: JSONObject, val binding: String, val extensions: List<TextAction>,
+    val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
+    val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList()
 ) {
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
         .put("name", name).put("description", description)
+        .put("members",JSONArray(members)).put("hostTools",JSONArray(hostTools)).put("requires",JSONArray(requires))
         .put("actions", JSONArray(actions)).put("tools", JSONArray(tools)).put("scripts", JSONArray(scripts))
         .put("resources",JSONObject(resources)).put("agentGuide", agentGuide).put("actionSpecs", actionSpecs)
 }
@@ -75,11 +78,14 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     require(file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
                     JSONObject(source.getString(root + file)).getString("description")
                 }
+                fun namesOf(a:JSONArray?)=List(a?.length()?:0){a!!.getString(it)}
                 InstalledSkill(id, entry.getString("version"), name, label("description"),
                     label("starter"), icon, active,
                     entry.optJSONObject("tools")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
                     entry.optJSONObject("scripts")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
-                    label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding))
+                    label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding),
+                    namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
+                    namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")))
             }.getOrNull()
         }.toList()
         cached = next
@@ -103,6 +109,11 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
         return installed().filter { pinned == null || it.binding == pinned.optString(it.id) }
     }
 
+    fun directory():JSONArray {
+        val chosen=if(host.running)host.task.optJSONArray("attachedSkills") else attached()
+        val ids=List(chosen?.length()?:0){chosen!!.optString(it)}.toSet()
+        return JSONArray(forTurn().map { it.manifest().put("selected",it.id in ids) })
+    }
     fun catalog() = JSONArray(forTurn().map { it.manifest() })
     private var selection: Set<String> = emptySet()
 

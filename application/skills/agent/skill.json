@@ -1,0 +1,21 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "id": "agent",
+  "name": "Agent",
+  "version": "1.0.0",
+  "runtime": "runtime",
+  "description": "Codex session and connection",
+  "descriptionZh": "Codex 会话与连接",
+  "agentGuide": "One native Codex thread owns the task. Only public progress belongs in chat.",
+  "hostTools": [
+    "core_info"
+  ],
+  "ui": {
+    "home": "overview",
+    "pages": [
+      "overview",
+      "agent"
+    ]
+  }
+}

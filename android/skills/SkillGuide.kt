@@ -3,19 +3,19 @@ package app.vivy.android
 import org.json.JSONObject
 
 /** A step belongs to a single live worker. A switched, cancelled or superseded turn cannot act. */
-internal class SkillGuide(val host: Main, private val completed: (JSONObject) -> Unit) {
+internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = null, private val completed: (JSONObject) -> Unit) {
     private val thread = host.thread
     private val worker = host.agent
-    private val job = host.task.getString("taskId")
+    private val job = host.task.optString("taskId")
     private val zh = host.resources.configuration.locales[0].language == "zh"
     private var done = false
 
     fun t(en: String, cn: String) = if (zh) cn else en
-    fun current() = !done && !host.isDestroyed && !host.isFinishing && host.running &&
-        thread == host.thread && worker === host.agent && job == host.task.optString("taskId")
+    fun current() = !done && !host.isDestroyed && !host.isFinishing && thread == host.thread &&
+        (page?.invoke() ?: (host.running && worker === host.agent && job == host.task.optString("taskId")))
 
     fun phase(tag: String, effect: String? = null) {
-        if (!current()) return
+        if (!current() || page!=null) return
         if (effect != null && host.task.optJSONObject("skillCall")?.has("operation") != true)
             host.task.put("inFlightOp",effect)
         host.skills.checkpoint(tag)
@@ -31,7 +31,12 @@ internal class SkillGuide(val host: Main, private val completed: (JSONObject) ->
 
     fun confirm(title: String, detail: String, button: String, execute: () -> Unit) {
         if (!current()) return
-        if (host.access.automatic()) execute()
+        if(page!=null) {
+            android.app.AlertDialog.Builder(host).setTitle(title).setMessage(detail)
+                .setPositiveButton(button){_,_->if(current())execute()}
+                .setNegativeButton(android.R.string.cancel){_,_->fail("declined")}
+                .setOnCancelListener { fail("declined") }.show()
+        } else if (host.access.automatic()) execute()
         else ask(title, detail, button) { execute() }
     }
 

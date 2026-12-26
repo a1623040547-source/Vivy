@@ -26,6 +26,23 @@ public final class SkillAssembly {
     return m.matches() ? m.group(1) : null;
   }
 
+  public static void checkMembers(Map<String,List<String>> graph) throws IOException {
+    Set<String> done=new HashSet<>(), visiting=new HashSet<>();
+    for(String id:graph.keySet())visit(graph,id,done,visiting);
+  }
+  private static void visit(Map<String,List<String>> graph,String id,Set<String> done,Set<String> visiting) throws IOException {
+    if(done.contains(id))return;
+    if(!graph.containsKey(id))throw new IOException("Missing Skill member: "+id);
+    if(!visiting.add(id))throw new IOException("Skill composition cycle: "+id);
+    Set<String> names=new HashSet<>();
+    for(String child:graph.get(id)){
+      if(!names.add(child))throw new IOException("Duplicate member in "+id+": "+child);
+      visit(graph,child,done,visiting);
+    }
+    visiting.remove(id);
+    done.add(id);
+  }
+
   public SkillAssembly(Map<String,String> files, Map<String,String> entries) throws Exception {
     Map<String,String> compiled = new TreeMap<>();
     StringBuilder modules = new StringBuilder();

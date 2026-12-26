@@ -60,6 +60,11 @@ function checkSkillContract(m,actions,root,source,asset,fail) {
     fail("Declare capabilities by their service names.");
   for (const key of ["agentGuide","agentGuideZh"])
     if (m[key] !== undefined && !skillText(m[key],900)) fail("Keep app guidance short.");
+  for(const key of ["members","hostTools"]) if(m[key]!==undefined &&
+      (!Array.isArray(m[key]) || !m[key].length || !m[key].every(skillName) || new Set(m[key]).size!==m[key].length))
+    fail("Invalid or duplicate "+key);
+  if(m.ui!==undefined && (!skillPlain(m.ui)||!Array.isArray(m.ui.pages)||!m.ui.pages.every(skillName)||
+    new Set(m.ui.pages).size!==m.ui.pages.length||!m.ui.pages.includes(m.ui.home))) fail("Invalid UI routes");
   if (m.extensions === undefined) return;
   if (!Array.isArray(m.extensions) || m.extensions.length > 16) fail("Invalid extension list.");
   const ids = new Set();
@@ -204,6 +209,7 @@ function skillPackage(source, id) {
   const info = {
     id, version:m.version, name:m.name, description:m.description, actions, entries,
     resources:Object.fromEntries([...resources].map(([key,doc]) => [key,doc.description])),
+    members:m.members || [], hostTools:m.hostTools || [], ui:m.ui,
     runtime:m.runtime || "runtime", requires:m.requires || [],
     extensions:(m.extensions || []).map(({id,target,on,service}) => ({id,target,on,service})),
     rules:m.rules || [], sources:[...staged.keys()], modules:m.modules || [],
@@ -282,5 +288,17 @@ function skillCatalog(source) {
     ids.add(path.slice(skillRoot.length).split("/")[0]);
   }
   skillDestinations(source);
-  return [...ids].sort().map(id => skillPackage(source,id).validate());
+  const packages=new Map([...ids].sort().map(id=>[id,skillPackage(source,id)]));
+  const visiting=new Set(), done=new Set();
+  function visit(id){
+    if(done.has(id))return;
+    if(visiting.has(id))throw Error("Skill composition cycle: "+id);
+    if(!packages.has(id))throw Error("Missing Skill member: "+id);
+    visiting.add(id);
+    for(const child of packages.get(id).info.members)visit(child);
+    visiting.delete(id);
+    done.add(id);
+  }
+  for(const id of ids)visit(id);
+  return [...packages.values()].map(item=>item.validate());
 }

@@ -186,11 +186,14 @@ def assembleSkills = tasks.register('assembleSkills') {
         def compiled = productClasses.get().asFile.toURI().toURL()
         new URLClassLoader([compiled] as URL[], ClassLoader.platformClassLoader).withCloseable { loader ->
             def type = loader.loadClass('app.vivy.android.SkillAssembly')
-            def entries = [:]
+            def entries = [:], graph = [:]
             files.each { path, text ->
                 def id = type.appId(path)
                 if (id != null) {
                     def app = json.parseText(text)
+                    if (app.id != id || (app.containsKey('members') && (!(app.members instanceof List) || app.schema != 2 || app.hostApi != 1)))
+                        throw new GradleException("Invalid skill manifest " + id)
+                    graph[id] = app.members ?: []
                     if (app.runtime == 'compiled') {
                         if (app.schema != 2 || app.hostApi != 1 || app.id != id || !app.nativeEntry)
                             throw new GradleException("Invalid compiled skill " + id)
@@ -198,6 +201,7 @@ def assembleSkills = tasks.register('assembleSkills') {
                     }
                 }
             }
+            type.checkMembers(graph)
             def plan = type.getConstructor(Map, Map).newInstance(files, entries)
             project.delete(modules)
             modules.mkdirs()

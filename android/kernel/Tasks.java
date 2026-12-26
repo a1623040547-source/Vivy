@@ -382,7 +382,8 @@ final class Tasks {
           a.task.put("originTaskId", dialogue.getString("taskId"));
       }
       boolean afterInstall=resume && a.task.has("installedReceipt") && a.task.optBoolean("reviewInstalled");
-      a.task.remove("reviewInstalled");
+      // The stored claim remains pending until the first model dispatch is ready.
+      if(!afterInstall)a.task.remove("reviewInstalled");
       boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
       String interruptedStatus = a.task.optString("status");

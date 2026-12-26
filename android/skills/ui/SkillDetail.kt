@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SkillDetail(
     s: ChatScreen, item: InstalledSkill, attached: Boolean, ink: Color, zh: Boolean,
-    toggle: () -> Unit, use: () -> Unit
+    pages:SkillPages?, navigate:(String)->Unit, children:List<InstalledSkill>,visit:(InstalledSkill)->Unit, toggle: () -> Unit, use: () -> Unit
 ) {
     val muted = ink.copy(alpha = .62f)
     fun t(en: String, cn: String) = if (zh) cn else en
@@ -42,6 +42,10 @@ internal fun SkillDetail(
         Text(item.description, color = ink, fontSize = 16.sp, lineHeight = 25.sp)
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = ink.copy(alpha = .10f))
+        for(child in children) TextButton({visit(child)}) {Text(child.name+"   ·   "+child.description)}
+        if(pages!=null && item.pages.isNotEmpty()) {
+            key(item.binding) { pages.Home(s.host,item,zh) { if(it in pages.routes && it in item.pages)navigate(it) } }
+        }
         if (item.extensions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,7 +94,7 @@ internal fun SkillDetail(
                     .padding(16.dp), fontSize = 15.sp, lineHeight = 23.sp, color = ink)
             }
             Spacer(Modifier.height(22.dp))
-            Button(use, Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            if(item.starter.isNotBlank()||item.actions.isNotEmpty()||item.tools.isNotEmpty()||item.scripts.isNotEmpty()) Button(use, Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = Color.White)) {
                 Text(if (s.draft.isBlank()) t("Try in chat", "在对话中试用") else t("Use with my draft", "用于当前草稿"),
                     fontSize = 16.sp, fontWeight = FontWeight.Medium)

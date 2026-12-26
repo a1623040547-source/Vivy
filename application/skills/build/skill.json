@@ -1,0 +1,23 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "id": "build",
+  "name": "Build",
+  "version": "1.0.0",
+  "runtime": "runtime",
+  "description": "Compile, verify, export or install",
+  "descriptionZh": "编译、检查、导出与更新",
+  "agentGuide": "Use the built-in compiler. Inspect the receipt for actual installation and checks before reporting delivery.",
+  "hostTools": [
+    "check_build",
+    "export_apk",
+    "install_update"
+  ],
+  "ui": {
+    "home": "overview",
+    "pages": [
+      "overview",
+      "build"
+    ]
+  }
+}

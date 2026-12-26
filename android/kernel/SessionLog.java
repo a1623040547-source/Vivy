@@ -21,10 +21,10 @@ final class SessionLog {
   private static long seq,bytes;
   private static boolean dirty;
   private static final Set<String> states=new HashSet<>(Arrays.asList("start","ok","error","cancelled","waiting","end"));
-  private static final Set<String> kinds=new HashSet<>(Arrays.asList("startup","crash","turn","model","tool","build","recovery","retry","install","export","checkpoint","cancel","platform"));
+  private static final Set<String> kinds=new HashSet<>(Arrays.asList("usage","read","discovery","assessment","feedback","startup","crash","turn","model","tool","build","recovery","retry","install","export","checkpoint","cancel","platform"));
   private static final java.util.regex.Pattern safeCode=java.util.regex.Pattern.compile(
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
-      +"|apply_patch|session_log|check_build|export_apk|install_update|selected_app|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
+      +"|input|output|repeat|search|load|verified|pending|active|apply_patch|session_log|check_build|export_apk|install_update|selected_app|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
       +"|(?:continuation|tool_pair|tool_format|protocol|incomplete_stream|refusal|configuration|context_limit|auth|timeout|rate_limit|unavailable|service|response_limit|core_start|core_event|core_request|core_receipt|core_response|core_timeout|core_closed|reasoning_only|network|io|changed|tls|truncated|empty|unsupported_tool)(?:/(?:invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request))?");
   static synchronized void start(File base) {
     if(dir!=null)return;
@@ -83,7 +83,9 @@ final class SessionLog {
     catch(Exception e){dropped.incrementAndGet();}
   }
   final String project,chat,turn;
+  private static final String RUN=span();
   private long build;
+  private String task="",handoff="";
   private String app="",skill="";
   SessionLog skill(String namespace) {
     SessionLog tagged=new SessionLog(this);
@@ -91,13 +93,13 @@ final class SessionLog {
     return tagged;
   }
   private SessionLog(SessionLog source) {
-    chat=source.chat;turn=source.turn;project=source.project;build=source.build;app=source.app;
+    task=source.task;handoff=source.handoff;chat=source.chat;turn=source.turn;project=source.project;build=source.build;app=source.app;
   }
   private static String id(String value) {
     return value==null||value.isEmpty()?"":UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
   }
   SessionLog(String project,String chat,String turn) {
-    this.project=id(project);this.chat=id(chat);this.turn=id(turn);
+    this.project=id(project);this.chat=id(chat);this.turn=id(turn);this.task=this.turn;
   }
   private SessionLog(String scope,String thread) {
     project=scope; chat=id(thread); turn="";
@@ -109,6 +111,9 @@ final class SessionLog {
   static SessionLog of(Main a) {
     JSONObject t=a.task==null?new JSONObject():a.task;
     SessionLog scope=new SessionLog(t.optString("projectId"),a.thread,t.optString("taskId"));
+    scope.task=id(t.optString("originTaskId",t.optString("taskId")));
+    JSONObject transfer=t.optJSONObject("transfer"), receipt=t.optJSONObject("installedReceipt");
+    scope.handoff=id(transfer!=null?transfer.optString("id"):receipt!=null?receipt.optString("transaction"):"");
     scope.app=id(a.getPackageName());
     scope.build=a.versions==null?0:a.versions.code;
     return scope;
@@ -129,7 +134,8 @@ final class SessionLog {
       try{
         if(out==null||bytes>=SEGMENT)open(new File(dir,String.format(Locale.ROOT,"%019d.jsonl",seq+1)));
         JSONObject row=new JSONObject().put("seq",++seq).put("at",at).put("monoNs",mono)
-            .put("schema",1).put("app",app).put("build",build).put("skill",skill)
+            .put("schema",2).put("run",RUN).put("eventId",RUN+"/"+seq).put("task",task).put("handoff",handoff)
+            .put("app",app).put("build",build).put("skill",skill)
             .put("project",project).put("session",chat).put("turn",turn).put("kind",kind)
             .put("span",kind.equals("turn")?turn:span.isEmpty()?span():id(span))
             .put("parent",kind.equals("turn")?chat:turn).put("status",status)
@@ -184,24 +190,86 @@ final class SessionLog {
   // An attempt ending is distinct from a verified installation or user acceptance.
   private static final class Metrics {
     int events,errors,modelResponses,toolResults,completed,installed;
-    long modelMs;
+    long modelMs,first,last,lost,firstFeedbackMs;
+    long inTokens,outTokens,loadedBytes;
+    int inputs,outputs,reads,repeatedReads,toolSuccess;
+    long longestGap;
+    final Map<String,Long> workClock=new HashMap<>();
+    final Set<String> completedTools=new HashSet<>();
+    int http,http400,noResponse,feedbackSamples,repeat,discovery;
+    final Map<String,String> assessments=new HashMap<>();
+    final Map<String,Long> starts=new HashMap<>();
     void add(JSONObject row) {
       events++;
       String kind=row.optString("kind"),status=row.optString("status");
+      if(first==0)first=row.optLong("at");
+      last=row.optLong("at");
+      lost+=row.optLong("lost");
+      String task=row.optString("task"),code=row.optString("code");
+      String cycle=row.optString("run")+"/"+row.optString("turn");
+      if(kind.equals("assessment")&&!task.isEmpty())assessments.put(task,code);
+      if(kind.equals("turn")&&status.equals("start"))starts.putIfAbsent(cycle,row.optLong("monoNs"));
+      if(kind.equals("feedback")){
+        Long start=starts.remove(cycle);
+        if(start!=null&&row.optLong("monoNs")>=start){feedbackSamples++;firstFeedbackMs+=(row.optLong("monoNs")-start)/1000000;}
+      }
+      if(kind.equals("usage")&&code.equals("input")){inputs++;inTokens+=row.optLong("count");}
+      if(kind.equals("usage")&&code.equals("output")){outputs++;outTokens+=row.optLong("count");}
+      if(kind.equals("read")){reads++;if(code.equals("repeat"))repeatedReads++;}
+      if(kind.equals("turn")&&status.equals("start"))workClock.put(cycle,row.optLong("monoNs"));
+      if(workClock.containsKey(cycle)) {
+        long now=row.optLong("monoNs");
+        longestGap=Math.max(longestGap,(now-workClock.get(cycle))/1000000);
+        if(kind.equals("turn")&&!status.equals("start"))workClock.remove(cycle);
+        else if((kind.equals("tool")&&status.equals("ok")&&code.equals("apply_patch"))||
+                (kind.equals("build")&&status.equals("ok"))||
+                (kind.equals("read")&&code.isEmpty()))workClock.put(cycle,now);
+      }
+      if(kind.equals("discovery")){loadedBytes+=row.optLong("bytes");discovery++;if(code.equals("repeat"))repeat++;}
       if(status.equals("error"))errors++;
       if(kind.equals("turn")&&row.optString("code").equals("completed"))completed++;
       if(kind.equals("install")&&status.equals("ok"))installed++;
       if(!status.equals("ok")&&!status.equals("error"))return;
-      if(kind.equals("tool"))toolResults++;
-      if(kind.equals("model")){modelResponses++;modelMs+=row.optLong("ms");}
+      if(kind.equals("tool")&&completedTools.add(cycle+"/"+row.optString("span"))){
+        toolResults++;
+        if(status.equals("ok"))toolSuccess++;
+      }
+      if(kind.equals("model")){
+        if(row.optInt("http")>0){http++;if(row.optInt("http")==400)http400++;}else noResponse++;
+        modelResponses++;modelMs+=row.optLong("ms");}
     }
     JSONObject result() throws JSONException {
-      return new JSONObject().put("events",events).put("errorEvents",errors)
+      int verified=Collections.frequency(assessments.values(),"verified");
+      int failed=Collections.frequency(assessments.values(),"failed");
+      int pending=Collections.frequency(assessments.values(),"pending");
+      int n=verified+failed+pending;
+      JSONObject evaluation=new JSONObject().put("verified",verified).put("failed",failed).put("pending",pending)
+          .put("active",Collections.frequency(assessments.values(),"active"))
+          .put("cancelled",Collections.frequency(assessments.values(),"cancelled"))
+          .put("sample",n).put("verifiedRate",n==0?JSONObject.NULL:verified/(double)n)
+          .put("coverage",n==0?JSONObject.NULL:(verified+failed)/(double)n);
+      return new JSONObject().put("definition",1).put("firstMs",first).put("lastMs",last).put("lost",lost)
+          .put("smallSample",events<30).put("evaluation",evaluation).put("httpResponses",http)
+          .put("http400",http400).put("http400Rate",http==0?JSONObject.NULL:http400/(double)http)
+          .put("withoutResponse",noResponse).put("lookups",discovery).put("repeated",repeat)
+          .put("firstPublicSamples",feedbackSamples).put("firstPublicMeanMs",feedbackSamples==0?JSONObject.NULL:firstFeedbackMs/(double)feedbackSamples)
+          .put("lookupBytes",loadedBytes).put("readSamples",reads).put("sameReadResults",repeatedReads)
+          .put("inputTokens",inputs==0?JSONObject.NULL:inTokens).put("inputSamples",inputs)
+          .put("outputTokens",outputs==0?JSONObject.NULL:outTokens).put("outputSamples",outputs)
+          .put("events",events).put("errorEvents",errors)
           .put("modelResponses",modelResponses).put("modelMsTotal",modelMs)
-          .put("toolResults",toolResults).put("completedTurnEvents",completed).put("installedEvents",installed);
+          .put("maxGapBetweenObservedStepsMs",longestGap).put("uniqueToolSuccess",toolSuccess).put("toolResults",toolResults).put("completedTurnEvents",completed).put("installedEvents",installed);
     }
   }
+  // The UI can aggregate across the installed application. No model argument can select this scope.
+  JSONObject appMetrics() throws Exception {
+    if(app.isEmpty())throw new IOException("Application scope unavailable");
+    return scan(new JSONObject().put("metrics",true),null,true);
+  }
   JSONObject query(JSONObject args,OutputStream export) throws Exception {
+    return scan(args,export,false);
+  }
+  private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate) throws Exception {
     Metrics metrics=export==null && args.optBoolean("metrics")?new Metrics():null;
     String selected=args.optString("skill");
     long buildFilter=args.optLong("build",-1);
@@ -209,14 +277,20 @@ final class SessionLog {
     int limit=Math.max(1,Math.min(32,args.optInt("limit",12)));
     String kind=args.optString("kind"),subtree=args.optString("subtree");
     JSONArray rows=new JSONArray();long cursor=after;int total=0;
-    for(Map.Entry<File,Long> part:snapshot().entrySet()) {
+    Map<File,Long> retained=snapshot();
+    boolean rolled=!retained.isEmpty()&&!retained.keySet().iterator().next().getName().equals("0000000000000000001.jsonl");
+    for(Map.Entry<File,Long> part:retained.entrySet()) {
       try(BufferedReader r=new BufferedReader(new InputStreamReader(new FileInputStream(part.getKey()),StandardCharsets.UTF_8))) {
         long left=part.getValue();
         while(left>0){
           String line=r.readLine();if(line==null)break;
           left-=line.length()+1;
-          if(!line.contains("\"session\":\""+chat+"\"")||!line.contains("\"project\":\""+project+"\""))continue;
+          if(aggregate) {
+            if(!line.contains("\"app\":\""+app+"\""))continue;
+          }else if(!line.contains("\"session\":\""+chat+"\"")||!line.contains("\"project\":\""+project+"\""))continue;
           JSONObject row=new JSONObject(line);
+          if(metrics!=null&&row.optInt("schema")!=2)continue;
+          if(args.has("status")&&!args.optString("status").equals(row.optString("status")))continue;
           long n=row.getLong("seq");
           if(n<=after || (single>=0 && n!=single) || !kind.isEmpty()&&!kind.equals(row.getString("kind")))continue;
           if(!subtree.isEmpty()&&!subtree.equals(row.getString("turn"))&&!subtree.equals(row.getString("span"))&&!subtree.equals(chat))continue;
@@ -230,6 +304,6 @@ final class SessionLog {
         }
       }
     }
-    return new JSONObject().put("rows",rows).put("count",total).put("metrics",metrics==null?null:metrics.result());
+    return new JSONObject().put("rows",rows).put("count",total).put("metrics",metrics==null?null:metrics.result().put("segmentsExpired",rolled));
   }
 }

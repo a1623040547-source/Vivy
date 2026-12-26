@@ -8,3 +8,5 @@ java -cp "$1:$out" app.vivy.android.ProviderTest
 javac -cp "$1" -d "$out" android/compiler/SkillAssembly.java android/kernel/SourceTree.java bench/CheckoutTest.java
 mkdir "$out/tree"
 java -cp "$1:$out" app.vivy.android.CheckoutTest "$out/tree"
+javac -cp "$1:$out" -d "$out" android/kernel/CoreCatalog.java bench/CompositionTest.java
+java -cp "$1:$out" app.vivy.android.CompositionTest
