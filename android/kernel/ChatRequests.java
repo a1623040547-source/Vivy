@@ -275,9 +275,13 @@ final class ChatRequests {
       c.error = new ModelFailure("changed");
     if(c.error==null && !c.reviewed && !a.access.automatic()
         && "project".equals(c.result.action.optString("op")) && "edit".equals(c.result.action.optString("action"))) {
-      c.reviewed=true;
+      if(c.waitingForUser)return;
+      c.waitingForUser=true;
       a.access.review("Save changes to this project?",c.result.action.optString("changes"),
-          ()->deliver(c),()->{ if(c.owns() && calls.get(c.thread)==c)a.tasks.cancel(); });
+          ()->{
+            c.waitingForUser=false;
+            if(c.owns()){c.reviewed=true; deliver(c);}
+          },()->{ if(c.owns() && calls.get(c.thread)==c)a.tasks.cancel(); });
       return;
     }
     try {

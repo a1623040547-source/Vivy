@@ -330,7 +330,9 @@ final class NativeCodex {
       Files.write(path,baseline.getString(name).getBytes("UTF-8"));
     }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
-    String cfg="model='gpt-5.4'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
+    // Use a profile present in the pinned Core catalog so the native
+    // apply_patch handler is registered. Gateway sets the selected wire model.
+    String cfg="model='gpt-6.3-astra'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
     if(!tools.checkout)cfg+="[features]\nshell_tool=false\nunified_exec=false\n";
     java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");
     Files.write(config,cfg.getBytes("UTF-8"));
