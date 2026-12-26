@@ -3,6 +3,9 @@ package app.vivy.android
 import android.content.Intent
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import java.net.URI
 import org.json.JSONObject
 
@@ -19,11 +22,16 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
             Text(resources.keys.joinToString().ifBlank { if(zh)"没有声明可读资源。网页登录状态不会交给模型。" else "No readable resources declared. Browser credentials stay private." })
             return
         }
-        var address by remember { mutableStateOf("https://") }
+        Text(if (zh) "打开网页" else "Open a website", style = MaterialTheme.typography.headlineSmall)
+        var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("https://") }
         var error by remember { mutableStateOf(false) }
-        OutlinedTextField(address,{address=it;error=false},singleLine=true,label={Text("HTTPS")},isError=error)
-        Button({error=!WebBrowser.open(host,address.trim())}) { Text(if(zh)"浏览" else "Browse") }
+        OutlinedTextField(address,{address=it;error=false},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("HTTPS")},isError=error)
+        Button({error=!WebBrowser.open(host,address.trim())}, Modifier.fillMaxWidth().heightIn(min=50.dp)) { Text(if(zh)"浏览" else "Browse") }
         if(error) Text(if(zh)"无法打开，请检查 HTTPS 地址。" else "Unable to open. Check the HTTPS address.")
+        Text(if (zh) "直接在浏览器内登录。登录信息不会传给模型。" else "Sign in directly in the browser. Browser credentials stay private.",
+            color=MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider()
+        TextButton({open("resources")}) { Text(if(zh)"可读资源" else "Readable resources") }
     }
     override val id = "web"
     override val actions = setOf("status", "open", "guide")

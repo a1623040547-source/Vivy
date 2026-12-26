@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "hostApi": 1,
-  "ui": {"home": "overview", "pages": ["overview", "browse", "resources"]},
+  "ui": {"home": "browse", "pages": ["overview", "browse", "resources"]},
   "runtime": "compiled",
   "nativeEntry": "WebModule",
   "requires": [

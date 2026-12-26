@@ -13,6 +13,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en
         val source=remember { runCatching { host.skills.workspace.pin() }.getOrNull() }
+        if (route != "snapshot") TextButton({ open("snapshot") }) { Text(t("Project snapshot", "当前项目快照") + "   ›") }
         Text(source?.label ?: t("Project unavailable","项目不可用"))
         if(source==null)return
         if(route=="snapshot") {
@@ -34,7 +35,11 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
             val guide=SkillGuide(host,{valid}) { receipt -> result=receipt; busy=false }
             execute(guide,JSONObject().put("action",action).put("repo",repo).put("branch",branch))
         }
+        HorizontalDivider()
+        Text(t("Compare changes", "比较更改"), style=MaterialTheme.typography.headlineSmall)
+        if (busy) LinearProgressIndicator()
         if(!connected) {
+            Text(t("Connect GitHub to compare with a remote branch.", "连接 GitHub 后可与远端分支比较。"))
             Button({ GitHubAuth.connect(host,""){connected=GitHubAuth.connected(host)} }) {
                 Text(t("Connect GitHub","连接 GitHub"))
             }
