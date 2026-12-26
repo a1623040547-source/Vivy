@@ -20,12 +20,16 @@ function installLocal(env, source) {
   installTools(env);
   toolset(new Map(Object.entries(source))).install(env);
 }
-function localCatalog(source = {}) {
+function localCatalog(source = {}, extensionsOnly = false) {
+  let offset = 0;
   return transaction(
     { source: {}, original: {}, facts: {} },
     editable,
-    env => installLocal(env, source),
-    (env) => env.discover(),
+    env => {
+      if (extensionsOnly) offset = env.discover().length;
+      installLocal(env, source);
+    },
+    (env) => env.discover().slice(offset),
     {},
     [],
   ).result;
