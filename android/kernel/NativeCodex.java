@@ -589,17 +589,28 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("workspace_list|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("workspace_list|workspace_create_android|project_export|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
           if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
-          if(tool.equals("workspace_list")||tool.equals("workspace_open")) {
+          boolean creating=tool.equals("workspace_create_android");
+          if(creating||tool.equals("workspace_list")||tool.equals("workspace_open")) {
             JSONObject result;
-            boolean moving=tool.equals("workspace_open");
+            boolean moving=creating||tool.equals("workspace_open");
             String problem="Check the workspace path and access.";
             try {
               JSONObject args=p.getJSONObject("arguments");
               tools.action(tool,new JSONObject(args.toString()));
               JSONObject here=tools.workspace;
+              if(creating){
+                problem="The active chat must have Full access and no pending Vivy edits.";
+                if(!chat.equals(host.thread)||!host.access.automatic()||host.hasCandidate()||
+                    tools.checkout && delta().length()>0)throw new IOException();
+                problem="Use a new, valid Android packageId and a display name of 1–48 characters. Check workspace_list for existing projects.";
+                String pkg=args.getString("packageId");
+                host.space.createLocal(args.getString("name"),pkg);
+                args.put("mode","create").put("path","/local/"+pkg);
+                problem="Project saved at /local/"+pkg+". Open this path to continue.";
+              }
               String requested=args.getString("path");
               if(!host.access.full() || moving && requested.isEmpty())throw new IOException();
               result=host.space.directory(requested.isEmpty()?here.getString("path"):requested);
@@ -616,7 +627,7 @@ final class NativeCodex {
                     mode.equals("return")?(path.equals(here.optString("fromPath"))?here.optString("from"):""):
                     host.sessions.latest(path,scope);
                 if(id.isEmpty()||chat.equals(id))throw new IOException();
-                result=new JSONObject().put("op",tool).put("mode",mode).put("session",id)
+                result=new JSONObject().put("op","workspace_open").put("mode",mode).put("session",id)
                     .put("from",chat).put("path",path);
               }
             }catch(Exception unavailable){

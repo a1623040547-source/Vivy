@@ -81,6 +81,9 @@ function projectDecision(action) {
   }
   const op = action.op === "project" ? action.action : action.op;
   switch (op) {
+    case "export":
+      if (!action.receipt || s.readOnly) throw Error("No export receipt.");
+      return next(action.receipt);
     case "list":
     case "plan":
     case "state":
@@ -109,6 +112,6 @@ function projectDecision(action) {
       return answer(text, op === "blocked" ? "Failed" : "Completed", action);
     }
     default:
-      throw Error("Use project read, search or edit in this chat. APK builds are user-initiated in Workspace.");
+      throw Error("Use the available project tools for this workspace.");
   }
 }

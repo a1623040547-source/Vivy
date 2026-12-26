@@ -43,6 +43,7 @@ final class ProjectBuild {
     String name =
         title.trim().replaceAll("[\\p{Cntrl}]+", " ").replace("\\", "\\\\").replace("\"", "\\\"");
     return new JSONObject()
+        .put("AGENTS.md","Standalone Android application "+packageId+". Use project_list, project_read and project_edit with root-relative paths. Main screen: android/app/MainActivity.kt. Resources: android/app/res. Compile and save a requested APK with project_export and check its result.")
         .put(
             "android/app/AndroidManifest.xml",
             "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
@@ -109,12 +110,17 @@ final class ProjectBuild {
     return a.getSharedPreferences("project.signing", 0);
   }
 
-  void start(String workspace, String packageId, String title, JSONObject files) {
-    if (target != null || a.running || a.busy) {
+  private java.util.function.Consumer<JSONObject> completion;
+
+  void start(String workspace, String packageId, JSONObject files, java.util.function.Consumer<JSONObject> done) {
+    if (target != null || done==null && (a.running || a.busy)) {
+      if(done!=null){done.accept(problem("Another export is active."));return;}
       a.message(text("Wait for the current task to finish.", "请先等待当前任务结束。"));
       return;
     }
+    completion=done;
     if (!LocalBuild.available(a)) {
+      if(done!=null){fail("Android compiler unavailable");return;}
       a.message(
           text(
               "This build requires the ARM64 compiler and 4 or 16 KiB memory pages.",
@@ -122,6 +128,7 @@ final class ProjectBuild {
       return;
     }
     if (!validId(packageId) || files == null || !files.has("android/app/AndroidManifest.xml")) {
+      if(done!=null){fail("Check the package ID and Android manifest.");return;}
       a.message(text("Check the package ID and Android manifest.", "请检查应用包名与清单文件。"));
       return;
     }
@@ -175,7 +182,7 @@ final class ProjectBuild {
     int number = version;
     if (file == null || id == null) return;
     if (result != Activity.RESULT_OK) {
-      if (result == Activity.RESULT_CANCELED) clear();
+      if (result == Activity.RESULT_CANCELED) finish(problem("Cancelled. Do not retry automatically."));
       else fail(data == null ? null : data.getStringExtra("diagnostic"));
       return;
     }
@@ -217,7 +224,11 @@ final class ProjectBuild {
               a.runOnUiThread(
                   () -> {
                     if (job != file) return;
-                    clear();
+                    JSONObject receipt=new JSONObject();
+                    try {receipt.put("saved",true).put("packageId",id).put("versionCode",number)
+                        .put("bytes",file.length()).put("verified",true);}
+                    catch(org.json.JSONException invalid){fail("Invalid receipt");return;}
+                    finish(receipt);
                     a.message(text("APK saved", "APK 已保存"));
                   });
             }
@@ -230,13 +241,25 @@ final class ProjectBuild {
         });
   }
 
+  private static JSONObject problem(String error) {
+    return new JSONObject(java.util.Collections.singletonMap("error",error==null?"APK export failed":error));
+  }
+
+  private void finish(JSONObject receipt) {
+    java.util.function.Consumer<JSONObject> callback=completion;
+    clear();
+    if(callback!=null)callback.accept(receipt);
+  }
+
   void clear() {
+    completion=null;
     if (job != null) job.delete();
     job = null;
     target = null;
   }
 
   private void fail(String error) {
+    if(completion!=null){finish(problem(error));return;}
     clear();
     DialogStyle.builder(a)
         .setTitle(text("APK export failed", "APK 导出失败"))

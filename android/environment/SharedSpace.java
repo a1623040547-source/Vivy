@@ -489,6 +489,14 @@ final class SharedSpace {
 
   List<SpaceHistory.Entry> localProjects() { return local().list(null,false); }
 
+  void exportCurrent(JSONObject target, java.util.function.Consumer<JSONObject> done) throws Exception {
+    WorkspacePath path=cwd();
+    if(path.host() || !path.path.equals(target.getString("path")) || !a.access.automatic())
+      throw new IOException("Project or access changed");
+    SpaceHistory h=historyFor(path);
+    a.projectBuild.start(h.scope,path.project,documents(target),done);
+  }
+
   void buildLocal(SpaceHistory.Entry e) throws Exception { build(local(),e); }
 
   void createLocal(String title,String pkg) throws Exception { create(local(),title,pkg); }
@@ -502,7 +510,7 @@ final class SharedSpace {
         || !h.list("app/" + pkg, false).isEmpty())
       throw new IOException("Invalid or duplicate project.");
     h.save("app/" + pkg, title.trim(), ProjectBuild.starter(pkg, title), "", "");
-    changed();
+    a.runOnUiThread(this::changed);
     if (h == history) sync(false);
   }
 
@@ -528,7 +536,7 @@ final class SharedSpace {
 
   private void build(SpaceHistory h, SpaceHistory.Entry e) throws Exception {
     if (!e.item.startsWith("app/") || !h.one(e.item).rev.equals(e.rev)) throw new IOException();
-    a.projectBuild.start(h.scope, e.item.substring(4), e.title, h.data(e));
+    a.projectBuild.start(h.scope, e.item.substring(4), h.data(e), null);
   }
 
   void shareApp() throws Exception {
