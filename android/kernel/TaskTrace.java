@@ -22,7 +22,7 @@ final class TaskTrace {
           + "|check_failed|operation_failed|question_review|blocker_review|stalled|budget|repeated"
           + "|failures|dispatch|diagnostic|blocked|cancelled|paused|waiting|completed|provider_failed|unknown");
   private static final Pattern ACTIONS = Pattern.compile(
-      "android_shell|git_diff|git_grep|apply_patch|read|search|list|stat|write|edit|patch|remove|batch|project|verify|build|deliver|execute"
+      "android_shell|git_diff|git_grep|apply_patch|export_apk|install_update|read|search|list|stat|write|edit|patch|remove|batch|project|verify|build|deliver|execute"
           + "|inspect|run|history|capabilities|answer|finish|clarify|blocked|plan|goal|resume|skill"
           + "|config|memory|knowledge|document|provider|invoke|image|screenshot|agent_test");
   private static final Pattern MODULES = Pattern.compile(

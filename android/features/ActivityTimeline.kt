@@ -77,9 +77,12 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
             "resume" -> t("Loading draft", "加载草稿")
             "recover" -> t("Opening recovery", "打开版本恢复")
             "invoke" -> t("Using an app feature", "调用应用功能")
+            "install_update" -> t("Checking update request", "检查更新请求")
+            "export_apk" -> t("Preparing APK export", "准备导出 APK")
+            "apply_patch" -> t("Applying patch", "应用补丁")
             "build", "deliver" -> t("Preparing a build", "准备构建")
             else -> if (optString("op").startsWith("skill.")) t("Using a skill", "调用技能")
-                else t("Using a tool", "调用工具")
+                else optString("op").takeIf { it.matches(Regex("[a-z][a-z0-9_]{0,47}")) } ?: t("Using a tool", "调用工具")
         }
         else -> t("Working", "处理中")
     } + listOf("file","range","count","reason","code").map { optString(it) }
@@ -209,7 +212,7 @@ internal fun ActivityTimeline(
             if (step === current) continue
             if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
             val last = groups.lastOrNull()
-            if (last != null && last.first.label(zh, false) == step.label(zh, false)) {
+            if (last != null && last.first.optString("op")==step.optString("op") && last.first.label(zh, false) == step.label(zh, false)) {
                 groups[groups.lastIndex] = last.first to last.second + 1
             } else if (groups.size < 2) groups.add(step to 1)
             else break
@@ -246,7 +249,9 @@ internal fun ActivityTimeline(
                     onExpanded(expanded)
                 }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (running && !waiting) {
-                    CircularProgressIndicator(Modifier.size(14.dp), color = ink, strokeWidth = 1.8.dp)
+                    // The elapsed clock and tool events already convey liveness. Do not
+                    // invalidate the entire chat window every vsync while the model waits.
+                    Box(Modifier.size(8.dp).background(ink, CircleShape))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(title, Modifier.weight(1f, fill = false), color = if (running) ink else muted,
