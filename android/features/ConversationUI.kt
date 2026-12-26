@@ -308,6 +308,17 @@ private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensio
         containerColor = Color(s.spec.paper), contentColor = ink,
         scrimColor = Color.Black.copy(alpha = .28f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(enabled=!s.working) {
+            s.host.sessions.setPlanning(!s.host.sessions.planning())
+            close()
+        }.padding(horizontal=22.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (zh) "计划模式" else "Plan mode",fontWeight=FontWeight.Medium)
+                Text(if (zh) "只读探索，审阅计划后再执行" else "Explore without edits and review the plan first",
+                    fontSize=14.sp,color=ink.copy(alpha=.7f))
+            }
+            Switch(checked=s.host.sessions.planning(),onCheckedChange=null,enabled=!s.working)
+        }
         if (extensions.drafts.isNotEmpty() && s.draft.isNotBlank()) {
             Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
                 DraftTextActions(extensions, close)
@@ -567,6 +578,14 @@ private fun Composer(
         .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
         .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
         .padding(horizontal=4.dp,vertical=5.dp)) {
+        if (!s.trial && s.host.sessions.planning()) {
+            Row(Modifier.fillMaxWidth().padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(if(zh) "计划模式" else "Plan mode",Modifier.weight(1f),color=ink)
+                TextButton(enabled=!stopping,onClick={s.host.sessions.setPlanning(false)}) {
+                    Text(if(zh) "切换到执行" else "Switch to execution",color=ink)
+                }
+            }
+        }
         if (extraLimit > 0.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max=extraLimit).verticalScroll(rememberScrollState())) {
                 if (!s.trial) {

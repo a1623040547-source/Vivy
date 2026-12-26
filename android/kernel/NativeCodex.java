@@ -455,6 +455,40 @@ final class NativeCodex {
     }
   }
 
+  private JSONObject questions(JSONArray questions) throws Exception {
+    JSONObject answers=new JSONObject();
+    for(int i=0;i<questions.length();i++) {
+      JSONObject q=questions.getJSONObject(i);
+      JSONArray options=q.optJSONArray("options");
+      String[] labels=new String[options==null?0:options.length()];
+      for(int j=0;j<labels.length;j++) {
+        JSONObject option=options.getJSONObject(j);
+        labels[j]=option.getString("label")+"\n"+option.optString("description");
+      }
+      CompletableFuture<String> reply=new CompletableFuture<>();
+      host.runOnUiThread(() -> {
+        if(closed || !chat.equals(host.thread) || host.isDestroyed() || host.isFinishing()){
+          reply.complete("");return;
+        }
+        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(host)
+            .setTitle(q.optString("question")).setNegativeButton(android.R.string.cancel,null);
+        if(labels.length>0)dialog.setItems(labels,(d,index)->reply.complete(options.optJSONObject(index).optString("label")));
+        if(labels.length==0 || q.optBoolean("isOther",true)) {
+          android.widget.EditText text=new android.widget.EditText(host);
+          dialog.setView(text).setPositiveButton(android.R.string.ok,(d,index)->reply.complete(text.getText().toString()));
+        }
+        android.app.AlertDialog shown=dialog.setOnDismissListener(d->reply.complete("")).show();
+        reply.thenRun(()->host.runOnUiThread(shown::dismiss));
+      });
+      try {
+        while(!reply.isDone() && !closed && chat.equals(host.thread))Thread.sleep(100);
+        String answer=reply.getNow("");
+        if(!answer.isEmpty())answers.put(q.getString("id"),new JSONObject().put("answers",new JSONArray().put(answer)));
+      } finally { reply.complete(""); }
+    }
+    return new JSONObject().put("answers",answers);
+  }
+
   private void send(JSONObject message) throws IOException {
     writer.println(message);
     if (writer.checkError()) throw new EOFException();
@@ -591,7 +625,11 @@ final class NativeCodex {
     threadId=thread.getString("id");
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);
+    JSONObject settings=new JSONObject().put("model","gpt-5.5")
+        .put("reasoning_effort",JSONObject.NULL).put("developer_instructions",JSONObject.NULL);
+    JSONObject mode=new JSONObject().put("mode",tools.planning?"plan":"default").put("settings",settings);
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
+        .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
   }
 
@@ -695,7 +733,7 @@ final class NativeCodex {
             receipt(item.getString("id"));
           if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
             checkedPatches.add(item.getString("id"));
-          if ("agentMessage".equals(type) && op.equals("item/completed")) {
+          if (("agentMessage".equals(type) || "plan".equals(type)) && op.equals("item/completed")) {
             if(!item.optString("text").trim().isEmpty())log.event("feedback","ok",item.optString("id"),"",0,0,0,0);
             if ("commentary".equals(item.optString("phase"))) {
               preview.accept("");
@@ -704,11 +742,15 @@ final class NativeCodex {
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
-          boolean accepted=op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
+          boolean accepted=!tools.planning && op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
               && checkedPatches.remove(p.getString("itemId")) && p.isNull("grantRoot");
           send(new JSONObject().put("id",m.get("id")).put("result",
               new JSONObject().put("decision",accepted?"accept":"decline")));
+        } else if ("item/tool/requestUserInput".equals(op)) {
+          check(threadId.equals(p.optString("threadId")) && turnId.equals(p.optString("turnId")));
+          send(new JSONObject().put("id",m.get("id")).put("result",questions(p.getJSONArray("questions"))));
         } else if ("item/tool/call".equals(op)) {
+          check(tools.permits(p.getString("tool")));
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();

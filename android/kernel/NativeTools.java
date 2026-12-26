@@ -7,6 +7,13 @@ import org.json.*;
 // sessions use the existing Android/Worker grants through the same Core thread.
 final class NativeTools {
   final boolean checkout;
+  boolean planning;
+
+  boolean permits(String name) {
+    if(planning)return name.equals("request_user_input") || (names.contains(name) &&
+        name.matches("list|read|search|workspace_list|project_list|project_read|project_search|attachment_read|session_log|core_info"));
+    return checkout || names.contains(name);
+  }
   private String guidance="";
   volatile String buildContext="";
   final JSONArray definitions=new JSONArray();
@@ -48,10 +55,10 @@ final class NativeTools {
       if(!inspect)add("project_edit","Edit the selected project. Supply changes with op patch(path,find,replace), write(path,body) or remove(path).","{changes:array}");
       return;
     }
+    add("list","List draft files.","{}");
+    add("read","Read draft text, optionally by line range.","{path:string,start:integer,end:integer}");
+    add("search","Find literal lines in the draft.","{pattern:string}");
     if(!checkout) {
-      add("list","List draft files.","{}");
-      add("read","Read draft text, optionally by line range.","{path:string,start:integer,end:integer}");
-      add("search","Find literal lines in the draft.","{pattern:string}");
       if(inspect)return;
       add("patch","Replace unique literal in draft.","{path:string,find:string,replace:string}");
       add("write","Create or replace a draft file after reading.","{path:string,value:string}");
@@ -96,7 +103,7 @@ final class NativeTools {
   }
 
   JSONObject action(String tool,JSONObject args) throws Exception {
-    if(!names.contains(tool))throw new ModelFailure("unsupported_tool");
+    if(!permits(tool) || !names.contains(tool))throw new ModelFailure("unsupported_tool");
     for(int i=0;i<definitions.length();i++){
       JSONObject row=definitions.getJSONObject(i);
       if(!row.getString("name").equals(tool))continue;
@@ -196,14 +203,14 @@ final class NativeTools {
     if(!checkout && !directory.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nDevelopment folder (relative to the Vivy checkout): "+JSONObject.quote(directory)+
         ". Paths for file tools are relative to the checkout root.");
-    if(names.contains("workspace_create_android")) {
+    if(!planning && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
           ? "This is an independent Android project. Use project_edit and project_export here. When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
           : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives the original request automatically.");
     }
-    if(!buildContext.isEmpty() && names.contains("install_update"))
+    if(!planning && !buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);
       request.put("instructions",request.optString("instructions")+"\nVivy Core · Android workspace build "+state.optLong("installedBuild")+
@@ -217,6 +224,11 @@ final class NativeTools {
     for(int i=0;i<offered.length();i++){
       JSONObject tool=offered.getJSONObject(i);
       String name=tool.optString("name");
+      if(planning) {
+        if(!name.equals("request_user_input") && permits(name) && "function".equals(tool.optString("type")))scoped.put(tool);
+        continue;
+      }
+      if(checkout && name.matches("list|read|search"))continue;
       if(name.equals("selected_app")) {
         if(selected.isEmpty())continue;
         Set<String> ids=new LinkedHashSet<>();
@@ -228,13 +240,25 @@ final class NativeTools {
       }
       if(checkout || ("function".equals(tool.optString("type")) && names.contains(name)))scoped.put(tool);
     }
+    // Core defers this namespaced tool behind tool_search. The flat provider
+    // contract carries its public schema. Restore the namespace before dispatch.
+    if(planning) {
+      JSONObject choice=new JSONObject("{type:object,properties:{label:{type:string},description:{type:string}},required:[label,description],additionalProperties:false}");
+      JSONObject question=new JSONObject("{type:object,properties:{id:{type:string},header:{type:string},question:{type:string},options:{type:array}},required:[id,header,question,options],additionalProperties:false}");
+      question.getJSONObject("properties").getJSONObject("options").put("items",choice);
+      JSONObject args=new JSONObject("{type:object,properties:{questions:{type:array}},required:[questions],additionalProperties:false}");
+      args.getJSONObject("properties").getJSONObject("questions").put("items",question);
+      scoped.put(new JSONObject().put("type","function").put("name","request_user_input")
+          .put("description","Ask the user about unresolved decisions. Provide 1–3 questions with stable ids and 2–3 distinct options each, recommended first.")
+          .put("parameters",args));
+    }
     request.put("tools",scoped);
   }
 
   // A provider can emit unadvertised commands. Only forward parsed, allowed
   // output items to Core on scoped threads, never unchecked incremental calls.
   byte[] checked(byte[] stream) throws Exception {
-    if(checkout)return stream;
+    if(checkout && !planning)return stream;
     JSONArray output=new JSONArray();
     for(String line:new String(stream,"UTF-8").split("\n")) {
       if(!line.startsWith("data:"))continue;
@@ -247,8 +271,9 @@ final class NativeTools {
         JSONObject item=output.getJSONObject(i);
         String type=item.getString("type");
         if(type.matches("message|reasoning"))continue;
-        if(!"function_call".equals(type) || !item.isNull("namespace") || !names.contains(item.getString("name")))
+        if(!"function_call".equals(type) || !item.isNull("namespace") || !permits(item.getString("name")))
           throw new ModelFailure("unsupported_tool");
+        if(planning && "request_user_input".equals(item.optString("name")))item.put("namespace","message_user");
       }
       return ChatWire.events(response.put("output",output).toString().getBytes("UTF-8"));
     }

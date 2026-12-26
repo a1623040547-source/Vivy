@@ -88,6 +88,7 @@ final class ChatRequests {
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
+    c.tools.planning=a.task.optBoolean("planMode");
     c.tools.workspace=a.sessions.context();
     String target=a.task.optString("targetId");
     if(target.startsWith(WorkspacePath.HOST+"/"))c.tools.directory=target.substring(WorkspacePath.HOST.length()+1);

@@ -11,7 +11,7 @@ import org.json.*;
 // Only the selected chat's work is mounted in the existing worker/installer keyspace.
 final class Sessions {
   private static final String LOCAL =
-      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open','workspace.link')";
+      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open','workspace.link','plan.mode')";
   private final Main a;
   private SQLiteDatabase db;
   private int size;
@@ -31,6 +31,23 @@ final class Sessions {
   }
 
   // One initial screen snapshot, consumed when its restored chat mounts.
+  private final MutableState<Boolean> plan =
+      SnapshotStateKt.mutableStateOf(false, SnapshotStateKt.structuralEqualityPolicy());
+
+  boolean planning() { return plan.getValue(); }
+
+  void setPlanning(boolean enabled) {
+    if(a.running)return;
+    String chat=a.thread;
+    plan.setValue(enabled);
+    a.workspace.execute(() -> {
+      if(chat.equals(a.versions.get("context.id","initial")))
+        a.versions.put("plan.mode",Boolean.toString(enabled));
+      else db.execSQL("INSERT OR REPLACE INTO chat_state(thread,k,v) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM chat_state WHERE thread=?)",
+          new Object[]{chat,"plan.mode",Boolean.toString(enabled),chat});
+    });
+  }
+
   private String composer;
   private java.util.Map<Integer,JSONObject> initialTurns;
   String takeComposer() {
@@ -77,6 +94,7 @@ final class Sessions {
     }
     size = length(a.thread);
     a.conversation = window(size);
+    plan.setValue(Boolean.parseBoolean(v.get("plan.mode","false")));
     composer = v.get("composer", "");
     a.skills.getLibrary().restoreSelection(v.get("skills.attached","[]"));
     int first = size - a.conversation.length() + 1;

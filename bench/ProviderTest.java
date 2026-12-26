@@ -344,6 +344,22 @@ final class ProviderTest {
         catch(ModelFailure rejected){check(true);}
       }
     }
+    for (NativeTools plan : new NativeTools[]{full,project,limited,inspect}) {
+      String profile=plan.definitions.toString();
+      plan.planning=true;
+      JSONObject planning=new JSONObject("{tools:[{type:function,name:request_user_input},{type:function,name:core_info},{type:custom,name:apply_patch},{type:function,name:exec_command},{type:function,name:project_edit}]}");
+      plan.scope(planning);
+      check(planning.getJSONArray("tools").length()==2 && plan.permits("core_info") && plan.permits("request_user_input"));
+      for(String blocked:new String[]{"apply_patch","exec_command","selected_app","project_edit","write","install_update","workspace_open","app_operation","project_install"}) {
+        item.put("name",blocked);
+        try {plan.checked(ChatWire.events(nativeResponse.toString().getBytes()));throw new AssertionError();}
+        catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+        try {plan.action(blocked,new JSONObject());throw new AssertionError();}
+        catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+      }
+      plan.planning=false;
+      check(profile.equals(plan.definitions.toString()));
+    }
     System.out.println("Protocol checks: "+checks);
   }
 }

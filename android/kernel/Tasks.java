@@ -369,6 +369,7 @@ final class Tasks {
                 .put("base", a.versions.id)
                 .put("taskId", java.util.UUID.randomUUID().toString())
                 .put("requirement", requirement)
+                .put("planMode", !manual && a.sessions.planning())
                 .put("historyEnd", a.sessions.count())
                 .put("attachedSkills", a.skills.getLibrary().attached())
                 .put("targetId",targetId)
