@@ -42,10 +42,12 @@ internal fun openSkillLibrary(s: ChatScreen) {
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
 
+    fun hasDraft() = s.draft.isNotBlank() || host.attachments.hasPending()
+
     fun startChat(root: AppPage, item: InstalledSkill) {
         if (!s.current()) return
         library.setAttached(item.id, true)
-        if (s.draft.isBlank()) s.draft = item.starter.ifBlank {
+        if (!hasDraft()) s.draft = item.starter.ifBlank {
             t("Use ${item.name} to ", "使用「${item.name}」帮我")
         }
         root.dismiss()
@@ -80,38 +82,23 @@ internal fun openSkillLibrary(s: ChatScreen) {
             val open: (String) -> Unit = { key ->
                 if (page.isShowing && key != route && supported(key)) visit(root, item, key)
             }
-            if (supported(route)) provider?.Page(host, route, zh, s.draft.isNotBlank(), { if (page.isShowing) startChat(root, item) }, open)
+            if (supported(route)) provider?.Page(host, route, zh, hasDraft(), { if (page.isShowing) startChat(root, item) }, open)
             else {
                 provider?.Home(host, item, zh, open)
                 for (child in children) key(child.id) {
-                    val module = host.skills.module(child.id) as? SkillPages
-                    val inline = module?.inlineInGroup == true && child.home in child.pages && child.home in module.routes
-                    var expanded by remember { mutableStateOf(false) }
                     HorizontalDivider()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).clickable(role = Role.Button) {
-                            if (page.isShowing) {
-                                if (inline) expanded = !expanded else visit(root, child)
-                            }
-                        }.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SkillIcon(child.icon, child.name, Modifier.size(22.dp))
-                            Text(child.name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                            Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp)
-                                .rotate(if (!inline) -90f else if (expanded) 180f else 0f))
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                        if (page.isShowing) visit(root, child)
+                    }.heightIn(min = 64.dp).padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SkillIcon(child.icon, child.name, Modifier.size(24.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(child.name, fontWeight = FontWeight.SemiBold)
+                            if (child.description.isNotBlank()) Text(child.description,
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (inline) IconButton({ if (page.isShowing) options(root, child) },
-                            Modifier.semantics { contentDescription = child.name + t(" settings", "设置") }) {
-                            Text("•••", color = ink)
-                        }
-                    }
-                    androidx.compose.animation.AnimatedVisibility(expanded) {
-                        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            module?.Page(host, child.home, zh, s.draft.isNotBlank(),
-                                { if (page.isShowing) startChat(root, child) },
-                                { if (page.isShowing) visit(root, child, it) })
-                        }
+                        Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
                     }
                 }
             }

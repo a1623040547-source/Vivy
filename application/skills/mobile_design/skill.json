@@ -6,8 +6,8 @@
   "name": "Mobile Design",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Android interaction, visual hierarchy, motion and usability evidence",
-  "descriptionZh": "移动界面的视觉层级、动效、交互与体验评估",
+  "description": "Explore how to keep text steady",
+  "descriptionZh": "试一试怎样展开内容才不跳行",
   "agentGuide": "Start from the user's task, existing screen and product identity. Read resources/patterns.json in this Skill for examples. Compare the same interaction before and after, including interruption, back, font scale and text contrast. Use session_log for correlated workload, frame traces for rendering and user feedback for comprehension. Treat reference values as starting points.",
   "hostTools": [
     "session_log"
@@ -17,7 +17,11 @@
   },
   "ui": {
     "home": "interaction",
-    "pages": ["overview", "interaction"]
+    "pages": [
+      "overview",
+      "interaction"
+    ]
   },
-  "nativeEntry": "MobileDesignModule"
+  "nativeEntry": "MobileDesignModule",
+  "nameZh": "移动设计"
 }

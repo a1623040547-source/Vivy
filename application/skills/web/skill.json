@@ -1,7 +1,13 @@
 {
   "schema": 2,
   "hostApi": 1,
-  "ui": {"home": "browse", "pages": ["overview", "browse"]},
+  "ui": {
+    "home": "browse",
+    "pages": [
+      "overview",
+      "browse"
+    ]
+  },
   "runtime": "compiled",
   "nativeEntry": "WebModule",
   "requires": [
@@ -13,8 +19,8 @@
   "name": "Web browser",
   "nameZh": "网页访问",
   "icon": "icon.svg",
-  "starter": "Read this page and summarize the key points. Let me know if I need to sign in.",
-  "starterZh": "帮我阅读这个网页，整理要点。需要登录时让我来操作。",
+  "starter": "Help me open a site and continue after I sign in. The address is ",
+  "starterZh": "帮我打开网站，我登录后再继续。网址是",
   "description": "Browse websites and return to the conversation after a sign-in or verification step.",
   "descriptionZh": "打开网页，在网站完成登录或验证后回到对话继续。",
   "actions": [

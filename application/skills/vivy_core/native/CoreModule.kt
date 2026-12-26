@@ -1,5 +1,7 @@
 package app.vivy.android
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.runtime.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -20,20 +22,25 @@ internal class CoreModule : SkillModule, SkillPages {
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = emptySet<String>()
     @Composable override fun Home(host: Main, item: InstalledSkill, zh: Boolean, open:(String)->Unit) {
-        val path = host.skills.target()?.optString("path")?.takeIf { it.isNotBlank() }
-        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (zh) "当前工作区" else "Current workspace", style = MaterialTheme.typography.labelLarge)
-            Text(path ?: if (zh) "目录不可用" else "Folder unavailable", style = MaterialTheme.typography.headlineMedium)
-            val revision = host.skills.target()?.optString("revision").orEmpty()
-            if (revision.isNotBlank()) Text((if(zh)"修订 " else "Revision ") + revision.take(12), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val info = host.skills.buildInfo()
-            Text(listOf(
-                if(host.skills.fullAccess) (if(zh)"完全访问" else "Full access") else (if(zh)"受限" else "Limited"),
-                if(host.skills.connectionConfigured) (if(zh)"连接已配置" else "Configured") else (if(zh)"未配置连接" else "Not configured")
-            ).joinToString("  ·  "),style=MaterialTheme.typography.bodyMedium)
-            Text("Vivy  ·  " + host.skills.installedBuild + if(info.optBoolean("canCompile")) " → " + info.optString("nextBuild") else "",
-                style=MaterialTheme.typography.labelLarge)
+        fun t(en:String,cn:String) = if (zh) cn else en
+        var count by remember { mutableIntStateOf(0) }
+        SkillTitle(t("Make an app on your phone.", "在手机上，\n做自己的应用。"))
+        Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xff202045),Color(0xff292856),Color(0xff524ac2))),MaterialTheme.shapes.extraLarge)
+            .padding(horizontal=20.dp,vertical=12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(t("Counter demo","计数器示例"),Modifier.weight(1f),color=Color(0xffd6d6ef))
+                TextButton({count=0}) { Text(t("Reset","重置"),color=Color.White) }
+            }
+            Text(t("“Add five per tap.”","“每点一次，加五。”"),color=Color.White,fontWeight=FontWeight.SemiBold)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(count.toString(),Modifier.weight(1f),style=MaterialTheme.typography.displayLarge,color=Color.White)
+                Button({count+=5},Modifier.heightIn(min=56.dp), colors=ButtonDefaults.buttonColors(
+                    containerColor=Color(0xffdeff75),contentColor=Color(0xff212143))) {
+                    Text("+5",style=MaterialTheme.typography.headlineMedium)
+                }
+            }
         }
+        Text(t("What would you like to do?","你想做什么？"),style=MaterialTheme.typography.titleLarge)
     }
-
 }

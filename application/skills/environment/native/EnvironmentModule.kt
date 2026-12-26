@@ -1,5 +1,7 @@
 package app.vivy.android
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.runtime.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -18,28 +20,40 @@ internal class EnvironmentModule : SkillModule, SkillPages {
     override val id = "environment"
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
-    override val inlineInGroup = true
     override val routes = setOf("environment")
 
     @Composable override fun Page(host:Main, route:String, zh:Boolean, hasDraft:Boolean, startChat:()->Unit, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
-        val code = host.skills.installedBuild.toString()
-        val target = host.skills.target()
-        SkillHeading(t("Working directory", "工作目录"), target?.optString("path") ?: t("Unavailable", "不可用"))
-        Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xffeef4f9),MaterialTheme.shapes.large)
-            .padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            SkillIcon(host.skills.artwork(id,"icon"),"E",Modifier.size(30.dp))
-            for((key,label) in listOf("name" to t("Source","来源"), "revision" to t("Revision","修订"))) {
-                Column(Modifier.weight(1f)) {
-                    Text(label,style=MaterialTheme.typography.labelMedium)
-                    Text(target?.optString(key).orEmpty().ifBlank { "—" },style=MaterialTheme.typography.titleMedium)
+        val target=host.skills.target() ?: return
+        val path=runCatching { WorkspacePath.resolve(target.getString("path")) }.getOrNull()
+        if(path==null || target.optBoolean("unavailable")) {
+            Text(t("Workspace unavailable","工作区不可用"))
+            return
+        }
+        Text(t("Project in this chat","这次改动的项目"))
+        SkillTitle(target.optString("projectName"))
+        if(target.has("distinguish")) Text(target.getString("distinguish"))
+        SkillIllustration(host.skills.artwork(id,"illustration"))
+        Text(t("Check the scope before editing.", "动手前，先看清范围。"),style=MaterialTheme.typography.titleMedium)
+        Text(t("Switch projects using the title in chat.","要改其他项目？点会话顶部的项目名切换。"))
+        Column {
+            SkillField(t("Source","项目来源"), when {
+                path.host() -> "Vivy"
+                path.local() -> t("Local app","本机独立项目")
+                else -> t("Shared app","共享项目")
+            })
+            if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))
+            SkillField(t("Chat access","会话权限"),if(host.skills.fullAccess)t("Full access","完全访问") else t("Limited","受限"))
+        }
+        ChatAction(zh,hasDraft,t("Use in chat","在会话里使用"),Color(0xff2456ad),startChat)
+        Disclosure(t("Directory and revision","查看目录与修订")) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(target.optString("path"))
+                    Text(t("Revision","修订"),style=MaterialTheme.typography.labelLarge)
+                    Text(target.optString("revision"),style=MaterialTheme.typography.bodySmall)
                 }
             }
-        }
-        Text(t("Session access","会话访问权限"),style=MaterialTheme.typography.titleMedium)
-        Column {
-            SkillField(t("Access", "访问范围"), if (host.skills.fullAccess) t("Full", "完全访问") else t("Limited", "受限"))
-            SkillField(t("Build", "版本"), code)
         }
     }
 }

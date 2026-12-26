@@ -6,15 +6,19 @@
   "name": "Observability",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Events, metrics and goal evidence",
-  "descriptionZh": "日志、指标与目标证据",
+  "description": "Trace issues with logs and metrics",
+  "descriptionZh": "从日志和指标里定位问题",
   "agentGuide": "Inspect scoped session events by seq and subtree. Retained metrics and task acceptance are different.",
   "hostTools": [
     "session_log"
   ],
   "ui": {
     "home": "observability",
-    "pages": ["overview", "observability"]
+    "pages": [
+      "overview",
+      "observability"
+    ]
   },
-  "nativeEntry": "ObservabilityModule"
+  "nativeEntry": "ObservabilityModule",
+  "nameZh": "任务观测"
 }

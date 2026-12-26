@@ -177,7 +177,7 @@ final class SharedSpace {
     String label = path.host() ? "Vivy" : app.optString("name",path.project);
     JSONObject target = new JSONObject().put("path",path.path).put("root",path.root)
         .put("id",repo + (path.root.isEmpty() ? "" : "/" + path.root.substring(0,path.root.length()-1)))
-        .put("name",path.root.isEmpty() ? label : path.leaf())
+        .put("projectName",label).put("name",path.root.isEmpty() ? label : path.leaf())
         .put("revision",path.host() ? Long.toString(a.versions.id) : app.optString("revision"));
     if (app.optBoolean("unavailable")) return target.put("unavailable",true);
     if (!path.root.isEmpty()) {

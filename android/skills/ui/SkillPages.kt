@@ -1,6 +1,7 @@
 package app.vivy.android
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
@@ -16,14 +17,32 @@ import org.json.JSONObject
 /** Only compiled modules supply pages. Route IDs are local to their installed binding. */
 internal interface SkillPages {
     val routes:Set<String>
-    val inlineInGroup: Boolean get() = false
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit) {}
     @Composable fun Page(host:Main, route:String, zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {}
 }
 
-@Composable internal fun SkillHeading(label: String, value: String) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
-    Text(value, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
+@Composable internal fun SkillTitle(text:String) {
+    Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable internal fun ChatAction(zh:Boolean, draft:Boolean, label:String, tint:Color, action:()->Unit) {
+    Button(action, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.large,
+        colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = Color.White)) {
+        Text(if (draft) (if (zh) "继续草稿" else "Continue draft") else label, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable internal fun Disclosure(label:String, content:@Composable ()->Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(if (expanded) "−" else "＋")
+    }
+    AnimatedVisibility(expanded) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }
 }
 
 @Composable internal fun SkillField(label: String, value: String) {

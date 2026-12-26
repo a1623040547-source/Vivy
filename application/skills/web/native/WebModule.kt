@@ -1,5 +1,7 @@
 package app.vivy.android
 
+import androidx.compose.ui.graphics.Color
+
 import android.content.Intent
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,7 +14,9 @@ import org.json.JSONObject
 internal class WebModule : SkillModule, BrowserService, SkillPages {
     override val routes = setOf("browse")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
-        Text(if (zh) "打开网页" else "Open a website", style = MaterialTheme.typography.headlineSmall)
+        SkillIllustration(host.skills.artwork(id,"illustration"))
+        SkillTitle(if(zh)"打开网页，\n自己登录。" else "Sign in on the site. Continue in chat.")
+        Text(if(zh)"在网站上完成验证，再回到会话继续。请勿把密码发到聊天里。" else "Complete verification on the site. Keep passwords out of chat.")
         var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("https://") }
         var error by remember { mutableStateOf(false) }
         OutlinedTextField(address,{address=it;error=false},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text(if(zh)"HTTPS 地址" else "HTTPS address")},isError=error,
@@ -20,8 +24,6 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
         if(error) Text(if(WebBrowser.allowed(address.trim())) (if(zh)"未能打开网页，地址已保留。" else "Unable to open. Your address has been kept.")
             else (if(zh)"请输入完整的 HTTPS 地址。" else "Enter a complete HTTPS address."),color=MaterialTheme.colorScheme.error)
         Button({error=!WebBrowser.open(host,address.trim())}, Modifier.fillMaxWidth().heightIn(min=50.dp),colors=ButtonDefaults.buttonColors(containerColor=androidx.compose.ui.graphics.Color(0xff21578e))) { Text(if(zh)"浏览" else "Browse") }
-        Text(if (zh) "直接在浏览器内登录。登录信息不会传给模型。" else "Sign in directly in the browser. Browser credentials stay private.",
-            color=MaterialTheme.colorScheme.onSurfaceVariant)
         val resources=remember { host.skills.library.installed().find{it.id==id}?.resources.orEmpty() }
         if(resources.isNotEmpty()) {
             var shown by remember { mutableStateOf(false) }

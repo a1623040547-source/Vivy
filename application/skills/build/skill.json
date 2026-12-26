@@ -6,9 +6,9 @@
   "name": "Build",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Compile, verify, export or install",
-  "descriptionZh": "编译、检查、导出与更新",
-  "agentGuide": "Use the built-in compiler. Inspect the receipt for actual installation and checks before reporting delivery.",
+  "description": "Package changes and try them on your phone",
+  "descriptionZh": "把改动打包，装到手机上试用",
+  "agentGuide": "Use the built-in compiler for the current project. Deliver to the intended destination. To use an independent app here, project_export saves its APK and project_install requests system confirmation. For Vivy or compiled Skill changes, check the draft and use install_update for on-device use. Respect source-only, check-only, export-only and no-install requests. Report only verified outcomes and respect cancellation.",
   "hostTools": [
     "check_build",
     "project_export",
@@ -23,5 +23,8 @@
       "build"
     ]
   },
-  "nativeEntry": "BuildModule"
+  "nativeEntry": "BuildModule",
+  "nameZh": "构建",
+  "starter": "Please build the current project for ",
+  "starterZh": "请帮我构建当前项目，用于"
 }

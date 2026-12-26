@@ -34,19 +34,19 @@ internal object SkillSvg {
 
     @JvmStatic fun valid(svg: String?): Boolean = decode(svg) != null
 
-    internal fun decode(svg: String?): Icon? {
+    internal fun decode(svg: String?, square:Boolean = true): Icon? {
         if (svg == null || svg.length !in 1..16384 || "<!" in svg || '&' in svg) return null
         return try {
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
             parser.setInput(StringReader(svg))
-            read(parser)
+            read(parser, square)
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun read(xml: XmlPullParser): Icon {
+    private fun read(xml: XmlPullParser, square:Boolean): Icon {
         val parents = mutableListOf<Style>()
         val layers = mutableListOf<Pair<Path, Paint>>()
         var view: RectF? = null
@@ -72,8 +72,8 @@ internal object SkillSvg {
                     }
                     if (tag == "svg") {
                         val box = numbers(values.getValue("viewBox"))
-                        require(box.size == 4 && box[2] == box[3] && box[2] in 1f..8192f)
-                        view = RectF(box[0], box[1], box[0] + box[2], box[1] + box[2])
+                        require(box.size == 4 && (!square || box[2] == box[3]) && box[2] in 1f..8192f && box[3] in 1f..8192f)
+                        view = RectF(box[0], box[1], box[0] + box[2], box[1] + box[3])
                         for (key in listOf("width", "height"))
                             values[key]?.let { require(number(it.removeSuffix("px")) > 0f) }
                         require(values["version"] in setOf(null, "1.0", "1.1", "2.0"))
@@ -95,6 +95,7 @@ internal object SkillSvg {
     }
 
     internal class Icon(private val view: RectF, private val layers: List<Pair<Path, Paint>>) {
+        val ratio get() = view.width() / view.height()
         fun draw(canvas: Canvas, side: Float): Boolean {
             val saved = canvas.save()
             return try {

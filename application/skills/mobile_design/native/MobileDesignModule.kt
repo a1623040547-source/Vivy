@@ -1,4 +1,6 @@
 package app.vivy.android
+
+import androidx.compose.ui.graphics.Color
 import org.json.JSONObject
 
 import androidx.compose.runtime.*
@@ -20,30 +22,26 @@ internal class MobileDesignModule : SkillModule, SkillPages {
     override val id = "mobile_design"
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
-    override val inlineInGroup = true
     override val routes = setOf("interaction")
 
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft:Boolean,startChat:()->Unit,open:(String)->Unit) {
-        Text(if(zh)"给出界面和遇到的问题，检查操作前后哪里失去了连贯性。" else
-            "Describe the screen and where the interaction breaks down.")
-        Button(startChat,Modifier.fillMaxWidth().heightIn(min=48.dp)) {
-            Text(if(hasDraft) (if(zh)"带草稿回聊天" else "Continue with my draft")
-                 else (if(zh)"在聊天中使用" else "Use in chat"))
-        }
         fun t(en:String,cn:String) = if (zh) cn else en
+        SkillTitle(t("Does the text jump when you expand it?", "展开详情，\n文字会跳吗？"))
         val blue=androidx.compose.ui.graphics.Color(0xff18549e)
         val field=androidx.compose.ui.graphics.Color(0xffedf4ff)
         Column(Modifier.fillMaxWidth().background(field,MaterialTheme.shapes.large).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(t("Interactive example","交互示例"),color=blue,style=MaterialTheme.typography.labelLarge)
                 Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White,MaterialTheme.shapes.medium).padding(14.dp)) {
-                    Text(t("Article preview","文章预览"),style=MaterialTheme.typography.titleMedium)
+                    Text(t("Watch the blue line. Open and close the details.","看蓝线，点开再收起。"),style=MaterialTheme.typography.titleMedium)
                     Text(t("Start here","从这里开始"),Modifier.padding(vertical=14.dp),color=blue)
                     HorizontalDivider(color=blue)
                     Disclosure(zh,t("Details","详情"),t("More context appears here, below the original sentence.","新内容在这里出现，原先的文字留在上方。"))
                 }
             }
-        Text(t("Open and close Details. The first line stays in place.","展开再收起详情，观察首行是否留在原处。"))
+        Text(t("Ask for a UI review","让助手帮你检查界面"),style=MaterialTheme.typography.titleMedium)
+        Text(t("Describe the step where you lost your place.","告诉助手，哪一步让你丢了阅读位置。"))
+        ChatAction(zh,hasDraft,t("Describe the issue","在对话里描述问题"),blue,startChat)
     }
 
     @Composable private fun Disclosure(zh:Boolean,label:String,body:String) {

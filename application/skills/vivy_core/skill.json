@@ -3,11 +3,11 @@
   "icon": "icon.svg",
   "hostApi": 1,
   "id": "vivy_core",
-  "name": "Vivy-Core-Skill",
+  "name": "Vivy Core",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Current runtime and development workspace",
-  "descriptionZh": "运行状态与开发工作区",
+  "description": "Make an app on your phone",
+  "descriptionZh": "在手机上做自己的应用",
   "agentGuide": "Discover a member with core_info before requesting its details.",
   "hostTools": [
     "core_info"
@@ -25,5 +25,6 @@
     "observability",
     "mobile_design"
   ],
-  "nativeEntry": "CoreModule"
+  "nativeEntry": "CoreModule",
+  "nameZh": "Vivy Core"
 }

@@ -6,8 +6,8 @@
   "name": "Environment",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Workspace, files and execution",
-  "descriptionZh": "工作区、文件与执行环境",
+  "description": "Check the project and access scope",
+  "descriptionZh": "确认要改的项目和访问范围",
   "agentGuide": "Use the offered Codex tools in the checkout. Use workspace_create_android for new standalone apps. External projects use scoped project tools and project_export for a signed APK. Use workspace_list to locate folders. workspace_open creates a chat for the requested work or switches to an existing chat. Check the new session, path and its instructions before editing. Generated files stay in the workspace.",
   "hostTools": [
     "workspace_list",
@@ -28,5 +28,6 @@
       "environment"
     ]
   },
-  "nativeEntry": "EnvironmentModule"
+  "nativeEntry": "EnvironmentModule",
+  "nameZh": "工作环境"
 }

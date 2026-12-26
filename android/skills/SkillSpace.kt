@@ -1,6 +1,9 @@
 package app.vivy.android
 
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.*
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,9 +28,31 @@ internal class SkillSpace(private val host: Main) {
     val installedBuild get() = host.versions.code
     val connectionConfigured get() = host.gateway.ready()
     val fullAccess get() = host.access.full()
-    fun target(): JSONObject? {
-        host.space.observe()
-        return runCatching { host.space.target() }.getOrNull()
+    @Composable fun target(): JSONObject? {
+        val revision=host.space.observe()
+        val state=remember(host.thread,revision) { mutableStateOf<JSONObject?>(null) }
+        LaunchedEffect(state) {
+            state.value=withContext(host.workspace.asCoroutineDispatcher()) {
+                runCatching {
+                    val target=host.space.target()
+                    val path=WorkspacePath.resolve(target.getString("path"))
+                    if(!path.host() && !target.optBoolean("unavailable")) {
+                        val name=target.getString("projectName")
+                        val matches=(host.space.localProjects()+host.space.rows(null,false))
+                            .filter { it.item.startsWith("app/") && it.title==name }
+                            .map { it.item.removePrefix("app/") }
+                        if(matches.size>1) {
+                            val parts=path.project.split('.')
+                            val suffix=parts.indices.asSequence().map { parts.takeLast(it+1).joinToString(".") }
+                                .firstOrNull { end -> matches.count { it==end || it.endsWith(".$end") }==1 }
+                            target.put("distinguish",suffix ?: path.project)
+                        }
+                    }
+                    target
+                }.getOrElse { JSONObject().put("unavailable",true) }
+            }
+        }
+        return state.value
     }
     fun buildInfo() = Delivery.describe(host,host.builder.capabilities(),null)
         .put("standalone",LocalBuild.available(host))

@@ -6,8 +6,8 @@
   "name": "Agent",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Codex session and connection",
-  "descriptionZh": "Codex 会话与连接",
+  "description": "Describe changes and follow progress",
+  "descriptionZh": "把需求交给助手，跟进进展",
   "agentGuide": "One native Codex thread owns the task. Only public progress belongs in chat.",
   "hostTools": [
     "core_info"
@@ -19,5 +19,6 @@
       "agent"
     ]
   },
-  "nativeEntry": "AgentModule"
+  "nativeEntry": "AgentModule",
+  "nameZh": "对话助手"
 }

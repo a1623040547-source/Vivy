@@ -1,5 +1,7 @@
 package app.vivy.android
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.runtime.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -48,7 +50,8 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 task.optBoolean("reply") -> t("Reply received","已收到回复")
                 else -> status.ifBlank { t("No recent task","暂无任务") }
             }
-            SkillHeading(t("Latest task","最近任务"),summary)
+            Text(t("Latest task","最近任务"),style=MaterialTheme.typography.labelLarge)
+            SkillTitle(summary)
             task.takeIf{status=="Provider failed"}?.let { error ->
                 Text(listOfNotNull(error.optInt("http").takeIf{it>0}?.let{"HTTP $it"},error.optString("code")).joinToString(" · "))
             }
@@ -65,34 +68,36 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         if(data==null){ LinearProgressIndicator();return }
         if(data.has("error")){ Text(t("Records unavailable","记录不可用"));return }
         val m=data.getJSONObject("metrics")
-        if(m.optInt("events")==0){Text(t("No recorded activity","暂无活动记录"));return}
+        if(m.optInt("events")==0){Text(t("No records yet. After a task, check request times, tool results and errors here.","暂时没有记录。运行任务后，可在这里查看请求耗时、工具结果和错误"));return}
         val e=m.getJSONObject("evaluation")
         Text(if(aggregate)t("All retained sessions","已保留的全部会话") else t("Session totals","本会话累计"),
             style=MaterialTheme.typography.titleMedium)
-        val stats=listOfNotNull(
-            m.optInt("modelResponses").takeIf{it>0}?.let{t("Model responses","模型响应") to it.toString()},
-            m.optInt("toolResults").takeIf{it>0}?.let{t("Tool results","工具回执") to it.toString()},
-            m.optInt("errorEvents").takeIf{it>0}?.let{t("Errors","错误记录") to it.toString()},
-            m.optDouble("firstPublicMeanMs").takeIf{it>0}?.let{t("First update · avg","平均首条进展") to duration(it.toLong())}
-        )
-        if(stats.isNotEmpty() || e.optInt("sample")>0) Column(Modifier.fillMaxWidth()
-            .background(androidx.compose.ui.graphics.Color(0xfff3f7f6),MaterialTheme.shapes.large)
-            .padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            for((label,value) in stats) Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(label,Modifier.weight(1f))
-                Text(value,fontWeight=FontWeight.SemiBold)
+        Column(Modifier.fillMaxWidth().background(Color(0xffe9f6f3),MaterialTheme.shapes.large)
+            .padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                for((key,label) in listOf("modelResponses" to t("Responses","请求结果"),
+                    "toolResults" to t("Results","工具回执"),"errorEvents" to t("Errors","错误记录"))) {
+                    val value=m.optInt(key)
+                    Column(Modifier.weight(1f)) {
+                        Text(value.toString(),style=MaterialTheme.typography.headlineSmall,
+                            color=if(key=="errorEvents" && value>0) Color(0xffa03216) else Color(0xff162d25))
+                        Text(label,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            m.optDouble("firstPublicMeanMs").takeIf{it>0}?.let{
+                Text(t("First update · avg ","平均首次反馈 ")+duration(it.toLong()))
             }
             if(e.optInt("sample")>0) Evidence(e,zh)
-        } else Text(t("No completed samples","暂无完成样本"))
+        }
+        if(!aggregate) Disclosure(t("Diagnostic events","查看诊断事件")) { Diagnostics(log,zh) }
         val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
             "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",
             "uniqueToolSuccess" to t("Distinct successes","去重成功工具"),"lookups" to t("Lookups","查找"),
             "repeated" to t("Repeated lookups","重复查找"),"lookupBytes" to t("Loaded bytes","加载字节"),
             "sameReadResults" to t("Repeated reads","重复读取")).filter{m.optLong(it.first)>0}
-        if(counters.isNotEmpty()) {
-            var details by remember(aggregate){mutableStateOf(false)}
-            TextButton({ details=!details }, contentPadding = PaddingValues(vertical = 8.dp)){Text(t("Usage details","用量明细")+if(details)"  −" else "  +")}
-            if(details) Column { for((key,label) in counters) SkillField(label,m.optString(key)) }
+        if(counters.isNotEmpty()) Disclosure(t("Usage details","用量详情")) {
+            for((key,label) in counters) SkillField(label,m.optString(key))
         }
         if(m.optBoolean("segmentsExpired")||m.optLong("lost")>0)Text(t("Incomplete log · retained records only","日志不完整，仅统计保留部分"))
         if(!aggregate) {
@@ -109,9 +114,6 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     }
                 }
             }
-            var show by remember(log){ mutableStateOf(false) }
-            TextButton({show=!show}, contentPadding = PaddingValues(vertical = 8.dp)){ Text(t("Diagnostic events","诊断事件")+if(show)"  −" else "  +") }
-            if(show) Diagnostics(log,zh)
         }
     }
 
