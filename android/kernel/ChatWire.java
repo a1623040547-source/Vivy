@@ -26,6 +26,16 @@ final class ChatWire {
     rows.put(message("user",parts).put("type","message"));
   }
 
+  private static ModelFailure incomplete(JSONObject response) {
+    JSONObject details = response.optJSONObject("incomplete_details");
+    String reason = details == null ? "" : details.optString("reason");
+    return new ModelFailure(switch (reason) {
+      case "max_output_tokens" -> "truncated";
+      case "content_filter" -> "refusal";
+      default -> "incomplete_stream";
+    });
+  }
+
   // The UI can see public text as it arrives. Calls are committed to Core
   // only after the provider completes and the session scope has been checked.
   static JSONObject receive(InputStream input,java.util.function.Consumer<String> progress) throws Exception {
@@ -52,12 +62,13 @@ final class ChatWire {
           case "response.output_item.done" -> { meter.retain(raw.length()); output.put(event.getJSONObject("item")); }
           case "response.completed" -> {
             JSONObject result=event.getJSONObject("response");
-            if(!"completed".equals(result.optString("status")))throw new ModelFailure("incomplete_stream");
+            if(!"completed".equals(result.optString("status")))throw incomplete(result);
             if(result.optJSONArray("output")==null || result.getJSONArray("output").length()==0)
               result.put("output",output);
             if(result.getJSONArray("output").length()==0)throw new ModelFailure("empty");
             return result;
           }
+          case "response.incomplete" -> throw incomplete(event.getJSONObject("response"));
           case "response.failed","error" -> throw new ModelFailure("protocol");
         }
       }
@@ -70,7 +81,7 @@ final class ChatWire {
     String value=new String(raw,"UTF-8").trim();
     if(!value.startsWith("{"))return raw;
     JSONObject response=new JSONObject(value);
-    if(!"completed".equals(response.optString("status")))throw new ModelFailure("incomplete_stream");
+    if(!"completed".equals(response.optString("status")))throw incomplete(response);
     JSONArray output=response.getJSONArray("output");
     StringBuilder s=new StringBuilder(event("response.created",new JSONObject()
         .put("response",new JSONObject().put("id",response.getString("id")))));
@@ -97,7 +108,8 @@ final class ChatWire {
           if(!"completed".equals(event.getJSONObject("response").optString("status")))throw new ModelFailure("incomplete_stream");
           return text.length()==0 ? items.toString() : text.toString();
         }
-        case "response.failed","error" -> throw new ModelFailure("protocol");
+        case "response.incomplete" -> throw incomplete(event.getJSONObject("response"));
+          case "response.failed","error" -> throw new ModelFailure("protocol");
       }
     }
     throw new ModelFailure("incomplete_stream");
@@ -215,7 +227,10 @@ final class ChatWire {
     JSONObject msg=choice.getJSONObject("message");
     JSONArray calls=msg.optJSONArray("tool_calls"), output=new JSONArray();
     boolean acts=calls!=null && calls.length()>0;
-    String finish=choice.getString("finish_reason");
+    String finish=choice.optString("finish_reason");
+    if (finish.equals("length") || finish.equals("max_tokens") || finish.equals("max_output_tokens"))
+      throw new ModelFailure("truncated");
+    if (finish.equals("content_filter") || finish.equals("safety")) throw new ModelFailure("refusal");
     if (!finish.equals(acts?"tool_calls":"stop")) throw new ModelFailure("incomplete_stream");
     String value=msg.isNull("content")?"":msg.getString("content");
     if(!value.trim().isEmpty()) output.put(message("assistant",new JSONArray().put(

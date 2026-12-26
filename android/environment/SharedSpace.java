@@ -170,16 +170,6 @@ final class SharedSpace {
     return connected() && granted(uri) ? history.scope : "";
   }
 
-  String title(String fallback) {
-    try {
-      WorkspacePath path = cwd();
-      if (!path.root.isEmpty()) return path.leaf();
-      return path.host() ? fallback : projectInfo().optString("name", path.project);
-    } catch (Exception e) {
-      return currentProject();
-    }
-  }
-
   JSONObject target() throws Exception {
     WorkspacePath path = cwd();
     JSONObject app = projectInfo();

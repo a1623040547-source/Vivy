@@ -70,6 +70,21 @@ final class ProviderTest {
         check(!f.temporary() && f.code.equals(Set.of("length","max_tokens").contains(reason)?"truncated":"refusal"));
       }
     }
+    for(String reason:List.of("max_output_tokens","content_filter")) {
+      String expected=reason.equals("content_filter")?"refusal":"truncated";
+      JSONObject item=new JSONObject().put("status","incomplete")
+          .put("incomplete_details",new JSONObject().put("reason",reason));
+      for(int variant=0;variant<3;variant++){
+        try {
+          if(variant==0) ChatWire.events(utf(item.toString()));
+          if(variant==1) ChatWire.receive(fragmented(utf("data: "+new JSONObject()
+              .put("type","response.incomplete").put("response",item)+"\n\n"),5),null);
+          if(variant==2) new ChatWire().decode(new JSONObject().put("choices",new JSONArray()
+              .put(new JSONObject().put("finish_reason",reason).put("message",new JSONObject()))));
+          throw new AssertionError(reason);
+        } catch(ModelFailure f) { check(f.code.equals(expected) && !f.temporary()); }
+      }
+    }
     for(int code:new int[]{400,401,403,408,413,422,429,500,502,503,504}) {
       ModelFailure error=ModelFailure.service(code,"","2");
       check(error.temporary()==Set.of(408,429,500,502,503,504).contains(code));

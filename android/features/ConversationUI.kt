@@ -233,9 +233,10 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
     val focus = LocalFocusManager.current
     val panel = remember(s) { if (s.trial) null else WorkspacePanel(s.host) }
     var choosing by remember(s) { mutableStateOf(false) }
-    val title = panel?.currentTitle(s.spec.title) ?: s.spec.title
+    val (name, directory) = panel?.currentTitle(s.spec.title) ?: (s.spec.title to "")
+    val title = if (directory.isEmpty()) name else "$name · $directory"
     if (choosing) panel?.Choose { choosing = false }
-    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min=58.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         for (slot in s.spec.header) when (slot) {
             "sidebar" -> IconButton(
@@ -245,16 +246,20 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                 }
             ) { Glyph("sidebar", ink) }
             "title" -> Box(Modifier.weight(1f)) {
-                Row(Modifier.control(s,"workspace").clip(CircleShape)
+                Row(Modifier.control(s,"workspace").clip(RoundedCornerShape(12.dp))
                     .semantics { contentDescription = if (zh) "切换工作空间，当前 $title" else "Switch workspace, current $title" }
                     .clickable(role=Role.Button) {
                         focus.clearFocus()
                         if (s.interactivePreview) s.previewRestriction() else choosing = true
                     }.heightIn(min=48.dp).padding(horizontal=8.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f, fill=false).control(s,"title"),
-                        fontSize=20.sp, fontWeight=FontWeight.SemiBold, letterSpacing=(-.4).sp,
-                        maxLines=1, overflow=TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f,fill=false)) {
+                        Text(name, Modifier.control(s,"title"),fontSize=20.sp,lineHeight=24.sp,
+                            fontWeight=FontWeight.SemiBold,letterSpacing=(-.4).sp,
+                            maxLines=1,overflow=TextOverflow.Ellipsis)
+                        if (directory.isNotEmpty()) Text(directory, color=ink.copy(alpha=.7f),
+                            fontSize=13.sp,lineHeight=17.sp,maxLines=1,overflow=TextOverflow.StartEllipsis)
+                    }
                     Spacer(Modifier.width(3.dp))
                     Glyph("arrow", ink.copy(alpha=.55f), Modifier.size(17.dp))
                 }

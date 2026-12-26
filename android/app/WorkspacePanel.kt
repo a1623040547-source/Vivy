@@ -133,11 +133,11 @@ internal class WorkspacePanel(private val host: Main) {
     private val dispatcher = host.workspace.asCoroutineDispatcher()
 
     @Composable
-    fun currentTitle(fallback: String): String {
+    fun currentTitle(fallback: String): Pair<String,String> {
         val tick = space.observe()
         val path = remember(tick) { WorkspacePath.resolve(space.currentProject()) }
-        if (path.host() && path.root.isEmpty()) return fallback
-        var label by remember(path) { mutableStateOf(path.leaf()) }
+        if (path.host() && path.root.isEmpty()) return fallback to ""
+        var label by remember(path) { mutableStateOf(path.leaf() to "") }
         LaunchedEffect(path) {
             val resolved = withContext(dispatcher) {
                 runCatching {
@@ -145,11 +145,11 @@ internal class WorkspacePanel(private val host: Main) {
                     if (target.optBoolean("unavailable")) return@runCatching null
                     val name = target.getString("name")
                     if (path.root.isNotEmpty() || (space.localProjects()+space.rows(null,false))
-                        .count { it.item.startsWith("app/") && it.title == name } > 1) "$name · ${path.path}"
-                    else name
+                        .count { it.item.startsWith("app/") && it.title == name } > 1) name to path.path
+                    else name to ""
                 }.getOrNull()
             }
-            label = resolved ?: t("Unavailable", "不可用") + " · " + path.path
+            label = resolved ?: (t("Unavailable", "不可用") to path.path)
         }
         return label
     }
@@ -181,7 +181,8 @@ internal class WorkspacePanel(private val host: Main) {
             }
             choices=data.first; origin=data.second; missing=data.third
         }
-        ModalBottomSheet(onDismissRequest=dismiss,containerColor=MaterialTheme.colorScheme.surface) {
+        ModalBottomSheet(onDismissRequest=dismiss, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+            containerColor=MaterialTheme.colorScheme.surface) {
             LazyColumn(Modifier.fillMaxWidth().padding(horizontal=24.dp)) {
                 item {
                     Text(t("Switch workspace","切换工作空间"),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
@@ -672,13 +673,13 @@ internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean) {
         else -> if(zh)"查看目标会话" else "Open destination chat"
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.36f))
+        .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.05f))
         .clickable(enabled=exists==true,role=Role.Button) { host.sessions.follow(id) }
         .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(text,fontWeight=FontWeight.Medium)
             Text(path,fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if(exists==true) Glyph("arrow",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp))
+        if(exists==true) Glyph("arrow",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp).rotate(-90f))
     }
 }
