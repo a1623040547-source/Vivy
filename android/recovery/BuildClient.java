@@ -68,9 +68,14 @@ final class BuildClient {
     }
   }
 
+  // Informational only. The compiler checks the payload, free space and signer
+  // again for every job. Never cache a signer, key, or permission grant.
+  private volatile LocalBuild.Status observed;
+  void refresh() { observed = device.status(); }
+
   Capabilities capabilities() {
-    Capabilities result = new Capabilities(device.status(), a);
-    return result;
+    LocalBuild.Status status = observed;
+    return new Capabilities(status == null ? LocalBuild.Status.CHECKING : status, a);
   }
 
   boolean canCompile() {
@@ -84,15 +89,7 @@ final class BuildClient {
   }
 
   void check() {
-    Capabilities result = capabilities();
-    if (LocalBuild.canCompile(result.local)) {
-      device.start();
-      return;
-    }
-    a.valid = false;
-    a.evidence = result.detail;
-    a.clearCandidate();
-    a.tasks.tested();
+    device.start();
   }
 
   void pause(String reason) {

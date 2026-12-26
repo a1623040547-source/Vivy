@@ -11,6 +11,7 @@ final class Providers {
   private static final long TTL = 10 * 60 * 1000L;
   private final Main a;
   private String revision = "";
+  private String publicProfile, model;
   private JSONArray catalog;
   private long checkedAt;
   private boolean incomplete;
@@ -42,6 +43,7 @@ final class Providers {
     String now = a.gateway.modelRevision();
     if (!revision.equals(now)) {
       revision = now;
+      publicProfile = model = null;
       checkedAt = 0;
       catalog = null;
       incomplete = false;
@@ -60,17 +62,19 @@ final class Providers {
   JSONObject inspect() throws Exception {
     syncRevision();
     if (revision.isEmpty()) return new JSONObject().put("configured", false);
-    JSONObject cfg = a.gateway.config();
-    String id = Gateway.modelId(cfg);
-    PromptCache cache = new PromptCache(cfg.getString("url"), id);
-    JSONObject info = cache.profile().put("configured", true);
-    if (id.isEmpty() || privateValue(id, cfg)) info.put("model", JSONObject.NULL);
-    if (catalog != null) {
-      info.put("active", find(id)).put("checkedAt", checkedAt).put("stale", !fresh());
+    if (publicProfile == null) {
+      JSONObject cfg = a.gateway.config();
+      String id = Gateway.modelId(cfg);
+      JSONObject profile = new PromptCache(cfg.getString("url"), id).profile().put("configured", true);
+      model = id.isEmpty() || privateValue(id, cfg) ? "" : id;
+      if (model.isEmpty()) profile.put("model", JSONObject.NULL);
+      String previous = cfg.optString("previousModel");
+      if (safeId(previous) && !privateValue(previous, cfg)) profile.put("previousModel", previous);
+      if (cfg.has("verifiedAt")) profile.put("verifiedAt", cfg.getLong("verifiedAt"));
+      publicProfile = profile.toString();
     }
-    String previous = cfg.optString("previousModel");
-    if (safeId(previous) && !privateValue(previous, cfg)) info.put("previousModel", previous);
-    if (cfg.has("verifiedAt")) info.put("verifiedAt", cfg.getLong("verifiedAt"));
+    JSONObject info = new JSONObject(publicProfile);
+    if (catalog != null) info.put("active", find(model)).put("checkedAt", checkedAt).put("stale", !fresh());
     return info;
   }
 

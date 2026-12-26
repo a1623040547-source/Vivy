@@ -186,10 +186,17 @@ final class TurnStore {
   }
 
   static JSONObject presentation(JSONObject t) throws JSONException {
+    // Closed rows are append-only. Only the active tail and cumulative counters
+    // can change after publication. Never expose either mutable object to Compose.
+    JSONArray log = t.optJSONArray("activity"), rows = new JSONArray();
+    if (log != null) for (int i=0; i<log.length(); i++) {
+      JSONObject row = log.getJSONObject(i);
+      rows.put(i+1 == log.length() ? new JSONObject(row.toString()) : row);
+    }
     return new JSONObject()
         .put("taskId", t.getString("taskId"))
         .put("status", t.getString("status"))
-        .put("activity", new JSONArray(t.optString("activity", "[]")));
+        .put("activity", rows);
   }
 
   static Map<Integer, JSONObject> page(Main a, int first, int last) throws JSONException {

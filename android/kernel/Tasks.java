@@ -487,6 +487,42 @@ final class Tasks {
     }
   }
 
+  // The call owner cannot park until this barrier has completed. Cancellation
+  // changes generation before its terminal transaction, so a queued snapshot
+  // cannot replace the terminal record or another conversation.
+  interface Next { void run() throws Exception; }
+  void checkpoint(Next next) {
+    Versions versions = a.versions;
+    int generation = a.generation;
+    JSONObject task = a.task;
+    String snapshot = task.toString();
+    a.busy = true;
+    a.workspace.execute(() -> {
+      boolean saved = false;
+      try {
+        versions.db.beginTransactionNonExclusive();
+        try {
+          if (a.generation != generation || !a.running) return;
+          versions.put("task", snapshot);
+          versions.db.setTransactionSuccessful();
+        } finally { versions.db.endTransaction(); }
+        saved = true;
+      } catch (Exception failure) { /* Never dispatch without a durable checkpoint. */ }
+      boolean committed = saved;
+      a.runOnUiThread(() -> {
+        if (a.generation != generation || !a.running || a.task != task || a.isDestroyed()) return;
+        try {
+          if (!committed) throw new IOException();
+          next.run();
+        } catch (Exception failure) {
+          a.busy = false;
+          finishTask("Interrupted");
+          a.live.event("failed", "Could not commit the task checkpoint or start the next step.");
+        }
+      });
+    });
+  }
+
   void request(int step, Object prompt, JSONObject checkpoint, String observation) throws Exception {
     // A worker retry must not submit a second billable request for the same step.
     boolean repack =
@@ -524,16 +560,6 @@ final class Tasks {
       if (prior!=null && prior.optString("id").equals(checkpoint.optString("acceptanceParent")))
         a.task.put("acceptanceParent",prior.getString("id"));
     }
-    a.versions.put("task", a.task.toString());
-    a.busy = true;
-
-    try {
-      a.requests.start(prompt, attachment, observation);
-    } catch (Exception ex) {
-      a.busy = false;
-      if (repack) a.task.put("retryContextStep", step);
-      else a.task.put("steps", --a.steps);
-      throw ex;
-    }
+    checkpoint(() -> a.requests.start(prompt, attachment, observation));
   }
 }

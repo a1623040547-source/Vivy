@@ -35,6 +35,7 @@ final class LocalBuild {
   static boolean supported() { return deviceProblem().isEmpty(); }
 
   enum Status {
+    CHECKING("checking","Checking local compiler","正在检查本机编译器"),
     READY("ready", "Preflight passed. Use /build export to compile and verify without installing.",
         "预检通过。发送 /build export 可实际编译并验签，不安装。"),
     SIGNING_MISMATCH("signingMismatch", "Signing identity differs or is absent. Check the installed build and signer. Do not uninstall.",
@@ -152,32 +153,53 @@ final class LocalBuild {
   }
 
   private void launch() {
-    try {
-      Distribution.checkTarget(a);
-    } catch (Exception stale) {
-      a.builder.pause(zh() ? "当前版本或签名已变化，请重新构建。"
-          : "The installed version or signature changed. Start a fresh build.");
-      return;
-    }
-    try {
-      Status current = status();
-      compileOnly = current != Status.READY || a.task.optBoolean("compileOnly");
-      if (!canCompile(current)) {
-        a.builder.pause(current.code + " · " + current.describe(zh()));
-        return;
+    int owner = generation;
+    JSONObject source = draft;
+    boolean unsigned = a.task.optBoolean("compileOnly");
+    TaskActivity.mark(a, "build");
+    a.live.event("building", true);
+    a.workspace.execute(() -> {
+      File job = null;
+      try {
+        if (owner != a.generation) return;
+        Status state = status();
+        if (!canCompile(state)) {
+          a.runOnUiThread(() -> {
+            if (current() && owner == generation) a.builder.pause(state.code + " · " + state.describe(zh()));
+          });
+          return;
+        }
+        boolean only = unsigned || state != Status.READY;
+        long version = nextCode(a);
+        String digest = only ? "" : UpgradeJournal.digest(source);
+        job = CompileActivity.createJob(a);
+        JSONObject request = new JSONObject().put("source",source).put("code",version).put("compileOnly",only);
+        Files.write(job.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
+        File prepared = job;
+        a.runOnUiThread(() -> {
+          if (!current() || generation != owner || source != draft) {
+            a.workspace.execute(prepared::delete);
+            return;
+          }
+          try {
+            Distribution.checkTarget(a);
+            compileOnly = only;
+            if (!only) UpgradeJournal.issue(a,digest,version);
+            exchange = prepared;
+            a.startActivityForResult(CompileActivity.request(a,prepared),REQUEST);
+          } catch (Exception stale) {
+            a.workspace.execute(prepared::delete);
+            a.builder.pause(zh() ? "编译器启动失败或版本已变化，草稿已保留。" : "Compiler launch failed or version changed. Draft saved.");
+          }
+        });
+      } catch (Exception error) {
+        if (job != null) job.delete();
+        a.runOnUiThread(() -> {
+          if (current() && generation == owner)
+            a.builder.pause(zh() ? "无法准备编译输入，草稿已保留。" : "Could not prepare compiler input. Draft saved.");
+        });
       }
-      exchange = CompileActivity.createJob(a);
-      long version = compileOnly ? nextCode(a) : UpgradeJournal.issue(a, draft).getLong("build");
-      JSONObject request = new JSONObject().put("source", draft).put("code", version)
-          .put("compileOnly", compileOnly);
-      Files.write(exchange.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
-      TaskActivity.mark(a, "build");
-      a.live.event("building", true);
-      a.startActivityForResult(CompileActivity.request(a, exchange), REQUEST);
-    } catch (Exception error) {
-      a.builder.pause(
-          zh() ? "无法打开当前应用的内置编译器，草稿已保留。" : "Could not open Vivy’s built-in compiler. Draft saved.");
-    }
+    });
   }
 
   void result(int code, Intent response) {

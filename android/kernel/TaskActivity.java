@@ -23,8 +23,7 @@ final class TaskActivity {
     if (a.task == null || !a.running) return;
     try {
       TaskTrace.append(a.task, a.steps, kind, row, row.optLong("at", now()));
-      if (!"end".equals(kind)) a.versions.put("task", a.task.toString());
-      if (a.live != null) a.live.event("activity", a.task.optString("activity"));
+      if (a.live != null) a.live.publishActivity();
     } catch (Exception ignored) {
       // A diagnostic must never cause a retry of a model or tool call.
     }
@@ -138,7 +137,7 @@ final class TaskActivity {
       log.put(log.length() - 1, note).put(active);
       if (log.length() > TaskTrace.LIMIT) log.remove(0);
       // Persist with the next checkpoint. No additional synchronous disk write per update.
-      if (a.live != null) a.live.event("activity", log.toString());
+      if (a.live != null) a.live.publishActivity();
     } catch (Exception ignored) {}
   }
 

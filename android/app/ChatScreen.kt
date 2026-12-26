@@ -77,7 +77,7 @@ internal class ChatScreen private constructor(
     var bindings by mutableStateOf(JSONObject())
     var draft by mutableStateOf(binding.draft)
     var working by mutableStateOf(false)
-    var activityLog by mutableStateOf("[]")
+    var activityLog by mutableStateOf(JSONArray())
     private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()
 
     fun activity(seq:Int):JSONObject? = turnActivities[seq]?.value
@@ -110,15 +110,21 @@ internal class ChatScreen private constructor(
         if (current() && !trial && !working) host.tasks.resumeTurn(taskId)
     }
 
-    private fun showActivity(text:String) {
-        activityLog=text
-        if (trial || !current()) return
+    private var activityQueued = false
+    fun publishActivity() {
+        if (trial || !current() || activityQueued) return
+        activityQueued = true
         val task = host.task
-        val seq = TurnStore.seq(task)
-        if (seq > 0 && host.thread == task.optString("thread") &&
-            !task.optBoolean("reviewOnly") && !task.has("reviewOf") &&
-            !task.optString("requirement").startsWith("/local ") && task.has("taskId")) {
-            bindActivity(seq,TurnStore.presentation(task))
+        host.frame.postOnAnimation {
+            activityQueued = false
+            if (!current() || !host.running || host.task !== task) return@postOnAnimation
+            val seq = TurnStore.seq(task)
+            if (!task.has("status") || !task.has("taskId")) return@postOnAnimation
+            val snapshot = TurnStore.presentation(task)
+            if (seq > 0 && host.thread == task.optString("thread") &&
+                !task.optBoolean("reviewOnly") && !task.has("reviewOf") &&
+                !task.optString("requirement").startsWith("/local ")) bindActivity(seq,snapshot)
+            else activityLog = snapshot.getJSONArray("activity")
         }
     }
     var progress by mutableStateOf("")
@@ -142,7 +148,7 @@ internal class ChatScreen private constructor(
         if (role == "assistant" && last?.optString("role") == role &&
             last.optString("text") == text.take(16000)) return
         binding.append(role, text.take(16000))
-        val rows = JSONArray(messages.toString()).put(JSONObject().put("role",role).put("text",text.take(16000)))
+        val rows = JSONArray(List(messages.length()) { messages.get(it) }).put(JSONObject().put("role",role).put("text",text.take(16000)))
         while(rows.length()>60 || rows.toString().length>90000) rows.remove(0)
         replace(rows)
         if (role != "notice") behavior.submit("message",role,text.take(16000))
@@ -225,9 +231,8 @@ internal class ChatScreen private constructor(
     fun event(name:String,payload:Any?) {
         val text=payload.toString()
         when(name) {
-            "activity" -> showActivity(text)
             "begin" -> {
-                activityLog="[]"
+                activityLog=JSONArray()
                 draft=""
                 progress=if (zh) "思考中…" else "Thinking…"
                 working=true

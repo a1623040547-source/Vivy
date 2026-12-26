@@ -22,13 +22,13 @@ final class UpgradeJournal {
     return taskId == null || taskId.isEmpty() ? null : InstallReceipts.read(a, taskId);
   }
 
-  static JSONObject issue(Main a, JSONObject draft) throws Exception {
+  static JSONObject issue(Main a, String digest, long version) throws Exception {
     ProductContract.verifyHost(a.getPackageName());
     JSONObject ticket = new JSONObject()
         .put("id", UUID.randomUUID().toString())
         .put("target", a.getPackageName())
-        .put("build", LocalBuild.nextCode(a))
-        .put("source", digest(draft));
+        .put("build", version)
+        .put("source", digest);
     a.task.put("acceptance", AcceptanceLedger.create(a, ticket)).put("transfer", ticket);
     return ticket;
   }

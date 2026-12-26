@@ -127,15 +127,23 @@ final class Commands {
           String path=q.getString("path");
           if (!Versions.editable(path) || a.task.optBoolean("manual") || q.has("side")) throw new IOException();
           String body=v.draft.getString(path);
-          switch (q.getString("git")) {
-            case "git_diff": return NativeCodex.diff(a,v.live.optString(path,""),body);
-            case "git_grep": return NativeCodex.grep(a,body,q.getString("pattern"));
-            default: throw new IOException();
-          }
+          String original=v.live.optString(path,"");
+          return (AgentWorker.Work) () -> {
+            String output = switch (q.getString("git")) {
+              case "git_diff" -> NativeCodex.diff(a,original,body);
+              case "git_grep" -> NativeCodex.grep(a,body,q.getString("pattern"));
+              default -> throw new IOException();
+            };
+            return () -> output;
+          };
         }
         if (q.has("patch")) {
           if (a.task.optBoolean("manual") || q.has("side")) throw new IOException();
-          return NativeCodex.patch(a,v.draft,q.getString("patch"));
+          JSONObject snapshot = v.draft;
+          return (AgentWorker.Work) () -> {
+            JSONObject plan = NativeCodex.patch(a,snapshot,q.getString("patch"));
+            return () -> plan;
+          };
         }
         if (q.has("side"))
           return a.workspaces.readConflict(q.getString("path"), q.getString("side"));
@@ -289,7 +297,11 @@ final class Commands {
       case "resume":
         return a.scheduler.resume();
       case "snapshot":
-        return EnvironmentSnapshot.capture(a);
+        JSONObject snapshot = EnvironmentSnapshot.capture(a);
+        return (AgentWorker.Work) () -> {
+          String wire = new JSONObject().put("value",snapshot).toString();
+          return () -> new AgentWorker.Encoded(wire);
+        };
       case "program":
         a.local.run(q.getString("program"), EnvironmentSnapshot.capture(a).toString());
         return true;
@@ -312,21 +324,29 @@ final class Commands {
         a.space.checkEdits(edits);
         String first=edits.keys().next();
         String previousBody=v.draft.optString(first,"");
-        v.apply(edits);
-        a.task.put("writtenRevision",Distribution.revision(a));
-        a.workspaces.resolved(edits);
-        if (a.hasCandidate()) a.clearCandidate();
-        a.verification.invalidate();
-        a.title = "Local edit";
-        a.evidence = "Unchecked";
-        JSONObject receipt=new JSONObject().put("path",first).put("files",edits.length());
-        try {
-          receipt.put("diff",NativeCodex.diff(a,previousBody,v.draft.optString(first,"")));
-        } catch(Exception unavailable) { receipt.put("diff","unavailable"); }
-        try {
-          receipt.put("changedPreviewSettings",new ScreenSpec(v.draft).changedSettings(new ScreenSpec(v.live)));
-        } catch(Exception invalid) { receipt.put("preview","invalid"); }
-        return receipt;
+        int epoch = a.generation;
+        JSONObject base = v.draft, live = v.live;
+        return (AgentWorker.Work) () -> {
+          v.apply(edits, () -> a.running && a.generation == epoch && v.draft == base);
+          JSONObject next = v.draft;
+          JSONObject receipt=new JSONObject().put("path",first).put("files",edits.length());
+          try {
+            receipt.put("diff",NativeCodex.diff(a,previousBody,next.optString(first,"")));
+          } catch(Exception unavailable) { receipt.put("diff","unavailable"); }
+          try {
+            receipt.put("changedPreviewSettings",new ScreenSpec(next).changedSettings(new ScreenSpec(live)));
+          } catch(Exception invalid) { receipt.put("preview","invalid"); }
+          return () -> {
+            if (v.draft != next) throw new IOException("Draft changed");
+            a.task.put("writtenRevision",Distribution.revision(a));
+            a.workspaces.resolved(edits);
+            if (a.hasCandidate()) a.clearCandidate();
+            a.verification.invalidate();
+            a.title = "Local edit";
+            a.evidence = "Unchecked";
+            return receipt;
+          };
+        };
       case "audit":
         if (v.changes().length() != 0 || a.hasCandidate()) throw new IOException();
         a.task.put("auditing", true).put("reviewPending", q.optBoolean("reviewPending"));

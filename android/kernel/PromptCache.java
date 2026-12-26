@@ -85,9 +85,14 @@ final class PromptCache {
     if (current == null) current = new JSONObject();
     accumulate(current, sample);
     a.task.put("cache", current);
-    JSONObject overall = new JSONObject(a.versions.get(scope, "{}"));
-    accumulate(overall, sample);
-    a.versions.put(scope, overall.toString());
+    Versions versions = a.versions;
+    a.workspace.execute(() -> {
+      try {
+        JSONObject overall = new JSONObject(versions.get(scope, "{}"));
+        accumulate(overall, sample);
+        versions.put(scope, overall.toString());
+      } catch (Exception ignored) { /* advisory metrics only */ }
+    });
   }
 
   JSONObject inspect(Main a) throws Exception {

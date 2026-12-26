@@ -134,6 +134,11 @@ public class Main extends androidx.activity.ComponentActivity {
 
   String title = "Local edit";
   JSONObject task;
+  // One ordered queue for worker snapshots, workspace effects and durable checkpoints.
+  final ExecutorService workspace = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+    r.run();
+  }, "VivyWorkspace"));
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
   public void onCreate(Bundle state) {
@@ -178,6 +183,7 @@ public class Main extends androidx.activity.ComponentActivity {
     setContentView(frame);
     try {
       versions = new Versions(this);
+      workspace.execute(builder::refresh);
       scheduler.open();
       attachments.open();
       sessions.restore();
@@ -464,6 +470,7 @@ public class Main extends androidx.activity.ComponentActivity {
     requests.close();
     projectBuild.clear();
     space.close();
+    workspace.shutdownNow();
     io.shutdownNow();
     if (versions != null) versions.db.close();
     super.onDestroy();

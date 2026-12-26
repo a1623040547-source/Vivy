@@ -143,9 +143,7 @@ final class AgentWorker extends WebView {
                 msg = incoming.toString();
               }
               incoming.setLength(0);
-              JSONObject q = new JSONObject(msg);
-              Object result = host.bridge.call(trial, q);
-              reply.confirm(new JSONObject().put("value", result).toString());
+              dispatch(msg, reply);
             } catch (Exception e) {
               incoming.setLength(0);
               reply.confirm("{\"error\":\"Operation denied or invalid\"}");
@@ -163,6 +161,50 @@ final class AgentWorker extends WebView {
             return true;
           }
         });
+  }
+
+  // A JS prompt stays suspended until its one reply. No main-thread waits,
+  // and no new request from this worker can overtake an uncommitted edit.
+  record Encoded(String value) {}
+  interface Work { Result run() throws Exception; }
+  interface Result { Object publish() throws Exception; }
+
+  private void dispatch(String input, JsPromptResult reply) {
+    int generation = host.generation;
+    host.workspace.execute(() -> {
+      try {
+        JSONObject request = new JSONObject(input);
+        host.runOnUiThread(() -> {
+          try {
+            if (!current() || generation != host.generation) throw new IOException();
+            Object value = host.bridge.call(trial,request);
+            if (value instanceof Work work) {
+              host.workspace.execute(() -> {
+                try {
+                  if (generation != host.generation) throw new IOException();
+                  Result result = work.run();
+                  host.runOnUiThread(() -> {
+                    try {
+                      if (!current() || generation != host.generation) throw new IOException();
+                      confirm(reply,result.publish());
+                    } catch (Exception ignored) { reject(reply); }
+                  });
+                } catch (Exception ignored) { host.runOnUiThread(() -> reject(reply)); }
+              });
+            } else confirm(reply,value);
+          } catch (Exception ignored) { reject(reply); }
+        });
+      } catch (Exception ignored) { host.runOnUiThread(() -> reject(reply)); }
+    });
+  }
+
+  private void confirm(JsPromptResult reply, Object result) throws Exception {
+    reply.confirm(result instanceof Encoded e ? e.value() : new JSONObject().put("value",result).toString());
+  }
+
+  private void reject(JsPromptResult reply) {
+    if (current()) reply.confirm("{\"error\":\"Operation denied or invalid\"}");
+    else reply.cancel();
   }
 
   public boolean trial() { return trial; }

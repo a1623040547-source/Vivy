@@ -18,7 +18,10 @@ final class ChatRequests {
     NativeCodex core = engines.remove(thread);
     if (core != null) core.close();
   }
-  private final ExecutorService pool = Executors.newFixedThreadPool(3);
+  private final ExecutorService pool = Executors.newFixedThreadPool(2, r -> new Thread(() -> {
+    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+    r.run();
+  }, "VivyModel"));
   private final Map<String, Call> calls = new HashMap<>();
   private static final int MAX_PARKED = 4;
 
@@ -182,7 +185,7 @@ final class ChatRequests {
     if (c.detachedAttempt != 0) {
       TaskActivity.request(a, c.attempts, c.prompt.toString().length(), c.detachedAttempt);
       c.detachedAttempt = 0;
-    } else a.live.event("activity", a.task.optString("activity", "[]"));
+    } else a.live.publishActivity();
     return c.worker;
   }
 
@@ -337,7 +340,10 @@ final class ChatRequests {
       a.task.put("inFlightOp", operation);
       TaskActivity.operation(a, operation.startsWith("skill.")
           ? operation : op, c.result.usage);
-      a.agent.event("decision", decision);
+      a.tasks.checkpoint(() -> {
+        a.busy = false;
+        a.agent.event("decision", decision);
+      });
     } catch (Exception invalid) {
       a.tasks.finishTask("Interrupted");
       boolean zh = a.task.optString("requirement").matches("(?s).*[\\u3400-\\u9fff].*");

@@ -92,7 +92,7 @@ final class Distribution {
   }
 
   static String revision(Main a) throws Exception {
-    return Gateway.hash(a.versions.draft.toString().getBytes("UTF-8"));
+    return a.versions.draftDigest();
   }
 
   static void checkTarget(Main a) throws Exception {

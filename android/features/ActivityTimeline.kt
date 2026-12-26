@@ -160,7 +160,7 @@ internal fun ActivityTimeline(
     val taskId = turn?.optString("taskId").orEmpty()
     val waiting = running && !s.trial && s.host.skills.step(s.host.thread)?.taskId == taskId
     val resume = turn?.optBoolean("resumable") == true && taskId.isNotBlank() && !running
-    val log = if (turn == null) remember(s.activityLog) { runCatching { JSONArray(s.activityLog) }.getOrNull() }
+    val log = if (turn == null) s.activityLog
         else turn.optJSONArray("activity")
     val rows = remember(log) {
         if (log == null) emptyList() else List(log.length()) { log.optJSONObject(it) }.filterNotNull()

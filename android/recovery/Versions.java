@@ -14,7 +14,16 @@ final class Versions {
   final String seed, seedId;
   final long code;
   long id;
-  JSONObject live, draft, data, trial;
+  JSONObject live, data, trial;
+  volatile JSONObject draft;
+  private volatile JSONObject hashed;
+  private volatile String digest;
+
+  String draftDigest() throws Exception {
+    JSONObject snapshot = draft;
+    if (snapshot == hashed) return digest;
+    return Gateway.hash(snapshot.toString().getBytes(StandardCharsets.UTF_8));
+  }
   private String liveRevision;
   // Individual transport frames and edits remain bounded independently.
   static final int MAX_FILES = 512, MAX_BYTES = 1_800_000;
@@ -319,6 +328,10 @@ final class Versions {
 
   // Validate the complete transaction before changing either SQLite or the in-memory draft.
   void apply(JSONObject edits) throws Exception {
+    apply(edits, () -> true);
+  }
+
+  void apply(JSONObject edits, java.util.function.BooleanSupplier current) throws Exception {
     if (edits.length() == 0 || edits.length() > 64) throw new IOException("Invalid change set");
     JSONObject next = copySource(draft);
     for (String k : (Iterable<String>) edits::keys) {
@@ -334,10 +347,21 @@ final class Versions {
         next.put(k, value);
       }
     }
-    String encoded = next.toString();
-    if (next.length() > MAX_FILES || encoded.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES)
+    byte[] encoded = next.toString().getBytes(StandardCharsets.UTF_8);
+    if (next.length() > MAX_FILES || encoded.length > MAX_BYTES)
       throw new IOException("Workspace limit reached");
-    put("draft", encoded);
+    String hash = Gateway.hash(encoded);
+    db.beginTransactionNonExclusive();
+    try {
+      if (!current.getAsBoolean()) throw new IOException("Cancelled edit");
+      String base = store.ref(id);
+      String revision = EnvironmentStore.same(next,live) ? base : store.commit(next,base,"");
+      put("draft",EnvironmentStore.PREFIX + revision);
+      if (!current.getAsBoolean()) throw new IOException("Cancelled edit");
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+    digest = hash;
+    hashed = next;
     draft = next;
   }
 
