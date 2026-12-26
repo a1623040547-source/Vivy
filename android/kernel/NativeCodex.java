@@ -71,12 +71,13 @@ final class NativeCodex {
 
   // Bind a resumable wait to the original thread and its ordered model-visible
   // user inputs and tool receipts. Never replay a turn to rebuild missing history.
-  private String proof(JSONObject request,String skip) throws Exception {
+  private String proof(JSONObject request,String until) throws Exception {
     JSONArray history=request.getJSONArray("input"), facts=new JSONArray().put(threadId);
     for(int i=0;i<history.length();i++){
       JSONObject row=history.getJSONObject(i);
       String type=row.getString("type");
-      if(type.endsWith("_call_output") && !row.optString("call_id").equals(skip)) facts.put(row.optString("call_id")).put(row.get("output"));
+      if (until!=null && type.equals("function_call") && until.equals(row.optString("call_id"))) break;
+      if(type.endsWith("_call_output")) facts.put(row.optString("call_id")).put(row.get("output"));
       if("user".equals(row.optString("role"))) facts.put(row.get("content"));
     }
     check(facts.length()>1);
@@ -325,17 +326,26 @@ final class NativeCodex {
             "\nLast standalone installation for this chat and revision (data): "+previousInstall);
       }
       NativeTools.installed(source,installedReceipt);
-      if (recovery!=null && recovery.startsWith("{")) {
-        JSONObject saved=new JSONObject(recovery);
+      // Core retains "aborted" for a call whose acknowledgement never arrived.
+      // Keep its correction in the existing encrypted thread state across turns.
+      boolean interruptedExport=recovery!=null && recovery.startsWith("{");
+      String savedExport=interruptedExport ? recovery :
+          tools.canExportProject() ? wire.state.read("saved-export") : null;
+      if (savedExport!=null) {
+        JSONObject saved=new JSONObject(savedExport);
         String id=saved.getString("call");
         JSONObject receipt=saved.getJSONObject("receipt");
-        if (!tools.canExportProject() || !ProjectBuild.matchesExport(host,tools.workspace,receipt)
-            || !saved.getString("before").equals(proof(source,id))
-            || !NativeTools.exported(source.getJSONArray("input"),id,receipt.toString())) {
-          providerFailure=new ModelFailure("changed");
-          throw providerFailure;
+        boolean repaired=tools.canExportProject() && saved.getString("before").equals(proof(source,id))
+            && ProjectBuild.matchesExport(host,tools.workspace,receipt)
+            && NativeTools.exported(source.getJSONArray("input"),id,receipt.toString());
+        if (interruptedExport) {
+          if (!repaired) {
+            providerFailure=new ModelFailure("changed");
+            throw providerFailure;
+          }
+          wire.state.write("saved-export",savedExport);
+          recovery=proof(source,null);
         }
-        recovery=proof(source,null);
       }
       String checkpoint=proof(source,null);
       requestProof=checkpoint;

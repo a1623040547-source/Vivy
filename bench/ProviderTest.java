@@ -97,7 +97,7 @@ final class ProviderTest {
   public static void main(String[] ignored) throws Exception {
     // An exported artifact can repair only one ordered call/result pair.
     JSONObject exportCall=new JSONObject("{type:function_call,call_id:save,name:project_export}");
-    JSONObject unknown=new JSONObject("{type:function_call_output,call_id:save,output:unknown}");
+    JSONObject unknown=new JSONObject("{type:function_call_output,call_id:save,output:aborted}");
     for(int prior=0;prior<=1;prior++) for(int copies=0;copies<=2;copies++)
       for(int replies=0;replies<=2;replies++) {
         JSONArray ledger=new JSONArray();
@@ -112,6 +112,9 @@ final class ProviderTest {
           check(ledger.length()==2 && NativeTools.exported(ledger,"save","verified") && once.equals(ledger.toString()));
         } else check(ledger.toString().equals(before));
       }
+    JSONArray conflict=new JSONArray().put(exportCall).put(new JSONObject(unknown.toString()).put("output","other"));
+    check(!NativeTools.exported(conflict,"save","verified"));
+    check("other".equals(conflict.getJSONObject(1).getString("output")));
     streamFaults();
     String stop=event(new JSONObject(),"stop")+"data: [DONE]\n\n";
     for(int step:new int[]{1,2048}){

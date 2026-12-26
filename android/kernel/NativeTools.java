@@ -154,7 +154,12 @@ final class NativeTools {
     if (!called) return false;
     if (output==null)
       rows.put(new JSONObject().put("type","function_call_output").put("call_id",id).put("output",receipt));
-    else output.put("output",receipt);
+    else {
+      String old=output.optString("output","");
+      if (!old.isEmpty() && !old.equals("aborted") && !old.equals("unconfirmed") && !old.equals(receipt))
+        return false;
+      output.put("output",receipt);
+    }
     return true;
   }
 
