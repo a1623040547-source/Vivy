@@ -182,7 +182,7 @@ final class Gateway {
       URL source = new URL(endpoint);
       if (!source.getProtocol().equals("https")) throw new IOException();
       String path = source.getPath();
-      String suffix = "/chat/completions";
+      String suffix = path.replaceFirst("/$","").endsWith("/responses") ? "/responses" : "/chat/completions";
       if (path.endsWith("/")) path = path.substring(0, path.length() - 1);
       String prefix =
           path.endsWith(suffix) ? path.substring(0, path.length() - suffix.length()) : "";
@@ -196,11 +196,21 @@ final class Gateway {
     return new JSONObject(new String(exchange(url, cfg, null, gemini), "UTF-8"));
   }
 
+  private static boolean usesResponses(String url) throws MalformedURLException {
+    return new URL(url).getPath().replaceFirst("/$","").endsWith("/responses");
+  }
+
   byte[] responses(JSONObject request, String revision, ChatWire wire) throws Exception {
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
     if (!url.startsWith("https://")) throw new IOException("HTTPS provider required");
+    if (usesResponses(url)) {
+      request.put("model",modelId(cfg)).put("store",false).put("stream",true);
+      byte[] stream=exchange(url,cfg,request,false);
+      ChatWire.validate(stream);
+      return stream;
+    }
     JSONObject body=wire.encode(request,modelId(cfg));
     return wire.decode(ModelAdapter.response(exchange(url,cfg,body,false,wire.names),false));
   }
@@ -293,6 +303,12 @@ final class Gateway {
                   return n;
                 }
               };
+          if (!gemini && usesResponses(url)) {
+            ByteArrayOutputStream events=new ByteArrayOutputStream();
+            byte[] buffer=new byte[8192];
+            for(int n;(n=bounded.read(buffer))!=-1;) events.write(buffer,0,n);
+            return events.toByteArray();
+          }
           return ModelAdapter.stream(bounded, gemini, names).toString().getBytes("UTF-8");
         }
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
@@ -360,6 +376,13 @@ final class Gateway {
     String url = cfg.getString("url");
     // Only legacy Gemini records lack a URL. Never forward those keys to another provider.
     boolean gemini = url.isEmpty();
+    if (!gemini && usesResponses(url)) {
+      if (image!=null) throw new ModelFailure("unsupported_tool");
+      JSONObject req=new JSONObject().put("model",model).put("input",prompt).put("stream",true).put("store",false);
+      String value=ChatWire.validate(exchange(url,cfg,req,false));
+      return new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("finish_reason","stop")
+          .put("message",new JSONObject().put("content",value))));
+    }
     JSONObject body = new JSONObject();
     if (gemini) {
       if (model.isEmpty()) model = "gemini-flash-latest";

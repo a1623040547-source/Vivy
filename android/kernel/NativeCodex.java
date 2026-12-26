@@ -10,7 +10,8 @@ import org.json.*;
 // Android lab client for the official app-server. Each turn owns a private source snapshot.
 final class NativeCodex {
   final String task;
-  private final File home, binary;
+  private final File home, binary, store;
+  private volatile Thread proxyThread;
   private final String route = "/" + UUID.randomUUID() + "/v1";
   private volatile ServerSocket listener;
   private volatile Process child;
@@ -21,6 +22,14 @@ final class NativeCodex {
   private final Main host;
   private final boolean permitted;
   private JSONObject baseline;
+  private String threadId;
+  private void remember() throws Exception {
+    File file=new File(store,"thread-id");
+    if(file.isFile()) return;
+    java.nio.file.Path tmp=Files.createTempFile(store.toPath(),"thread",".tmp");
+    Files.write(tmp,UUID.fromString(threadId).toString().getBytes("UTF-8"));
+    Files.move(tmp,file.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+  }
   private final ChatWire wire=new ChatWire();
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
@@ -35,6 +44,8 @@ final class NativeCodex {
     baseline = a.versions.draft;
     permitted = a.access.automatic() && !a.task.has("projectId") && !a.task.optBoolean("readOnly");
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
+    store = new File(a.getNoBackupFilesDir(), "codex/"+UUID.nameUUIDFromBytes(
+        (a.thread+"\n"+a.gateway.modelRevision()).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
   }
 
@@ -89,6 +100,7 @@ final class NativeCodex {
 
   synchronized void close() {
     closed = true;
+    if(proxyThread!=null) proxyThread.interrupt();
     try { if (listener != null) listener.close(); } catch (IOException ignored) {}
     try { if (peer != null) peer.close(); } catch (IOException ignored) {}
     Process p = child;
@@ -133,6 +145,7 @@ final class NativeCodex {
       check(length>0 && length<=8*1024*1024);
       byte[] body=new byte[length];
       in.readFully(body);
+      check(permitted && host.access.full());
       JSONObject source=new JSONObject(new String(body,"UTF-8"));
       byte[] result;
       long started=android.os.SystemClock.elapsedRealtime();
@@ -182,7 +195,9 @@ final class NativeCodex {
 
   private void start(String goal, Gateway transport, String revision) throws Exception {
     // Non-distributable experiment: the isolated emulator contains only synthetic data.
-    check(permitted && android.os.Build.HARDWARE.startsWith("ranchu") && binary.canExecute() && home.mkdir());
+    check(permitted && host.access.automatic() && binary.canExecute() && home.mkdir());
+    check(store.isDirectory() || store.mkdirs());
+    File state=new File(store,"thread-id");
     File canonical = new File("/data/data/"+host.getPackageName()+"/cache/"+home.getName());
     if (!Files.isSameFile(home.toPath(),canonical.toPath())) canonical=home;
     root=new File(canonical,"project");
@@ -196,11 +211,15 @@ final class NativeCodex {
     }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     String cfg="model='gpt-5.4'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
-    Files.write(new File(home,"config.toml").toPath(),cfg.getBytes("UTF-8"));
-    new Thread(()->proxy(transport,revision),"VivyResponses").start();
+    java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");
+    Files.write(config,cfg.getBytes("UTF-8"));
+    Files.move(config,new File(store,"config.toml").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    proxyThread=new Thread(()->proxy(transport,revision),"VivyResponses");
+    proxyThread.start();
     ProcessBuilder pb=new ProcessBuilder(binary.getPath(),"--listen","stdio://").directory(root);
     pb.environment().clear();
     for (String key:new String[]{"CODEX_HOME","TMPDIR","HOME"}) pb.environment().put(key,canonical.getPath());
+    pb.environment().put("CODEX_HOME",store.getCanonicalPath());
     File bin=new File(canonical,"bin");
     check(bin.mkdir());
     Files.createSymbolicLink(new File(bin,"git").toPath(),new File(binary.getParent(),"libgit.so").toPath());
@@ -227,14 +246,26 @@ final class NativeCodex {
     reader=new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
     request(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
     send(new JSONObject().put("method","initialized"));
-    JSONArray tools=new JSONArray();
-    JSONArray spec=ModelAdapter.Tool.specs(true);
-    for (int i=0;i<spec.length();i++) {
-      JSONObject fn=spec.getJSONObject(i);
-      if (fn.getString("name").matches("install_update|export_apk")) tools.put(fn);
+    JSONObject params=new JSONObject().put("cwd",root.getAbsolutePath());
+    JSONObject thread;
+    if (state.isFile()) {
+      String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
+      UUID.fromString(id);
+      thread=request(2,"thread/resume",params.put("threadId",id)).getJSONObject("thread");
+      check(id.equals(thread.getString("id")));
+      android.util.Log.i("VivyCore","thread/resume");
+    } else {
+      JSONArray tools=new JSONArray();
+      for(String name:new String[]{"install_update","export_apk"}) {
+        String purpose=name.equals("install_update")?"Build and update this phone when requested. Android confirms installation.":"Export an APK via Android Save without installation.";
+        tools.put(new JSONObject().put("name",name).put("type","function")
+            .put("description",purpose+" Supply changed preview settings in expected, or {sourceOnly:true} for source edits without preview changes.")
+            .put("inputSchema",new JSONObject("{type:object,properties:{expected:{type:object}},required:[expected],additionalProperties:false}")));
+      }
+      thread=request(2,"thread/start",params.put("dynamicTools",tools)).getJSONObject("thread");
+      android.util.Log.i("VivyCore","thread/start");
     }
-    JSONObject thread=request(2,"thread/start",new JSONObject().put("cwd",root.getAbsolutePath())
-        .put("ephemeral",true).put("dynamicTools",tools)).getJSONObject("thread");
+    threadId=thread.getString("id");
     request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
         .put("input",new JSONArray().put(new JSONObject().put("type","text").put("text",goal))));
   }
@@ -314,13 +345,17 @@ final class NativeCodex {
             if ("commentary".equals(item.optString("phase"))) progress.accept(item.getString("text"));
             else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
-            progress.accept(type+" "+item.optString("status"));
+            progress.accept(type+" "+item.optString("status")+" "+
+                (type.equals("commandExecution")?item.optString("command","").trim().split("\\s+",2)[0]:
+                 item.optJSONArray("changes")!=null && item.getJSONArray("changes").length()>0 ?
+                 item.getJSONArray("changes").getJSONObject(0).optString("path"):""));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
           boolean accepted=op.equals("item/fileChange/requestApproval") && permitted && host.access.full()
               && checkedPatches.remove(p.getString("itemId")) && p.isNull("grantRoot");
           send(new JSONObject().put("id",m.get("id")).put("result",
               new JSONObject().put("decision",accepted?"accept":"decline")));
         } else if ("item/tool/call".equals(op)) {
+          remember();
           String tool=p.getString("tool");
           check(tool.matches("install_update|export_apk"));
           pending=m.get("id");
@@ -330,6 +365,7 @@ final class NativeCodex {
           return new Gateway.Reply(action,new JSONObject());
         } else if ("turn/completed".equals(op)) {
           check("completed".equals(p.getJSONObject("turn").getString("status")) && answer!=null);
+          remember();
           JSONObject action=new JSONObject().put("op","answer").put("text",answer)
               .put("workspaceEdits",delta());
           close();

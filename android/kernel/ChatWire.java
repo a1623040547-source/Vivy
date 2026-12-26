@@ -7,6 +7,26 @@ import org.json.*;
 // The thread, instructions, tool definitions and call history belong to Core.
 // This codec never creates a tool call or evaluates a proposed operation.
 final class ChatWire {
+  static String validate(byte[] stream) throws Exception {
+    StringBuilder text=new StringBuilder();
+    for(String line:new String(stream,"UTF-8").split("\n")) {
+      if(!line.startsWith("data:"))continue;
+      String payload=line.substring(5).trim();
+      if(payload.equals("[DONE]"))break;
+      JSONObject event=new JSONObject(payload);
+      switch(event.optString("type")) {
+        case "response.output_text.delta" -> text.append(event.getString("delta"));
+        case "response.output_text.done" -> { if(text.length()==0)text.append(event.optString("text")); }
+        case "response.completed" -> {
+          if(!"completed".equals(event.getJSONObject("response").optString("status")))throw new ModelFailure("incomplete_stream");
+          return text.toString();
+        }
+        case "response.failed","error" -> throw new ModelFailure("protocol");
+      }
+    }
+    throw new ModelFailure("incomplete_stream");
+  }
+
   final Set<String> names=new HashSet<>();
   private final Map<String,String> reasoning=new HashMap<>();
 
