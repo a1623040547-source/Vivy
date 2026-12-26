@@ -23,10 +23,12 @@ public final class NativeProbeService extends Service {
           throws RemoteException {
         if (code != NativeProbe.RUN && code != NativeProbe.SHELL) return super.onTransact(code, in, out, flags);
         String name = in.readString(), input = in.readString();
+        String stdin = code == NativeProbe.SHELL ? in.readString() : "";
+        if (stdin == null || stdin.length() > 96000) return false;
         IBinder sink = in.readStrongBinder();
         if (sink == null || !NativeProbe.valid(name, input) || !used.compareAndSet(false, true))
           return false;
-        execute(code, name, input, sink);
+        execute(code, name, input, stdin, sink);
         return true;
       }
     };
@@ -34,7 +36,7 @@ public final class NativeProbeService extends Service {
 
   private volatile java.lang.Process child;
 
-  private String shell(String command) throws Exception {
+  private String shell(String command, String stdin) throws Exception {
     if (!Process.isIsolated() || command.length()>1024) throw new SecurityException();
     ProcessBuilder builder=new ProcessBuilder("/system/bin/sh","-c",command)
         .directory(new java.io.File("/")).redirectErrorStream(true);
@@ -42,7 +44,13 @@ public final class NativeProbeService extends Service {
     builder.environment().put("PATH","/system/bin");
     java.lang.Process p=child=builder.start();
     try {
-      p.getOutputStream().close();
+      // Pump independently so a child that fills stdout before reading cannot deadlock.
+      Thread writer=new Thread(()->{
+        try (java.io.OutputStream stream=p.getOutputStream()) {
+          stream.write(stdin.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException closed) { /* e.g. head exited early */ }
+      });
+      writer.start();
       java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
       Thread reader=new Thread(()->{
         try (java.io.InputStream stream=p.getInputStream()) {
@@ -79,8 +87,8 @@ public final class NativeProbeService extends Service {
     return (String) method.invoke(null, input);
   }
 
-  private void execute(int operation, String name, String input, IBinder sink) throws RemoteException {
-    FutureTask<String> task = new FutureTask<>(() -> operation == NativeProbe.SHELL ? shell(input) : call(name, input));
+  private void execute(int operation, String name, String input, String stdin, IBinder sink) throws RemoteException {
+    FutureTask<String> task = new FutureTask<>(() -> operation == NativeProbe.SHELL ? shell(input, stdin) : call(name, input));
     new Thread(task, "VivyProbe").start();
     String value = null;
     int status;

@@ -210,6 +210,17 @@ final class ProviderTest {
       check(sent.getJSONObject(4).getString("content").equals("turn4") && !sent.toString().contains("current"));
       check(rejected.corrected(rows,false).toString().contains("JSON object"));
     }
+    ModelAdapter.Dialogue mixedEdits=new ModelAdapter.Dialogue();
+    JSONObject editsWire=delta(0,"edit_source",edit.toString());
+    JSONArray groupCalls=editsWire.getJSONArray("tool_calls");
+    groupCalls.put(delta(1,"write_source","{\"path\":\"b\",\"value\":\"next\"}").getJSONArray("tool_calls").getJSONObject(0).put("id","b"));
+    JSONArray edits=mixedEdits.decision(parse(prefix+event(editsWire,null)+end),"synthetic").getJSONArray("actions");
+    check(edits.length()==2 && edits.getJSONObject(0).getString("op").equals("patch") && edits.getJSONObject(1).getString("op").equals("write"));
+    JSONObject patch=delta(0,"apply_patch","{\"input\":\"patch text\"}");
+    check(new ModelAdapter.Dialogue().decision(parse(prefix+event(patch,null)+end),"synthetic").getString("input").equals("patch text"));
+    JSONObject shellInput=delta(0,"android_shell",new JSONObject().put("cmd","wc -l").put("stdin_path","android/app/Main.java").toString());
+    check(new ModelAdapter.Dialogue().decision(parse(prefix+event(shellInput,null)+end),"synthetic").getString("stdin_path").endsWith("Main.java"));
+    reject(prefix+event(delta(0,"android_shell","{cmd:'cat',stdin_path:5}"),null)+end,"invalid_decision");
     ModelAdapter.Dialogue serial=new ModelAdapter.Dialogue();
     JSONObject initialRows=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'}]}");
     serial.encode(initialRows,"");
@@ -217,10 +228,10 @@ final class ProviderTest {
       JSONObject writes=delta(0,"edit_source",edit.toString());
       JSONArray calls=writes.getJSONArray("tool_calls");
       calls.getJSONObject(0).put("id","a"+attempt);
-      calls.put(delta(1,"edit_source",edit.toString()).getJSONArray("tool_calls").getJSONObject(0).put("id","b"+attempt));
+      calls.put(delta(1,"install_update","{}").getJSONArray("tool_calls").getJSONObject(0).put("id","b"+attempt));
       try {
         serial.decision(parse(prefix+event(writes,null)+end),"synthetic");
-        throw new AssertionError("Write batch escaped");
+        throw new AssertionError("Unverified install escaped");
       } catch (ModelFailure e) {
         check(e.code.equals("unsupported_tool") && serial.retryAllowed()==(attempt==0));
         if (attempt==0) {

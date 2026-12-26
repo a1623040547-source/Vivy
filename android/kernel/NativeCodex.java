@@ -62,13 +62,32 @@ final class NativeCodex {
     }
   }
 
-  static String patch(Main a,String path,String source,String input) throws Exception {
-    if (input.isEmpty() || input.length()>48000 || source.length()>96000) throw new IOException();
-    String request=new JSONObject().put("path",path).put("source",source).put("input",input).toString();
-    JSONObject answer=new JSONObject(run(a,"libvivycore.so",new String[]{"--workspace-patch"},
-        request,null,null,900000));
-    if (!(answer.opt("source") instanceof String)) throw new IOException("Patch or context mismatch");
-    return answer.getString("source");
+  private static JSONObject patchPass(Main a, JSONObject request) throws Exception {
+    return new JSONObject(run(a,"libvivycore.so",new String[]{"--workspace-patch"},
+        request.toString(),null,null,4000000));
+  }
+
+  static JSONObject patch(Main a, JSONObject draft, String input) throws Exception {
+    if (input.isEmpty() || input.length()>48000) throw new IOException("Split large patch");
+    JSONObject request=new JSONObject().put("input",input);
+    JSONObject plan=patchPass(a,request);
+    if (plan.has("error")) return plan;
+    JSONArray ops=plan.getJSONArray("ops");
+    JSONObject files=new JSONObject();
+    int size=0;
+    for(int i=0;i<ops.length();i++) {
+      JSONObject op=ops.getJSONObject(i);
+      String path=op.getString("path");
+      if (!Versions.editable(path)) throw new IOException("Invalid target");
+      if (op.optBoolean("add")==draft.has(path))
+        return new JSONObject().put("error",(draft.has(path)?"Already exists: ":"Missing file: ")+path);
+      if (op.optBoolean("add") || op.optBoolean("remove")) continue;
+      String body=draft.getString(path);
+      size+=body.length();
+      if(size>550000) throw new IOException("Split large patch");
+      files.put(path,body);
+    }
+    return files.length()==0 ? plan : patchPass(a,request.put("files",files));
   }
 
   static String grep(Main a,String source,String pattern) throws Exception {

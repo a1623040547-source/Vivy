@@ -36,14 +36,14 @@ final class NativeProbe extends Binder implements ServiceConnection {
   }
 
   static String run(Context context, String name, String input) throws Exception {
-    return isolated(context, RUN, name, input);
+    return isolated(context, RUN, name, input, "");
   }
 
-  static String shell(Context context, String cmd) throws Exception {
-    return isolated(context, SHELL, "shell", cmd);
+  static String shell(Context context, String cmd, String stdin) throws Exception {
+    return isolated(context, SHELL, "shell", cmd, stdin);
   }
 
-  private static String isolated(Context context, int operation, String name, String input) throws Exception {
+  private static String isolated(Context context, int operation, String name, String input, String stdin) throws Exception {
     if (Looper.myLooper() == Looper.getMainLooper())
       throw new IllegalStateException("Run probes off the main thread.");
     if (!valid(name, input)) throw new IllegalArgumentException("Invalid native probe fixture.");
@@ -65,7 +65,7 @@ final class NativeProbe extends Binder implements ServiceConnection {
         throw new Unavailable();
       }
       if (!bound) throw new Unavailable();
-      return call.invoke(operation, name, input);
+      return call.invoke(operation, name, input, stdin);
     } finally {
       try {
         app.unbindService(call);
@@ -75,7 +75,7 @@ final class NativeProbe extends Binder implements ServiceConnection {
     }
   }
 
-  private String invoke(int operation, String name, String input) throws Exception {
+  private String invoke(int operation, String name, String input, String stdin) throws Exception {
     IBinder endpoint;
     try {
       endpoint = service.get(3, TimeUnit.SECONDS);
@@ -87,6 +87,7 @@ final class NativeProbe extends Binder implements ServiceConnection {
     try {
       request.writeString(name);
       request.writeString(input);
+      if (operation == SHELL) request.writeString(stdin);
       request.writeStrongBinder(this);
       if (!endpoint.transact(operation, request, null, FLAG_ONEWAY)) throw new Unavailable();
     } catch (RemoteException e) {

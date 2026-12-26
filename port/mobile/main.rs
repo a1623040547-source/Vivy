@@ -1,3 +1,4 @@
+mod patch;
 // Deliberately tiny protocol subset for the Android bridge. No shell, accounts or arbitrary RPC.
 use anyhow::{Result, ensure};
 use codex_core::{
@@ -27,15 +28,8 @@ async fn read(input: &mut Lines<BufReader<Stdin>>, method: &str) -> Result<Value
 #[tokio::main(worker_threads = 2)]
 async fn main() {
     if std::env::args().nth(1).as_deref() == Some("--workspace-patch") {
-        let result = (|| -> Option<String> {
-            let mut text = String::new();
-            std::io::stdin().read_line(&mut text).ok()?;
-            if text.len() > 900_000 {return None;}
-            let data: Value = serde_json::from_str(&text).ok()?;
-            codex_apply_patch::vivy_update(
-                data["path"].as_str()?, data["source"].as_str()?, data["input"].as_str()?)
-        })();
-        println!("{}", json!({"source":result}));
+        let result = patch::run().unwrap_or_else(|err| json!({"error":err.to_string()}));
+        println!("{result}");
         return;
     }
     if let Err(e) = session().await {
@@ -137,7 +131,7 @@ async fn session() -> Result<()> {
         }]))
         .await?;
     println!("{}", json!({"id":turn["id"],"result":{}}));
-    let mut n = 0;
+    let mut n = 0u64;
     loop {
         match thread.next_event().await?.msg {
             EventMsg::ItemCompleted(event) => {
@@ -154,7 +148,7 @@ async fn session() -> Result<()> {
             }
             EventMsg::DynamicToolCallRequest(call) => {
                 n += 1;
-                ensure!(n <= 96 && allowed.contains(call.tool.as_str()));
+                ensure!(allowed.contains(call.tool.as_str()));
                 println!(
                     "{}",
                     json!({"method":"item/tool/call","id":n+10,"params":{"tool":call.tool,"callId":call.call_id,"arguments":call.arguments}})

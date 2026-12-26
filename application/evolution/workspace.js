@@ -264,11 +264,16 @@ function workspaceAction(a) {
       throw Error("Read the file in this workspace first.");
     return {path:a.path,output:call("read",{path:a.path,git:a.op,pattern:a.pattern})};
   }
-  if (a.op === "workspace_patch") {
-    if (session.readOnly || !editable(a.path) || !inTarget(a.path) || !session.seen.has(a.path))
-      throw Error("Read an editable file in the current workspace before patching it.");
-    const value = call("read", {path:a.path,patch:a.input});
-    a = {op:"write",path:a.path,value};
+  if (a.op === "apply_patch") {
+    if (session.readOnly || session.projectId) throw Error("Select an editable app workspace.");
+    const plan = call("read", {patch:a.input});
+    if (plan.error) throw Error(plan.error);
+    const actions = plan.ops.map(({path,add,remove,value}) => {
+      if (!editable(path) || !inTarget(path)) throw Error("Invalid patch target: " + path);
+      if (!add && !session.seen.has(path)) throw Error("Read before editing: " + path);
+      return remove ? {op:"remove",path} : {op:"write",path,value};
+    });
+    return commit(runBatch(actions));
   }
   const raw = runBatch(a.op === "batch" ? a.actions : [a]);
   const outcome = commit(raw);
@@ -301,7 +306,7 @@ for (const [op, args, description] of [
   ],
   ["git_diff", {path:"..."}, "Git diff of a previously read source file."],
   ["git_grep", {path:"...",pattern:"literal"}, "Git grep in a previously read source file."],
-  ["workspace_patch", {path:"...",input:"..."}, "Apply one Codex Update File patch after reading."],
+  ["apply_patch", {input:"..."}, "Apply one atomic Codex patch across files. Read existing targets first."],
   ["write", { path: "...", value: "text" }, "Create or replace after reading"],
   ["observe", {}, "Inspect current checks and changes"],
   [

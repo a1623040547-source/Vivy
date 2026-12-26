@@ -134,9 +134,8 @@ final class Commands {
           }
         }
         if (q.has("patch")) {
-          String path=q.getString("path");
-          if (!Versions.editable(path) || a.task.optBoolean("manual") || q.has("side")) throw new IOException();
-          return NativeCodex.patch(a,path,v.draft.getString(path),q.getString("patch"));
+          if (a.task.optBoolean("manual") || q.has("side")) throw new IOException();
+          return NativeCodex.patch(a,v.draft,q.getString("patch"));
         }
         if (q.has("side"))
           return a.workspaces.readConflict(q.getString("path"), q.getString("side"));

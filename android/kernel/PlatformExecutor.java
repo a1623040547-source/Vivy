@@ -76,18 +76,23 @@ final class PlatformExecutor {
       if (current!=null || host.busy || !host.authorized || host.task.optBoolean("manual") ||
           host.workspaces.editing()!=null) throw new SecurityException();
       String cmd=args.optString("cmd","");
+      String path=args.optString("stdin_path","");
+      if (!path.isEmpty() && (!Versions.editable(path) || !host.versions.draft.has(path)))
+        throw new IllegalArgumentException("Missing project input");
+      String stdin=path.isEmpty() ? "" : host.versions.draft.optString(path);
+      if (stdin.length()>96000) throw new IllegalArgumentException("Input too large");
       if (cmd.trim().isEmpty() || cmd.length()>1024 || cmd.matches("(?s).*[\\p{Cf}\\p{Cc}].*"))
         throw new IllegalArgumentException();
       Ticket t=current=new Ticket(true);
       host.busy=true;
       host.access.review("Run Android command?",
-          cmd+"\n\nProject listings use draft metadata. Other commands run in isolation. Output goes to the model.",
+          cmd+(path.isEmpty() ? "" : "\nStandard input: "+path)+"\n\nProject listings use draft metadata. Other commands run in isolation. Output goes to the model.",
           ()->{
             if (!t.live()) return;
             // /vivy is a virtual draft. Only pass simple listings to its actual owner.
             java.util.regex.Matcher listing = java.util.regex.Pattern.compile(
                 "ls(?: +-[alh1]+)*(?: +--)?(?: +([a-zA-Z0-9_./@+-]+))?").matcher(cmd.trim());
-            if (listing.matches() && (listing.group(1)==null || !listing.group(1).startsWith("/")
+            if (path.isEmpty() && listing.matches() && (listing.group(1)==null || !listing.group(1).startsWith("/")
                 || listing.group(1).matches("/vivy(?:/.*)?"))) {
               try {
                 String name = listing.group(1)==null ? "" : listing.group(1)
@@ -118,7 +123,7 @@ final class PlatformExecutor {
             }
             t.future=host.io.submit(()->{
               try {
-                JSONObject result=new JSONObject(NativeProbe.shell(host,cmd));
+                JSONObject result=new JSONObject(NativeProbe.shell(host,cmd,stdin));
                 String output=result.getString("output");
                 String status=result.getString("status");
                 host.runOnUiThread(()->complete(t,status,output));

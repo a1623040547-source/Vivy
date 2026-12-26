@@ -268,7 +268,7 @@ function completed(action, result) {
   next(result);
 }
 function operationError(error) {
-  if (["patch","write","workspace_patch"].includes(session.lastOp)) session.rejectedEdit = true;
+  if (["patch","write","apply_patch"].includes(session.lastOp)) session.rejectedEdit = true;
   session.pendingAction = null;
   session.runningCheck = null;
 
