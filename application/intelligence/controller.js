@@ -239,7 +239,7 @@ function dispatchStep(active, step, retry) {
       extensions, inspect: !!(active.readOnly || active.draftQuestion),
       step,
       checkpoint: checkpoint(),
-      observation: active.lastAction ? packObservation(active, 10500) : "{}",
+      observation: active.history.length ? packObservation(active, 10500) : "{}",
 
     });
   } catch (error) {

@@ -133,7 +133,7 @@ public class Updates extends BroadcastReceiver {
     try (ZipFile zip = new ZipFile(apk)) {
       ProductContract.verifyPayload(zip);
       ZipEntry entry = zip.getEntry("assets/source.json");
-      if (entry == null || entry.getSize() > 2000000) throw new SecurityException();
+      if (entry == null || entry.getSize() < 0 || entry.getSize() > Versions.MAX_BYTES) throw new SecurityException();
       BufferedReader reader =
           new BufferedReader(new InputStreamReader(zip.getInputStream(entry), "UTF-8"));
       JSONObject actual = new JSONObject(reader.readLine()),

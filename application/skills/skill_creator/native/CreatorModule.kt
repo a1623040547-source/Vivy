@@ -27,7 +27,7 @@ internal class CreatorModule : SkillModule, SkillPages {
         Column(Modifier.fillMaxWidth().background(Color(0xfffff4e3),MaterialTheme.shapes.large).padding(18.dp),
             verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Text(t("Example  /  Weekly reading digest","示例  ·  每周阅读摘录"),color=rust,style=MaterialTheme.typography.labelLarge)
-            Text(t("“Group these passages by day. Keep the links.”","“按天整理这些段落，保留原文链接。”"),style=MaterialTheme.typography.titleLarge)
+            Text(t("“Group these passages by day. Keep the sources.”","“按天整理这些段落，保留原文出处。”"),style=MaterialTheme.typography.titleLarge)
             Column(Modifier.fillMaxWidth().background(Color.White,MaterialTheme.shapes.medium).padding(14.dp),
                 verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(t("Tue   /   City walk","周二   /   城市散步"),color=rust)

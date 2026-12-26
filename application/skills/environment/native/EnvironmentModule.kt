@@ -39,7 +39,7 @@ internal class EnvironmentModule : SkillModule, SkillPages {
         Column {
             SkillField(t("Source","项目来源"), when {
                 path.host() -> "Vivy"
-                path.local() -> t("Local app","本机独立项目")
+                path.local() -> t("Local app","本机项目")
                 else -> t("Shared app","共享项目")
             })
             if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))

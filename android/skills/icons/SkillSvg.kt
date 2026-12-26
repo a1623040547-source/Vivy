@@ -32,7 +32,7 @@ internal object SkillSvg {
     private val decimal = Regex("""[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?""")
     private val separator = Regex("""\s*,\s*|\s+""")
 
-    @JvmStatic fun valid(svg: String?): Boolean = decode(svg) != null
+    @JvmStatic fun valid(svg: String?, icon: Boolean): Boolean = decode(svg, square = icon) != null
 
     internal fun decode(svg: String?, square:Boolean = true): Icon? {
         if (svg == null || svg.length !in 1..16384 || "<!" in svg || '&' in svg) return null

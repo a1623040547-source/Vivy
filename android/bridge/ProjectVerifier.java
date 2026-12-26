@@ -211,9 +211,14 @@ final class ProjectVerifier {
               "Write one complete JSON value with unique keys.");
         }
       } else if (path.endsWith(".svg")) {
-        if (!SkillSvg.valid(text))
-          issue(errors, path, "Invalid skill icon",
-              "Use a square viewBox and static paths or shapes. Remove scripts, links and transforms.");
+        String root = path.substring(0,path.lastIndexOf('/')+1);
+        JSONObject manifest = null;
+        try { manifest = new JSONObject(src.optString(root+"skill.json")); }
+        catch (JSONException invalid) { /* Manifest validation reports its own error. */ }
+        boolean icon = manifest!=null && path.equals(root+manifest.optString("icon"));
+        if (!SkillSvg.valid(text,icon))
+          issue(errors,path,icon ? "Invalid skill icon" : "Invalid skill artwork",
+              "Use a "+(icon ? "square " : "")+"viewBox and static paths or shapes. Remove scripts, links and transforms.");
       } else if (path.endsWith(".xml")) {
         try {
           checkXml(path, text);

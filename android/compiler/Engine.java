@@ -280,7 +280,7 @@ final class Engine {
     try {
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
       try (InputStream in = Files.newInputStream(requestFile.toPath())) {
-        copy(in, bytes, 2300000);
+        copy(in, bytes, Versions.MAX_BYTES + 65536);
       }
       JSONObject request = new JSONObject(bytes.toString("UTF-8")),
           source = request.getJSONObject("source");
@@ -295,6 +295,7 @@ final class Engine {
           || source.length() == 0) throw new IOException("Unexpected project size or version");
       File assets = directory(new File(job, "assets"));
       if (update) {
+        if(source.toString().getBytes(StandardCharsets.UTF_8).length > Versions.MAX_BYTES) throw new IOException("Workspace limit reached");
         List<String> violations = ProjectVerifier.architecture(source);
         if (!violations.isEmpty()) throw new IOException(violations.get(0));
         Files.write(

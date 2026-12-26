@@ -26,7 +26,7 @@ final class Versions {
   }
   private String liveRevision;
   // Individual transport frames and edits remain bounded independently.
-  static final int MAX_FILES = 512, MAX_BYTES = 1_800_000;
+  static final int MAX_FILES = 512, MAX_BYTES = 4 * 1024 * 1024;
 
   Versions(Context c) throws Exception {
     code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
