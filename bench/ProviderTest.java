@@ -23,6 +23,30 @@ final class ProviderTest {
         .put("name",name).put("arguments",arg))));
   }
   public static void main(String[] ignored) throws Exception {
+    String stop=event(new JSONObject(),"stop")+"data: [DONE]\n\n";
+    for(int step:new int[]{1,2048}){
+      byte[] raw=(event(new JSONObject().put("role","assistant").put("content","x".repeat(step)),null).repeat(8192/step)+stop).getBytes(StandardCharsets.UTF_8);
+      ModelAdapter.Transfer input=new ModelAdapter.Transfer(new ByteArrayInputStream(raw),true);
+      long at=System.nanoTime();
+      String value=ModelAdapter.content("openai",ModelAdapter.stream(input,false));
+      check(value.equals("x".repeat(8192)) && input.chars==8192 && input.bytes==raw.length);
+      System.out.println("SSE chunk="+step+" bytes="+input.bytes+" ms="+(System.nanoTime()-at)/1000000);
+    }
+    for(String stage:new String[]{"tool_name","tool_args","payload","event","json","transport"}){
+      try{
+        switch(stage){
+          case "tool_name","tool_args" -> parse(event(delta(0,stage.equals("tool_name")?"a".repeat(65):"read","b".repeat(128001)),null)+stop);
+          case "event" -> parse("data: "+"x".repeat(ModelAdapter.Transfer.EVENT));
+          case "payload" -> parse(event(new JSONObject().put("content","x".repeat(524289)),null).repeat(2)+stop);
+          default -> {
+            ModelAdapter.Transfer in=new ModelAdapter.Transfer(new ByteArrayInputStream(new byte[1]),stage.equals("transport"));
+            in.bytes=in.sse?ModelAdapter.Transfer.STREAM:ModelAdapter.Transfer.JSON;
+            in.read();
+          }
+        }
+        throw new AssertionError(stage);
+      }catch(ModelFailure f){check(!f.temporary() && f.code.equals("response_limit") && stage.equals(f.providerCode));}
+    }
     JSONObject combined=new JSONObject(), screen=new JSONObject("{caption:'news',radius:8,icons:[1]}");
     DraftExport.collect(combined,screen,new JSONObject("{caption:'old',radius:4}"),null);
     DraftExport.collect(combined,new JSONObject("{surface:'mint',radius:2,ink:'black'}"),

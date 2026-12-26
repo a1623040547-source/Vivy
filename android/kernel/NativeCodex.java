@@ -318,12 +318,12 @@ final class NativeCodex {
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
           }));
           if (publicText.length() > 0) preview.accept(publicText.toString());
-          log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000);
+          log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
           break;
         } catch (Exception problem) {
           ModelFailure failure=ModelFailure.classify(problem);
           log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
-              failure.http,attempt,0,(System.nanoTime()-sent)/1000000);
+              failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
           long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
           if (oneShot!=null || closed || !failure.temporary() ||
               delay>300000L-(android.os.SystemClock.elapsedRealtime()-started)) {
@@ -589,7 +589,7 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("workspace_list|workspace_create_android|project_export|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
           if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");

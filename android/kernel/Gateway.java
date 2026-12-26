@@ -231,8 +231,10 @@ final class Gateway {
     };
   }
 
+  int received, retained, responseStatus;
   byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage) throws Exception {
+    received=retained=responseStatus=0;
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
@@ -327,40 +329,26 @@ final class Gateway {
         }
         throw ModelFailure.service(status, reason, h.getHeaderField("Retry-After"));
       }
-      try (InputStream in = h.getInputStream()) {
-        if (obj != null
-            && String.valueOf(h.getContentType())
-                .toLowerCase(java.util.Locale.ROOT)
-                .startsWith("text/event-stream")) {
-          InputStream bounded =
-              new FilterInputStream(in) {
-                int left = 512000;
-
-                @Override
-                public int read(byte[] buffer, int offset, int len) throws IOException {
-                  int n = super.read(buffer, offset, Math.min(len, left + 1));
-                  if (n > left) throw new ModelFailure("response_limit");
-                  if (n > 0) left -= n;
-                  return n;
-                }
-              };
-          if (!gemini && usesResponses(url)) {
-            return ChatWire.receive(bounded,progress).toString().getBytes("UTF-8");
-          }
-          return ModelAdapter.stream(bounded,gemini,names,progress).toString().getBytes("UTF-8");
+      responseStatus=status;
+      boolean sse=obj!=null && String.valueOf(h.getContentType()).toLowerCase(java.util.Locale.ROOT)
+          .startsWith("text/event-stream");
+      ModelAdapter.Transfer in=new ModelAdapter.Transfer(h.getInputStream(),sse);
+      try (in) {
+        if(sse) {
+          if(!gemini && usesResponses(url))return ChatWire.receive(in,progress).toString().getBytes("UTF-8");
+          return ModelAdapter.stream(in,gemini,names,progress).toString().getBytes("UTF-8");
         }
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         int count;
         while ((count = in.read(chunk)) != -1) {
-          if (buf.size() + count > 512000) {
-            if (obj != null) throw new ModelFailure("response_limit");
+          if (obj==null && buf.size() + count > 512000) {
             throw new IOException("Response too large");
           }
           buf.write(chunk, 0, count);
         }
         return buf.toByteArray();
-      }
+      } finally { received=in.bytes; retained=in.chars; }
     } finally {
       connection = null;
       h.disconnect();

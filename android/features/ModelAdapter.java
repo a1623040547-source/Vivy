@@ -9,6 +9,45 @@ import org.json.*;
 // Versioned provider payload codec. The gateway owns authentication, host
 // selection and TLS. Feature code can change message parts without seeing keys.
 final class ModelAdapter {
+  // SSE repeats envelope fields per fragment. Bound transport, one event and
+  // retained payload separately. Only counters cross into diagnostics.
+  static final class Transfer extends FilterInputStream {
+    static final int EVENT=2*1024*1024, JSON=4*1024*1024, STREAM=64*1024*1024;
+    int bytes, chars, line;
+    final boolean sse;
+    Transfer(InputStream in,boolean sse){super(in);this.sse=sse;}
+    public int read() throws IOException {
+      int b=super.read();
+      if(b>=0){account(1);if(sse)scan(b);}
+      return b;
+    }
+    private void account(int n)throws ModelFailure {
+      bytes+=n;
+      if(bytes>(sse?STREAM:JSON))throw limit(sse?"transport":"json");
+    }
+    private void scan(int b)throws ModelFailure {
+      if(b==10 || b==13)line=0;
+      else if(++line>EVENT)throw limit("event");
+    }
+    public int read(byte[] b,int off,int len)throws IOException {
+      int n=super.read(b,off,Math.min(len,(sse?STREAM:JSON)-bytes+1));
+      if(n>0){
+        account(n);
+        if(sse)for(int i=off;i<off+n;i++)scan(b[i]);
+      }
+      return n;
+    }
+    void retain(int n)throws ModelFailure {
+      chars+=n;
+      if(chars>1024*1024)throw limit("payload");
+    }
+  }
+  static ModelFailure limit(String stage) {
+    ModelFailure e=new ModelFailure("response_limit");
+    e.providerCode=stage;
+    return e;
+  }
+
   static void encode(String family, String model, JSONObject body, Object prompt) throws Exception {
     JSONArray messages =
         prompt instanceof JSONArray
@@ -88,6 +127,12 @@ final class ModelAdapter {
       final StringBuilder name=new StringBuilder(),args=new StringBuilder();
     }
 
+    int retained(){
+      int n=text.length()+reasoning.length();
+      for(Fragment f:calls.values())n+=f.args.length()+f.name.length();
+      return n;
+    }
+
     JSONObject normalized() throws Exception {
       JSONObject message=new JSONObject();
       if (gemini) return message.put("parts",new JSONArray().put(new JSONObject().put("text",result())));
@@ -127,7 +172,8 @@ final class ModelAdapter {
           if (!(f.opt("arguments") instanceof String)) throw new ModelFailure("protocol");
           part.args.append(f.getString("arguments"));
         }
-        if (part.name.length()>48 || part.args.length()>128000) throw new ModelFailure("response_limit");
+        if (part.name.length()>64) throw limit("tool_name");
+        if (part.args.length()>128000) throw limit("tool_args");
       }
     }
     JSONObject usage;
@@ -211,18 +257,19 @@ final class ModelAdapter {
 
   static JSONObject stream(InputStream input,boolean gemini,java.util.Set<String> names,
       java.util.function.Consumer<String> progress)throws Exception {
+    Transfer meter=input instanceof Transfer t?t:new Transfer(input,true);
     BufferedReader reader =
-        new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
+        new BufferedReader(new InputStreamReader(meter, StandardCharsets.UTF_8.newDecoder()));
     Parts parts = new Parts(gemini);
     parts.names=names;
     StringBuilder event = new StringBuilder();
-    int chars = 0;
+
     while (true) {
       String line = reader.readLine();
-      if (line != null && (chars += line.length() + 1) > 512000)
-        throw new ModelFailure("response_limit");
+
       if (line != null && !line.isEmpty()) {
         if (line.startsWith("data:")) {
+          if(event.length()+line.length()>Transfer.EVENT)throw limit("event");
           if (event.length() > 0) event.append('\n');
           event.append(line, line.startsWith("data: ") ? 6 : 5, line.length());
         }
@@ -234,7 +281,9 @@ final class ModelAdapter {
         if (data.equals("[DONE]")) break;
         if (!data.isEmpty()) {
           int before=parts.text.length();
+          int previous=parts.retained();
           parts.append(object(data), true);
+          meter.retain(parts.retained()-previous);
           if(progress!=null && parts.text.length()>before) progress.accept(parts.text.substring(before));
         }
       }

@@ -24,7 +24,7 @@ final class SessionLog {
   private static final Set<String> kinds=new HashSet<>(Arrays.asList("usage","read","discovery","assessment","feedback","startup","crash","turn","model","tool","build","recovery","retry","install","export","checkpoint","cancel","platform"));
   private static final java.util.regex.Pattern safeCode=java.util.regex.Pattern.compile(
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
-      +"|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|session_log|workspace_list|workspace_open|workspace_create_android|project_export|check_build|export_apk|install_update|selected_app|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
+      +"|list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|core_info|response_limit/(?:transport|json|payload|event|tool_name|tool_args)|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|session_log|workspace_list|workspace_open|workspace_create_android|project_export|check_build|export_apk|install_update|selected_app|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
       +"|(?:continuation|tool_pair|tool_format|protocol|incomplete_stream|refusal|configuration|context_limit|auth|timeout|rate_limit|unavailable|service|response_limit|core_start|core_event|core_request|core_receipt|core_response|core_timeout|core_closed|reasoning_only|network|io|changed|tls|truncated|empty|unsupported_tool)(?:/(?:invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request))?");
   static synchronized void start(File base) {
     if(dir!=null)return;
@@ -126,6 +126,9 @@ final class SessionLog {
     return labels.toString();
   }
   void event(String kind,String status,String span,String code,int http,int count,int size,long ms) {
+    event(kind,status,span,code,http,count,size,ms,-1,-1);
+  }
+  void event(String kind,String status,String span,String code,int http,int count,int size,long ms,int received,int retained) {
     if(dir==null || !kinds.contains(kind) ||
         !states.contains(status))return;
     if(!capacity.tryAcquire()){dropped.incrementAndGet();return;}
@@ -146,6 +149,7 @@ final class SessionLog {
           default -> "count";
         };
         if(!kind.equals("tool")||!status.equals("start"))row.put(field,count);
+        if(received>=0)row.put("receivedBytes",received).put("retainedChars",retained);
         long loss=dropped.getAndSet(0);
         if(loss>0)row.put("lost",loss);
         byte[] line=(row+"\n").getBytes(StandardCharsets.UTF_8);

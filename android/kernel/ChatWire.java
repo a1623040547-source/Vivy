@@ -29,13 +29,15 @@ final class ChatWire {
   // The UI can see public text as it arrives. Calls are committed to Core
   // only after the provider completes and the session scope has been checked.
   static JSONObject receive(InputStream input,java.util.function.Consumer<String> progress) throws Exception {
-    BufferedReader reader=new BufferedReader(new InputStreamReader(input,
+    ModelAdapter.Transfer meter=input instanceof ModelAdapter.Transfer t?t:new ModelAdapter.Transfer(input,true);
+    BufferedReader reader=new BufferedReader(new InputStreamReader(meter,
         java.nio.charset.StandardCharsets.UTF_8.newDecoder()));
     JSONArray output=new JSONArray();
     StringBuilder data=new StringBuilder();
     while(true) {
       String line=reader.readLine();
       if(line!=null && !line.isEmpty()) {
+        if(data.length()+line.length()>ModelAdapter.Transfer.EVENT)throw ModelAdapter.limit("event");
         if(line.startsWith("data:")) data.append(line.substring(5)).append('\n');
         continue;
       }
@@ -46,8 +48,8 @@ final class ChatWire {
         if(raw.isEmpty())continue;
         JSONObject event=new JSONObject(raw);
         switch(event.optString("type")) {
-          case "response.output_text.delta" -> { if(progress!=null) progress.accept(event.getString("delta")); }
-          case "response.output_item.done" -> output.put(event.getJSONObject("item"));
+          case "response.output_text.delta" -> { meter.retain(event.getString("delta").length()); if(progress!=null) progress.accept(event.getString("delta")); }
+          case "response.output_item.done" -> { meter.retain(raw.length()); output.put(event.getJSONObject("item")); }
           case "response.completed" -> {
             JSONObject result=event.getJSONObject("response");
             if(!"completed".equals(result.optString("status")))throw new ModelFailure("incomplete_stream");
