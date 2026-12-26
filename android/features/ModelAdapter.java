@@ -365,6 +365,7 @@ final class ModelAdapter {
   }
 
   private static final class Parts {
+    java.util.Set<String> names;
     final boolean gemini;
     final StringBuilder text = new StringBuilder();
     boolean finished, expectsCall;
@@ -386,7 +387,8 @@ final class ModelAdapter {
           Fragment part=calls.get(i);
           if (part==null || part.id==null || !part.id.matches("[a-zA-Z0-9_.:-]{1,200}"))
             throw new ModelFailure("unsupported_tool");
-          Tool.named(part.name.toString());
+          if (names==null) Tool.named(part.name.toString());
+          else if(!names.contains(part.name.toString())) throw new ModelFailure("unsupported_tool");
           JSONObject fn=new JSONObject().put("name",part.name.toString()).put("arguments",part.args.toString());
           out.put(new JSONObject().put("id",part.id).put("type","function").put("function",fn));
         }
@@ -487,9 +489,14 @@ final class ModelAdapter {
   // Consume complete events across arbitrary byte boundaries. An interrupted
   // stream can never publish a partial action, even if its prefix is valid JSON.
   static JSONObject stream(InputStream input, boolean gemini) throws Exception {
+    return stream(input,gemini,null);
+  }
+
+  static JSONObject stream(InputStream input,boolean gemini,java.util.Set<String> names)throws Exception {
     BufferedReader reader =
         new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
     Parts parts = new Parts(gemini);
+    parts.names=names;
     StringBuilder event = new StringBuilder();
     int chars = 0;
     while (true) {

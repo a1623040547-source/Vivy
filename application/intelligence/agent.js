@@ -207,7 +207,7 @@ function answer(text, status = "Completed", options = {}) {
   const failed = s.verification?.passed === false || s.hostFailure?.tool === "deliver" || s.rejectedEdit;
   const explored = s.profile?.format === "turns" && s.receipts?.some(r =>
     ["discover","prompt_trace","search","list","read","git_grep","git_diff","batch"].includes(r.op));
-  if (status === "Completed" && !options.cancel && !options.unrelated && !options.proposal &&
+  if (!s.coreFinal && status === "Completed" && !options.cancel && !options.unrelated && !options.proposal &&
       !s.handoff && !s.manual && !s.projectId && !s.readOnly && !s.declined.size &&
       (s.editedRevision || failed || explored) && !s.tested && !s.deliveryAttempted &&
       !s.restored && s.state.delivery?.canBuildCurrent && s.steps < s.limit) {
@@ -299,8 +299,20 @@ function decision(action) {
       throw Error("Return one JSON object with op.");
     }
     if (action.op === "chat") action.op = "answer";
+    if (action.op === "answer" && action.workspaceEdits) session.coreFinal = true;
     if (session.declined.has(action.op))
       throw Error("The user declined this operation. Do not retry it.");
+    if (action.workspaceEdits) {
+      if (session.projectId || session.draftQuestion || session.readOnly)
+        throw Error("This workspace is read only.");
+      const saved = commit({edits:action.workspaceEdits, seen:[...session.seen], memory:session.memory});
+      if (saved.saved.length) {
+        session.editedRevision = session.revision = (session.revision || 0) + 1;
+        session.verification = session.failure = session.hostFailure = null;
+        session.work.active = true;
+      }
+      delete action.workspaceEdits;
+    }
     preventReplay(session, action);
     describeAction(action);
     if ("commentary" in action) {

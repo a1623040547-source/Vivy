@@ -1,0 +1,106 @@
+package app.vivy.android;
+
+import java.io.IOException;
+import java.util.*;
+import org.json.*;
+
+// The thread, instructions, tool definitions and call history belong to Core.
+// This codec never creates a tool call or evaluates a proposed operation.
+final class ChatWire {
+  final Set<String> names=new HashSet<>();
+  private final Map<String,String> reasoning=new HashMap<>();
+
+  JSONObject encode(JSONObject source,String model) throws Exception {
+    JSONArray history=source.getJSONArray("input"), messages=new JSONArray(), tools=new JSONArray();
+    String instructions=source.optString("instructions","");
+    if (!instructions.isEmpty()) messages.put(message("system",instructions));
+    names.clear();
+    JSONArray specs=source.getJSONArray("tools");
+    for(int i=0;i<specs.length();i++) {
+      JSONObject spec=specs.getJSONObject(i);
+      if(!"function".equals(spec.optString("type"))) continue;
+      String name=spec.getString("name");
+      names.add(name);
+      JSONObject fn=new JSONObject().put("name",name).put("description",spec.optString("description"))
+          .put("parameters",spec.getJSONObject("parameters"));
+      tools.put(new JSONObject().put("type","function").put("function",fn));
+    }
+    JSONObject pending=null;
+    for(int i=0;i<history.length();i++) {
+      JSONObject row=history.getJSONObject(i);
+      switch(row.getString("type")) {
+        case "message" -> {
+          pending=null;
+          String role=row.getString("role");
+          messages.put(message(role.equals("developer")?"system":role,text(row.get("content"))));
+        }
+        case "function_call" -> {
+          String id=row.getString("call_id");
+          if(pending==null) {
+            pending=message("assistant",JSONObject.NULL).put("tool_calls",new JSONArray());
+            messages.put(pending);
+          }
+          if(reasoning.containsKey(id)) pending.put("reasoning_content",reasoning.get(id));
+          JSONObject fn=new JSONObject().put("name",row.getString("name")).put("arguments",row.getString("arguments"));
+          pending.getJSONArray("tool_calls").put(new JSONObject().put("id",id).put("type","function").put("function",fn));
+        }
+        case "function_call_output" -> {
+          pending=null;
+          messages.put(message("tool",text(row.get("output"))).put("tool_call_id",row.getString("call_id")));
+        }
+        case "reasoning" -> { }
+        default -> throw new IOException("Unsupported input item");
+      }
+    }
+    return new JSONObject().put("model",model).put("messages",messages).put("tools",tools).put("stream",true);
+  }
+
+  private static JSONObject message(String role,Object value)throws JSONException {
+    return new JSONObject().put("role",role).put("content",value);
+  }
+
+  private static String text(Object value)throws Exception {
+    if(value instanceof String s)return s;
+    JSONArray blocks=(JSONArray)value;
+    StringJoiner out=new StringJoiner("\n");
+    for(int i=0;i<blocks.length();i++) out.add(blocks.getJSONObject(i).getString("text"));
+    return out.toString();
+  }
+
+  private static String event(String type,JSONObject data)throws JSONException {
+    return "data: "+data.put("type",type)+"\n\n";
+  }
+
+  byte[] decode(JSONObject response)throws Exception {
+    JSONObject choice=response.getJSONArray("choices").getJSONObject(0);
+    JSONObject msg=choice.getJSONObject("message");
+    JSONArray calls=msg.optJSONArray("tool_calls"), output=new JSONArray();
+    boolean acts=calls!=null && calls.length()>0;
+    String finish=choice.getString("finish_reason");
+    if (!finish.equals(acts?"tool_calls":"stop")) throw new ModelFailure("incomplete_stream");
+    String value=msg.isNull("content")?"":msg.getString("content");
+    if(!value.trim().isEmpty()) output.put(message("assistant",new JSONArray().put(
+        new JSONObject().put("type","output_text").put("text",value)))
+        .put("type","message").put("id","msg_"+UUID.randomUUID())
+        .put("phase",acts?"commentary":"final_answer"));
+    Set<String> ids=new HashSet<>();
+    if(acts)for(int i=0;i<calls.length();i++){
+      JSONObject call=calls.getJSONObject(i),fn=call.getJSONObject("function");
+      String id=call.getString("id"),name=fn.getString("name");
+      if(!ids.add(id)||!names.contains(name))throw new ModelFailure("unsupported_tool");
+      if(!msg.isNull("reasoning_content")) reasoning.put(id,msg.getString("reasoning_content"));
+      output.put(new JSONObject().put("type","function_call").put("id","fc_"+UUID.randomUUID())
+          .put("call_id",id).put("name",name).put("arguments",fn.getString("arguments")));
+    }
+    if(output.length()==0)throw new ModelFailure("empty");
+    JSONObject rsp=new JSONObject().put("id","resp_"+UUID.randomUUID());
+    StringBuilder s=new StringBuilder(event("response.created",new JSONObject().put("response",rsp)));
+    for(int i=0;i<output.length();i++)s.append(event("response.output_item.done",
+        new JSONObject().put("output_index",i).put("item",output.get(i))));
+    JSONObject usage=response.optJSONObject("usage");
+    if(usage!=null)rsp.put("usage",new JSONObject().put("input_tokens",usage.optInt("prompt_tokens"))
+        .put("output_tokens",usage.optInt("completion_tokens")).put("total_tokens",usage.optInt("total_tokens")));
+    s.append(event("response.completed",new JSONObject().put("response",rsp.put("status","completed").put("output",output))));
+    return s.toString().getBytes("UTF-8");
+  }
+}

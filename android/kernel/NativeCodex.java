@@ -7,8 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-// One ephemeral official core turn per task. No token, project path, environment or
-// tool authority crosses the process boundary. Only ChatRequests can dispatch.
+// Android lab client for the official app-server. Each turn owns a private source snapshot.
 final class NativeCodex {
   final String task;
   private final File home, binary;
@@ -19,12 +18,21 @@ final class NativeCodex {
   private volatile boolean closed;
   private PrintWriter writer;
   private BufferedReader reader;
-  private int step;
+  private final Main host;
+  private final boolean permitted;
+  private JSONObject baseline;
+  private final ChatWire wire=new ChatWire();
+  private final Set<String> checkedPatches = new HashSet<>();
+  private Object pending;
+  private File root;
   private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
   private ScheduledFuture<?> timeout;
 
   NativeCodex(Main a, String id) {
+    host = a;
     task = id;
+    baseline = a.versions.draft;
+    permitted = a.access.automatic() && !a.task.has("projectId") && !a.task.optBoolean("readOnly");
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
   }
@@ -62,32 +70,8 @@ final class NativeCodex {
     }
   }
 
-  private static JSONObject patchPass(Main a, JSONObject request) throws Exception {
-    return new JSONObject(run(a,"libvivycore.so",new String[]{"--workspace-patch"},
-        request.toString(),null,null,4000000));
-  }
-
   static JSONObject patch(Main a, JSONObject draft, String input) throws Exception {
-    if (input.isEmpty() || input.length()>48000) throw new IOException("Split large patch");
-    JSONObject request=new JSONObject().put("input",input);
-    JSONObject plan=patchPass(a,request);
-    if (plan.has("error")) return plan;
-    JSONArray ops=plan.getJSONArray("ops");
-    JSONObject files=new JSONObject();
-    int size=0;
-    for(int i=0;i<ops.length();i++) {
-      JSONObject op=ops.getJSONObject(i);
-      String path=op.getString("path");
-      if (!Versions.editable(path)) throw new IOException("Invalid target");
-      if (op.optBoolean("add")==draft.has(path))
-        return new JSONObject().put("error",(draft.has(path)?"Already exists: ":"Missing file: ")+path);
-      if (op.optBoolean("add") || op.optBoolean("remove")) continue;
-      String body=draft.getString(path);
-      size+=body.length();
-      if(size>550000) throw new IOException("Split large patch");
-      files.put(path,body);
-    }
-    return files.length()==0 ? plan : patchPass(a,request.put("files",files));
+    throw new IOException("Use the native apply_patch tool in the active workspace");
   }
 
   static String grep(Main a,String source,String pattern) throws Exception {
@@ -141,173 +125,202 @@ final class NativeCodex {
     return new JSONObject(line);
   }
 
-  private void start(String requirement) throws Exception {
-    check(binary.canExecute() && home.mkdir());
-    listener = new ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"));
-    listener.setSoTimeout(15000);
-    String config="model = 'gpt-5.4'\nmodel_provider = 'vivy'\nsandbox_mode = 'read-only'\napproval_policy = 'never'\ncheck_for_update_on_startup = false\n[analytics]\nenabled = false\n[model_providers.vivy]\nname = 'Vivy'\nbase_url = 'http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api = 'responses'\nrequest_max_retries = 0\nstream_max_retries = 0\n";
-    Files.write(new File(home,"config.toml").toPath(), config.getBytes("UTF-8"));
-    ProcessBuilder pb = new ProcessBuilder(binary.getPath()).directory(home);
+  private void proxy(Gateway transport, String revision) {
+    while (!closed) try (Socket s=listener.accept()) {
+      peer=s;
+      s.setSoTimeout(15000);
+      DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
+      String method=in.readLine();
+      check(("POST "+route+"/responses HTTP/1.1").equals(method));
+      int length=0;
+      for (String line; !(line=in.readLine()).isEmpty();)
+        if (line.toLowerCase(Locale.ROOT).startsWith("content-length:"))
+          length=Integer.parseInt(line.substring(15).trim());
+      check(length>0 && length<=8*1024*1024);
+      byte[] body=new byte[length];
+      in.readFully(body);
+      byte[] result=transport.responses(new JSONObject(new String(body,"UTF-8")),revision,wire);
+      OutputStream out=s.getOutputStream();
+      out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "+result.length+"\r\n\r\n").getBytes("UTF-8"));
+      out.write(result);
+      out.flush();
+    } catch (Exception failure) {
+      if (!closed) android.util.Log.w("VivyCore","Transport "+failure.getClass().getSimpleName());
+    }
+  }
+
+  private void send(JSONObject message) throws IOException {
+    writer.println(message);
+    if (writer.checkError()) throw new EOFException();
+  }
+
+  private JSONObject request(int id, String method, JSONObject args) throws Exception {
+    send(new JSONObject().put("id",id).put("method",method).put("params",args));
+    while (true) {
+      JSONObject message=event();
+      if (message.optInt("id",-1)!=id) continue;
+      check(!message.has("error"));
+      return message.getJSONObject("result");
+    }
+  }
+
+  private void start(String goal, Gateway transport, String revision) throws Exception {
+    // Non-distributable experiment: the isolated emulator contains only synthetic data.
+    check(permitted && android.os.Build.HARDWARE.startsWith("ranchu") && binary.canExecute() && home.mkdir());
+    File canonical = new File("/data/data/"+host.getPackageName()+"/cache/"+home.getName());
+    if (!Files.isSameFile(home.toPath(),canonical.toPath())) canonical=home;
+    root=new File(canonical,"project");
+    check(root.mkdir());
+    for (Iterator<String> it=baseline.keys();it.hasNext();) {
+      String name=it.next();
+      java.nio.file.Path path=root.toPath().resolve(name).normalize();
+      check(path.startsWith(root.toPath()));
+      Files.createDirectories(path.getParent());
+      Files.write(path,baseline.getString(name).getBytes("UTF-8"));
+    }
+    listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
+    String cfg="model='gpt-5.4'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
+    Files.write(new File(home,"config.toml").toPath(),cfg.getBytes("UTF-8"));
+    new Thread(()->proxy(transport,revision),"VivyResponses").start();
+    ProcessBuilder pb=new ProcessBuilder(binary.getPath(),"--listen","stdio://").directory(root);
     pb.environment().clear();
-    for (String k : new String[]{"HOME","TMPDIR","CODEX_HOME"}) pb.environment().put(k,home.getPath());
-    pb.environment().put("PATH","/system/bin");
+    for (String key:new String[]{"CODEX_HOME","TMPDIR","HOME"}) pb.environment().put(key,canonical.getPath());
+    File bin=new File(canonical,"bin");
+    check(bin.mkdir());
+    Files.createSymbolicLink(new File(bin,"git").toPath(),new File(binary.getParent(),"libgit.so").toPath());
+    pb.environment().put("PATH","/system/bin:"+bin);
+    pb.environment().put("GIT_CONFIG_NOSYSTEM","1");
+    pb.environment().put("GIT_CEILING_DIRECTORIES",canonical.getPath());
+    for (String[] args:new String[][]{{"init","-q"},{"add","--","."}}) {
+      ProcessBuilder git=new ProcessBuilder(new File(bin,"git").getPath(),args[0],args[1]).directory(root);
+      if(args.length==3) git.command().add(args[2]);
+      git.environment().clear(); git.environment().putAll(pb.environment());
+      git.redirectError(new File(home,"git.err"));
+      Process g=git.start();
+      try { check(g.waitFor(8,TimeUnit.SECONDS) && g.exitValue()==0); }
+      finally { if (g.isAlive()) g.destroyForcibly(); }
+    }
     pb.environment().put("SHELL","/system/bin/sh");
-    pb.redirectError(new File("/dev/null"));
-    child = pb.start();
-    check(!closed);
-    writer = new PrintWriter(child.getOutputStream(),true);
-    reader = new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
-    writer.println(new JSONObject("{id:1,method:'initialize'}"));
-    check(event().getInt("id")==1);
-    writer.println(new JSONObject("{method:'initialized'}"));
-    JSONObject start = new JSONObject("{id:2,method:'thread/start',params:{environments:[]}}");
-    start.getJSONObject("params").put("dynamicTools",ModelAdapter.Tool.specs(true));
-    writer.println(start);
-    String id = event().getJSONObject("result").getJSONObject("thread").getString("id");
-    JSONObject turn = new JSONObject("{id:3,method:'turn/start',params:{input:[{type:'text'}]}}");
-    turn.getJSONObject("params").put("threadId",id).getJSONArray("input").getJSONObject(0).put("text",requirement);
-    writer.println(turn);
-    check(event().getInt("id")==3);
+    pb.redirectError(new File(home,"stderr"));
+    child=pb.start();
+    writer=new PrintWriter(child.getOutputStream(),true);
+    reader=new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
+    request(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
+    send(new JSONObject().put("method","initialized"));
+    JSONArray tools=new JSONArray();
+    JSONArray spec=ModelAdapter.Tool.specs(true);
+    for (int i=0;i<spec.length();i++) {
+      JSONObject fn=spec.getJSONObject(i);
+      if (fn.getString("name").matches("install_update|export_apk")) tools.put(fn);
+    }
+    JSONObject thread=request(2,"thread/start",new JSONObject().put("cwd",root.getAbsolutePath())
+        .put("ephemeral",true).put("dynamicTools",tools)).getJSONObject("thread");
+    request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
+        .put("input",new JSONArray().put(new JSONObject().put("type","text").put("text",goal))));
   }
 
-  interface Provider { Gateway.Reply request(String observation) throws Exception; }
-
-  private void validateRequest(Socket s) throws Exception {
-    s.setSoTimeout(5000);
-    InputStream in = new BufferedInputStream(s.getInputStream());
-    StringBuilder header = new StringBuilder();
-    int tail = 0;
-    while (tail != 0x0d0a0d0a) {
-      int b = in.read();
-      check(b >= 0 && header.length() < 16384);
-      header.append((char)b);
-      tail = (tail << 8) | b;
-    }
-    check(header.toString().startsWith("POST "+route+"/responses HTTP/1.1\r\n"));
-    int size = 0;
-    for (String h : header.toString().split("\r\n"))
-      if (h.toLowerCase(Locale.ROOT).startsWith("content-length:")) size = Integer.parseInt(h.substring(15).trim());
-    check(size > 0 && size <= 4194304);
-    byte[] bytes = new byte[size];
-    new DataInputStream(in).readFully(bytes);
-    JSONObject req = new JSONObject(new String(bytes,"UTF-8"));
-    JSONArray tools = req.getJSONArray("tools");
-    boolean found = false;
-    for (int i=0;i<tools.length();i++) found |= "vivy_action".equals(tools.getJSONObject(i).optString("name"));
-    check(found);
-    if (step > 0) {
-      JSONArray items = req.getJSONArray("input");
-      JSONObject last = items.getJSONObject(items.length()-1);
-      check("function_call_output".equals(last.optString("type")) && ("call_"+step).equals(last.optString("call_id")));
-      Object output = last.get("output");
-      if (output instanceof JSONArray blocks) output = blocks.getJSONObject(0).getString("text");
-      check(output instanceof String);
-    }
-  }
-
-  // serde_json may reorder object keys. Never execute a substituted argument.
-  private static boolean same(Object left, Object right) throws JSONException {
-    if (left instanceof JSONObject a && right instanceof JSONObject b) {
-      if (a.length()!=b.length()) return false;
-      for (java.util.Iterator<String> it=a.keys();it.hasNext();) {
-        String k=it.next();
-        if (!b.has(k) || !same(a.get(k), b.get(k))) return false;
+  private JSONObject delta() throws Exception {
+    JSONObject edits=new JSONObject();
+    java.nio.file.Path base=root.toPath();
+    int bytes=0;
+    try (java.util.stream.Stream<java.nio.file.Path> walk=Files.walk(base)) {
+      Iterator<java.nio.file.Path> it=walk.iterator();
+      while (it.hasNext()) {
+        java.nio.file.Path path=it.next();
+        if (path.startsWith(base.resolve(".git"))) continue;
+        check(!Files.isSymbolicLink(path));
+        if (Files.isDirectory(path)) continue;
+        check(Files.isRegularFile(path) && Files.size(path)<=Versions.MAX_BYTES-bytes);
+        byte[] data=Files.readAllBytes(path);
+        bytes+=data.length;
+        String value=new String(data,"UTF-8");
+        check(Arrays.equals(data,value.getBytes("UTF-8")));
+        String key=base.relativize(path).toString();
+        if (!value.equals(baseline.opt(key))) edits.put(key,value);
       }
-      return true;
     }
-    if (left instanceof JSONArray a && right instanceof JSONArray b) {
-      if (a.length()!=b.length()) return false;
-      for (int i=0;i<a.length();i++) if (!same(a.get(i),b.get(i))) return false;
-      return true;
+    for (Iterator<String> it=baseline.keys();it.hasNext();) {
+      String path=it.next();
+      if (!Files.exists(base.resolve(path))) edits.put(path,JSONObject.NULL);
     }
-    return left.equals(right);
+    check(host.versions.draft==baseline);
+    return edits;
   }
 
-  private static String frame(String type,String key,JSONObject value) throws JSONException {
-    return "data: "+new JSONObject().put("type",type).put(key,value)+"\n\n";
+  private boolean inside(String raw) throws IOException {
+    File f=new File(raw);
+    if (!f.isAbsolute()) f=new File(root,raw);
+    java.nio.file.Path base=root.getCanonicalFile().toPath(), file=f.getCanonicalFile().toPath();
+    return file.startsWith(base) && !file.equals(base) && !file.startsWith(base.resolve(".git"));
   }
 
-  Gateway.Reply decide(String goal, String receipt, Provider model, java.util.function.Consumer<String> progress) throws Exception {
-    boolean invoking = false;
-    String phase = step == 0 ? "core_start" : "core_receipt";
+  private boolean allowed(JSONObject item) throws Exception {
+    JSONArray files=item.getJSONArray("changes");
+    for(int i=0;i<files.length();i++) {
+      JSONObject change=files.getJSONObject(i);
+      if(!inside(change.getString("path"))) return false;
+      JSONObject kind=change.optJSONObject("kind");
+      if(kind!=null && !kind.isNull("movePath") && !inside(kind.getString("movePath"))) return false;
+    }
+    return files.length()>0;
+  }
+
+  Gateway.Reply turn(String goal,String receipt,Gateway transport,String revision,
+                     java.util.function.Consumer<String> progress) throws Exception {
     try {
-      arm();
-      if (step == 0) start(goal);
+      if (child==null) start(goal,transport,revision);
       else {
-        String text = receipt;
-        JSONObject result = new JSONObject("{success:true,contentItems:[{type:'inputText'}]}");
-        Object value = new JSONTokener(receipt).nextValue();
-        if (value instanceof JSONObject observation)
-          result.put("success", !observation.has("error") && observation.optBoolean("ok",true)
-              && (observation.optBoolean("passed",true) || observation.optJSONObject("compilation")!=null));
-        result.getJSONArray("contentItems").getJSONObject(0).put("text",text);
-        writer.println(new JSONObject().put("id",10+step).put("result",result));
+        check(pending!=null && receipt!=null);
+        baseline=host.versions.draft;
+        JSONObject result=new JSONObject(receipt);
+        send(new JSONObject().put("id",pending).put("result",new JSONObject()
+            .put("success",!result.has("error") && result.optBoolean("passed",true))
+            .put("contentItems",new JSONArray().put(new JSONObject().put("type","inputText").put("text",receipt)))));
+        pending=null;
       }
-      phase = "core_request";
-      try (Socket s = listener.accept()) {
-        peer = s;
-        validateRequest(s);
-        check(!closed);
-        invoking = true;
-        // The core may abbreviate its text representation mid-JSON. After
-        // matching the outstanding call ID, send its exact bounded receipt.
-        Gateway.Reply reply = model.request(receipt);
-        invoking = false;
-        phase = "core_response";
-        check(!closed);
-        JSONObject args = new JSONObject(reply.action.toString());
-        String op = reply.action.getString("op");
-        ModelAdapter.Tool tool = ModelAdapter.Tool.forOperation(op);
-        if (tool.op != null) args.remove("op");
-        boolean done = op.matches("answer|chat|clarify|blocked")
-            && !reply.action.optString("blocked".equals(op) ? "reason" : "text").trim().isEmpty();
-        step++;
-        JSONObject item = new JSONObject();
-        if (done) {
-          item = new JSONObject("{type:'message',role:'assistant',id:'msg_last',content:[{type:'output_text'}]}");
-          item.getJSONArray("content").getJSONObject(0).put("text",reply.action.getString("blocked".equals(op) ? "reason" : "text"));
-        } else item.put("type","function_call").put("name",tool.name()).put("call_id","call_"+step)
-            .put("arguments",args.toString());
-        JSONObject rsp = new JSONObject().put("id","response_"+step);
-        String payload = frame("response.created","response",rsp);
-        if (!done && !reply.commentary.isEmpty()) {
-          JSONObject update = new JSONObject("{type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text'}]}");
-          update.put("id","progress_"+step).getJSONArray("content").getJSONObject(0).put("text",reply.commentary.substring(0,reply.commentary.offsetByCodePoints(0,
-              Math.min(1024, reply.commentary.codePointCount(0,reply.commentary.length())))));
-          payload += frame("response.output_item.done","item",update);
-        }
-        payload += frame("response.output_item.done","item",item) + frame("response.completed","response",rsp);
-        byte[] bytes = payload.getBytes("UTF-8");
-        OutputStream out = s.getOutputStream();
-        out.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nContent-Length: "+bytes.length+"\r\n\r\n").getBytes("UTF-8"));
-        out.write(bytes);
-        out.flush();
-        phase = "core_event";
-        JSONObject e = event();
-        while ("item/completed".equals(e.optString("method"))) {
-          progress.accept(e.getJSONObject("params").getString("summary"));
-          e=event();
-        }
-        if (done) {
-          check("turn/completed".equals(e.getString("method")));
+      String answer=null;
+      while (!closed) {
+        JSONObject m=event(), p=m.optJSONObject("params");
+        String op=m.optString("method");
+        if (p==null) continue;
+        if (op.equals("item/completed") || op.equals("item/started")) {
+          JSONObject item=p.getJSONObject("item");
+          String type=item.getString("type");
+          android.util.Log.i("VivyCore",op+" "+type+" "+item.optString("status"));
+          if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
+            checkedPatches.add(item.getString("id"));
+          if ("agentMessage".equals(type) && op.equals("item/completed")) {
+            if ("commentary".equals(item.optString("phase"))) progress.accept(item.getString("text"));
+            else answer=item.getString("text");
+          } else if (type.matches("commandExecution|fileChange"))
+            progress.accept(type+" "+item.optString("status"));
+        } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
+          boolean accepted=op.equals("item/fileChange/requestApproval") && permitted && host.access.full()
+              && checkedPatches.remove(p.getString("itemId")) && p.isNull("grantRoot");
+          send(new JSONObject().put("id",m.get("id")).put("result",
+              new JSONObject().put("decision",accepted?"accept":"decline")));
+        } else if ("item/tool/call".equals(op)) {
+          String tool=p.getString("tool");
+          check(tool.matches("install_update|export_apk"));
+          pending=m.get("id");
+          JSONObject action=new JSONObject().put("op",tool)
+              .put("expected",p.getJSONObject("arguments").getJSONObject("expected"))
+              .put("workspaceEdits",delta());
+          return new Gateway.Reply(action,new JSONObject());
+        } else if ("turn/completed".equals(op)) {
+          check("completed".equals(p.getJSONObject("turn").getString("status")) && answer!=null);
+          JSONObject action=new JSONObject().put("op","answer").put("text",answer)
+              .put("workspaceEdits",delta());
           close();
-        } else {
-          JSONObject p = e.getJSONObject("params");
-          check(e.getInt("id")==10+step && "item/tool/call".equals(e.getString("method"))
-              && tool.name().equals(p.getString("tool")) && ("call_"+step).equals(p.getString("callId"))
-              && same(args,p.getJSONObject("arguments")));
-          arm();
+          return new Gateway.Reply(action,new JSONObject());
         }
-        return reply;
       }
-    } catch (Exception error) {
+      throw new EOFException();
+    } catch (Exception e) {
+      android.util.Log.w("VivyCore","RPC "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0].getLineNumber());
       close();
-      if (invoking) throw error;
-      if (error instanceof SocketTimeoutException) throw new ModelFailure("core_timeout");
-      if (error instanceof EOFException || error instanceof SocketException) throw new ModelFailure("core_closed");
-      throw new ModelFailure(phase);
+      throw e instanceof ModelFailure ? e : new ModelFailure("core_closed");
     }
   }
-
   boolean active() { return !closed; }
 }

@@ -46,7 +46,7 @@ final class ChatRequests {
     boolean parked, ready, waitingForUser;
     long received, detachedAttempt;
     volatile boolean cancelled;
-    Gateway.Reply result, undispatched;
+    Gateway.Reply result;
     ModelFailure error;
     String firstIssue;
     Object prompt;
@@ -102,14 +102,9 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
-            Gateway.Reply reply = core.decide(goal,c.receipt,
-                observation -> {
-                  // The adapter consumes the last receipt once. A broken core pipe after
-                  // generation must revalidate this decision, never generate a second one.
-                  if (c.undispatched == null)
-                    c.undispatched = c.transport.decide(observation,c.prompt,c.profile,c.media,c.revision);
-                  return c.undispatched;
-                }, text -> a.runOnUiThread(() -> {
+            if (c.media!=null) throw new ModelFailure("unsupported_tool");
+            Gateway.Reply reply = core.turn(goal,c.receipt,c.transport,c.revision,
+                text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
                 }));
             a.runOnUiThread(() -> receive(c, reply, null));
@@ -274,7 +269,6 @@ final class ChatRequests {
   private boolean retry(Call c) throws JSONException {
     ModelFailure problem = c.error;
     if (c.media != null
-        || ("unsupported_tool".equals(problem.code) && !c.profile.dialogue.retryAllowed())
         || ("unsupported_tool".equals(problem.code) && problem.code.equals(c.firstIssue))
         || c.base != a.versions.id
         || !c.revision.equals(c.transport.modelRevision())) return false;
@@ -312,7 +306,6 @@ final class ChatRequests {
         .put("lastContextStep", c.step)
         .put("retryContextStep", c.step)
         .put("contextRetryCount", count + 1);
-    c.profile.dialogue.compact();
     a.agent.event(
         "contextOverflow", new JSONObject().put("code", c.error.code).put("step", c.step));
     return true;

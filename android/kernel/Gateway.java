@@ -196,7 +196,21 @@ final class Gateway {
     return new JSONObject(new String(exchange(url, cfg, null, gemini), "UTF-8"));
   }
 
+  byte[] responses(JSONObject request, String revision, ChatWire wire) throws Exception {
+    if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
+    JSONObject cfg=config();
+    String url=cfg.getString("url");
+    if (!url.startsWith("https://")) throw new IOException("HTTPS provider required");
+    JSONObject body=wire.encode(request,modelId(cfg));
+    return wire.decode(ModelAdapter.response(exchange(url,cfg,body,false,wire.names),false));
+  }
+
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini)
+      throws Exception {
+    return exchange(url,cfg,obj,gemini,null);
+  }
+
+  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names)
       throws Exception {
     HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
     connection = h;
@@ -279,7 +293,7 @@ final class Gateway {
                   return n;
                 }
               };
-          return ModelAdapter.stream(bounded, gemini).toString().getBytes("UTF-8");
+          return ModelAdapter.stream(bounded, gemini, names).toString().getBytes("UTF-8");
         }
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
@@ -314,44 +328,15 @@ final class Gateway {
     }
   }
 
-  private String observation = "";
-  Reply decide(String result, Object prompt, PromptCache cache, Images.Attachment image, String revision)
-      throws Exception {
-    JSONObject cfg = config();
-    observation = result;
-    if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
-    return complete(cfg, modelId(cfg), prompt, cache, image, false);
-  }
-
   void probe(JSONObject cfg, String model, PromptCache profile) throws Exception {
     String prompt =
         "Vivy model check. Return only this JSON object: {\"op\":\"answer\",\"text\":\"OK\"}";
-    Reply result = complete(cfg, model, prompt, profile, null, true);
+    JSONObject body=completion(cfg,model,prompt,profile,null,true);
+    Reply result=new Reply(ModelAdapter.action(ModelAdapter.content(profile.family,body)
+        .replace(cfg.getString("token"),"[redacted]")),PromptCache.usage(body));
     if (!result.action.optString("op").matches("answer|chat")
         || result.action.optString("text").trim().isEmpty())
       throw new JSONException("Invalid model probe");
-  }
-
-  private Reply complete(
-      JSONObject cfg,
-      String model,
-      Object prompt,
-      PromptCache cache,
-      Images.Attachment image,
-      boolean probe)
-      throws Exception {
-    JSONObject r = completion(cfg, model, prompt, cache, image, probe, true);
-    if (!probe && !cache.family.equals("gemini")) {
-      Reply reply=new Reply(cache.dialogue.decision(r,cfg.getString("token")), PromptCache.usage(r));
-      reply.commentary=cache.dialogue.commentary;
-      return reply;
-    }
-    String content = ModelAdapter.content(cache.family, r);
-    JSONObject action = ModelAdapter.action(content.replace(cfg.getString("token"), "[redacted]"));
-    Reply reply = new Reply(action, PromptCache.usage(r));
-    if (!probe && action.opt("commentary") instanceof String visible)
-      reply.commentary = visible;
-    return reply;
   }
 
   // Ordinary module calls return provider text, independent of the agent protocol.
@@ -360,7 +345,7 @@ final class Gateway {
     if (!revision.equals(modelRevision())) throw new IOException("Changed connection");
     String model = modelId(cfg);
     PromptCache cache = new PromptCache(cfg.getString("url"), model);
-    JSONObject result = completion(cfg, model, prompt, cache, image, false, false);
+    JSONObject result = completion(cfg, model, prompt, cache, image, false);
     return ModelAdapter.content(cache.family, result).replace(cfg.getString("token"), "[redacted]");
   }
 
@@ -370,8 +355,7 @@ final class Gateway {
       Object prompt,
       PromptCache cache,
       Images.Attachment image,
-      boolean probe,
-      boolean decision)
+      boolean probe)
       throws Exception {
     String url = cfg.getString("url");
     // Only legacy Gemini records lack a URL. Never forward those keys to another provider.
@@ -383,16 +367,7 @@ final class Gateway {
       url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
     } else body.put("model", model);
     cache.encode(body, prompt);
-    if (!decision && gemini) body.remove("generationConfig");
-    boolean tools = decision && !probe && !gemini;
-    if (tools) {
-      cache.dialogue.encode(body, observation);
-      if ("openai".equals(cache.family)) body.put("parallel_tool_calls",false);
-    }
-    if (decision && !tools && DEEPSEEK_URL.equals(url)) {
-      body.put("response_format", new JSONObject().put("type", "json_object"));
-      body.put("thinking", new JSONObject().put("type", "disabled"));
-    }
+    if (!probe && gemini) body.remove("generationConfig");
     if (probe) {
       if (gemini) body.getJSONObject("generationConfig").put("maxOutputTokens", 256);
       else body.put(cache.family.equals("openai") ? "max_completion_tokens" : "max_tokens", 256);
