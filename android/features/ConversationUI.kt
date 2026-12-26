@@ -311,6 +311,29 @@ private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensio
     }
 }
 
+// Retain one sequence for actions and history, but only lay out visible portions
+// of a long answer. Never split a fenced code block across different renderers.
+private data class MessagePart(val seq:Int, val role:String, val original:String,
+    val body:String, val index:Int, val last:Boolean)
+
+private fun splitAnswer(text:String):List<String> {
+    if (text.length<=1100) return listOf(text)
+    val pieces=mutableListOf<String>()
+    var start=0
+    var fenced=false
+    var offset=0
+    for (line in text.split('\n')) {
+        if (line.startsWith("```")) fenced=!fenced
+        offset=(offset+line.length+1).coerceAtMost(text.length)
+        if (!fenced && offset-start>=750) {
+            pieces.add(text.substring(start,offset))
+            start=offset
+        }
+    }
+    if (start<text.length) pieces.add(text.substring(start))
+    return pieces
+}
+
 @Composable
 private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val state=rememberLazyListState()
@@ -325,11 +348,27 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     }
     val count=earlier.size+items.length()
     val more=count<total
+    val parts=remember(earlier,items,total) {
+        buildList {
+            repeat(count) { index ->
+                val seq=total-count+index+1
+                val row=if (index<earlier.size) earlier[index] else items.getJSONObject(index-earlier.size)
+                val role=row.optString("role")
+                val original=row.optString("text")
+                val blocks=if (role=="assistant") splitAnswer(original) else listOf(original)
+                blocks.forEachIndexed { i,body ->
+                    add(MessagePart(seq,role,original,body,i,i==blocks.lastIndex))
+                }
+            }
+        }
+    }
     val zh=LocalConfiguration.current.locales[0].language=="zh"
     val spec=s.spec
-    val activities=if (s.trial) emptyMap() else s.turnActivities
     val handoff = if (s.trial) null else s.host.skills.step(s.host.thread)
-    val unbound=s.working && !s.trial && activities.values.none { it.optString("status")=="Running" }
+    val bound by remember(s,total) { derivedStateOf {
+        !s.trial && s.activity(total)?.optString("status")=="Running"
+    } }
+    val unbound=s.working && !s.trial && !bound
     var follow by remember(s) { mutableStateOf(true) }
     var previous by remember(s) { mutableIntStateOf(0) }
     val dragging by state.interactionSource.collectIsDraggedAsState()
@@ -341,11 +380,11 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             follow = !state.canScrollForward
         }
     }
-    LaunchedEffect(items,unbound,handoff) {
+    LaunchedEffect(total,unbound) {
         if (total>previous && items.optJSONObject(items.length()-1)?.optString("role")=="user") follow=true
         previous=total
-        val last=count-1+(if(more) 1 else 0)+(if(unbound) 1 else 0)
-        if (follow && last>=0) state.scrollToItem(last)
+        val last=parts.lastIndex+(if(more) 1 else 0)+(if(unbound) 1 else 0)
+        if (follow && !dragging && !state.isScrollInProgress && last>=0) state.scrollToItem(last)
     }
     LazyColumn(Modifier.fillMaxSize().control(s,"messages"),state,
         contentPadding=PaddingValues(horizontal=spec.gutter.dp,vertical=18.dp),
@@ -359,13 +398,17 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                         val added=page.length()
                         if (added>0) {
                             val top=state.layoutInfo.visibleItemsInfo.firstOrNull { it.index==1 }?.offset ?: 0
+                            val inserted=(0 until added).sumOf {
+                                val row=page.getJSONObject(it)
+                                if(row.optString("role")=="assistant") splitAnswer(row.optString("text")).size else 1
+                            }
                             val from=total-count-added+1
                             s.loadActivities(from,from+added-1)
                             follow=false
                             start=from
                             history=List(added) { page.getJSONObject(it) }+earlier+
                                 List(items.length()) { items.getJSONObject(it) }
-                            state.requestScrollToItem(added+(if (count+added<total) 1 else 0),-top)
+                            state.requestScrollToItem(inserted+(if (count+added<total) 1 else 0),-top)
                         }
                     } catch (_: Exception) {
                         s.host.message(if (zh) "无法载入更早消息" else "Couldn't load earlier messages")
@@ -375,14 +418,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         // Use the same stable sequence as the attachment store. Loading an
         // earlier page must never reuse another message's thumbnail state.
-        items(count, key = { total - count + it + 1 }) { index ->
-            val seq=total-count+index+1
-            val row=if (index<earlier.size) earlier[index] else items.getJSONObject(index-earlier.size)
-            val mine=row.optString("role")=="user"
-            val notice=row.optString("role")=="notice"
-            val original=row.optString("text")
-            val text=if (mine || s.trial) original else InstallReceipts.display(activities[seq-1], original)
-            val card = if (!mine) revisionFor(s, seq, text) else null
+        items(parts, key={ (it.seq.toLong() shl 32) + it.index }, contentType={ it.role }) { part ->
+            val seq=part.seq
+            val mine=part.role=="user"
+            val notice=part.role=="notice"
+            val text=if (mine || s.trial || part.body!==part.original) part.body
+                else InstallReceipts.display(s.activity(seq-1),part.original)
+            val card=if (!mine && part.last) revisionFor(s,seq,part.original) else null
             val showText = card == null || text.length > 40 || text != card.optString("title")
             Column(Modifier.fillMaxWidth(),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
@@ -390,7 +432,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
                 if (notice && showText) Text(text, fontSize=13.sp, lineHeight=19.sp,
                     color=Color(spec.ink).copy(alpha=.72f), modifier=Modifier.semantics { testTag="systemStatus" })
-                else if (showText && text.isNotBlank()) MessageTextActions(extensions, seq, text) {
+                else if (showText && text.isNotBlank()) MessageTextActions(extensions, seq, if (part.body===part.original) text else part.original) {
                     if (!mine) AssistantMessage(text, spec)
                     else Text(text,
                         Modifier.widthIn(max=310.dp).background(Color(spec.bubble),RoundedCornerShape(spec.radius.dp))
@@ -399,8 +441,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                         letterSpacing=(-.12).sp, color=Color(spec.ink))
                 }
                 if (card != null) PreviewCard(s, card, zh)
-                if (mine && !s.trial) activities[seq]?.let {
-                    ActivityTimeline(s, zh, it, follow && seq==total) { opened ->
+                if (mine && !s.trial) s.activity(seq)?.let {
+                    ActivityTimeline(s, zh, it, seq==total && follow && !dragging) { opened ->
                         follow = !opened && !state.canScrollForward
                     }
                     if (handoff != null && handoff.taskId == it.optString("taskId"))
@@ -408,7 +450,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 }
             }
         }
-        if (unbound) item(key="activity") { ActivityTimeline(s,zh,null,follow) }
+        if (unbound) item(key="activity") { ActivityTimeline(s,zh,null,follow && !dragging) }
     }
 }
 

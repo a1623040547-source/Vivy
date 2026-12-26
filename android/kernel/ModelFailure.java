@@ -71,8 +71,8 @@ final class ModelFailure extends IOException {
   }
 
   boolean temporary() {
-    return retryAfter <= 5000
-        && code.matches("timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
+    return retryAfter <= 30000
+        && code.matches("native_core|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
   }
 
   // Regenerate a complete, smaller action. No part of the rejected action is
@@ -114,6 +114,8 @@ final class ModelFailure extends IOException {
               zh
                   ? "模型连接已变更，已丢弃旧结果。"
                   : "The model connection changed. Its old response was discarded.";
+          case "core_timeout" -> zh ? "等待 Codex 核心超时，任务已保存。" : "Codex timed out. Task saved.";
+          case "core_closed" -> zh ? "Codex 连接提前关闭，任务已保存。" : "Codex connection closed early. Task saved.";
           case "native_core" -> zh ? "Codex 核心未完成本轮通信，已保留任务。请检查已执行的操作后续跑。" : "Codex communication stopped. Review completed operations before resuming.";
           case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";

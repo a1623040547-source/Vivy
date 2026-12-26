@@ -40,6 +40,16 @@ final class ProviderTest {
     String arguments=new JSONObject().put("action", new JSONObject().put("op","read").put("path","目录/a").toString()).toString();
     String prefix=": heartbeat\n\ndata: {}\n\n"+event(new JSONObject().put("content",JSONObject.NULL).put("reasoning_content","r"),null);
     String end=event(new JSONObject(),"tool_calls")+"data: {\"choices\":[],\"usage\":{\"completion_tokens\":12}}\n\n"+done;
+    check(ModelFailure.service(429,"","8").temporary());
+    check(!ModelFailure.service(429,"","31").temporary());
+    check(!ModelFailure.service(401,"",null).temporary());
+    check(new ModelFailure("core_closed").temporary());
+    ModelAdapter.Dialogue progress=new ModelAdapter.Dialogue();
+    String mixedStream=event(new JSONObject().put("content","Checking ").put("reasoning_content","private-marker"),null)
+        +event(delta(0,"android_shell","{\"cmd\":\"pwd\"}").put("content","files."),null)+end;
+    JSONObject decision=progress.decision(parse(mixedStream),"synthetic");
+    check(progress.commentary.equals("Checking files.") && !decision.toString().contains("private-marker"));
+    check(!decision.has("commentary") && decision.getString("cmd").equals("pwd"));
     check(ModelAdapter.Tool.specs(true).length()==ModelAdapter.Tool.specs(false).length());
     for (ModelAdapter.Tool tool: ModelAdapter.Tool.values()) {
       if (tool.op==null) continue;

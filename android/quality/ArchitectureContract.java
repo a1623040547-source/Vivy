@@ -16,8 +16,6 @@ public final class ArchitectureContract {
       "android/bridge/UiTools.kt");
   private static final Set<String> EXECUTORS = names("kernel", "environment", "quality", "mobile",
       "recovery", "compiler", "bridge", "skills");
-  private static final Set<String> CONFIG_READERS = names("android/kernel/Gateway.java",
-      "android/kernel/Providers.java", "android/kernel/Settings.java");
   private static final String APPS = "application/skills/";
   private static final Set<String> HOST_INTERNALS = names(
       "gateway", "versions", "task", "space", "sessions", "agent", "access", "settings", "live", "conversation");
@@ -96,6 +94,8 @@ public final class ArchitectureContract {
     good.put(APPS + "demo/native/Start.kt", "class DemoEntry { fun run() = DemoEngine().run() }");
     Map<String,List<String>> access = Collections.singletonMap("demo/DemoEngine.run", Arrays.asList("Start.kt"));
     good.put("android/kernel/Providers.java", "return host.gateway.config();");
+    good.put("android/kernel/Storage.kt", "val cache = context.getSharedPreferences(\"vault\",0); val c = host.gateway.config()");
+    good.put("android/environment/Documents.java", "getContentResolver().openInputStream(uri); new File(path); Cipher.getInstance(algorithm);");
     good.put("android/app/Example.kt", "@Composable fun Show() { Text(\"File(path)\") /* DemoEngine.run() */ }");
     good.put("application/core/bridge.js", "function call(op){return prompt(op)}");
     good.put("application/evolution/toolkit.js", "Object.prototype.hasOwnProperty.call(input, key)");
@@ -197,7 +197,7 @@ public final class ArchitectureContract {
       if (executor && compose >= 0)
         issue(compose, "executor-compose", "Return data or callbacks. Render them in a UI file.");
       boolean presentation = view || !executor && (compose >= 0 || module.equals("ui") || path.contains("/ui/"));
-      boolean config = CONFIG_READERS.contains(path);
+      boolean config = module.equals("kernel");
       boolean gateway = contains("Gateway");
       for (int i = 0; i < size(); i++) {
         String t = at(i), next = at(i+1), prev = at(i-1);
@@ -208,7 +208,7 @@ public final class ArchitectureContract {
               || at(i-2).equals("net") || at(i-2).equals("file") || next.equals("(") || next.equals("as"));
           if (type || method && (IO_CALLS.contains(t) || model && MODEL_CALLS.contains(t)) ||
               (prev.equals(".") && (t.equals("contentResolver") || t.equals("filesDir") || t.equals("cacheDir"))))
-            issue(i, "ui-io", "Move IO to a host service. Send an action and consume its result here.");
+            issue(i, "ui-io", "Move IO to a non-UI service, e.g. android/environment/. Call it from the UI.");
         }
         String provider = layers.get(t);
         if (provider != null && provider.startsWith(APPS) && !provider.equals(APPS + app))

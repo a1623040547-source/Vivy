@@ -306,6 +306,7 @@ final class Gateway {
 
   static final class Reply {
     final JSONObject action, usage;
+    String commentary = "";
 
     Reply(JSONObject action, JSONObject usage) {
       this.action = action;
@@ -340,8 +341,11 @@ final class Gateway {
       boolean probe)
       throws Exception {
     JSONObject r = completion(cfg, model, prompt, cache, image, probe, true);
-    if (!probe && !cache.family.equals("gemini"))
-      return new Reply(cache.dialogue.decision(r,cfg.getString("token")), PromptCache.usage(r));
+    if (!probe && !cache.family.equals("gemini")) {
+      Reply reply=new Reply(cache.dialogue.decision(r,cfg.getString("token")), PromptCache.usage(r));
+      reply.commentary=cache.dialogue.commentary;
+      return reply;
+    }
     String content = ModelAdapter.content(cache.family, r);
     JSONObject action = ModelAdapter.action(content.replace(cfg.getString("token"), "[redacted]"));
     return new Reply(action, PromptCache.usage(r));

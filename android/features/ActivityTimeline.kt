@@ -31,7 +31,10 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
         "model" -> if (active) t("Waiting for model", "等待模型回复") else t("Model request", "请求模型")
         "prepare" -> t("Preparing context", "整理上下文")
         "resume" -> t("Resuming work", "从中断处继续")
-        "retry" -> t("Retrying request", "重试请求")
+        "retry" -> {
+            val seconds=(optLong("delayMs")+999)/1000
+            t("Retrying after $seconds s", "${seconds} 秒后重试")
+        }
         "compress" -> t("Condensing context", "精简上下文")
         "inspect" -> t("Inspecting project", "检查项目结构")
         "edit" -> t("Updating draft", "更新草稿")
@@ -51,6 +54,7 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
             "answer", "chat", "clarify", "blocked", "finish" -> t("Preparing reply", "整理回复")
             "goal", "plan" -> t("Planning the work", "制订计划")
             "history" -> t("Looking up history", "查阅历史")
+            "android_shell" -> t("Running Android command", "运行 Android 命令")
             "read", "list", "inspect", "tree", "paths", "stat" -> t("Reading project files", "读取项目文件")
             "search", "grep", "find" -> t("Searching project", "搜索项目")
             "diff" -> t("Comparing changes", "对比改动")
@@ -154,7 +158,7 @@ internal fun ActivityTimeline(
 ) {
     val running = turn == null || turn.optString("status") == "Running"
     val taskId = turn?.optString("taskId").orEmpty()
-    val waiting = !s.trial && s.host.skills.step(s.host.thread)?.taskId == taskId
+    val waiting = running && !s.trial && s.host.skills.step(s.host.thread)?.taskId == taskId
     val resume = turn?.optBoolean("resumable") == true && taskId.isNotBlank() && !running
     val log = if (turn == null) remember(s.activityLog) { runCatching { JSONArray(s.activityLog) }.getOrNull() }
         else turn.optJSONArray("activity")
@@ -192,8 +196,9 @@ internal fun ActivityTimeline(
     }
     val recent = remember(steps, current, running, zh) {
         val groups = mutableListOf<Pair<JSONObject, Int>>()
-        if (running) for (step in steps.asReversed()) {
-            if (step.optString("kind") == "note") break
+        for (step in steps.asReversed()) {
+            if (step.optString("kind") == "note") continue
+            if (!running && (step.optString("kind")!="tool" || step.optString("op") in setOf("answer","chat","finish","clarify","blocked"))) continue
             if (step === current) continue
             if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
             val last = groups.lastOrNull()
@@ -211,9 +216,10 @@ internal fun ActivityTimeline(
     val close = if (zh) "收起" else "Close"
     val open = if (zh) "展开执行记录" else "Show activity"
     val expandable = steps.isNotEmpty()
-    LaunchedEffect(expanded, note, if (running && follow && !expanded) recent.size else -1) {
+    LaunchedEffect(expanded, note, follow, if (running && follow && !expanded) recent.size else -1) {
         if (reveal || (running && follow && !expanded)) {
             withFrameNanos { }
+            if (!reveal && !follow) return@LaunchedEffect
             requester.bringIntoView()
             reveal = false
         }
@@ -261,7 +267,7 @@ internal fun ActivityTimeline(
             }
             for (step in steps.takeLast(expandedCount))
                 ActivityStep(step, step === current, step === steps.last(), now, zh, ink)
-        } else if (running) {
+        } else {
             if (note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 .semantics {
                     liveRegion = LiveRegionMode.Polite

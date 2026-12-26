@@ -6,6 +6,8 @@ use codex_core::{
 };
 use codex_protocol::{
     dynamic_tools::{DynamicToolResponse, DynamicToolSpec},
+    items::{AgentMessageContent, TurnItem},
+    models::MessagePhase,
     protocol::{EventMsg, Op, SessionSource},
     user_input::UserInput,
 };
@@ -138,6 +140,18 @@ async fn session() -> Result<()> {
     let mut n = 0;
     loop {
         match thread.next_event().await?.msg {
+            EventMsg::ItemCompleted(event) => {
+                // Never serialize the item itself: reasoning can include raw content.
+                let text = match event.item {
+                    TurnItem::AgentMessage(m) if m.phase == Some(MessagePhase::Commentary) =>
+                        m.content.into_iter().map(|AgentMessageContent::Text { text }| text).collect::<String>(),
+                    TurnItem::Reasoning(r) => r.summary_text.join(" "),
+                    _ => continue,
+                };
+                if !text.trim().is_empty() {
+                    println!("{}", json!({"method":"item/completed","params":{"summary":text.chars().take(240).collect::<String>()}}));
+                }
+            }
             EventMsg::DynamicToolCallRequest(call) => {
                 n += 1;
                 ensure!(n <= 96 && allowed.contains(call.tool.as_str()));

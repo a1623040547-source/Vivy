@@ -357,7 +357,7 @@ private fun AgentAccessRow(s: ChatScreen, zh: Boolean, ink: Color) {
             val detail = if (enabled) {
                 if (zh) "所有会话可自动执行和远端写入" else "All chats can act and write remotely"
             } else {
-                if (zh) "所有会话在写入远端前询问" else "Ask before remote writes in all chats"
+                if (zh) "运行命令或写入远端前询问" else "Ask before commands and remote writes"
             }
             Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .62f))
         }

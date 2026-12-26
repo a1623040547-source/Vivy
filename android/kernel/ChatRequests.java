@@ -21,7 +21,6 @@ final class ChatRequests {
   private final ExecutorService pool = Executors.newFixedThreadPool(3);
   private final Map<String, Call> calls = new HashMap<>();
   private static final int MAX_PARKED = 4;
-  private static final int EXTRA_REQUESTS = 4;
 
   ChatRequests(Main host) {
     a = host;
@@ -44,7 +43,7 @@ final class ChatRequests {
     boolean parked, ready, waitingForUser;
     long received, detachedAttempt;
     volatile boolean cancelled;
-    Gateway.Reply result;
+    Gateway.Reply result, undispatched;
     ModelFailure error;
     String firstIssue;
     Object prompt;
@@ -100,7 +99,15 @@ final class ChatRequests {
           if (c.cancelled) return;
           try {
             Gateway.Reply reply = core.decide(goal,c.receipt,
-                observation -> c.transport.decide(observation,c.prompt,c.profile,c.media,c.revision));
+                observation -> {
+                  // The adapter consumes the last receipt once. A broken core pipe after
+                  // generation must revalidate this decision, never generate a second one.
+                  if (c.undispatched == null)
+                    c.undispatched = c.transport.decide(observation,c.prompt,c.profile,c.media,c.revision);
+                  return c.undispatched;
+                }, text -> a.runOnUiThread(() -> {
+                  if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
+                }));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
             a.runOnUiThread(() -> receive(c, null, error));
@@ -234,23 +241,21 @@ final class ChatRequests {
   // Attachments have one-shot consent and cannot be replayed.
   private boolean retry(Call c) throws JSONException {
     ModelFailure problem = c.error;
-    int retries = a.task.optInt("modelRetries");
     if (c.media != null
         || ("unsupported_tool".equals(problem.code) && !c.profile.dialogue.retryAllowed())
         || c.attempts >= 3
         || ("unsupported_tool".equals(problem.code) && problem.code.equals(c.firstIssue))
-        || retries >= EXTRA_REQUESTS
         || c.base != a.versions.id
         || !c.revision.equals(c.transport.modelRevision())) return false;
     long delay = Math.max(problem.retryAfter, c.attempts == 1 ? 500 : 1500);
-    if (delay > 5000) return false;
+    if (delay > 30000) return false;
     if (problem.needsRepair()) {
       if (problem.code.equals("tool_format")) c.profile.dialogue.textOnly=true;
       boolean tools = !c.profile.dialogue.textOnly && !"gemini".equals(c.profile.family);
       c.prompt=problem.corrected(c.originalPrompt,tools);
     } else if (!problem.temporary()) return false;
     if (c.firstIssue == null) c.firstIssue = problem.code;
-    a.task.put("modelRetries", retries + 1);
+    a.task.put("modelRetries", a.task.optInt("modelRetries")+1);
     a.versions.put("task", a.task.toString());
     TaskActivity.mark(a, "retry", new JSONObject().put("reason", problem.code)
         .put("attempt", c.attempts + 1).put("delayMs", delay));

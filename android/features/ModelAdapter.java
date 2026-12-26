@@ -97,9 +97,10 @@ final class ModelAdapter {
   enum Tool {
     search_source("search", "Search one exact substring, never a description. If empty retry a shorter literal. Compare definitions and references before editing.", "pattern"),
     read_source("read", "Read the file at a workspace path before editing.", "path"),
+    write_source("write", "Create a project file, or replace a previously read file with complete text. Use for new Android Java/Kotlin, Manifest, resources, application/native-libraries.json (roots: fixed group:artifact:version strings), tools and checks.", "path", "value"),
     edit_source("patch", "Replace a unique literal at an exact path returned by search_source. Saves a draft only.", "path", "find", "replace"),
     workspace_patch("workspace_patch","Official Codex apply_patch. Supply path and a complete *** Begin Patch, *** Update File: path, @@, lines with +/- or space, *** End Patch block. One existing file.", "path","input"),
-    android_shell("android_shell","Run an Android shell command after user approval in a fresh isolated UID with system utilities. No workspace mount, credentials, network, or persistent files. Three seconds. Use file tools for source.","cmd"),
+    android_shell("android_shell","Simple ls of /vivy or relative paths returns live draft names or file metadata. For project contents use read_source and search_source. Other commands run for 3s in an isolated Android UID without workspace, network or persistent files. Full Access skips app approval.","cmd"),
     git_diff("git_diff","Show Git diff against the installed version of a previously read file.","path"),
     git_grep("git_grep","Run Git grep with a literal pattern and line numbers in one previously read file.","path","pattern"),
     install_update("install_update", "Build and update this phone from the edited draft when requested. Android asks for confirmation. Supply every changed preview setting and its exact value in expected, or sourceOnly true if unchanged.", "expected"),
@@ -148,6 +149,7 @@ final class ModelAdapter {
 
   static final class Dialogue {
     private JSONObject pending;
+    String commentary = "";
     private final JSONArray pairs = new JSONArray();
     private int size;
     private JSONObject singleUser;
@@ -257,6 +259,7 @@ final class ModelAdapter {
     }
 
     JSONObject decision(JSONObject response, String token) throws Exception {
+      commentary="";
       Parts parts=new Parts(false);
       parts.append(response,false);
       JSONObject message=parts.normalized();
@@ -295,6 +298,10 @@ final class ModelAdapter {
             action.put("op",tool.op);
           }
           actions.put(action);
+        }
+        if (message.opt("content") instanceof String visible) {
+          commentary=(token.isEmpty() ? visible : visible.replace(token,"[redacted]")).trim();
+          message.put("content",commentary);
         }
         ids.addAll(incoming);
         JSONObject a=actions.length()==1 ? actions.getJSONObject(0)
@@ -350,7 +357,7 @@ final class ModelAdapter {
           JSONObject fn=new JSONObject().put("name",part.name.toString()).put("arguments",part.args.toString());
           out.put(new JSONObject().put("id",part.id).put("type","function").put("function",fn));
         }
-        message.put("tool_calls",out).put("content",JSONObject.NULL);
+        message.put("tool_calls",out).put("content",text.toString().trim().isEmpty() ? JSONObject.NULL : text.toString());
         if (reasoning.length()>0) message.put("reasoning_content",reasoning.toString());
       } else message.put("content",result());
       return message;

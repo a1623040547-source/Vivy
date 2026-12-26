@@ -117,7 +117,8 @@ final class NativeCodex {
 
   private JSONObject event() throws Exception {
     String line = reader.readLine();
-    check(line != null && line.length() <= 524288);
+    if (line == null) throw new EOFException();
+    check(line.length() <= 524288);
     return new JSONObject(line);
   }
 
@@ -204,7 +205,11 @@ final class NativeCodex {
     return left.equals(right);
   }
 
-  Gateway.Reply decide(String goal, String receipt, Provider model) throws Exception {
+  private static String frame(String type,String key,JSONObject value) throws JSONException {
+    return "data: "+new JSONObject().put("type",type).put(key,value)+"\n\n";
+  }
+
+  Gateway.Reply decide(String goal, String receipt, Provider model, java.util.function.Consumer<String> progress) throws Exception {
     boolean invoking = false;
     try {
       arm();
@@ -224,7 +229,7 @@ final class NativeCodex {
         String observation = request(s);
         check(!closed);
         invoking = true;
-        Gateway.Reply reply = model.request(observation);
+        Gateway.Reply reply = model.request(step == 0 ? receipt : observation);
         invoking = false;
         check(!closed);
         JSONObject args = new JSONObject(reply.action.toString());
@@ -241,13 +246,23 @@ final class NativeCodex {
         } else item.put("type","function_call").put("name",tool.name()).put("call_id","call_"+step)
             .put("arguments",args.toString());
         JSONObject rsp = new JSONObject().put("id","response_"+step);
-        String payload="data: "+new JSONObject().put("type","response.created").put("response",rsp)+"\n\ndata: "+new JSONObject().put("type","response.output_item.done").put("item",item)+"\n\ndata: "+new JSONObject().put("type","response.completed").put("response",rsp)+"\n\n";
+        String payload = frame("response.created","response",rsp);
+        if (!done && !reply.commentary.isEmpty() && reply.commentary.length() <= 512) {
+          JSONObject update = new JSONObject("{type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text'}]}");
+          update.put("id","progress_"+step).getJSONArray("content").getJSONObject(0).put("text",reply.commentary);
+          payload += frame("response.output_item.done","item",update);
+        }
+        payload += frame("response.output_item.done","item",item) + frame("response.completed","response",rsp);
         byte[] bytes = payload.getBytes("UTF-8");
         OutputStream out = s.getOutputStream();
         out.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nContent-Length: "+bytes.length+"\r\n\r\n").getBytes("UTF-8"));
         out.write(bytes);
         out.flush();
         JSONObject e = event();
+        while ("item/completed".equals(e.optString("method"))) {
+          progress.accept(e.getJSONObject("params").getString("summary"));
+          e=event();
+        }
         if (done) {
           check("turn/completed".equals(e.getString("method")));
           close();
@@ -263,6 +278,8 @@ final class NativeCodex {
     } catch (Exception error) {
       close();
       if (invoking) throw error;
+      if (error instanceof SocketTimeoutException) throw new ModelFailure("core_timeout");
+      if (error instanceof EOFException || error instanceof SocketException) throw new ModelFailure("core_closed");
       throw new ModelFailure("native_core");
     }
   }

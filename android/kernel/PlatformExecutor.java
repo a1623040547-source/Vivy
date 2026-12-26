@@ -80,10 +80,42 @@ final class PlatformExecutor {
         throw new IllegalArgumentException();
       Ticket t=current=new Ticket(true);
       host.busy=true;
-      host.dialog("Run in isolated Android shell?",
-          cmd+"\n\nNo workspace mount. Command output will be sent to the model.",
+      host.access.review("Run Android command?",
+          cmd+"\n\nProject listings use draft metadata. Other commands run in isolation. Output goes to the model.",
           ()->{
             if (!t.live()) return;
+            // /vivy is a virtual draft. Only pass simple listings to its actual owner.
+            java.util.regex.Matcher listing = java.util.regex.Pattern.compile(
+                "ls(?: +-[alh1]+)*(?: +--)?(?: +([a-zA-Z0-9_./@+-]+))?").matcher(cmd.trim());
+            if (listing.matches() && (listing.group(1)==null || !listing.group(1).startsWith("/")
+                || listing.group(1).matches("/vivy(?:/.*)?"))) {
+              try {
+                String name = listing.group(1)==null ? "" : listing.group(1)
+                    .replaceFirst("^/vivy(?:/|$)|^\\./","").replaceFirst("/$","");
+                Versions v=host.versions;
+                if (name.equals(".")) name="";
+                if (v.draft.has(name)) {
+                  complete(t,"ok",Commands.paths(v,new JSONArray().put(name)).toString());
+                } else {
+                  String prefix=name.isEmpty() ? "" : name+"/";
+                  TreeSet<String> entries=new TreeSet<>();
+                  for (Iterator<String> it=v.draft.keys();it.hasNext();) {
+                    String key=it.next();
+                    if (!key.startsWith(prefix)) continue;
+                    int slash=key.indexOf('/',prefix.length());
+                    entries.add(slash<0 ? key : key.substring(0,slash+1));
+                  }
+                  String value=String.join("\n",entries);
+                  complete(t,entries.isEmpty() ? "missing" : value.length()>4096 ? "quota" : "ok",
+                      value.substring(0,Math.min(value.length(),4096)));
+                }
+              } catch (Exception invalid) { complete(t,"invalid",""); }
+              return;
+            }
+            if (cmd.contains("/vivy/") || cmd.endsWith("/vivy")) {
+              complete(t,"virtual_path","Use read_source or search_source for virtual project paths.");
+              return;
+            }
             t.future=host.io.submit(()->{
               try {
                 JSONObject result=new JSONObject(NativeProbe.shell(host,cmd));

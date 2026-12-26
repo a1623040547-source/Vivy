@@ -78,18 +78,24 @@ internal class ChatScreen private constructor(
     var draft by mutableStateOf(binding.draft)
     var working by mutableStateOf(false)
     var activityLog by mutableStateOf("[]")
-    var turnActivities by mutableStateOf<Map<Int, JSONObject>>(emptyMap())
-        private set
+    private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()
+
+    fun activity(seq:Int):JSONObject? = turnActivities[seq]?.value
+    private fun bindActivity(seq:Int, value:JSONObject) {
+        val slot=turnActivities[seq]
+        if (slot == null) turnActivities[seq]=mutableStateOf(value) else slot.value=value
+    }
 
     fun loadActivities(firstSeq:Int, lastSeq:Int) {
         if (trial || !current() || firstSeq > lastSeq) return
         val rows = TurnStore.page(host, firstSeq, lastSeq)
-        turnActivities = turnActivities + rows
+        rows.forEach { (seq,row) -> bindActivity(seq,row) }
     }
 
     fun refreshInstallations() {
         if (trial || !current()) return
-        val updates = turnActivities.mapNotNull { (seq, turn) ->
+        val updates = turnActivities.mapNotNull { (seq, slot) ->
+            val turn=slot.value
             val status = turn.optString("status")
             if (!turn.has("installation") && status !in setOf("Awaiting install", "Installing", "Checking update", "Awaiting evidence"))
                 return@mapNotNull null
@@ -97,7 +103,7 @@ internal class ChatScreen private constructor(
             InstallReceipts.present(host, seq, next)
             if (next.has("installation")) seq to next else null
         }
-        if (updates.isNotEmpty()) turnActivities = turnActivities + updates
+        updates.forEach { (seq,row) -> bindActivity(seq,row) }
     }
 
     fun resumeTurn(taskId:String) {
@@ -112,7 +118,7 @@ internal class ChatScreen private constructor(
         if (seq > 0 && host.thread == task.optString("thread") &&
             !task.optBoolean("reviewOnly") && !task.has("reviewOf") &&
             !task.optString("requirement").startsWith("/local ") && task.has("taskId")) {
-            turnActivities = turnActivities + (seq to TurnStore.presentation(task))
+            bindActivity(seq,TurnStore.presentation(task))
         }
     }
     var progress by mutableStateOf("")

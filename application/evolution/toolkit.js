@@ -116,8 +116,12 @@ function qualityCatalog(files = {}, baseline = {}) {
   for (const op of candidate.names) {
     const path = "application/tools/" + op.slice(6) + ".json";
     const tests = candidate.load(op).tests.slice();
-    if (baseline[path] && baseline[path] !== files[path])
-      tests.push(...JSON.parse(baseline[path]).tests);
+    const current = tests.length;
+    let prior;
+    if (baseline[path] && baseline[path] !== files[path]) {
+      prior = toolset(new Map([[path, baseline[path]]]));
+      tests.push(...prior.load(op).tests);
+    }
     for (const [index, sample] of tests.entries()) {
       try {
         if (!sample || !Object.prototype.hasOwnProperty.call(sample, "expect"))
@@ -129,7 +133,16 @@ function qualityCatalog(files = {}, baseline = {}) {
         const fixture = { source, original: {}, facts: {} };
         const value = transaction(fixture, editable, env => candidate.install(env, [op]),
           env => env.execute(op, sample.args), {}, []).result;
-        if (!equal(value, sample.expect)) throw Error("Result does not match expect.");
+        if (equal(value, sample.expect)) continue;
+        // A changed goal needs a passing assertion on the original input, plus
+        // proof that the old implementation actually gave the recorded result.
+        const replacement = index >= current && tests.slice(0, current).find(t =>
+          typeof t.reason === "string" && t.reason.trim() && equal(t.args, sample.args) &&
+          equal(t.source ?? {}, source) && equal(t.replaces, sample.expect) && equal(t.expect, value));
+        if (!replacement) throw Error("Result does not match expect. For changed behavior keep the input and specify replaces and reason.");
+        const before = transaction(fixture, editable, env => prior.install(env, [op]),
+          env => env.execute(op, sample.args), {}, []).result;
+        if (!equal(before, sample.expect)) throw Error("Previous implementation did not pass its original assertion.");
       } catch (error) {
         throw Error(op + " test " + (index + 1) + " failed. " + error.message);
       }

@@ -94,7 +94,7 @@ for (const [op, args, help, run] of [
   ["history", { limit: 8 },
     "List linked history, search and read messages, inspect tasks or recover a tool observation.", historyPage],
   ["resume", {goal:"exact unloaded draft goal"}, "Load an explicitly requested draft before editing or external actions.", resumeDraft],
-  ["android_shell", {cmd:"..."}, "Isolated Android shell, user approval required. No access to private files.",
+  ["android_shell", {cmd:"..."}, "Simple ls uses draft metadata. Use source tools for files. Other commands use an isolated Android shell.",
     a => {
       if (session.readOnly || session.manual || session.projectId) throw Error("Shell unavailable in this context.");
       call("invoke",{name:"space.execute",args:{tool:"android_shell",cmd:a.cmd}});

@@ -78,3 +78,23 @@ assert.equal(workspaceProbe,true);
 
 const scoped = run('(()=>{' + script + '\n;return scopedSkillFiles({"application/skills/git/a":1,"application/skills/web/b":2,"src/c":3},"git")})()');
 assert.deepEqual(Object.keys(scoped).sort(),["application/skills/git/a","src/c"]);
+
+// Explicit replacement must preserve the input and demonstrate both outcomes.
+assert.equal(run('(()=>{' + script + `
+const file="application/tools/measure.json";
+function version(value, test) {
+  return {[file]:JSON.stringify({description:"Measure",inputs:{},steps:[{op:"size",value}],tests:[test]})};
+}
+const old=version("abc",{args:{},expect:3});
+const changed={args:{},expect:4,replaces:3,reason:"Include the delimiter"};
+qualityCatalog(version("abc,",changed),old);
+for (const [next,base] of [
+  [version("abc,",{...changed,reason:""}),old],
+  [version("abc,",{...changed,source:{x:"different"}}),old],
+  [version("abc,",changed),version("a",{args:{},expect:3})],
+  [version("x",changed),old]
+]) {
+  try { qualityCatalog(next,base); return false; } catch {}
+}
+return true;
+})()`),true);

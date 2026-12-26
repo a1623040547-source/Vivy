@@ -20,7 +20,7 @@ final class Commands {
   }
 
   // Query the mounted draft without opening files or mutating the worker's read set.
-  private JSONArray paths(Versions v, JSONArray requested) throws Exception {
+  static JSONArray paths(Versions v, JSONArray requested) throws Exception {
     if (requested.length() < 1 || requested.length() > 8)
       throw new IOException("Supply 1 to 8 workspace paths.");
     JSONArray answer = new JSONArray();

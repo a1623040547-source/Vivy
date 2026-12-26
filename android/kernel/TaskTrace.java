@@ -16,13 +16,13 @@ final class TaskTrace {
       "prepare|compress|resume|repair|progress|observe|review|inspect|edit|test|model|retry|tool"
           + "|handoff|build|package|install|end|repositories|compare|publish|query|request");
   private static final Pattern CODES = Pattern.compile(
-      "auth|timeout|context_limit|rate_limit|unavailable|service|network|tls|io|protocol|configuration"
+      "native_core|core_timeout|core_closed|auth|timeout|context_limit|rate_limit|unavailable|service|network|tls|io|protocol|configuration"
           + "|invalid_decision|truncated|empty|unsupported_tool|changed|incomplete_stream|response_limit"
           + "|refusal|unconfirmed|partial|declined|invalid|unsupported|stale|api|failed|interrupted"
           + "|check_failed|operation_failed|question_review|blocker_review|stalled|budget|repeated"
           + "|failures|dispatch|diagnostic|blocked|cancelled|paused|waiting|completed|provider_failed|unknown");
   private static final Pattern ACTIONS = Pattern.compile(
-      "read|search|list|stat|write|edit|patch|remove|batch|project|verify|build|deliver|execute"
+      "android_shell|read|search|list|stat|write|edit|patch|remove|batch|project|verify|build|deliver|execute"
           + "|inspect|run|history|capabilities|answer|finish|clarify|blocked|plan|goal|resume|skill"
           + "|config|memory|knowledge|document|provider|invoke|image|screenshot|agent_test");
   private static final Pattern MODULES = Pattern.compile(
