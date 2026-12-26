@@ -24,6 +24,7 @@ final class NativeCodex {
   private final SessionLog log;
   private final int userSeq;
   private final String installedReceipt;
+  private boolean pendingReview;
   private final CoreCatalog catalog;
   private final Set<String> observedReads=new HashSet<>();
   private String previous,pendingSpan,pendingTool;
@@ -139,6 +140,7 @@ final class NativeCodex {
     chat=a.thread;
     log=SessionLog.of(a);
     userSeq=TurnStore.seq(a.task);
+    pendingReview=a.task.optBoolean("reviewInstalled");
     installedReceipt=a.task.optString("installedReceipt","");
     installedCode=a.versions.code;
     catalog=new CoreCatalog(a.skills.getLibrary().directory(),installedCode,a.gateway.ready(),a.task.optString("status"),
@@ -287,6 +289,10 @@ final class NativeCodex {
       }
       recovery=null;
       check(!closed && !waitToken.isEmpty() && waits.edit().putString(waitToken,checkpoint).commit());
+      if(pendingReview) {
+        UpgradeJournal.reviewStarted(host.versions,task,new JSONObject(installedReceipt).getString("transaction"));
+        pendingReview=false;
+      }
       log.event("checkpoint","ok","","",0,0,0,0);
       byte[] result;
       try {

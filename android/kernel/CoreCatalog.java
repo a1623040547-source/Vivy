@@ -34,10 +34,12 @@ final class CoreCatalog {
     Set<String> reachable=new LinkedHashSet<>();
     for(JSONObject m:installed.values())if(m.optBoolean("selected"))visit(m.optString("id"),reachable);
     visit(ID,reachable);
+    Set<String> scoped=new HashSet<>(reachable);
+    reachable.addAll(installed.keySet());
     for(String id:reachable) {
       JSONObject m=installed.get(id);
       if(!key.isEmpty()&&!key.equals(id))continue;
-      if(!q.isEmpty()&&!(id+" "+m.optString("name")+" "+m.optString("description")+" "+m.optString("hostTools")+" "+m.optString("resources")).toLowerCase(Locale.ROOT).contains(q))continue;
+      if(!q.isEmpty()&&!(id+" "+m.optString("name")+" "+m.optString("description")+" "+m.optString("hostTools")+(scoped.contains(id)?" "+m.optString("resources"):"")).toLowerCase(Locale.ROOT).contains(q))continue;
       if(matched++<offset)continue;
       if(rows.length()>=6){result.put("next",offset+rows.length());break;}
       boolean ok=switch(id) {
@@ -50,7 +52,12 @@ final class CoreCatalog {
           .put("guideBytes",m.optString("agentGuide").getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
       if(!ok)row.put("reason",id.equals("agent")?"connection_required":external?"external_project":inspect?"inspection":"unavailable");
       if(!key.isEmpty()) {
-        for(String field:new String[]{"agentGuide","requires","members","resources"})row.put(field,m.opt(field));
+        row.put("agentGuide",m.opt("agentGuide")).put("members",m.opt("members"));
+        if(!scoped.contains(id)){
+          rows.put(row.put("selected",false));
+          continue;
+        }
+        for(String field:new String[]{"requires","resources"})row.put(field,m.opt(field));
         if(id.equals("environment"))row.put("mode",external?"document":checkout?"checkout":"host").put("inspection",inspect);
         if(id.equals("agent"))row.put("status",status);
         if(id.equals("build")&&ok)row.put("state",new JSONObject(build));

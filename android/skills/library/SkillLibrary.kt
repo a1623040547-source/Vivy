@@ -13,7 +13,7 @@ internal data class InstalledSkill(
     val tools: List<String>, val scripts: List<String>, val agentGuide: String,
     val resources: Map<String,String>, val actionSpecs: JSONObject, val binding: String, val extensions: List<TextAction>,
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
-    val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList()
+    val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview"
 ) {
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
         .put("name", name).put("description", description)
@@ -85,7 +85,8 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     entry.optJSONObject("scripts")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
                     label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding),
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
-                    namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")))
+                    namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
+                    entry.optJSONObject("ui")?.optString("home","overview") ?: "overview")
             }.getOrNull()
         }.toList()
         cached = next

@@ -8,7 +8,9 @@ def body(path,start,end):
  s=Path(path).read_text();i=s.index(start)
  return s[i:s.index(end,i)]
 claim=body("android/recovery/UpgradeJournal.java","  static boolean claim(Main","  static boolean checking(")
-dispatch=body("android/kernel/ChatRequests.java",'    if(a.task.optBoolean("reviewInstalled"))','    calls.put(c.thread, c);')
+native=Path("android/kernel/NativeCodex.java").read_text()
+assert native.index("waits.edit().putString(waitToken,checkpoint).commit()") < native.index("UpgradeJournal.reviewStarted(") < native.index("transport.responses(")
+assert 'remove("reviewInstalled")' not in body("android/kernel/ChatRequests.java","  void start(","  private void submit(")
 src='''
 import org.json.*;
 import java.nio.charset.StandardCharsets;
@@ -33,9 +35,6 @@ public class Probe {
   void event(Object... params){}
  }
 ''' +claim+'''
- static void start(Main a)throws Exception{
-'''+dispatch+'''
- }
  public static void main(String[] args)throws Exception{
    Main a=new Main();Versions v=a.versions;
    if(args[0].equals("claim")){
@@ -47,13 +46,20 @@ public class Probe {
      Runtime.getRuntime().halt(42);
    }
    a.task=read(v,"task");
+   if(args[0].equals("beforeSubmit")){
+     if(!claim(a))throw new AssertionError();
+     a.task.put("status","Running");
+     v.put("task",a.task.toString());
+     Runtime.getRuntime().halt(43);
+   }
    if(args[0].equals("restart")){
      a.thread="other";if(claim(a))throw new AssertionError();
      a.thread="chat";v.code++;if(claim(a))throw new AssertionError();
      v.code--;a.task.put("userStopped",true);if(claim(a))throw new AssertionError();
      a.task.remove("userStopped");
      if(!claim(a)||a.task.has("transfer")||!a.task.getJSONObject("installedReceipt").getString("callId").equals("call1"))throw new AssertionError();
-     start(a);
+     try{reviewStarted(v,"one","other");throw new AssertionError();}catch(IllegalStateException ok){}
+     reviewStarted(v,"one","tx");
    } else if(claim(a))throw new AssertionError("already consumed");
    System.out.println(args[0]+" OK");
  }

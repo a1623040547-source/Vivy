@@ -57,6 +57,7 @@ final class Versions {
         db.execSQL("DELETE FROM kv WHERE k='pair.check'");
         WorkspaceLedger.preserve(this, get("context.id", "initial"));
         JSONObject incoming = new JSONObject(seed);
+        UpgradeJournal.reconcileInstalled(c,this,incoming);
         JSONObject carried = UpgradeJournal.matches(this, incoming)
             ? null : recoveryOverlay(id, incoming);
         save(incoming, data, "Native build " + code, "Packaged seed", true);

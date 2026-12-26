@@ -1,0 +1,17 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "id": "skill_creator",
+  "name": "Skill Creator",
+  "nameZh": "技能开发",
+  "version": "1.0.0",
+  "runtime": "compiled",
+  "nativeEntry": "CreatorModule",
+  "description": "Design, reuse, compose, implement and test reusable Skills",
+  "descriptionZh": "复用、组合、创建与验证可持续使用的技能",
+  "ui": {"home": "workshop", "pages": ["workshop", "overview", "inventory"]},
+  "starter": "I want a reusable capability that ",
+  "starterZh": "我想长期使用一项能力，用来",
+  "agentGuide": "Identify use and success criteria. Inspect installed capabilities and application/skills before choosing reuse, composition via members, or a new implementation. Locate or select the owning project workspace. Maintain one source of truth with specifications, resources, tests and revision history. Return there for feedback. Stage approved releases only. Follow ARCHITECTURE.md and the current schema 2 skill.json examples. Implement the actual behavior, human surface and agent guide with scoped actions or resources. Use Environment for source and tests, Build for on-device verification and installation where needed. Repair diagnostics. After installation check discovery and invoke the real capability with representative input, inspect the output and use Observability for evidence. Distinguish draft, installed, and demonstrated behavior.",
+  "hostTools": ["core_info", "check_build", "install_update", "session_log"]
+}

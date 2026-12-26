@@ -46,7 +46,7 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
     var stack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val target=stack.substringAfterLast("|")
     val detail=all.find { it.id+"/"+it.binding==target }
-    var route by androidx.compose.runtime.saveable.rememberSaveable(target) { mutableStateOf("") }
+    var route by androidx.compose.runtime.saveable.rememberSaveable(target) { mutableStateOf(detail?.home?.takeUnless {it=="overview"}.orEmpty()) }
     val pages=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     fun t(en: String, cn: String) = if (zh) cn else en
     fun exit() {
@@ -70,10 +70,6 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
         }
         exit()
     }
-    fun create() {
-        prepare(t("Help me create a reusable skill with its own icon for ",
-            "帮我创建一个可复用的技能，配上合适的图标，用来"))
-    }
     BackHandler { back() }
     Surface(Modifier.fillMaxSize(), color = Color(s.spec.paper), contentColor = ink) {
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
@@ -81,11 +77,6 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
                 IconButton(::back, Modifier.align(Alignment.CenterStart).semantics {
                     contentDescription = t("Back", "返回")
                 }) { Glyph("arrow", ink, Modifier.rotate(90f)) }
-                if (detail == null && entries.size >= PAGE_SIZE) {
-                    IconButton(::create, Modifier.align(Alignment.CenterEnd).semantics {
-                        contentDescription = t("Create skill", "创建技能")
-                    }) { Glyph("add", ink) }
-                }
                 Text(t("Skills", "技能空间"), Modifier.align(Alignment.Center).semantics { heading() },
                     fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
             }
@@ -108,15 +99,15 @@ internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
                 }
                 Box(if (selected != null) Modifier.clearAndSetSemantics { } else Modifier) {
                     key(filter, needle) {
-                        SkillGrid(items, attached, !filter && needle.isEmpty() && entries.size < PAGE_SIZE, ink, zh,
-                            open = { focus.clearFocus(); stack=it.id+"/"+it.binding },
-                            create = ::create)
+                        SkillGrid(items, attached, ink, zh,
+                            open = { focus.clearFocus(); stack=it.id+"/"+it.binding })
                     }
                 }
                 if (selected != null) Surface(Modifier.fillMaxSize(), color = Color(s.spec.paper)) {
                     val active = selected.id in attached
-                    val provider=s.host.skills.module(selected.id) as? SkillPages ?: CorePages.takeIf {selected.id in it.routes && selected.pages.any { page->page in it.routes }}
-                    if(route.isNotEmpty() && provider!=null && route in provider.routes && route in selected.pages) {
+                    val provider=s.host.skills.module(selected.id) as? SkillPages ?: CorePages.takeIf { core -> selected.pages.any { core.supports(selected.id,it) } }
+                    if(route.isNotEmpty() && provider!=null && route in provider.routes && route in selected.pages &&
+                        (provider !== CorePages || CorePages.supports(selected.id,route))) {
                         pages.SaveableStateProvider(target+"/"+route) {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
                                 verticalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -150,10 +141,10 @@ private fun Filter(title: String, active: Boolean, ink: Color, choose: () -> Uni
 
 @Composable
 private fun SkillGrid(
-    items: List<InstalledSkill>, attached: Set<String>, allowCreate: Boolean, ink: Color, zh: Boolean,
-    open: (InstalledSkill) -> Unit, create: () -> Unit
+    items: List<InstalledSkill>, attached: Set<String>, ink: Color, zh: Boolean,
+    open: (InstalledSkill) -> Unit
 ) {
-    val count = items.size + if (allowCreate) 1 else 0
+    val count = items.size
     if (count == 0) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(if (zh) "暂无匹配的技能" else "No matching skills", color = ink.copy(alpha = .58f))
@@ -169,10 +160,10 @@ private fun SkillGrid(
             LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items((count - start).coerceIn(0, PAGE_SIZE), key = { items.getOrNull(start + it)?.id ?: "+" }) {
-                    val skill = items.getOrNull(start + it)
-                    SkillTile(skill, skill?.id in attached, ink, zh) {
-                        if (skill == null) create() else open(skill)
+                items((count - start).coerceIn(0, PAGE_SIZE), key = { items[start + it].id }) {
+                    val skill = items[start + it]
+                    SkillTile(skill, skill.id in attached, ink, zh) {
+                        open(skill)
                     }
                 }
             }
@@ -193,8 +184,8 @@ private fun SkillGrid(
 }
 
 @Composable
-private fun SkillTile(item: InstalledSkill?, active: Boolean, ink: Color, zh: Boolean, open: () -> Unit) {
-    val name = item?.name ?: if (zh) "创建技能" else "Create skill"
+private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boolean, open: () -> Unit) {
+    val name = item.name
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
         .semantics { if (active) stateDescription = if (zh) "已接入" else "In this chat" }
         .clickable(role = Role.Button, onClick = open).padding(horizontal = 4.dp, vertical = 12.dp),
@@ -203,8 +194,7 @@ private fun SkillTile(item: InstalledSkill?, active: Boolean, ink: Color, zh: Bo
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.size(74.dp).background(ink.copy(alpha = .04f), shape)
                 .border(1.dp, ink.copy(alpha = .055f), shape), contentAlignment = Alignment.Center) {
-                if (item == null) Glyph("add", ink.copy(alpha = .62f), Modifier.size(32.dp))
-                else SkillIcon(item.icon, name, Modifier.size(46.dp))
+                SkillIcon(item.icon, name, Modifier.size(46.dp))
             }
             if (active) Canvas(Modifier.align(Alignment.BottomEnd).size(22.dp)
                 .background(ink, CircleShape).border(2.dp, Color.White, CircleShape)) {

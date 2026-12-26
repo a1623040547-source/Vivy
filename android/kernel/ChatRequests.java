@@ -87,11 +87,6 @@ final class ChatRequests {
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
-    if(a.task.optBoolean("reviewInstalled")) {
-      a.task.remove("reviewInstalled");
-      a.task.remove("updateProvider");
-      a.versions.put("task",a.task.toString());
-    }
     calls.put(c.thread, c);
     submit(c);
   }
@@ -235,6 +230,10 @@ final class ChatRequests {
 
   private void receive(Call c, Gateway.Reply reply, Exception error) {
     if (c.cancelled || calls.get(c.thread) != c || a.isDestroyed()) return;
+    if(c.owns() && a.task.optBoolean("reviewInstalled")) {
+      a.task.remove("reviewInstalled");
+      a.task.remove("updateProvider");
+    }
     c.received = SystemClock.elapsedRealtime();
     c.result = reply;
     c.error = error == null ? null : ModelFailure.classify(error);

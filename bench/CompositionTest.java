@@ -42,7 +42,7 @@ public final class CompositionTest {
       index=catalog.query(new JSONObject().put("offset",index.getInt("next")),tools.definitions,"{}");
       count+=index.getJSONArray("members").length();
     }
-    check(count==105);
+    check(count==apps.length());
     JSONObject q=new JSONObject().put("query","metrics");
     JSONObject found=catalog.query(q,tools.definitions,"{}");
     check(found.toString().contains("observability"));
@@ -52,8 +52,10 @@ public final class CompositionTest {
     JSONObject repeated=catalog.query(member,tools.definitions,"{}");
     check(repeated.getBoolean("unchanged"));
     check(catalog.query(member.put("refresh",true),tools.definitions,"{}").has("members"));
-    check(catalog.query(new JSONObject("{member:git}"),tools.definitions,"{}").has("error"));
-    System.out.println("105 reachable, index page="+bytes+" search+detail="+(size(action)+size(found))+
+    JSONObject git=catalog.query(new JSONObject("{member:git}"),tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
+    check(!git.has("resources")&&!git.has("actions")&&!git.has("actionSpecs"));
+    check(catalog.query(new JSONObject("{member:skill_creator}"),tools.definitions,"{}").toString().contains("workspace"));
+    System.out.println(count+" reachable, index page="+bytes+" search+detail="+(size(action)+size(found))+
         " repeated="+size(repeated)+" all manifests="+size(apps)+" UTF8 bytes");
   }
   private static JSONArray graphArray(JSONArray apps)throws Exception{

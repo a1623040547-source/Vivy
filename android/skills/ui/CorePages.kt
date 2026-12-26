@@ -15,7 +15,10 @@ internal interface SkillPages {
 }
 
 internal object CorePages:SkillPages {
-    override val routes=setOf("agent","environment","build")+setOf("observability","metrics","evaluation")
+    private val members=mapOf("agent" to setOf("agent"), "environment" to setOf("environment"),
+        "build" to setOf("build"), "observability" to setOf("observability","metrics","evaluation"))
+    override val routes=members.values.flatten().toSet()
+    fun supports(id:String,route:String)=members[id]?.contains(route)==true
     private fun title(key:String,zh:Boolean)=when(key) {
         "agent" -> if(zh)"Agent 与会话" else "Agent and session"
         "environment" -> if(zh)"工作区" else "Workspace"
@@ -25,7 +28,7 @@ internal object CorePages:SkillPages {
         else -> if(zh)"事件与诊断" else "Events and diagnostics"
     }
     @Composable override fun Home(host:Main,item:InstalledSkill,zh:Boolean,open:(String)->Unit) {
-        for(route in item.pages.filter {it in routes})TextButton({open(route)}) { Text(title(route,zh)) }
+        for(route in item.pages.filter {supports(item.id,it)})TextButton({open(route)}) { Text(title(route,zh)) }
     }
     @Composable override fun Page(host:Main,route:String,zh:Boolean) {
         Text(title(route,zh),style=MaterialTheme.typography.titleLarge)

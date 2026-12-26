@@ -27,7 +27,7 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 公开 commentary 由 TurnStore 按会话、原用户消息序号、任务和 Core item ID 保存。进行中的文字由独立 UI 条目增量显示，终态从持久化记录恢复。原生模型历史由 Core 持有，界面条目不回填提示。工具活动在原回合折叠展示。
 
-本机可编辑会话向模型提供内置构建状态及 check_build、install_update、export_apk。系统安装确认后，UpgradeJournal 核验包、版本、源码与任务，按事务和目标版本认领一次检查结果。原工具集可用时恢复原线程，工具集变更时在同一产品会话提供核验记录作为交接。取消、未授权或切换模型均不自动重装。系统未启动应用时等待下次实际打开。
+本机可编辑会话向模型提供内置构建状态及 check_build、install_update、export_apk。系统安装确认后，UpgradeJournal 核验包、版本、源码与任务，按事务和目标版本认领一次检查结果。原生请求完成网络等待检查点持久化后才登记复验启动。安装来源页面尚未返回时，若系统已安装相同包，启动仅在任务仍待安装且 APK 哈希、签名、版本和源码全部匹配时接续。原工具集可用时恢复原线程，工具集变更时在同一产品会话提供核验记录作为交接。取消、未授权或切换模型均不自动重装。系统未启动应用时等待下次实际打开。
 
 
 ## 工作目录与执行环境
@@ -69,11 +69,11 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 ## 组合与发现
 
-[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
+[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
-技能空间显示根节点。ui.home 指向包的概览，ui.pages 列出包内路由。SkillPages 由已编译模块提供页面，缺失时保留介绍。页面栈按安装绑定区分，浏览与选用分开。Git 页面使用现有快照与 GitSession，发布前由本人核准。Web 页面复用既有 HTTPS 浏览器。应用汇总只向人返回聚合值，Agent 的 session_log 仍限定项目和会话。
+技能空间显示根节点。ui.home 指向声明的首个页面，overview 为概览，ui.pages 列出包内路由。SkillPages 由已编译模块提供页面，缺失时保留介绍。页面栈按安装绑定区分，浏览与选用分开。Git 页面使用现有快照与 GitSession，发布前由本人核准。Web 页面复用既有 HTTPS 浏览器。应用汇总只向人返回聚合值，Agent 的 session_log 仍限定项目和会话。
 
-core_info 在当前任务内按需列出核心组合与选中技能，按 query 搜索、offset 翻页，member 读取指引和可用动作。重复结果只提示未变化，refresh 允许重读。摘要不包含未选择应用的操作说明。纯指引仍按偏好附加，超出当轮预算的成员可通过目录获取。选择、版本和工具权限不由查询改变。
+core_info 在当前任务内按需列出已安装技能的公开摘要与指引，按 query 搜索、offset 翻页，member 读取指引和可用动作。重复结果只提示未变化，refresh 允许重读。摘要不包含未选择应用的操作说明。纯指引仍按偏好附加，超出当轮预算的成员可通过目录获取。选择、版本和工具权限不由查询改变。
 
 指标定义 1 聚合仍保留的同版事件。按 run、turn、task、handoff 和 span 区分运行、任务和回执。HTTP 400 比率分母仅含取得 HTTP 状态的尝试，未响应另列。Token 只使用提供方返回值。重复读取仅为同一执行中的同命令与同输出抽样，观察间隔含等待时间，均不能独立证明空转。目标按最新评价事件去重，已验证率分母含已验证、失败和待证据，可判定覆盖率分子为已验证加失败。技术验证依据安装回执的实际覆盖项，不把普通回复、签名、安装或技术通过认作体验认可。Build 详情仅按当前会话读取最近一次安装事实，安装权限和确认状态单独记入事件。评价缺样本返回空值。当前窗口按分段保留，不承诺七日覆盖。
 

@@ -102,7 +102,7 @@ final class UpgradeJournal {
             .put("source", source)
             .put("version", version)
             .put("created", System.currentTimeMillis());
-    if (session >= 0) {
+    {
       PackageInfo candidate = a.getPackageManager().getPackageArchiveInfo(
           a.builder.ready.toString(), PackageManager.GET_SIGNING_CERTIFICATES);
       if (candidate == null || !target.equals(candidate.packageName)
@@ -116,7 +116,7 @@ final class UpgradeJournal {
     }
     v.db.beginTransaction();
     try {
-      if (session >= 0) AcceptanceLedger.save(v.db, a.thread, brief);
+      AcceptanceLedger.save(v.db, a.thread, brief);
       v.put(KEY, journal.toString());
       a.task.put("status", "Installing");
       v.put("task", a.task.toString());
@@ -247,6 +247,20 @@ final class UpgradeJournal {
     }
   }
 
+  // A user can install the exact exported APK while the source prompt is open.
+  // Only reconcile an unconsumed request during packaged seed activation.
+  static void reconcileInstalled(Context c,Versions v,JSONObject incoming) throws Exception {
+    JSONObject h=read(v.db,KEY);
+    if(!"permission".equals(h.optString("state")) || h.optLong("version")!=v.code
+        || !Updates.matchesInstalled(c,h) || !digest(incoming).equals(h.optString("source"))
+        || !Updates.apkDigest(new java.io.File(c.getApplicationInfo().sourceDir)).equals(h.optString("apkSha256")))return;
+    JSONObject t=read(v.db,"task");
+    if("Installing".equals(t.optString("status")) && !t.optBoolean("userStopped")
+        && h.getString("taskId").equals(t.optString("taskId"))
+        && h.getJSONObject("task").getString("thread").equals(t.optString("thread")))
+      v.put(KEY,h.put("state","installed").toString());
+  }
+
   static boolean matches(Versions v, JSONObject incoming) {
     try {
       JSONObject h = read(v.db, KEY);
@@ -337,6 +351,7 @@ final class UpgradeJournal {
     if(t.optBoolean("reviewInstalled")) {
       JSONObject receipt=t.optJSONObject("installedReceipt"),journal=read(a.versions.db,KEY);
       return !t.optString("status").matches("Cancelled|Declined|Paused|Failed")
+          && !journal.has("reviewStarted")
           && journal.optString("state").matches("verified|awaitingEvidence|failedChecks")
           && journal.optLong("version")==a.versions.code && receipt!=null
           && journal.getString("source").equals(receipt.optString("sourceDigest"))
@@ -380,6 +395,19 @@ final class UpgradeJournal {
     a.task=next;
     SessionLog.of(a).event("install","ok",tx,"",0,0,0,0);
     return true;
+  }
+
+  // Called by the native proxy only after the resumable provider wait is durable.
+  static void reviewStarted(Versions v,String task,String transaction) throws Exception {
+    v.db.beginTransaction();
+    try {
+      JSONObject h=read(v.db,KEY);
+      String key=transaction+"/"+v.code;
+      if(!task.equals(h.optString("taskId")) || !key.equals(h.optString("reviewClaim")))
+        throw new IllegalStateException("Installation review changed");
+      if(!h.has("reviewStarted"))v.put(KEY,h.put("reviewStarted",key).toString());
+      v.db.setTransactionSuccessful();
+    } finally {v.db.endTransaction();}
   }
 
   static boolean checking(Main a) {

@@ -14,7 +14,7 @@
     "install_update"
   ],
   "ui": {
-    "home": "overview",
+    "home": "build",
     "pages": [
       "overview",
       "build"

@@ -24,7 +24,7 @@ final class NativeTools {
         guidance=notes.toString();
       }
     }
-    add("core_info","Discover Core or selected skills. List summaries, query or load member by id for guide, actions and resource names. Page via offset=next. refresh reloads unchanged details. Read only.","{member:string,query:string,offset:integer,refresh:boolean}");
+    add("core_info","Discover installed skills, including how to develop reusable capabilities. Unselected apps expose public guidance only. List summaries, query or load member by id for guide, actions and resource names. Page via offset=next. refresh reloads unchanged details. Read only.","{member:string,query:string,offset:integer,refresh:boolean}");
     add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Filter by build number or skill ID. Use next as after. Up to 32 rows. metrics:true summarizes matching retained events without rows.","{metrics:boolean,status:string,build:integer,skill:string,kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
     if(external) {
       add("project_list","List the selected project and revision.","{}");
