@@ -1,6 +1,10 @@
 package app.vivy.android
 
 import androidx.compose.runtime.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import org.json.JSONObject
 import org.json.JSONArray
@@ -15,11 +19,13 @@ internal interface SkillPages {
 }
 
 internal object CorePages:SkillPages {
-    private val members=mapOf("agent" to setOf("agent"), "environment" to setOf("environment"),
+    private val members=mapOf("mobile_design" to setOf("interaction","review"),"agent" to setOf("agent"), "environment" to setOf("environment"),
         "build" to setOf("build"), "observability" to setOf("observability","metrics","evaluation"))
     override val routes=members.values.flatten().toSet()
     fun supports(id:String,route:String)=members[id]?.contains(route)==true
     private fun title(key:String,zh:Boolean)=when(key) {
+        "interaction" -> if(zh)"交互示例" else "Interaction example"
+        "review" -> if(zh)"如何评估" else "Review a change"
         "agent" -> if(zh)"Agent 与会话" else "Agent and session"
         "environment" -> if(zh)"工作区" else "Workspace"
         "build" -> if(zh)"构建与更新" else "Build and update"
@@ -32,6 +38,22 @@ internal object CorePages:SkillPages {
     }
     @Composable override fun Page(host:Main,route:String,zh:Boolean) {
         Text(title(route,zh),style=MaterialTheme.typography.titleLarge)
+        if(route=="interaction") {
+            var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            Text(if(zh)"在原位置展开信息，保留正在浏览的上下文。" else "Reveal details in place while keeping the current context.")
+            OutlinedCard(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth().animateContentSize()) {
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(if(expanded) (if(zh)"收起详情" else "Hide details") else (if(zh)"展开详情" else "Show details"))
+                    if(expanded) Text(if(zh)"试试在展开途中再次轻触。确认内容能自然收回，系统减少动效时也能读懂状态。" else "Tap again during expansion. Check reversibility and clarity with motion disabled.")
+                }
+            }
+            return
+        }
+        if(route=="review") {
+            Text(if(zh)"先记录用户想完成的操作。用同一设备和负载比较修改前后，检查小屏、大字、深浅色、读屏、键盘和返回取消。" else "Compare the same task and load. Check small screens, large text, theme, screen reader, keyboard and back cancellation.")
+            Text(if(zh)"用截图比较层级和可读性，用录屏检查动效，用帧跟踪测量卡顿和输入延迟。可观测性页面提供任务事件与耗时，无法替代渲染测量和用户反馈。" else "Compare hierarchy in screenshots, motion in recordings and latency in frame traces. Observability provides task timing. Check rendering and user feedback separately.")
+            return
+        }
         val log=remember(host.thread){SessionLog.of(host)}
         if(route in setOf("metrics","observability","evaluation")) {
             var aggregate by remember { mutableStateOf(false) }

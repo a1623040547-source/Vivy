@@ -170,13 +170,14 @@ public class Main extends androidx.activity.ComponentActivity {
               }
             });
     frame = new FrameLayout(this);
-    frame.setBackgroundColor(Color.WHITE);
-    getWindow().setStatusBarColor(Color.WHITE);
-    getWindow().setNavigationBarColor(Color.WHITE);
-    getWindow()
-        .getDecorView()
-        .setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    boolean night = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    int background = night ? Color.rgb(23,24,26) : Color.WHITE;
+    frame.setBackgroundColor(background);
+    getWindow().setStatusBarColor(background);
+    getWindow().setNavigationBarColor(background);
+    getWindow().getDecorView().setSystemUiVisibility(night ? 0 :
+        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     frame.setOnApplyWindowInsetsListener(
         (v, i) -> {
           v.setPadding(

@@ -21,6 +21,7 @@
     "agent",
     "environment",
     "build",
-    "observability"
+    "observability",
+    "mobile_design"
   ]
 }

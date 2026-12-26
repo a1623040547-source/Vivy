@@ -73,6 +73,10 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                 line(2,12,12,17); line(12,17,22,12)
                 line(2,16,12,21); line(12,21,22,16)
             }
+            "pin" -> {
+                line(7,4,17,4);line(9,4,8,11);line(15,4,16,11)
+                line(8,11,5,15);line(16,11,19,15);line(5,15,19,15);line(12,15,12,21)
+            }
             "sidebar" -> { line(3,8,21,8); line(3,16,15,16) }
             "arrow" -> { line(6,9,12,15); line(12,15,18,9) }
             "add" -> { line(4,12,20,12); line(12,4,12,20) }
@@ -140,7 +144,9 @@ internal fun ConversationUI(s:ChatScreen) {
     val panel=spec.panels.firstOrNull { it.id==s.bindings.optString("panel") }
     if (!s.trial || s.interactivePreview) BackHandler(enabled=panel!=null) { s.close() }
     LaunchedEffect(panel) { if (panel!=null) focus.clearFocus() }
-    MaterialTheme(colorScheme=lightColorScheme(
+    MaterialTheme(colorScheme=if(ink.luminance()>paper.luminance())darkColorScheme(
+        surface=paper,background=paper,onSurface=ink,onBackground=ink,primary=Color(spec.accent),
+        onPrimary=paper,surfaceContainer=paper,onSurfaceVariant=ink.copy(alpha=.74f)) else lightColorScheme(
         surface=paper, background=paper, onSurface=ink, onBackground=ink, primary=Color(spec.accent),
         surfaceContainer=paper, onSurfaceVariant=ink.copy(alpha=.68f))) {
         Surface(Modifier.fillMaxSize(), color=paper, contentColor=ink) {
@@ -225,7 +231,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
         for (slot in s.spec.header) when (slot) {
             "connection" -> IconButton(
                 onClick = { if (s.interactivePreview) s.previewRestriction() else openSidebar() },
-                modifier = Modifier.control(s, "@sidebar").semantics {
+                modifier = Modifier.background(ink.copy(alpha=.05f),CircleShape).control(s, "@sidebar").semantics {
                     contentDescription = if (zh) "打开侧边栏" else "Open sidebar"
                 }
             ) { Glyph("sidebar", ink) }
@@ -249,7 +255,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                     focus.clearFocus()
                     s.click("new")
                 },
-                modifier = Modifier.control(s, "new").semantics {
+                modifier = Modifier.background(ink.copy(alpha=.05f),CircleShape).control(s, "new").semantics {
                     contentDescription = if (zh) "新对话" else "New chat"
                 }
             ) { Glyph("new", ink, Modifier.size(23.dp)) }
@@ -336,9 +342,11 @@ private fun splitAnswer(text:String):List<String> {
 
 @Composable
 private fun Thread(s:ChatScreen, extensions:TextExtensions) {
-    val state=rememberLazyListState()
+    val owner=remember(s){s.host.thread}
     val items=s.messages
     val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
+    val anchor=remember(s){if(s.trial)null else s.host.sessions.readingPositions.get(owner)?.takeIf{it[2]==total}}
+    val state=rememberLazyListState(anchor?.get(0)?:0,anchor?.get(1)?:0)
     val first=total-items.length()+1
     // Keep pages already on screen when an incoming reply shifts the bounded live window.
     var history by remember(s) { mutableStateOf(emptyList<JSONObject>()) }
@@ -369,8 +377,19 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         !s.trial && s.activity(total)?.optString("status")=="Running"
     } }
     val unbound=s.working && !s.trial && !bound
-    var follow by remember(s) { mutableStateOf(true) }
-    var previous by remember(s) { mutableIntStateOf(0) }
+    var follow by remember(s) { mutableStateOf(anchor==null) }
+    var previous by remember(s) { mutableIntStateOf(total) }
+    val currentTotal by rememberUpdatedState(total)
+    val paged by rememberUpdatedState(earlier.isNotEmpty())
+    DisposableEffect(s,state) {
+        onDispose {
+            if(!s.trial) {
+                if(follow || paged) s.host.sessions.readingPositions.remove(owner)
+                else s.host.sessions.readingPositions.put(owner,intArrayOf(state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset,currentTotal))
+            }
+        }
+    }
     val dragging by state.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(state,dragging) {
         if (dragging) follow=false
@@ -389,7 +408,14 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         val last=state.layoutInfo.totalItemsCount-1
         if (follow && !dragging && !state.isScrollInProgress && last>=0) state.scrollToItem(last)
     }
-    LazyColumn(Modifier.fillMaxSize().control(s,"messages"),state,
+    LazyColumn(Modifier.fillMaxSize().control(s,"messages").drawWithContent {
+        drawContent()
+        if(state.canScrollBackward) {
+            val edge=12.dp.toPx()
+            drawRect(Brush.verticalGradient(listOf(Color(spec.paper),Color(spec.paper).copy(alpha=0f)),endY=edge),
+                size=Size(size.width,edge))
+        }
+    },state,
         contentPadding=PaddingValues(horizontal=spec.gutter.dp,vertical=18.dp),
         verticalArrangement=Arrangement.spacedBy(spec.spacing.dp)) {
         if (more) item(key="earlier") {
@@ -451,12 +477,12 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             val seq=part.seq
             for(entry in s.publicRows[seq].orEmpty()) {
                 item(key="public/"+entry.key,contentType="commentary") {
-                    Text(entry.body,color=Color(spec.ink),fontSize=15.sp,lineHeight=23.sp,
+                    Text(entry.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
                         modifier=Modifier.fillMaxWidth().semantics { testTag="publicCommentary" })
                 }
             }
             if(streaming==seq) item(key="live/$seq",contentType="stream") {
-                Text(s.streamingText,color=Color(spec.ink),fontSize=15.sp,lineHeight=23.sp,
+                Text(s.streamingText,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
                     modifier=Modifier.fillMaxWidth().semantics { testTag="streamingText" })
             }
             item(key="activity/$seq",contentType="activity") {
@@ -491,7 +517,7 @@ private fun Composer(
     val above=s.spec.composerAbove.filter(::visible)
     Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=12.dp)
         .control(s,"@composer")
-        .shadow(6.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
+        .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
         .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
         .padding(horizontal=4.dp,vertical=5.dp)) {
         if (extraLimit > 0.dp) {
@@ -558,7 +584,7 @@ private fun Composer(
                     contentAlignment=Alignment.Center) {
                     val background = if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f)
                     Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
-                        Glyph(if(s.working) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                        Glyph(if(s.working) "stop" else "send", if(ready) Color(s.spec.paper) else ink.copy(alpha=.36f))
                     }
                 }
             }

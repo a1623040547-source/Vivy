@@ -78,7 +78,7 @@ internal fun ChatNavigation(
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = !panelOpen && !libraryOpen,
-            scrimColor = Color.Black.copy(alpha = .26f),
+            scrimColor = Color.Black.copy(alpha = .18f),
             drawerContent = {
                 ModalDrawerSheet(
                     drawerState = drawer,
@@ -111,11 +111,11 @@ private data class ChatRow(
     val title: String,
     val updated: Long,
     val status: String,
-    val directory: String
+    val directory: String, val pinned:Boolean, val time:String=""
 ) {
     constructor(item: JSONObject) : this(
         item.getString("id"), item.getString("title"),
-        item.getLong("updated"), item.optString("status"), item.optString("directory")
+        item.getLong("updated"), item.optString("status"), item.optString("directory"),item.optBoolean("pinned")
     )
 
     fun subtitle(zh: Boolean) = when (status) {
@@ -133,8 +133,9 @@ private data class ChatRow(
 private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
-    val muted = ink.copy(alpha = .58f)
+    val muted = ink.copy(alpha = .69f)
     val sessions = s.host.sessions
+    val scope=rememberCoroutineScope()
     val revision = sessions.observe()
     var refresh by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -150,7 +151,10 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
         val stored = withContext(dispatcher) {
             runCatching {
                 val all = sessions.storedRows()
-                List(all.length()) { ChatRow(all.getJSONObject(it)) }
+                val chats=List(all.length()) { ChatRow(all.getJSONObject(it)) }
+                val duplicates=chats.groupingBy { it.title }.eachCount()
+                val time=java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                chats.map { if(duplicates[it.title]==1) it else it.copy(time=time.format(java.util.Date(it.updated))) }
             }.getOrNull()
         }
         rows = stored?.map { it.copy(status = sessions.status(it.id, it.status)) }
@@ -175,6 +179,7 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
         val lastWeek = midnight.timeInMillis
         matches.groupBy {
             when {
+                it.pinned -> if (zh) "置顶" else "Pinned"
                 it.updated >= today -> if (zh) "今天" else "Today"
                 it.updated >= yesterday -> if (zh) "昨天" else "Yesterday"
                 it.updated >= lastWeek -> if (zh) "过去 7 天" else "Previous 7 days"
@@ -202,12 +207,15 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
                 contentDescription = if (zh) "关闭侧边栏" else "Close sidebar"
             }) { Glyph("sidebar", ink) }
         }
-        SearchBox(zh, query, ink, if (zh) "搜索会话或路径" else "Search chats or paths") { query = it }
-        Spacer(Modifier.height(6.dp))
-        MenuRow("new", if (zh) "新对话" else "New chat", ink) {
-            dismiss { update { sessions.fresh() } }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 18.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
+            if(query.isBlank()) item(key="destinations") {
+                MenuRow("layers", if (zh) "工作空间" else "Workspace", ink) {
+                    dismiss { WorkspacePanel(s.host).show() }
+                }
+                MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
+                AgentAccessRow(s,zh,ink)
+                HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
+            }
             if (loaded && matches.isEmpty()) item {
                 Text(
                     when {
@@ -222,7 +230,7 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
             for ((period, chats) in groups) {
                 item(key = "section-$period") {
                     Text(period, Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
-                        color = muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        color = muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 }
                 items(chats.size, key = { chats[it].id }) { index ->
                     val chat = chats[index]
@@ -235,23 +243,29 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
                         onReference = { allow ->
                             if (allow) linking = chat else update { sessions.reference(chat.id, false) }
                         },
+                        onPin = {
+                            scope.launch {
+                                val saved=withContext(dispatcher) { runCatching { sessions.pin(chat.id,!chat.pinned) }.isSuccess }
+                                if(saved) refresh++ else s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
+                            }
+                        },
                         onRename = { editing = chat },
                         onDelete = { deleting = chat })
                 }
             }
         }
         HorizontalDivider(color = ink.copy(alpha = .08f))
-        MenuRow("layers", if (zh) "工作空间" else "Workspace", ink) {
-            dismiss { WorkspacePanel(s.host).show() }
+        Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SearchBox(zh,query,ink,if(zh)"搜索会话或路径" else "Search chats or paths"){query=it}
+            }
+            IconButton({ dismiss { update { sessions.fresh() } } },Modifier.semantics {
+                contentDescription=if(zh)"新对话" else "New chat"
+            }) { Glyph("new",ink) }
+            IconButton({ dismiss { s.click("connection") } },Modifier.semantics {
+                contentDescription=if(zh)"模型连接" else "Connection"
+            }) { Glyph("connection",ink) }
         }
-        MenuRow("skills", if (zh) "技能空间" else "Skills", ink) {
-            dismiss(skills)
-        }
-        MenuRow("connection", if (zh) "模型连接" else "Connection", ink) {
-            dismiss { s.click("connection") }
-        }
-        AgentAccessRow(s, zh, ink)
-        Spacer(Modifier.height(6.dp))
     }
 
     linking?.let { chat ->
@@ -331,7 +345,7 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         decorationBox = { input ->
-            Row(Modifier.heightIn(min = 46.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 48.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph("search", muted, Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
@@ -370,7 +384,7 @@ private fun AgentAccessRow(s: ChatScreen, zh: Boolean, ink: Color) {
             } else {
                 if (zh) "运行命令或写入远端前询问" else "Ask before commands and remote writes"
             }
-            Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .62f))
+            Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .68f))
         }
         Switch(checked = enabled, onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedTrackColor = ink, checkedThumbColor = Color(s.spec.paper),
@@ -394,12 +408,12 @@ private fun MenuRow(icon: String, text: String, ink: Color, onClick: () -> Unit)
 private fun ChatItem(
     chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
     referenceState: () -> Int, onReference: (Boolean) -> Unit,
-    onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
+    onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
-    val status = listOf(chat.subtitle(zh),chat.directory).filter { it.isNotEmpty() }.joinToString(" · ")
+    val status = listOf(chat.subtitle(zh),chat.time,chat.directory.ifBlank { if(chat.time.isNotEmpty()) "/vivy" else "" }).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(if (current) ink.copy(alpha = .06f) else Color.Transparent)
+    Row(Modifier.fillMaxWidth().clip(CircleShape)
+        .background(if (current) ink.copy(alpha = .085f) else Color.Transparent)
         .semantics {
             selected = current
             contentDescription = chat.title
@@ -409,19 +423,21 @@ private fun ChatItem(
         .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
-                fontWeight = if (current) FontWeight.Medium else FontWeight.Normal)
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             if (status.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (chat.status == "Running") Box(Modifier.size(6.dp).background(Color(0xFF168367), CircleShape))
-                Text(status, color = ink.copy(alpha = .62f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status, color = ink.copy(alpha = .68f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }
         Box {
             IconButton({ options = true }, Modifier.semantics {
                 contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
-            }) { Glyph("options", ink.copy(alpha = .58f), Modifier.size(19.dp)) }
+            }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
             DropdownMenu(expanded = options, onDismissRequest = { options = false },
                 shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.surface) {
+                DropdownMenuItem(text={ Text(if(chat.pinned) (if(zh)"取消置顶" else "Unpin") else (if(zh)"置顶" else "Pin")) },
+                    leadingIcon={ Glyph("pin",ink,Modifier.size(20.dp)) },onClick={options=false;onPin()})
                 val reference = referenceState()
                 if (reference >= 0) DropdownMenuItem(
                     text = {

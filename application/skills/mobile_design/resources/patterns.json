@@ -1,0 +1,11 @@
+{
+  "description": "可调整的交互示例和评估方法 · Interaction examples and review",
+  "entries": [
+    {"title":"视觉层级 · Hierarchy","text":"结果优先展示。让工具记录可展开，当前状态采用稳定位置和字重区分，减少重复标签。用间距表达归属，用色彩引导注意。设计系统提供语义，产品和 Skill 结合自己的使用场景组织表达。https://developer.android.com/develop/ui/compose/designsystems/material3"},
+    {"title":"连续性 · Continuity","text":"把用户带回手头的事情。对同名对象补充时间、路径或有意义的摘要，保留尚未发送的文字和阅读位置。动效解释对象从何处出现、如何返回，避免用装饰动效拖慢频繁操作。https://developer.apple.com/design/human-interface-guidelines/motion"},
+    {"title":"导航与位置 · Orientation","text":"从正在做的事情出发组织信息。对话保留阅读位置，侧栏用置顶和时间帮助找回会话，路径用于区分同名工作。选中状态同时提供语义。优先让内容表达品牌，Skill 可根据自身任务安排页面。https://developer.android.com/develop/ui/compose/components/drawer"},
+    {"title":"动效与反馈 · Motion","text":"抽屉跟随手势，轻遮罩保留来源页面。局部状态变化在原位反馈，取消返回恢复原位置。尝试平台默认弹簧和缓动，测试中断、快速点击、键盘与系统减少动效。https://developer.android.com/develop/ui/compose/animation/quick-guide"},
+    {"title":"可读性 · Legibility","text":"先从内容密度与用户的阅读距离选取尺度。可以尝试以 4dp 间距节奏、正文 16sp/24sp、辅助 14sp/20sp 试排。用 48dp 触控范围、一般文字 4.5:1 对比度检查可用性，复查实际合成颜色、小屏、大字、深浅背景和读屏顺序。https://developer.android.com/design/ui/mobile/guides/foundations/accessibility"},
+    {"title":"验收 · Evidence","text":"同设备、同数据和负载对照。截图检查层级和裁切，录屏逐帧检查连续性，FrameTimeline 记录帧 P95/P99、超截止和冻结，单独测输入至呈现。关联任务日志检查实际执行，记录用户能否找到操作、返回和继续。https://developer.android.com/develop/ui/compose/system/predictive-back-setup"}
+  ]
+}

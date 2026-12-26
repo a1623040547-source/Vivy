@@ -4,7 +4,7 @@ import android.graphics.Color
 import org.json.JSONObject
 
 /** Data only. The renderer owns interactions, storage and the meaning of every built-in. */
-internal class ScreenSpec(source: JSONObject) {
+internal class ScreenSpec @JvmOverloads constructor(source: JSONObject, night:Boolean=false) {
     companion object {
         const val PATH = "application/presentation/screen.json"
     }
@@ -30,17 +30,20 @@ internal class ScreenSpec(source: JSONObject) {
         Color.parseColor(it)
     }
     private fun contrast(light: Int, dark: Int) =
-        (Color.luminance(light) + 0.05) / (Color.luminance(dark) + 0.05)
+        (maxOf(Color.luminance(light),Color.luminance(dark)) + 0.05) / (minOf(Color.luminance(light),Color.luminance(dark)) + 0.05)
     private fun names(key: String) = data.getJSONArray(key).let { array ->
         List(array.length()) { array.getString(it) }
     }
     val title = data.label("title", 24)
     val welcome = data.label("welcome", 100)
     val placeholder = data.label("placeholder")
-    val paper = color("paper")
-    val ink = color("ink")
-    val accent = color("accent")
-    val bubble = color("bubble")
+    // Only adapt the bundled palette. Explicit project colours remain authored values.
+    private val dim = night && listOf("paper","ink","accent","bubble").map{data.optString(it)}==
+        listOf("#FFFFFF","#191919","#191919","#F3F3F3")
+    val paper = if(dim) Color.rgb(23,24,26) else color("paper")
+    val ink = if(dim) Color.rgb(241,242,244) else color("ink")
+    val accent = if(dim) ink else color("accent")
+    val bubble = if(dim) Color.rgb(46,48,52) else color("bubble")
     val body = size("bodySize", 14..22)
     val radius = size("radius", 4..32)
     val gutter = size("gutter", 12..32)
@@ -139,9 +142,9 @@ internal class ScreenSpec(source: JSONObject) {
         val keys = setOf("schema","title","welcome","placeholder","paper","ink","accent","bubble",
             "bodySize","gutter","radius","spacing","header","panels","components") + roots.keys
         require(data.get("schema") == 1 && data.length() == keys.size) { "Unknown screen field or schema" }
-        require(Color.luminance(paper) >= .75 && Color.luminance(bubble) >= .6 &&
+        require(
             contrast(paper, ink) >= 4.5 && contrast(paper, accent) >= 4.5 &&
-            contrast(bubble, ink) >= 4.5) { "Use light surfaces and contrasting ink and accent" }
+            contrast(bubble, ink) >= 4.5) { "Check the contrast of text, surfaces and accent" }
         require(header.size == 3 && header.toSet() == setOf("connection","title","new")) { "Keep all header controls" }
         require(home.count { it == "welcome" } <= 1) { "Duplicate welcome" }
         val ids = components.map { it.id } + panels.map { it.id }

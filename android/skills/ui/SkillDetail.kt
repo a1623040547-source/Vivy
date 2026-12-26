@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -44,7 +45,16 @@ internal fun SkillDetail(
         Text(item.workspace, color = muted, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = ink.copy(alpha = .10f))
-        for(child in children) TextButton({visit(child)}) {Text(child.name+"   ·   "+child.description)}
+        for(child in children) Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){ visit(child) }
+                .heightIn(min=48.dp).padding(horizontal=8.dp,vertical=12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(child.name,color=ink,fontSize=16.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium)
+                Text(child.description,color=muted,fontSize=14.sp,lineHeight=20.sp)
+            }
+            Glyph("arrow",muted,Modifier.size(18.dp).rotate(-90f))
+        }
         if(pages!=null && item.pages.isNotEmpty()) {
             key(item.binding) { pages.Home(s.host,item,zh) { if(it in pages.routes && it in item.pages)navigate(it) } }
         }
@@ -83,8 +93,8 @@ internal fun SkillDetail(
                     modifier = Modifier.semantics {
                         contentDescription = t("Use in this chat", "接入当前会话")
                     }, colors = SwitchDefaults.colors(
-                        checkedTrackColor = ink, checkedThumbColor = Color.White,
-                        uncheckedTrackColor = ink.copy(alpha = .15f), uncheckedThumbColor = Color.White,
+                        checkedTrackColor = ink, checkedThumbColor = MaterialTheme.colorScheme.surface,
+                        uncheckedTrackColor = ink.copy(alpha = .15f), uncheckedThumbColor = MaterialTheme.colorScheme.surface,
                         uncheckedBorderColor = Color.Transparent))
             }
             HorizontalDivider(color = ink.copy(alpha = .10f))
@@ -97,7 +107,7 @@ internal fun SkillDetail(
             }
             Spacer(Modifier.height(22.dp))
             if(item.starter.isNotBlank()||item.actions.isNotEmpty()||item.tools.isNotEmpty()||item.scripts.isNotEmpty()) Button(use, Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = Color.White)) {
+                colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = MaterialTheme.colorScheme.surface)) {
                 Text(if (s.draft.isBlank()) t("Try in chat", "在对话中试用") else t("Use with my draft", "用于当前草稿"),
                     fontSize = 16.sp, fontWeight = FontWeight.Medium)
             }

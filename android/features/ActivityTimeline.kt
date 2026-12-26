@@ -303,13 +303,13 @@ internal fun ActivityTimeline(
             for (step in steps.takeLast(expandedCount))
                 ActivityStep(step, step === current, step === steps.last(), now, zh, ink)
         } else {
-            if (note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            if (running && note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
                     testTag = "turnSummary"
                 },
-                color = ink, fontSize = 15.sp, lineHeight = 23.sp)
-            if (!waiting) for ((step, count) in recent)
+                color = ink, fontSize = 16.sp, lineHeight = 24.sp)
+            if (running && !waiting) for ((step, count) in recent)
                 ActivityStep(step, false, step === recent.last().first, now, zh, ink, count)
         }
     }

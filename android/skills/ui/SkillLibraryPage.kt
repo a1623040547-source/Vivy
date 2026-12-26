@@ -140,7 +140,7 @@ private fun Filter(title: String, active: Boolean, ink: Color, choose: () -> Uni
     Box(Modifier.clip(CircleShape).background(if (active) ink else ink.copy(alpha = .055f))
         .semantics { selected = active }.clickable(role = Role.Tab, onClick = choose)
         .padding(horizontal = 17.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Text(title, color = if (active) Color.White else ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(title, color = if (active) MaterialTheme.colorScheme.surface else ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -201,11 +201,12 @@ private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boo
                 .border(1.dp, ink.copy(alpha = .055f), shape), contentAlignment = Alignment.Center) {
                 SkillIcon(item.icon, name, Modifier.size(46.dp))
             }
+            val surface=MaterialTheme.colorScheme.surface
             if (active) Canvas(Modifier.align(Alignment.BottomEnd).size(22.dp)
-                .background(ink, CircleShape).border(2.dp, Color.White, CircleShape)) {
+                .background(ink, CircleShape).border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)) {
                 val u = size.width / 22
-                drawLine(Color.White, Offset(6*u,11*u), Offset(10*u,15*u), 2*u, StrokeCap.Round)
-                drawLine(Color.White, Offset(10*u,15*u), Offset(16*u,8*u), 2*u, StrokeCap.Round)
+                drawLine(surface, Offset(6*u,11*u), Offset(10*u,15*u), 2*u, StrokeCap.Round)
+                drawLine(surface, Offset(10*u,15*u), Offset(16*u,8*u), 2*u, StrokeCap.Round)
             }
         }
         Spacer(Modifier.height(10.dp))

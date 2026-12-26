@@ -30,13 +30,11 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 公开 commentary 由 TurnStore 按会话、原用户消息序号、任务和 Core item ID 保存。进行中的文字由独立 UI 条目增量显示，终态从持久化记录恢复。原生模型历史由 Core 持有，界面条目不回填提示。工具活动在原回合折叠展示。
 
-
-
 ## Skill 的两个使用面
 
-[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
+[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
-
+技能空间展示根节点，ui.home 选择入口，ui.pages 声明可进入的页面。成员可继续组合。
 
 Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当前会话的真实工具定义返回能力，选择技能后按需提供指引、资源与操作。人从 ui.home 进入页面，通过 SkillModule 与 Agent 共享能力和状态。页面导航、接入会话和开发源码是三种独立操作。
 
@@ -60,13 +58,11 @@ Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当
 
 使用正方形 viewBox，边长 1 至 8192。支持 g、path、rect、circle、ellipse、line、polyline、polygon，建议使用纯色填充或描边。限制为 16384 字符和 64 个图形。禁用外链、脚本、实体、变换和嵌入图片。Android 使用同一个解码器校验和绘制。
 
-当前可用来源是本地生效版本。未来的远端目录应分开表示可下载和已安装状态。下载内容应先核对来源、版本和完整性，解析到独立候选，检查同名与注入路径冲突，再按现有更新流程试用、应用或丢弃。已应用版本才进入技能目录。远端描述和图标不能直接注册宿主动作。
-
 ## 构建、安装与继续工作
 
 [build.gradle](build.gradle) 从项目文件生成 assets/source.json。桌面构建准备 Gradle 依赖、原生工具、编译套件与源码。Android 端由 android/mobile 调度，android/compiler 解析依赖、链接资源、编译和签名。MavenGraph 处理支持的固定版本依赖，具体范围、预算和工具链准备见 [README](README.md)。手机端没有运行任意桌面 Gradle 插件的环境。
 
-
+Gradle 和手机编译器共用项目公开开发签名。更新保留包名，版本号递增。公开证书与开发密钥只能标识兼容性，任何拿到公开密钥的人都能签出同身份包，请核对来源和摘要。独立项目有自己的包名和签名。导出 APK 只保存文件。
 
 本机可编辑会话向模型提供内置构建状态及 check_build、install_update、export_apk。系统安装确认后，UpgradeJournal 核验包、版本、源码与任务，按事务和目标版本认领一次检查结果。原生请求完成网络等待检查点持久化后才登记复验启动。安装来源页面尚未返回时，若系统已安装相同包，启动仅在任务仍待安装且 APK 哈希、签名、版本和源码全部匹配时接续。原工具集可用时恢复原线程，工具集变更时在同一产品会话提供核验记录作为交接。取消、未授权或切换模型均不自动重装。系统未启动应用时等待下次实际打开。
 

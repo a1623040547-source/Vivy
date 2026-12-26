@@ -20,7 +20,7 @@ public final class CompositionTest {
       }
     }
     SkillAssembly.checkMembers(graph);
-    check(graph.get("vivy_core").equals(List.of("agent","environment","build","observability")));
+    check(graph.get("vivy_core").equals(List.of("agent","environment","build","observability","mobile_design")));
     graph.put("build",List.of("environment"));SkillAssembly.checkMembers(graph);
     for(List<String> broken:List.of(List.of("missing"),List.of("build"),List.of("environment","environment"),List.of("vivy_core"))){
       graph.put("build",broken);
@@ -46,6 +46,8 @@ public final class CompositionTest {
     JSONObject q=new JSONObject().put("query","metrics");
     JSONObject found=catalog.query(q,tools.definitions,"{}");
     check(found.toString().contains("observability"));
+    JSONObject design=catalog.query(new JSONObject("{member:mobile_design}"),tools.definitions,"{}");
+    check(design.toString().contains("session_log") && design.toString().contains("patterns"));
     JSONObject member=new JSONObject().put("member","observability");
     JSONObject action=catalog.query(member,tools.definitions,"{}");
     check(action.toString().contains("session_log")&&!action.toString().contains("DO_NOT_INLINE"));

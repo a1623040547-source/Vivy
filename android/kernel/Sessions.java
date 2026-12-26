@@ -105,12 +105,20 @@ final class Sessions {
     changed();
   }
 
+  // Navigation preferences belong to the chat even while its task is mounted.
+  void pin(String id, boolean enabled) {
+    if(enabled) db.execSQL("INSERT OR REPLACE INTO chat_state SELECT id,'pin','1' FROM chats WHERE id=?",new Object[]{id});
+    else db.delete("chat_state","thread=? AND k='pin'",new String[]{id});
+  }
+
+  final android.util.LruCache<String,int[]> readingPositions=new android.util.LruCache<>(32);
+
   JSONArray storedRows() throws Exception {
     JSONArray items = new JSONArray();
     try (Cursor c =
         db.rawQuery(
-            "SELECT id,title,updated,n,cs.v,sc.project FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
-                + " cs.thread=chats.id AND cs.k='chat.status' ORDER BY updated DESC,chats.rowid"
+            "SELECT id,title,updated,n,cs.v,sc.project,EXISTS(SELECT 1 FROM chat_state WHERE thread=chats.id AND k='pin') AS pinned FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
+                + " cs.thread=chats.id AND cs.k='chat.status' ORDER BY pinned DESC,updated DESC,chats.rowid"
                 + " DESC",
             null)) {
       while (c.moveToNext())
@@ -119,6 +127,7 @@ final class Sessions {
                 .put("id", c.getString(0))
                 .put("title", c.getString(1))
                 .put("directory", c.isNull(5) ? "" : WorkspacePath.resolve(c.getString(5)).path)
+                .put("pinned",c.getInt(6)!=0)
                 .put("updated", c.getLong(2))
                 .put("status", c.getString(4))
                 .put("count", c.getInt(3)));
@@ -346,6 +355,7 @@ final class Sessions {
 
   private void erase(String id) {
     ExportedBuild.forget(a,id);
+    readingPositions.remove(id);
     a.attachments.erase(id);
     ConversationHistory.forget(db, id);
     AcceptanceLedger.erase(db, id);
@@ -387,7 +397,7 @@ final class Sessions {
       db.execSQL(
           "INSERT INTO kv(k,v) SELECT k,v FROM chat_state WHERE thread=? AND k IN " + LOCAL,
           new Object[] {id});
-      db.delete("chat_state", "thread=?", new String[] {id});
+      db.delete("chat_state", "thread=? AND k<>'pin'", new String[] {id});
       v.put("context.id", id);
       JSONObject task = new JSONObject(v.get("task", "{}"));
       if (task.optLong("base", -1) != v.id) {
