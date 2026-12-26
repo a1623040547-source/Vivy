@@ -43,7 +43,13 @@ final class ProviderTest {
     reject(event(new JSONObject().put("content","<tool_call>{}</tool_call>"),"stop")+done,"invalid_decision");
     reject(event(new JSONObject().put("content","<tool_call>{"),"stop")+done,"invalid_decision");
     check(ModelFailure.service(429,"","8").temporary());
-    check(!ModelFailure.service(429,"","31").temporary());
+    check(ModelFailure.service(429,"","31").temporary());
+    check(ModelFailure.service(429,"","60").retryAfter==60000);
+    String date=java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(60)
+        .format(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
+    long hint=ModelFailure.service(429,"",date).retryAfter;
+    check(hint>57000 && hint<=60000);
+    check(!ModelFailure.service(429,"","99999999999999999999999").temporary());
     check(!ModelFailure.service(401,"",null).temporary());
     check(new ModelFailure("core_closed").temporary());
     ModelAdapter.Dialogue progress=new ModelAdapter.Dialogue();

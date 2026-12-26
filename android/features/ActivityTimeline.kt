@@ -27,6 +27,7 @@ import org.json.JSONObject
 private fun JSONObject.label(zh: Boolean, active: Boolean): String {
     fun t(en: String, cn: String) = if (zh) cn else en
     return when (optString("kind")) {
+        "end" -> t("Stopped", "已停止")
         "note" -> optString("note")
         "model" -> if (active) t("Waiting for model", "等待模型回复") else t("Model request", "请求模型")
         "prepare" -> t("Preparing context", "整理上下文")
@@ -57,7 +58,8 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
             "android_shell" -> t("Running Android command", "运行 Android 命令")
             "read", "list", "inspect", "tree", "paths", "stat" -> t("Reading project files", "读取项目文件")
             "search", "grep", "find" -> t("Searching project", "搜索项目")
-            "diff" -> t("Comparing changes", "对比改动")
+            "git_grep" -> "Git grep"
+            "git_diff", "diff" -> t("Comparing changes", "对比改动")
             "skill" -> t("Using a skill", "调用技能")
             "project" -> t("Using the workspace", "操作工作空间")
             "batch" -> t("Running tools", "批量执行工具")
@@ -80,7 +82,8 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
                 else t("Using a tool", "调用工具")
         }
         else -> t("Working", "处理中")
-    }
+    } + listOf("file","range","count","reason","code").map { optString(it) }
+        .filter { it.isNotBlank() }.distinct().joinToString(" · ").let { if (it.isEmpty()) "" else " · $it" }
 }
 
 private fun summary(status: String, zh: Boolean): String {
@@ -167,7 +170,7 @@ internal fun ActivityTimeline(
     }
     val totals = rows.lastOrNull()?.optJSONObject("totals")
     val steps = remember(rows) {
-        rows.filter { it.optString("kind") !in setOf("end", "handoff") }
+        rows.filter { it.optString("kind") != "handoff" && !(it.optString("kind") == "end" && it.optString("code") in setOf("", "completed")) }
     }
     val note = remember(steps) {
         steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
@@ -198,7 +201,7 @@ internal fun ActivityTimeline(
         val groups = mutableListOf<Pair<JSONObject, Int>>()
         for (step in steps.asReversed()) {
             if (step.optString("kind") == "note") continue
-            if (!running && (step.optString("kind")!="tool" || step.optString("op") in setOf("answer","chat","finish","clarify","blocked"))) continue
+            if (!running && !step.has("code") && !step.has("reason") && (step.optString("kind")!="tool" || step.optString("op") in setOf("answer","chat","finish","clarify","blocked"))) continue
             if (step === current) continue
             if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
             val last = groups.lastOrNull()

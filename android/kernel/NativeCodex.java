@@ -266,9 +266,10 @@ final class NativeCodex {
             .put("arguments",args.toString());
         JSONObject rsp = new JSONObject().put("id","response_"+step);
         String payload = frame("response.created","response",rsp);
-        if (!done && !reply.commentary.isEmpty() && reply.commentary.length() <= 512) {
+        if (!done && !reply.commentary.isEmpty()) {
           JSONObject update = new JSONObject("{type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text'}]}");
-          update.put("id","progress_"+step).getJSONArray("content").getJSONObject(0).put("text",reply.commentary);
+          update.put("id","progress_"+step).getJSONArray("content").getJSONObject(0).put("text",reply.commentary.substring(0,reply.commentary.offsetByCodePoints(0,
+              Math.min(1024, reply.commentary.codePointCount(0,reply.commentary.length())))));
           payload += frame("response.output_item.done","item",update);
         }
         payload += frame("response.output_item.done","item",item) + frame("response.completed","response",rsp);

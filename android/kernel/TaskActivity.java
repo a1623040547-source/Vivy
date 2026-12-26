@@ -41,10 +41,19 @@ final class TaskActivity {
       TaskTrace.counters(sample, row, "inputTokens", "outputTokens", "hitTokens");
   }
 
-  static void operation(Main a, String op, JSONObject sample) {
+  static void operation(Main a, String op, JSONObject sample, JSONObject decision) {
     try {
       usage(a.task, sample);
-      mark(a, "tool", new JSONObject().put("op", op));
+      JSONObject row = new JSONObject().put("op", op);
+      String path = decision.optString("path");
+      if (path.length() <= 200 && path.matches("(android|application)/[A-Za-z0-9_./-]+") && !path.contains("..")) {
+        row.put("file", path);
+        if (decision.has("start") || decision.has("end"))
+          row.put("range", decision.optInt("start",1) + "–" + decision.optString("end",""));
+      }
+      if ("batch".equals(op) && decision.optJSONArray("actions") != null)
+        row.put("count", decision.getJSONArray("actions").length());
+      mark(a, "tool", row);
     } catch (JSONException ignored) {}
   }
 
@@ -116,7 +125,7 @@ final class TaskActivity {
   // A public update is a display annotation. It never closes the current timer,
   // enters the model context or gets included in the diagnostics export.
   static void note(Main a, String text) {
-    if (!a.running || a.task == null || text == null || text.length() > 512) return;
+    if (!a.running || a.task == null || text == null) return;
     try {
       String clean = text.replaceAll("[\\p{Cc}\\p{Cf}]", " ").replaceAll("\\s+", " ").trim();
       if (clean.isEmpty() || PRIVATE.matcher(clean).find()) return;

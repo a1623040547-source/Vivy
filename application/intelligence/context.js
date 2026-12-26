@@ -146,8 +146,19 @@ function packObservation(s, limit) {
   const text = JSON.stringify(data);
   if (text.length <= limit) return text;
   const step = s.lastObservation;
+  // Return contiguous source, never splice unrelated lines into a plausible file.
+  if (limit >= 2000 && data?.path && !data.side && typeof data.source === "string") {
+    const lines = data.source.split("\n"), start = data.start || 1;
+    let size = 0, n = 0;
+    while (n < lines.length && (size += JSON.stringify(lines[n]).length + 2) <= limit - 900) n++;
+    if (n > 0 && n < lines.length) return JSON.stringify({
+      partial:true, step, path:data.path, start, end:start+n-1, source:lines.slice(0,n).join("\n"),
+      missing:[start+n,start+lines.length-1], next:{path:data.path,start:start+n,end:data.end},
+      repeat:data.repeat, previousStep:data.previousStep
+    });
+  }
   return JSON.stringify({partial:true, chars:text.length, step,
-    recover:s.observations.has(step) ? {op:"history",action:"observation",step}
+    recover:s.observations.has(step) ? {op:"history",action:"observation",step,offset:0,length:4000}
       : "Read a smaller original range.",
     excerpt:excerpt(text,limit)});
 }

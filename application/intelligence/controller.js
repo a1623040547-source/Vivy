@@ -186,6 +186,9 @@ function next(result, failed = false) {
     } else {
       const reads = s.recentReads ||= [];
       s.repeatedReads = reads.includes(row) ? (s.repeatedReads || 0)+1 : 0;
+      const previous = reads.lastIndexOf(row);
+      if (previous >= 0) result = {...result,repeat:true,
+        previousStep:(s.priorDecisions || 0)+s.steps-(reads.length-previous)};
       reads.push(row);
       if (reads.length>5) reads.shift();
     }
@@ -210,7 +213,7 @@ function dispatchStep(active, step, retry) {
     call("request", {
       step,
       checkpoint: checkpoint(),
-      observation: active.lastAction ? packObservation(active, 6400) : "{}",
+      observation: active.lastAction ? packObservation(active, 14000) : "{}",
       prompt,
     });
   } catch (error) {

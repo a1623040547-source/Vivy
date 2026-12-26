@@ -100,7 +100,7 @@ final class ModelAdapter {
   // The provider and the core must see the same names and argument shapes.
   enum Tool {
     search_source("search", "Search one exact substring, never a description. If empty retry a shorter literal. Compare definitions and references before editing.", "pattern"),
-    read_source("read", "Read the file at a workspace path before editing.", "path"),
+    read_source("read", "Read workspace source. Optional start and end are inclusive 1-based lines. For partial results continue with next.", "path"),
     write_source("write", "Create a project file, or replace a previously read file with complete text. Use for new Android Java/Kotlin, Manifest, resources, application/native-libraries.json (roots: fixed group:artifact:version strings), tools and checks. For application/tools/<name>.json use description, inputs (field to type), steps (op and fields referencing $arg or $step), tests (args, expect).", "path", "value"),
     edit_source("patch", "Replace a unique literal at an exact path returned by search_source. Saves a draft only.", "path", "find", "replace"),
     apply_patch("apply_patch","Apply a Codex patch atomically across project files. Read existing files first. input starts with *** Begin Patch, then *** Add File: path (+lines), *** Delete File: path or *** Update File: path (optional *** Move to: path, then @@ and lines prefixed by space, + or -), and ends with *** End Patch.", "input"),
@@ -141,6 +141,9 @@ final class ModelAdapter {
               new JSONObject().put("type",(tool==export_apk || tool==install_update) ? "object" : "string"));
           required.put(field);
         }
+        if (tool==read_source)
+          for (String field:new String[]{"start","end"})
+            properties.put(field,new JSONObject().put("type","integer").put("minimum",1));
         if (tool==android_shell) properties.put("stdin_path",new JSONObject().put("type","string"));
         JSONObject schema=new JSONObject().put("type","object").put("properties",properties)
             .put("required",required).put("additionalProperties",tool==vivy_action);
@@ -228,7 +231,7 @@ final class ModelAdapter {
           pairs.put(result);
         }
         pending=null;
-        while (pairs.length()>calls.length()+1 && (pairs.length()>16 || size>96000)) {
+        while (pairs.length()>calls.length()+1 && size>96000) {
           int group=1+pairs.getJSONObject(0).getJSONArray("tool_calls").length();
           for(int i=0;i<group;i++) size-=pairs.remove(0).toString().length();
         }
@@ -297,7 +300,17 @@ final class ModelAdapter {
           else {
             action=object(raw);
             boolean stdin=tool==Tool.android_shell && action.opt("stdin_path") instanceof String;
-            if (action.length()!=tool.fields.length+(stdin ? 1 : 0)) throw new ModelFailure("invalid_decision");
+            int optional=stdin ? 1 : 0;
+            if (tool==Tool.read_source) {
+              for (String field:new String[]{"start","end"}) if (action.has(field)) {
+                if (!(action.opt(field) instanceof Integer n) || n<1)
+                  throw new ModelFailure("invalid_decision");
+                optional++;
+              }
+              if (action.optInt("end",Integer.MAX_VALUE)<action.optInt("start",1))
+                throw new ModelFailure("invalid_decision");
+            }
+            if (action.length()!=tool.fields.length+optional) throw new ModelFailure("invalid_decision");
             for (String field:tool.fields)
               if (!((tool==Tool.export_apk || tool==Tool.install_update) ? action.opt(field) instanceof JSONObject : action.opt(field) instanceof String))
                 throw new ModelFailure("invalid_decision");

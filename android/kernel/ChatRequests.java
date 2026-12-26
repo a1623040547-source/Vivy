@@ -50,7 +50,8 @@ final class ChatRequests {
     ModelFailure error;
     String firstIssue;
     Object prompt;
-    int attempts;
+    int attempts, repairs;
+    long recoveryStarted = -1;
     Object originalPrompt;
 
     Call(Images.Attachment attachment, String observation) {
@@ -246,14 +247,15 @@ final class ChatRequests {
     ModelFailure problem = c.error;
     if (c.media != null
         || ("unsupported_tool".equals(problem.code) && !c.profile.dialogue.retryAllowed())
-        || c.attempts >= 3
         || ("unsupported_tool".equals(problem.code) && problem.code.equals(c.firstIssue))
         || c.base != a.versions.id
         || !c.revision.equals(c.transport.modelRevision())) return false;
-    long delay = Math.max(problem.retryAfter, c.attempts == 1 ? 500 : 1500);
-    if (delay > 30000) return false;
+    long now = SystemClock.elapsedRealtime();
+    if (c.recoveryStarted < 0) c.recoveryStarted = now;
+    long delay = Math.max(problem.retryAfter, 500L << Math.min(c.attempts - 1, 6));
+    if (delay > 300_000L - (now - c.recoveryStarted)) return false;
     if (problem.needsRepair()) {
-      if (problem.code.equals("tool_format")) c.profile.dialogue.textOnly=true;
+      if (++c.repairs > 2) return false;
       boolean tools = !c.profile.dialogue.textOnly && !"gemini".equals(c.profile.family);
       c.prompt=problem.corrected(c.originalPrompt,tools);
     } else if (!problem.temporary()) return false;
@@ -278,7 +280,6 @@ final class ChatRequests {
     int count = a.task.optInt("contextRetryCount");
     if (!"context_limit".equals(c.error.code)
         || c.media != null
-        || count >= 2
         || a.task.optInt("lastContextStep", -1) == c.step) return false;
     a.task
         .put("lastContextStep", c.step)
@@ -339,7 +340,7 @@ final class ChatRequests {
         operation += "." + decision.getString("namespace") + "." + decision.getString("action");
       a.task.put("inFlightOp", operation);
       TaskActivity.operation(a, operation.startsWith("skill.")
-          ? operation : op, c.result.usage);
+          ? operation : op, c.result.usage, decision);
       a.tasks.checkpoint(() -> {
         a.busy = false;
         a.agent.event("decision", decision);

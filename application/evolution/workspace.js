@@ -280,7 +280,7 @@ function workspaceAction(a) {
   if (raw.corrected) outcome.correctedPaths = raw.corrected;
   if (a.op !== "batch" && Array.isArray(outcome.result))
     outcome.result = outcome.result[0];
-  if (a.op === "read") return { path: raw.corrected?.[0] || a.path, side: a.side, source: outcome.result };
+  if (a.op === "read") return { path: raw.corrected?.[0] || a.path, side: a.side, start:a.start, end:a.end, source: outcome.result };
   if (Array.isArray(outcome.result)) {
     if (a.op === "search") Object.assign(outcome, searchReceipt(a,outcome.result));
     if (a.op === "batch") outcome.result = outcome.result.map((value,i) =>

@@ -47,9 +47,20 @@ final class ModelFailure extends IOException {
           || message.contains("input token count exceeds")) code = "context_limit";
     }
     long wait = 0;
-    if (retryHeader != null)
-      wait =
-          retryHeader.matches("[0-9]{1,4}") ? Long.parseLong(retryHeader) * 1000L : Long.MAX_VALUE;
+    if (retryHeader != null) {
+      String value = retryHeader.trim();
+      try {
+        wait = value.matches("[0-9]+")
+            ? Math.multiplyExact(Long.parseLong(value), 1000L)
+            : Math.max(0L, java.time.ZonedDateTime.parse(value,
+                java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+                - System.currentTimeMillis());
+      } catch (java.time.format.DateTimeParseException malformed) {
+        // An unusable hint leaves ordinary backoff in effect.
+      } catch (NumberFormatException | ArithmeticException overflow) {
+        wait = Long.MAX_VALUE;
+      }
+    }
     return new ModelFailure(code, http, wait);
   }
 
@@ -71,7 +82,7 @@ final class ModelFailure extends IOException {
   }
 
   boolean temporary() {
-    return retryAfter <= 30000
+    return retryAfter <= 300_000
         && code.matches("native_core|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
   }
 

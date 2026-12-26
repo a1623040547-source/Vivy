@@ -48,6 +48,11 @@ function actionDigest(s, result) {
   if (result?.error || result?.ok === false || result?.passed === false) item.outcome = "failed";
   else if (result?.passed === true) item.outcome = result.requiresInstall ? "built" : "check ran";
   if (result?.path && s.files.includes(result.path)) item.path = result.path;
+  if (item.path && typeof result.source === "string") {
+    item.start = result.start || 1;
+    item.end = item.start + result.source.split("\n").length - 1;
+    item.chars = result.source.length;
+  }
   if (Array.isArray(result?.saved)) item.saved = result.saved.filter(p=>s.files.includes(p)).slice(0,4);
   if (result?.messages) item.lines = result.messages.map(m=>m.seq).slice(0,20);
   return item;
