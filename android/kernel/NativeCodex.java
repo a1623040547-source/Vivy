@@ -7,7 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-// Android lab client for the official app-server. Each turn owns a private source snapshot.
+// One official app-server thread and working tree per chat and provider selection.
 final class NativeCodex {
   final String task;
   private final File home, binary, store;
@@ -23,6 +23,47 @@ final class NativeCodex {
   private final boolean permitted;
   private JSONObject baseline;
   private String threadId;
+  private volatile String turnId;
+  private String baseHash;
+  private java.nio.channels.FileChannel lease;
+  private final String chat;
+
+  private static String digest(JSONObject snapshot) throws Exception {
+    TreeMap<String,String> files=new TreeMap<>();
+    for(Iterator<String> it=snapshot.keys();it.hasNext();) {
+      String k=it.next();
+      files.put(k,snapshot.getString(k));
+    }
+    return Gateway.hash(new JSONObject(files).toString().getBytes("UTF-8"));
+  }
+
+  private void receipt(String id) throws Exception {
+    JSONObject changes=delta();
+    JSONObject state=new JSONObject().put("base",baseHash).put("item",id).put("task",task)
+        .put("version",host.versions.code).put("changes",changes);
+    java.nio.file.Path tmp=Files.createTempFile(store.toPath(),"receipt",".tmp");
+    Files.write(tmp,state.toString().getBytes("UTF-8"));
+    Files.move(tmp,new File(store,"completed.json").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    remember();
+  }
+
+  private boolean restore() throws Exception {
+    baseHash=digest(baseline);
+    File file=new File(store,"completed.json");
+    if (!file.isFile() || !root.isDirectory()) return false;
+    check(!Files.isSymbolicLink(root.toPath()) && file.length()<=Versions.MAX_BYTES*6L);
+    JSONObject saved=new JSONObject(new String(Files.readAllBytes(file.toPath()),"UTF-8"));
+    if(saved.getLong("version")!=host.versions.code) return false;
+    JSONObject pending=saved.getJSONObject("changes");
+    if(!baseHash.equals(saved.getString("base"))) return delta().length()==0;
+    JSONObject actual=delta();
+    check(actual.length()==pending.length());
+    for(Iterator<String> it=actual.keys();it.hasNext();) {
+      String key=it.next();
+      check(Objects.equals(actual.get(key),pending.get(key)));
+    }
+    return true;
+  }
   private void remember() throws Exception {
     File file=new File(store,"thread-id");
     if(file.isFile()) return;
@@ -41,6 +82,7 @@ final class NativeCodex {
   NativeCodex(Main a, String id) {
     host = a;
     task = id;
+    chat=a.thread;
     baseline = a.versions.draft;
     permitted = a.access.automatic() && !a.task.has("projectId") && !a.task.optBoolean("readOnly");
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
@@ -99,19 +141,30 @@ final class NativeCodex {
   }
 
   synchronized void close() {
+    if(closed)return;
     closed = true;
     if(proxyThread!=null) proxyThread.interrupt();
     try { if (listener != null) listener.close(); } catch (IOException ignored) {}
     try { if (peer != null) peer.close(); } catch (IOException ignored) {}
-    Process p = child;
-    if (p != null) {
-      child = null;
-      p.destroyForcibly();
-      cleanup.execute(() -> {
-        try { p.waitFor(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+    Process p=child;
+    child=null;
+    cleanup.execute(() -> {
+      try {
+        if(p!=null) {
+          if(turnId!=null && writer!=null) {
+            JSONObject ids=new JSONObject().put("threadId",threadId).put("turnId",turnId);
+            send(new JSONObject().put("id",4).put("method","turn/interrupt").put("params",ids));
+          }
+          if(writer!=null) writer.close();
+          p.waitFor(1500,TimeUnit.MILLISECONDS);
+        }
+      } catch(Exception ignored) {
+      } finally {
+        if(p!=null && p.isAlive())p.destroyForcibly();
+        try { if(lease!=null)lease.close(); } catch(IOException ignored) {}
         clean(home);
-      });
-    } else if (home.exists()) cleanup.execute(() -> clean(home));
+      }
+    });
   }
 
   private static void clean(File dir) {
@@ -194,14 +247,32 @@ final class NativeCodex {
   }
 
   private void start(String goal, Gateway transport, String revision) throws Exception {
-    // Non-distributable experiment: the isolated emulator contains only synthetic data.
-    check(permitted && host.access.automatic() && binary.canExecute() && home.mkdir());
+    check(permitted && host.access.full() && binary.canExecute() && home.mkdir());
     check(store.isDirectory() || store.mkdirs());
+    lease=java.nio.channels.FileChannel.open(new File(store,"lease").toPath(),
+        java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);
+    for(int i=0;;i++){
+      check(!closed && i<60);
+      try { if(lease.tryLock()!=null)break; }
+      catch(java.nio.channels.OverlappingFileLockException busy) {}
+      Thread.sleep(50);
+    }
     File state=new File(store,"thread-id");
     File canonical = new File("/data/data/"+host.getPackageName()+"/cache/"+home.getName());
     if (!Files.isSameFile(home.toPath(),canonical.toPath())) canonical=home;
-    root=new File(canonical,"project");
-    check(root.mkdir());
+    File parent=new File("/data/data/"+host.getPackageName()+"/no_backup/codex/"+store.getName());
+    if(!Files.isSameFile(parent.toPath(),store.toPath()))parent=store;
+    root=new File(parent,"project");
+    boolean reuse=restore();
+    if (!reuse) {
+      if(root.exists()) {
+        if(new File(store,"completed.json").isFile())
+          Files.move(root.toPath(),new File(store,"previous-"+UUID.randomUUID()).toPath());
+        else clean(root);
+      }
+      check(root.mkdir());
+    }
+    if(!reuse)
     for (Iterator<String> it=baseline.keys();it.hasNext();) {
       String name=it.next();
       java.nio.file.Path path=root.toPath().resolve(name).normalize();
@@ -230,7 +301,7 @@ final class NativeCodex {
     }
     pb.environment().put("GIT_CONFIG_NOSYSTEM","1");
     pb.environment().put("GIT_CEILING_DIRECTORIES",canonical.getPath());
-    for (String[] args:new String[][]{{"init","-q"},{"add","--","."},{"commit","-qm","Workspace snapshot"}}) {
+    if(!reuse) for (String[] args:new String[][]{{"init","-q"},{"add","--","."},{"commit","-qm","Workspace snapshot"}}) {
       ProcessBuilder git=new ProcessBuilder(new File(bin,"git").getPath(),args[0],args[1]).directory(root);
       if(args.length==3) git.command().add(args[2]);
       git.environment().clear(); git.environment().putAll(pb.environment());
@@ -266,8 +337,8 @@ final class NativeCodex {
       android.util.Log.i("VivyCore","thread/start");
     }
     threadId=thread.getString("id");
-    request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
-        .put("input",new JSONArray().put(new JSONObject().put("type","text").put("text",goal))));
+    turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
+        .put("input",new JSONArray().put(new JSONObject().put("type","text").put("text",goal)))).getJSONObject("turn").getString("id");
   }
 
   private JSONObject delta() throws Exception {
@@ -294,7 +365,7 @@ final class NativeCodex {
       String path=it.next();
       if (!Files.exists(base.resolve(path))) edits.put(path,JSONObject.NULL);
     }
-    check(host.versions.draft==baseline);
+
     return edits;
   }
 
@@ -323,7 +394,9 @@ final class NativeCodex {
       if (child==null) start(goal,transport,revision);
       else {
         check(pending!=null && receipt!=null);
+        check(chat.equals(host.thread) && task.equals(host.task.optString("taskId")));
         baseline=host.versions.draft;
+        baseHash=digest(baseline);
         JSONObject result=new JSONObject(receipt);
         send(new JSONObject().put("id",pending).put("result",new JSONObject()
             .put("success",!result.has("error") && result.optBoolean("passed",true))
@@ -339,6 +412,8 @@ final class NativeCodex {
           JSONObject item=p.getJSONObject("item");
           String type=item.getString("type");
           android.util.Log.i("VivyCore",op+" "+type+" "+item.optString("status"));
+          if(op.equals("item/completed") && type.matches("commandExecution|fileChange"))
+            receipt(item.getString("id"));
           if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
             checkedPatches.add(item.getString("id"));
           if ("agentMessage".equals(type) && op.equals("item/completed")) {
@@ -355,7 +430,7 @@ final class NativeCodex {
           send(new JSONObject().put("id",m.get("id")).put("result",
               new JSONObject().put("decision",accepted?"accept":"decline")));
         } else if ("item/tool/call".equals(op)) {
-          remember();
+          receipt(p.getString("callId"));
           String tool=p.getString("tool");
           check(tool.matches("install_update|export_apk"));
           pending=m.get("id");
@@ -365,7 +440,8 @@ final class NativeCodex {
           return new Gateway.Reply(action,new JSONObject());
         } else if ("turn/completed".equals(op)) {
           check("completed".equals(p.getJSONObject("turn").getString("status")) && answer!=null);
-          remember();
+          turnId=null;
+          receipt(p.getJSONObject("turn").getString("id"));
           JSONObject action=new JSONObject().put("op","answer").put("text",answer)
               .put("workspaceEdits",delta());
           close();

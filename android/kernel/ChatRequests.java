@@ -50,9 +50,9 @@ final class ChatRequests {
     ModelFailure error;
     String firstIssue;
     Object prompt;
-    int attempts, repairs;
-    long recoveryStarted = -1;
-    Object originalPrompt;
+    int attempts;
+
+
 
     Call(Images.Attachment attachment, String observation) {
       media = attachment;
@@ -83,7 +83,7 @@ final class ChatRequests {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
     Call c = new Call(media,observation);
-    c.originalPrompt = c.prompt = prompt;
+    c.prompt = prompt;
     calls.put(c.thread, c);
     submit(c);
   }
@@ -150,7 +150,7 @@ final class ChatRequests {
     if (c==null || !c.owns() || !a.running || !a.busy || c.media!=null || c.waitingForUser
         || a.hasCandidate() || a.task.optBoolean("sentMedia") || a.task.optBoolean("manual")
         || a.task.has("distributionTarget") || a.task.has("inFlightOp")
-        || !a.task.has("checkpoint") || c.recoveryStarted>=0
+        || !a.task.has("checkpoint")
         || !c.revision.equals(a.gateway.modelRevision()) || c.base!=a.versions.id) return null;
     return waitId();
   }
@@ -237,6 +237,7 @@ final class ChatRequests {
     JSONObject action = reply == null ? null : reply.action;
     if (c.plain
         && action != null
+        && (!action.has("workspaceEdits") || action.optJSONObject("workspaceEdits").length()==0)
         && action.optString("op").matches("answer|chat")
         && action.opt("text") instanceof String
         && !action.optString("text").trim().isEmpty()
@@ -281,7 +282,7 @@ final class ChatRequests {
       c.error = new ModelFailure("protocol");
     }
     calls.remove(c.thread);
-    c.originalPrompt = c.prompt = null;
+    c.prompt = null;
     a.busy = false;
     if (c.error != null) {
 
