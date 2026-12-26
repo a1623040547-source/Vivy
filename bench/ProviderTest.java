@@ -40,6 +40,8 @@ final class ProviderTest {
     String arguments=new JSONObject().put("action", new JSONObject().put("op","read").put("path","目录/a").toString()).toString();
     String prefix=": heartbeat\n\ndata: {}\n\n"+event(new JSONObject().put("content",JSONObject.NULL).put("reasoning_content","r"),null);
     String end=event(new JSONObject(),"tool_calls")+"data: {\"choices\":[],\"usage\":{\"completion_tokens\":12}}\n\n"+done;
+    reject(event(new JSONObject().put("content","<tool_call>{}</tool_call>"),"stop")+done,"invalid_decision");
+    reject(event(new JSONObject().put("content","<tool_call>{"),"stop")+done,"invalid_decision");
     check(ModelFailure.service(429,"","8").temporary());
     check(!ModelFailure.service(429,"","31").temporary());
     check(!ModelFailure.service(401,"",null).temporary());
