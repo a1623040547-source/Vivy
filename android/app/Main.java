@@ -190,7 +190,7 @@ public class Main extends androidx.activity.ComponentActivity {
     if (state == null) {
       opening = (FrameLayout) getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
       View mark = opening.getChildAt(0);
-      View line = opening.getChildAt(1);
+      android.widget.TextView line = (android.widget.TextView) opening.getChildAt(1);
       line.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
         // Keep the system splash center unless the label needs the space.
         float center = frame.getHeight() / 2f - frame.getPaddingTop();
