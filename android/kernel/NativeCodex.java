@@ -35,7 +35,8 @@ final class NativeCodex {
   private String threadId;
   private volatile String turnId;
   private String baseHash;
-  private volatile String recovery;
+  private volatile String recovery, requestProof;
+  private volatile boolean exportSent;
   private volatile Gateway upstream;
   private String activeSpan;
   private long activeSince;
@@ -70,12 +71,12 @@ final class NativeCodex {
 
   // Bind a resumable wait to the original thread and its ordered model-visible
   // user inputs and tool receipts. Never replay a turn to rebuild missing history.
-  private String proof(JSONObject request) throws Exception {
+  private String proof(JSONObject request,String skip) throws Exception {
     JSONArray history=request.getJSONArray("input"), facts=new JSONArray().put(threadId);
     for(int i=0;i<history.length();i++){
       JSONObject row=history.getJSONObject(i);
       String type=row.getString("type");
-      if(type.endsWith("_call_output")) facts.put(row.optString("call_id")).put(row.get("output"));
+      if(type.endsWith("_call_output") && !row.optString("call_id").equals(skip)) facts.put(row.optString("call_id")).put(row.get("output"));
       if("user".equals(row.optString("role"))) facts.put(row.get("content"));
     }
     check(facts.length()>1);
@@ -324,7 +325,21 @@ final class NativeCodex {
             "\nLast standalone installation for this chat and revision (data): "+previousInstall);
       }
       NativeTools.installed(source,installedReceipt);
-      String checkpoint=proof(source);
+      if (recovery!=null && recovery.startsWith("{")) {
+        JSONObject saved=new JSONObject(recovery);
+        String id=saved.getString("call");
+        JSONObject receipt=saved.getJSONObject("receipt");
+        if (!tools.canExportProject() || !ProjectBuild.matchesExport(host,tools.workspace,receipt)
+            || !saved.getString("before").equals(proof(source,id))
+            || !NativeTools.exported(source.getJSONArray("input"),id,receipt.toString())) {
+          providerFailure=new ModelFailure("changed");
+          throw providerFailure;
+        }
+        recovery=proof(source,null);
+      }
+      String checkpoint=proof(source,null);
+      requestProof=checkpoint;
+      exportSent=false;
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
       if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". Use session_log for correlated tool results.");
       if(recovery!=null && !recovery.equals(checkpoint)) {
@@ -592,6 +607,17 @@ final class NativeCodex {
           receipt("worker");
         }
         JSONObject result=new JSONObject(receipt);
+        // There is no model wait between a successful system save and the
+        // app-server accepting the result. Cover that gap with the same wait slot.
+        if ("project_export".equals(pendingTool) && requestProof!=null &&
+            ProjectBuild.matchesExport(host,tools.workspace,result)) {
+          String marker=new JSONObject().put("before",requestProof).put("call",pendingSpan)
+              .put("receipt",result).toString();
+          synchronized(this) {
+            if (!closed) exportSent=host.getSharedPreferences("native_wait",0).edit()
+                .putString(waitToken,marker).commit();
+          }
+        }
         pendingLog.event("tool",!result.has("error")&&result.optBoolean("passed",true)&&result.optBoolean("ok",true)?"ok":"error",
             pendingSpan,pendingTool,0,0,receipt.getBytes("UTF-8").length,(System.nanoTime()-pendingAt)/1000000);
         send(new JSONObject().put("id",pending).put("result",new JSONObject()
@@ -757,7 +783,7 @@ final class NativeCodex {
           String reason=exited?"child_exit":e instanceof EOFException?"rpc_eof":
               e instanceof ModelFailure?"core_event":"rpc_invalid";
           log.event("recovery","error","",reason,0,exited?proc.exitValue():0,0,0);
-          resumeWait=activeSpan!=null && (exited || e instanceof EOFException)
+          resumeWait=(activeSpan!=null || exportSent) && (exited || e instanceof EOFException)
               && attachment==null && !requireWait;
           interruptRequest("core_closed");
         }

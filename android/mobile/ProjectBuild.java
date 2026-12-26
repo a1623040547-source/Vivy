@@ -44,6 +44,24 @@ final class ProjectBuild {
     } catch(Exception missing){return null;}
   }
 
+  static boolean matchesExport(android.content.Context context,JSONObject workspace,JSONObject receipt) {
+    try {
+      String id=WorkspacePath.resolve(workspace.getString("path")).project;
+      if (!validId(id) || !id.equals(receipt.getString("packageId")) ||
+          !receipt.optBoolean("saved") || !receipt.optBoolean("verified") || !receipt.optBoolean("installAvailable"))
+        return false;
+      SharedPreferences prefs=context.getSharedPreferences("project.signing",0);
+      String scope=prefs.getString("owner:"+id,"");
+      String revision=workspace.getString("revision");
+      File apk=new File(context.getCacheDir(),"export-"+id+".apk");
+      return !scope.isEmpty() && (scope+"/"+id).equals(workspace.getString("id"))
+          && revision.equals(receipt.getString("revision")) && revision.equals(prefs.getString("rev:"+id,""))
+          && receipt.getInt("versionCode")==prefs.getInt("saved:"+id,0)
+          && apk.isFile() && apk.length()==receipt.getLong("bytes")
+          && Updates.apkDigest(apk).equals(prefs.getString("export:"+id,""));
+    } catch(Exception missing){return false;}
+  }
+
   private int session=-1;
   private File saved(String id) {
     return new File(a.getCacheDir(),"export-"+id+".apk");

@@ -129,6 +129,32 @@ final class NativeTools {
   }
 
   // A restored Core rollout may have an interrupted tool output or none at all.
+  // Check the ordered prefix before replacing a lost Android receipt. Never infer
+  // a successful write from a missing reply, a matching tool name or a file alone.
+  boolean canExportProject() {return names.contains("project_export");}
+  static boolean exported(JSONArray rows, String id, String receipt) throws JSONException {
+    if (id.isEmpty()) return false;
+    int found=-1;
+    for (int i=0; i<rows.length(); i++) {
+      JSONObject row=rows.getJSONObject(i);
+      if (!id.equals(row.optString("call_id"))) continue;
+      if ("function_call".equals(row.optString("type"))) {
+        if (found!=-1 || !"project_export".equals(row.optString("name"))) return false;
+        found=i;
+      }
+    }
+    if (found<0) return false;
+    for (int i=found+1; i<rows.length(); i++) {
+      JSONObject row=rows.getJSONObject(i);
+      if ("function_call_output".equals(row.optString("type")) && id.equals(row.optString("call_id"))) {
+        row.put("output",receipt);
+        return true;
+      }
+    }
+    rows.put(new JSONObject().put("type","function_call_output").put("call_id",id).put("output",receipt));
+    return true;
+  }
+
   // Replace only the verified matching install call, never other tools or user input.
   static void installed(JSONObject source,String receipt) throws JSONException {
     if(receipt.isEmpty())return;
