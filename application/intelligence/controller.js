@@ -233,6 +233,8 @@ function dispatchStep(active, step, retry) {
       for (const [operation,help] of Object.entries(active.state.operations || {}))
         if (!operation.startsWith("attachment.")) extensions.push({operation,help});
     }
+    const guides = skillGuides(active.state);
+    if (guides.length) (extensions ||= []).push({guides});
     call("request", {
       extensions, inspect: !!(active.readOnly || active.draftQuestion),
       step,

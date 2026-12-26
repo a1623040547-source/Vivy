@@ -106,7 +106,7 @@ function replayCandidate(snapshot) {
     cases.push(label);
   }
   const worker = new Function("prompt", "setTimeout", code +
-    "\n;return {selfTest, receive, skillCatalog, state:()=>session.state, guide:compact=>skillGuide(session.state,compact), example:environment.example};")(transport, () => {throw Error("Unexpected retry");});
+    "\n;return {selfTest, receive, skillCatalog, state:()=>session.state, example:environment.example};")(transport, () => {throw Error("Unexpected retry");});
   expect(worker.selfTest() === true, "startup");
   const emit = (event, data) => worker.receive(event, data);
   const start = requirement => emit("start", {steps: 0, profile: state.provider, messages: [], requirement});
@@ -839,7 +839,7 @@ function replayCandidate(snapshot) {
     !receipt().includes("private-source-marker") && !receipt().includes("private-starter-marker") &&
     !receipt().includes("<svg") && skillCalls.length === priorEffects,
     "only attached active skills are preferred without sending an action");
-  expect(worker.guide(false).includes(demoGuide) && !worker.guide(false).includes("private-source-marker"), "selected skill guidance excludes private assets");
+  expect(JSON.stringify(latestRequest.extensions).includes(demoGuide) && !JSON.stringify(latestRequest.extensions).includes("private-source-marker"), "selected skill guidance excludes private assets");
 
   choose({...demo,action:"publish"});
   choose({...demo,action:"run",name:"report",args:{text:"demo"},scope:"draft"});
@@ -862,7 +862,7 @@ function replayCandidate(snapshot) {
   delete state.project;
   delete state.attachedSkills;
   start("Hello");
-  expect(!attached().length && skillCalls.length===priorEffects,
+  expect(!attached().length && !latestRequest.extensions?.some(row=>row.guides) && skillCalls.length===priorEffects,
     "a fresh conversation does not inherit another chat's selected skills");
   const tiny = {id:"mini",name:"Transform",description:"Text helper",schema:2,hostApi:1,
     version:"1.0.0",runtime:"runtime",requires:["model.text"]};
@@ -877,12 +877,13 @@ function replayCandidate(snapshot) {
   state.skills = notes;
   state.attachedSkills = notes.map(app => app.id);
   start("Which notes apply?");
-  const whole=worker.guide(false).includes(notes[0].agentGuide) && !worker.guide(false).includes("App 3.");
-  const compact=worker.guide(true).includes(notes[0].agentGuide);
+  const sentGuides = latestRequest.extensions.find(row => row.guides)?.guides;
+  const whole = sentGuides?.length === 2 && sentGuides[0].guide === notes[0].agentGuide &&
+    sentGuides[1].guide === notes[1].agentGuide && !latestRequest.extensions.some(row=>row.skill);
 
   choose({op:"skill",action:"describe",namespace:notes[3].id});
   delete state.attachedSkills;
-  expect(whole && compact && receipt().includes(notes[3].agentGuide) && skillCalls.length === priorEffects &&
+  expect(whole && receipt().includes(notes[3].agentGuide) && skillCalls.length === priorEffects &&
     !worker.skillCatalog(pack({...tiny,agentGuide:notes[0].agentGuide}))[0].entries.length && !textApp.actions.length &&
     textApp.extensions[0].on.length === 3 && !JSON.stringify(textApp).includes("Secret prompt"),
     "a text app reuses host services without its own tool, page or agent");
