@@ -114,11 +114,12 @@ private data class ChatRow(
     val title: String,
     val updated: Long,
     val status: String,
-    val directory: String, val pinned:Boolean, val time:String=""
+    val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val time:String=""
 ) {
     constructor(item: JSONObject) : this(
         item.getString("id"), item.getString("title"),
-        item.getLong("updated"), item.optString("status"), item.optString("directory"),item.optBoolean("pinned")
+        item.getLong("updated"), item.optString("status"), item.optString("directory"),item.optBoolean("pinned"),
+        item.optString("excerpt").replace(Regex("""\s+"""), " ").trim(), item.optInt("count")
     )
 
     fun subtitle(zh: Boolean) = when (status) {
@@ -155,9 +156,23 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             runCatching {
                 val all = sessions.storedRows()
                 val chats=List(all.length()) { ChatRow(all.getJSONObject(it)) }
-                val duplicates=chats.groupingBy { it.title }.eachCount()
-                val time=java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                chats.map { if(duplicates[it.title]==1) it else it.copy(time=time.format(java.util.Date(it.updated))) }
+                val groups = chats.groupBy { it.title.take(18) }
+                val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
+                groups.values.flatMap { group ->
+                    if (group.size == 1) return@flatMap group.map { it.copy(excerpt = "") }
+                    val prefix = group.map { it.excerpt }.reduce { a, b -> a.commonPrefixWith(b) }
+                    val sameFolder = group.all { it.directory == group.first().directory }
+                    group.map { chat ->
+                        val difference = chat.excerpt.removePrefix(prefix).trim()
+                        val snippet = when {
+                            difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
+                            !sameFolder -> chat.directory.ifBlank { "/vivy" }
+                            else -> if (zh) "${chat.count} 条消息" else "${chat.count} messages"
+                        }
+                        chat.copy(excerpt = snippet, time = time.format(java.util.Date(chat.updated)))
+                    }
+                }.sortedBy { row -> order[row.id] }
             }.getOrNull()
         }
         rows = stored?.map { it.copy(status = sessions.status(it.id, it.status)) }
@@ -380,7 +395,7 @@ private fun ChatItem(
     referenceState: () -> Int, onReference: (Boolean) -> Unit,
     onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
-    val status = listOf(chat.subtitle(zh),chat.time,chat.directory.ifBlank { if(chat.time.isNotEmpty()) "/vivy" else "" }).filter { it.isNotEmpty() }.joinToString(" · ")
+    val status = listOf(chat.subtitle(zh),chat.time,chat.excerpt.ifBlank { chat.directory }).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clip(CircleShape)
         .background(if (current) ink.copy(alpha = .085f) else Color.Transparent)

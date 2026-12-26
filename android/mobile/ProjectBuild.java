@@ -159,7 +159,7 @@ final class ProjectBuild {
     try {
       job = CompileActivity.createJob(a);
       Files.write(job.toPath(), input);
-      a.startActivityForResult(CompileActivity.request(a, job), BUILD);
+      a.buildTip.launch(CompileActivity.request(a, job), BUILD);
     } catch (Exception failure) {
       fail(failure.getMessage());
     }

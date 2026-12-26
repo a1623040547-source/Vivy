@@ -370,7 +370,6 @@ internal class ChatScreen private constructor(
                 check(!trial)
                 if (working) {
                     host.tasks.cancel()
-                    host.finishActivity(LocalBuild.REQUEST)
                 }
                 else if(draft.isNotBlank()) host.tasks.begin(draft.trim())
                 else if(host.attachments.hasPending()) host.tasks.begin(host.attachments.defaultPrompt())

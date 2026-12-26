@@ -11,12 +11,14 @@ import java.util.concurrent.*;
 import org.json.*;
 
 public class Main extends androidx.activity.ComponentActivity {
+  final BuildTip buildTip = new BuildTip(this);
   File pending;
   String logTicket;
   final Features features = new Features(this);
 
   protected void onActivityResult(int code, int result, Intent intent) {
     super.onActivityResult(code, result, intent);
+    buildTip.returned(code);
     if(code==LogExport.SAVE){LogExport.saved(this,result,intent);return;}
     if (skills.onResult(code, result)) return;
     if (code == Delivery.SAVE) {

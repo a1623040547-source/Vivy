@@ -186,7 +186,7 @@ final class LocalBuild {
             compileOnly = only;
             if (!only) UpgradeJournal.issue(a,digest,version);
             exchange = prepared;
-            a.startActivityForResult(CompileActivity.request(a,prepared),REQUEST);
+            a.buildTip.launch(CompileActivity.request(a,prepared),REQUEST);
           } catch (Exception stale) {
             a.workspace.execute(prepared::delete);
             a.builder.pause(zh() ? "编译器启动失败或版本已变化，草稿已保留。" : "Compiler launch failed or version changed. Draft saved.");

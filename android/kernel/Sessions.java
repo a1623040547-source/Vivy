@@ -129,7 +129,8 @@ final class Sessions {
     JSONArray items = new JSONArray();
     try (Cursor c =
         db.rawQuery(
-            "SELECT id,title,updated,n,cs.v,sc.project,EXISTS(SELECT 1 FROM chat_state WHERE thread=chats.id AND k='pin') AS pinned FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
+            "SELECT id,title,updated,n,cs.v,sc.project,EXISTS(SELECT 1 FROM chat_state WHERE thread=chats.id AND k='pin') AS pinned,"
+                + " (SELECT substr(body,1,256) FROM turns WHERE thread=chats.id AND role='user' ORDER BY seq DESC LIMIT 1) FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
                 + " cs.thread=chats.id AND cs.k='chat.status' ORDER BY pinned DESC,updated DESC,chats.rowid"
                 + " DESC",
             null)) {
@@ -140,6 +141,7 @@ final class Sessions {
                 .put("title", c.getString(1))
                 .put("directory", c.isNull(5) ? "" : WorkspacePath.resolve(c.getString(5)).path)
                 .put("pinned",c.getInt(6)!=0)
+                .put("excerpt",c.getString(7))
                 .put("updated", c.getLong(2))
                 .put("status", c.getString(4))
                 .put("count", c.getInt(3)));

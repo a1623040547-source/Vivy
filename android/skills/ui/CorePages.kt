@@ -88,7 +88,9 @@ internal object CorePages:SkillPages {
             if (route == "observability") {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (errors in listOf(false, true)) {
-                        FilterChip(selected = errorOnly == errors, onClick = { cursor = 0; errorOnly = errors },
+                        FilterChip(colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                            selectedLabelColor = MaterialTheme.colorScheme.surface), selected = errorOnly == errors, onClick = { cursor = 0; errorOnly = errors },
                             label = { Text(if (errors) (if (zh) "错误" else "Errors") else (if (zh) "全部" else "All")) })
                     }
                 }

@@ -215,6 +215,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
             if (extensions.result(0) != null) Box(Modifier.padding(horizontal = 12.dp)) {
                 TextExtensionResult(extensions, 0, s.draft)
             }
+            if (!s.trial) s.host.buildTip.Status(Color(spec.ink))
             Composer(s,compact,extraLimit,hasPending,skills,extensions,zh) {
                 focus.clearFocus()
                 if (s.interactivePreview) s.previewRestriction()
@@ -517,7 +518,9 @@ private fun Composer(
     val shape=RoundedCornerShape((s.spec.radius+6).dp)
     val ink=Color(s.spec.ink)
     val selecting = !s.trial && s.host.attachments.selecting()
-    val ready = s.working || (!selecting && (s.draft.isNotBlank() || hasPending))
+    val compiling = !s.trial && s.host.buildTip.compiling
+    val stopping = s.working || compiling
+    val ready = stopping || (!selecting && (s.draft.isNotBlank() || hasPending))
     val focus=LocalFocusManager.current
     fun visible(id:String):Boolean {
         val condition=s.spec.custom.getValue(id).visibleWhen
@@ -586,9 +589,10 @@ private fun Composer(
                     Spacer(Modifier.width(6.dp))
                 }
                 Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
-                    .semantics { contentDescription=if(zh) (if(s.working) "停止" else "发送") else s.label("run") }
+                    .semantics { contentDescription=if (stopping) (if (zh) "停止" else "Stop") else if (zh) "发送" else s.label("run") }
                     .clickable(enabled=ready,role=Role.Button) {
-                        if (!s.trial && !s.working && s.host.tasks.busyForMessage()) {
+                        if (compiling) s.host.buildTip.stop()
+                        else if (!s.trial && !s.working && s.host.tasks.busyForMessage()) {
                             s.host.message(if (zh) "请先完成当前操作，草稿已保留。" else "Finish the current operation first. Draft preserved.")
                         } else {
                             focus.clearFocus()
@@ -598,7 +602,7 @@ private fun Composer(
                     contentAlignment=Alignment.Center) {
                     val background by animateColorAsState(if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f), tween(120), label = "send readiness")
                     Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
-                        Crossfade(s.working, animationSpec = tween(120), label = "composer action") { busy ->
+                        Crossfade(stopping, animationSpec = tween(120), label = "composer action") { busy ->
                             Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
                         }
                     }

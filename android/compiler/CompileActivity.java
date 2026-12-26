@@ -14,7 +14,7 @@ public final class CompileActivity extends ComponentActivity {
   private static final String JOB_NAME = "job-[0-9]{1,20}[.]bin";
   private static final AtomicBoolean working = new AtomicBoolean();
   private Engine compiler;
-  private BuildTip tip;
+  private android.os.ResultReceiver progress;
   private boolean chinese;
   private Thread thread;
 
@@ -70,7 +70,15 @@ public final class CompileActivity extends ComponentActivity {
       return;
     }
     chinese = "zh".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
-    tip = BuildTip.compile(this);
+    progress = getIntent().getParcelableExtra("progress");
+    // Keep the compiler in its own foreground process without covering the host.
+    android.view.Window w = getWindow();
+    w.setBackgroundDrawableResource(android.R.color.transparent);
+    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        | android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    w.setLayout(1, 1);
+    setFinishOnTouchOutside(false);
     compiler = new Engine(getApplicationContext(), this::update);
     thread =
         new Thread(
@@ -102,10 +110,10 @@ public final class CompileActivity extends ComponentActivity {
   }
 
   private void update(int step, String en, String zh) {
-    runOnUiThread(
-        () -> {
-          if (!isFinishing() && !isDestroyed()) tip.step(step, chinese ? zh : en);
-        });
+    if (progress == null) return;
+    Bundle data = new Bundle();
+    data.putString("phase", chinese ? zh : en);
+    progress.send(step, data);
   }
 
   @Override
