@@ -231,24 +231,28 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
 private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
     val ink = Color(s.spec.ink)
     val focus = LocalFocusManager.current
+    val panel = remember(s) { if (s.trial) null else WorkspacePanel(s.host) }
+    var choosing by remember(s) { mutableStateOf(false) }
+    val title = panel?.currentTitle(s.spec.title) ?: s.spec.title
+    if (choosing) panel?.Choose { choosing = false }
     Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         for (slot in s.spec.header) when (slot) {
-            "connection" -> IconButton(
+            "sidebar" -> IconButton(
                 onClick = { if (s.interactivePreview) s.previewRestriction() else openSidebar() },
                 modifier = Modifier.control(s, "@sidebar").semantics {
                     contentDescription = if (zh) "打开侧边栏" else "Open sidebar"
                 }
             ) { Glyph("sidebar", ink) }
             "title" -> Box(Modifier.weight(1f)) {
-                Row(Modifier.control(s,"connection").clip(CircleShape)
-                    .semantics { contentDescription = if (zh) "模型连接" else "Connection" }
+                Row(Modifier.control(s,"workspace").clip(CircleShape)
+                    .semantics { contentDescription = if (zh) "切换工作空间，当前 $title" else "Switch workspace, current $title" }
                     .clickable(role=Role.Button) {
                         focus.clearFocus()
-                        s.click("connection")
+                        if (s.interactivePreview) s.previewRestriction() else choosing = true
                     }.heightIn(min=48.dp).padding(horizontal=8.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    Text(if (s.trial) s.spec.title else remember(s) { s.host.space.title(s.spec.title) }, Modifier.weight(1f, fill=false).control(s,"title"),
+                    Text(title, Modifier.weight(1f, fill=false).control(s,"title"),
                         fontSize=20.sp, fontWeight=FontWeight.SemiBold, letterSpacing=(-.4).sp,
                         maxLines=1, overflow=TextOverflow.Ellipsis)
                     Spacer(Modifier.width(3.dp))
@@ -490,6 +494,12 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             "activity" -> s.activity(part.seq)?.let {
                 ActivityTimeline(s,zh,it,part.seq==total && follow && !dragging) { opened ->
                     follow=!opened && !state.canScrollForward
+                }
+                if (it.optString("status") == "Transferred") {
+                    val log = it.optJSONArray("activity")
+                    val end = log?.optJSONObject(log.length()-1)
+                    if (end != null && end.has("destination"))
+                        ChatDestination(s.host,end.getString("destination"),end.optString("destinationPath"),zh)
                 }
                 if(handoff!=null && handoff.taskId==it.optString("taskId"))SkillPanel(s,handoff,zh)
             }

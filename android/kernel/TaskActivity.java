@@ -111,6 +111,9 @@ final class TaskActivity {
   static void finish(Main a, String result) {
     try {
       JSONObject row = outcome(result);
+      if ("Transferred".equals(result))
+        row.put("destination", a.task.optString("destination"))
+            .put("destinationPath", a.task.optString("destinationPath"));
       JSONObject cp = a.task == null ? null : a.task.optJSONObject("checkpoint");
       JSONObject stop = cp == null ? null : cp.optJSONObject("stop");
       if (stop != null && ("Paused".equals(result) || "Failed".equals(result))) {

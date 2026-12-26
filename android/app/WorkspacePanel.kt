@@ -38,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 internal class WorkspacePanel(private val host: Main) {
     private val space = host.space
@@ -126,6 +128,90 @@ internal class WorkspacePanel(private val host: Main) {
     private fun stamp(entry: SpaceHistory.Entry): String =
         DateUtils.formatDateTime(host, entry.at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME) +
             if (entry.sent) "" else t(" · Local", " · 仅本机")
+
+    private data class Choice(val title:String, val path:String, val scope:String, val chat:String)
+    private val dispatcher = host.workspace.asCoroutineDispatcher()
+
+    @Composable
+    fun currentTitle(fallback: String): String {
+        val tick = space.observe()
+        val path = remember(tick) { WorkspacePath.resolve(space.currentProject()) }
+        if (path.host() && path.root.isEmpty()) return fallback
+        var label by remember(path) { mutableStateOf(path.leaf()) }
+        LaunchedEffect(path) {
+            val resolved = withContext(dispatcher) {
+                runCatching {
+                    val target = space.target()
+                    if (target.optBoolean("unavailable")) return@runCatching null
+                    val name = target.getString("name")
+                    if (path.root.isNotEmpty() || (space.localProjects()+space.rows(null,false))
+                        .count { it.item.startsWith("app/") && it.title == name } > 1) "$name · ${path.path}"
+                    else name
+                }.getOrNull()
+            }
+            label = resolved ?: t("Unavailable", "不可用") + " · " + path.path
+        }
+        return label
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun Choose(dismiss: () -> Unit) {
+        val tick = space.observe()
+        val current = WorkspacePath.resolve(space.currentProject()).path
+        val sessions = host.sessions
+        var choices by remember(tick) { mutableStateOf<List<Choice>?>(null) }
+        var origin by remember { mutableStateOf("") }
+        var missing by remember { mutableStateOf(false) }
+        LaunchedEffect(tick) {
+            val data = withContext(dispatcher) {
+                val link = JSONObject(host.versions.get("workspace.link","{}")).optString("from")
+                val rows = buildList {
+                    fun addPath(label:String,path:String,scope:String) {
+                        add(Choice(label,path,scope,sessions.latest(path,scope)))
+                    }
+                    addPath("Vivy",WorkspacePath.HOST,WorkspacePath.HOST)
+                    for (e in space.localProjects()) if(e.item.startsWith("app/"))
+                        addPath(e.title,"/local/"+e.item.substring(4),WorkspacePath.DEVICE)
+                    val scope = space.sharedScope()
+                    if(scope.isNotEmpty()) for(e in space.rows(null,false)) if(e.item.startsWith("app/"))
+                        addPath(e.title,"/shared/"+e.item.substring(4),scope)
+                }.distinctBy { it.path }
+                Triple(rows,link,link.isNotEmpty() && !sessions.exists(link))
+            }
+            choices=data.first; origin=data.second; missing=data.third
+        }
+        ModalBottomSheet(onDismissRequest=dismiss,containerColor=MaterialTheme.colorScheme.surface) {
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal=24.dp)) {
+                item {
+                    Text(t("Switch workspace","切换工作空间"),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
+                    Line(t("Current chat","当前会话")+"  ✓",current,"folder") { dismiss() }
+                    if (missing) Note(t("Original chat deleted","来源会话已删除"))
+                    else if(origin.isNotEmpty()) Line(t("Return to original chat","返回来源会话"),navigate=true) {
+                        dismiss()
+                        if (host.thread == thread) sessions.follow(origin)
+                    }
+                }
+                items(choices.orEmpty().filter { it.path != current },key={it.path}) { item ->
+                    val action = if(item.chat.isEmpty()) t("New chat","新建会话") else t("Continue latest chat","继续最近会话")
+                    Line(item.title,"$action · ${item.path}","folder") {
+                        runAction {
+                            if (item.path.startsWith("/shared/") && item.scope != space.sharedScope())
+                                error("Workspace disconnected")
+                            if (sessions.available()) {
+                                dismiss()
+                                if (item.chat.isEmpty()) sessions.fresh(item.path) else sessions.follow(item.chat)
+                            }
+                        }
+                    }
+                }
+                item {
+                    HorizontalDivider()
+                    Line(t("Manage projects and folders","管理工程与目录"),navigate=true) { dismiss(); show() }
+                }
+            }
+        }
+    }
 
     fun show() {
         if (host.thread != thread) return
@@ -568,5 +654,31 @@ private fun AgentAccessRow(host: Main, zh: Boolean, ink: Color) {
             colors = SwitchDefaults.colors(checkedTrackColor = ink, checkedThumbColor = MaterialTheme.colorScheme.surface,
                 uncheckedTrackColor = ink.copy(alpha = .08f), uncheckedBorderColor = ink.copy(alpha = .32f),
                 uncheckedThumbColor = ink.copy(alpha = .52f)))
+    }
+}
+
+@Composable
+internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean) {
+    val revision=host.sessions.observe()
+    val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
+    var exists by remember(id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(id,revision) {
+        exists=withContext(dispatcher) { host.sessions.exists(id) }
+    }
+    val running=host.requests.state(id)=="Running"
+    val text=when {
+        exists==false -> if(zh)"目标会话已删除" else "Destination chat deleted"
+        running -> if(zh)"查看任务进展" else "View progress"
+        else -> if(zh)"查看目标会话" else "Open destination chat"
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.36f))
+        .clickable(enabled=exists==true,role=Role.Button) { host.sessions.follow(id) }
+        .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(text,fontWeight=FontWeight.Medium)
+            Text(path,fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if(exists==true) Glyph("arrow",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp))
     }
 }

@@ -267,7 +267,7 @@ internal class ChatScreen private constructor(
         if (!current() || checked) return
         // A panel can cover a healthy shell. Explicit assertions, unlike the
         // startup mounting check, must pass in the foreground viewport.
-        val core = listOf("requirement","run","connection","new")
+        val core = listOf("requirement","run","workspace","new")
         val missing = core.firstOrNull { it !in rendered }
             ?: List(expected.length()) { expected.getString(it).removePrefix("#") }
                 .firstOrNull { !visibleNow(it) }
@@ -362,6 +362,7 @@ internal class ChatScreen private constructor(
         "messages" -> messages.toString()
         "new" -> "New chat"
         "connection" -> "Connection"
+        "workspace" -> "Switch workspace"
         "run" -> if(working) "Stop" else "Send"
         else -> if (bindings.has(id)) bindings.optString(id)
             else template(spec.custom[id.substringBefore('[')]?.label ?: id,rowFor(id))
@@ -609,7 +610,7 @@ internal class ChatScreen private constructor(
             // values, messages, draft input, list content or provider replies.
             val caption = when {
                 id == "requirement" && control.edit == "" -> control.captions.joinToString(" ")
-                id in setOf("connection","new","run","close","@attach","@sidebar") -> control.text
+                id in setOf("workspace","new","run","close","@attach","@sidebar") -> control.text
                 node != null && node.kind != "list" && node.kind != "field" && '[' !in id &&
                     !bindings.has(id) && '{' !in node.label && control.text == node.label -> node.label
                 else -> ""

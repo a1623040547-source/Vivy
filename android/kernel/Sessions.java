@@ -105,7 +105,7 @@ final class Sessions {
     return size;
   }
 
-  private boolean exists(String id) {
+  boolean exists(String id) {
     try (Cursor c = db.rawQuery("SELECT 1 FROM chats WHERE id=?", new String[] {id})) {
       return c.moveToFirst();
     }
@@ -447,7 +447,7 @@ final class Sessions {
   // Use the same folder binding as the workspace picker. Opening a Skill never grants its tools.
   String latest(String path,String scope) throws Exception {
     try(Cursor row=db.rawQuery("SELECT id FROM chats LEFT JOIN space_context ON thread=id "
-        +"WHERE coalesce(project,'')=? AND coalesce(scope,?)=? AND n>0 ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
+        +"WHERE coalesce(project,'')=? AND coalesce(scope,?)=? ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
         new String[]{WorkspacePath.resolve(path).stored(),WorkspacePath.HOST,scope})) {
       return row.moveToFirst()?row.getString(0):"";
     }
@@ -473,9 +473,8 @@ final class Sessions {
           .put("task",a.task.getString("taskId")).put("request",a.task.getString("requirement"));
       db.execSQL("INSERT INTO chat_state VALUES(?,'workspace.link',?)",new Object[]{id,link.toString()});
     } else if(!exists(id)||!WorkspacePath.resolve(a.space.project(id)).path.equals(path))throw new IllegalStateException();
-    a.task.put("destination",id);
+    a.task.put("destination",id).put("destinationPath",path);
     a.tasks.finishTask("Transferred");
-    a.live.event("status",path);
     switchTo(id,false);
     a.restart();
     if(create)a.live.created();
@@ -509,6 +508,14 @@ final class Sessions {
       a.restart();
       a.live.created();
     });
+  }
+
+  void follow(String id) {
+    if (!exists(id)) {
+      a.message(a.outcomes.chinese() ? "会话已删除" : "Chat deleted");
+      return;
+    }
+    if (available()) open(id);
   }
 
   void open(String id) {

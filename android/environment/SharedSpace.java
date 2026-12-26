@@ -166,6 +166,10 @@ final class SharedSpace {
     db.execSQL("INSERT INTO space_context VALUES(?,?,?)", new Object[] {thread, scope, path.stored()});
   }
 
+  String sharedScope() {
+    return connected() && granted(uri) ? history.scope : "";
+  }
+
   String title(String fallback) {
     try {
       WorkspacePath path = cwd();

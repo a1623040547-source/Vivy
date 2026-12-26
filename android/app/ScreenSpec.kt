@@ -45,7 +45,7 @@ internal class ScreenSpec(source: JSONObject) {
     val radius = size("radius", 4..32)
     val gutter = size("gutter", 12..32)
     val spacing = size("spacing", 8..36)
-    val header = names("header")
+    val header = names("header").map { if (it == "connection") "sidebar" else it }
     val home = names("home")
     val top = names("top")
     val bottom = names("bottom")
@@ -68,7 +68,7 @@ internal class ScreenSpec(source: JSONObject) {
     data class Panel(val id: String, val edge: String, val children: List<String>)
     private fun id(row: JSONObject) = row.label("id",64).also {
         require(it.matches(Regex("[a-z][a-zA-Z0-9_]{0,63}")) &&
-            it !in setOf("title","new","welcome","connection","close","requirement",
+            it !in setOf("title","new","welcome","connection","sidebar","workspace","close","requirement",
                 "run","messages","home","panel","constructor","prototype")) { "Invalid component id $it" }
     }
     private fun JSONObject.dimension(name: String, default: Int, range: IntRange = 0..48): Int =
@@ -142,7 +142,7 @@ internal class ScreenSpec(source: JSONObject) {
         require(Color.luminance(paper) >= .75 && Color.luminance(bubble) >= .6 &&
             contrast(paper, ink) >= 4.5 && contrast(paper, accent) >= 4.5 &&
             contrast(bubble, ink) >= 4.5) { "Use light surfaces and contrasting ink and accent" }
-        require(header.size == 3 && header.toSet() == setOf("connection","title","new")) { "Keep all header controls" }
+        require(header.size == 3 && header.toSet() == setOf("sidebar","title","new")) { "Keep all header controls" }
         require(home.count { it == "welcome" } <= 1) { "Duplicate welcome" }
         val ids = components.map { it.id } + panels.map { it.id }
         require(ids.distinct().size == ids.size) { "Duplicate component or panel id" }
