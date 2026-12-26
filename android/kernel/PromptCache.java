@@ -95,9 +95,8 @@ final class PromptCache {
     });
   }
 
-  JSONObject inspect(Main a) throws Exception {
+  JSONObject totals(Versions versions) throws Exception {
     return profile()
-        .put("task", a.task.optJSONObject("cache"))
-        .put("modelTotals", new JSONObject(a.versions.get(scope, "{}")));
+        .put("modelTotals", new JSONObject(versions.get(scope, "{}")));
   }
 }

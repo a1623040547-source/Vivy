@@ -19,10 +19,33 @@ final class EnvironmentSnapshot {
     return v instanceof Boolean ? "boolean" : "null";
   }
 
-  private static JSONObject workspace(Main a) throws Exception {
+  // This request suspends the worker. Read persisted facts once on the workspace
+  // queue, then join with the current UI state only if it still owns this turn.
+  private record Stored(JSONObject settings, String active, String draft,
+      JSONObject trial, JSONObject goal, JSONObject installed, JSONArray journal,
+      JSONObject exported) {}
+
+  static AgentWorker.Work state(Main a) {
+    Versions v = a.versions;
+    long id = v.id;
+    String thread = a.thread;
+    int generation = a.generation;
+    return () -> {
+      Stored data = new Stored(a.settings.inspect(), v.store.ref(id), v.get("draft",""),
+          new JSONObject(v.get("last.activation","{}")), TaskGoals.pending(a),
+          UpgradeJournal.latest(a), new JSONArray(v.get("journal","[]")), ExportedBuild.describe(a));
+      return () -> {
+        if (a.generation != generation || v.id != id || !thread.equals(a.thread))
+          throw new java.io.IOException("Workspace changed");
+        return current(a, data);
+      };
+    };
+  }
+
+  private static JSONObject workspace(Main a, Stored data) throws Exception {
     Versions versions = a.versions;
-    String active = versions.store.ref(versions.id);
-    String draft = versions.get("draft", "");
+    String active = data.active();
+    String draft = data.draft();
     String revision =
         draft.startsWith(EnvironmentStore.PREFIX)
             ? draft.substring(EnvironmentStore.PREFIX.length())
@@ -41,8 +64,7 @@ final class EnvironmentSnapshot {
         .put("maxBytes", Versions.MAX_BYTES);
   }
 
-  private static JSONObject recentTrial(Main a) throws Exception {
-    JSONObject last = new JSONObject(a.versions.get("last.activation", "{}"));
+  private static JSONObject recentTrial(Main a, JSONObject last) throws Exception {
     if (last.optLong("version") != a.versions.id || !a.thread.equals(last.optString("thread")))
       return null;
     JSONObject coverage = last.optJSONObject("coverage");
@@ -65,13 +87,13 @@ final class EnvironmentSnapshot {
         .put("pending", last.optJSONArray("pending"));
   }
 
-  static JSONObject current(Main a) throws Exception {
+  private static JSONObject current(Main a, Stored data) throws Exception {
     JSONObject selected = a.space.projectInfo();
     JSONArray attached = a.running ? a.task.optJSONArray("attachedSkills") : null;
     if (attached == null) attached = a.skills.getLibrary().attached();
     if (selected.length() != 0) {
       return new JSONObject()
-          .put("config", a.settings.inspect().getJSONObject("config"))
+          .put("config", data.settings().getJSONObject("config"))
           .put("fullAccess", a.access.full()).put("target", a.space.target())
           .put("skills", SkillSpace.catalog(a))
           .put("attachedSkills", attached)
@@ -85,8 +107,7 @@ final class EnvironmentSnapshot {
           .put("decisionLimit", a.task.optInt("limit", 30));
     }
     BuildClient.Capabilities build = a.builder.capabilities();
-    return a.settings
-        .inspect()
+    return data.settings()
         .put("fullAccess", a.access.full()).put("target", a.space.target())
         .put("skills", SkillSpace.catalog(a))
         .put("attachedSkills", attached)
@@ -94,13 +115,13 @@ final class EnvironmentSnapshot {
         .put("provider", a.providers.inspect())
         .put("build", a.versions.code)
         .put("version", a.versions.id)
-        .put("workspace", workspace(a))
+        .put("workspace", workspace(a,data))
         .put("renderer", "Jetpack Compose")
         .put("runtimeUI", ScreenSpec.PATH)
         .put("operations", Operations.catalog())
         .put("uiTools", UiCatalog.catalog())
         .put("outcomes", a.outcomes.report())
-        .put("lastTrial", recentTrial(a))
+        .put("lastTrial", recentTrial(a,data.trial()))
         .put(
             "verification",
             "Preview runs on a copy. Test real JS with fixture or installed code with probe."
@@ -111,9 +132,9 @@ final class EnvironmentSnapshot {
             "ComposerStart, ComposerEnd, ComposerAbove. Verify with placed and bound.")
         .put("attachmentPending", a.attachments.awaitingRequest())
         .put("uiModules", "application/presentation/*.compose")
-        .put("delivery", Delivery.describe(a, build))
-        .put("pendingGoal", TaskGoals.pending(a))
-        .put("lastInstall", UpgradeJournal.latest(a))
+        .put("delivery", Delivery.describe(a, build, data.exported()))
+        .put("pendingGoal", data.goal())
+        .put("lastInstall", data.installed())
         .put("buildCapabilities", build.json())
         .put("localApkCompiler", LocalBuild.canCompile(build.local))
         .put("localCompilerSupported", LocalBuild.supported())
@@ -127,12 +148,12 @@ final class EnvironmentSnapshot {
             "On-device read-only history. Use history list for the current conversation and"
                 + " explicitly linked sources. Only the user can change links.")
         .put("messageCount", a.sessions.count())
-        .put("recentTasks", new JSONArray(a.versions.get("journal", "[]")))
+        .put("recentTasks", data.journal())
         .put("idleWindow", a.task.optInt("idleWindow"))
         .put("decisionLimit", a.task.optInt("limit", 30));
   }
 
-  static JSONObject capture(Main a) throws Exception {
+  static JSONObject capture(Main a, JSONObject state, JSONArray rows, JSONObject cache) throws Exception {
     Versions v = a.versions;
     JSONObject schema = new JSONObject();
     for (String k : (Iterable<String>) v.data::keys)
@@ -165,7 +186,6 @@ final class EnvironmentSnapshot {
       device
           .put("charging", battery.isCharging())
           .put("batteryPercent", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY));
-    JSONObject state = current(a);
     JSONObject application =
         new JSONObject()
             .put("renderer", "Jetpack Compose")
@@ -193,7 +213,6 @@ final class EnvironmentSnapshot {
             .put("stepsLeft", a.task.optInt("limit", 30) - a.steps)
             .put("idleWindow", a.task.optInt("idleWindow"));
     JSONArray versions = new JSONArray();
-    JSONArray rows = v.history();
     for (int i = 0; i < rows.length(); i++) {
       JSONObject item = rows.getJSONObject(i);
       versions.put(
@@ -212,7 +231,7 @@ final class EnvironmentSnapshot {
                 .put("state", state)
                 .put("device", device)
                 .put("runtime", runtime)
-                .put("cache", a.tasks.cache.inspect(a))
+                .put("cache", cache.put("task",a.task.optJSONObject("cache")))
                 .put("versions", versions));
   }
 }

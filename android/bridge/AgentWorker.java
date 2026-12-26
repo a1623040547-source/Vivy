@@ -177,29 +177,31 @@ final class AgentWorker extends WebView {
         host.runOnUiThread(() -> {
           try {
             if (!current() || generation != host.generation) throw new IOException();
-            Object value = host.bridge.call(trial,request);
-            if (value instanceof Work work) {
-              host.workspace.execute(() -> {
-                try {
-                  if (generation != host.generation) throw new IOException();
-                  Result result = work.run();
-                  host.runOnUiThread(() -> {
-                    try {
-                      if (!current() || generation != host.generation) throw new IOException();
-                      confirm(reply,result.publish());
-                    } catch (Exception ignored) { reject(reply); }
-                  });
-                } catch (Exception ignored) { host.runOnUiThread(() -> reject(reply)); }
-              });
-            } else confirm(reply,value);
+            deliver(host.bridge.call(trial,request),generation,reply);
           } catch (Exception ignored) { reject(reply); }
         });
       } catch (Exception ignored) { host.runOnUiThread(() -> reject(reply)); }
     });
   }
 
-  private void confirm(JsPromptResult reply, Object result) throws Exception {
-    reply.confirm(result instanceof Encoded e ? e.value() : new JSONObject().put("value",result).toString());
+  private void deliver(Object result, int generation, JsPromptResult reply) throws Exception {
+    if (!(result instanceof Work work)) {
+      reply.confirm(result instanceof Encoded e ? e.value() : new JSONObject().put("value",result).toString());
+      return;
+    }
+    host.workspace.execute(() -> {
+      try {
+        if (generation != host.generation) throw new IOException();
+        Result ready = work.run();
+        host.runOnUiThread(() -> {
+          try {
+            if (!current() || generation != host.generation) throw new IOException();
+            deliver(ready.publish(),generation,reply);
+          } catch (Exception ignored) { reject(reply); }
+        });
+      } catch (Exception ignored) { host.runOnUiThread(() -> reject(reply)); }
+    });
+
   }
 
   private void reject(JsPromptResult reply) {

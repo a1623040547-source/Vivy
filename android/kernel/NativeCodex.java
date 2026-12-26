@@ -172,7 +172,7 @@ final class NativeCodex {
 
   interface Provider { Gateway.Reply request(String observation) throws Exception; }
 
-  private String request(Socket s) throws Exception {
+  private void validateRequest(Socket s) throws Exception {
     s.setSoTimeout(5000);
     InputStream in = new BufferedInputStream(s.getInputStream());
     StringBuilder header = new StringBuilder();
@@ -200,10 +200,9 @@ final class NativeCodex {
       JSONObject last = items.getJSONObject(items.length()-1);
       check("function_call_output".equals(last.optString("type")) && ("call_"+step).equals(last.optString("call_id")));
       Object output = last.get("output");
-      if (output instanceof JSONArray blocks) return blocks.getJSONObject(0).getString("text");
-      return last.getString("output");
+      if (output instanceof JSONArray blocks) output = blocks.getJSONObject(0).getString("text");
+      check(output instanceof String);
     }
-    return "";
   }
 
   // serde_json may reorder object keys. Never execute a substituted argument.
@@ -245,14 +244,12 @@ final class NativeCodex {
       }
       try (Socket s = listener.accept()) {
         peer = s;
-        String observation = request(s);
+        validateRequest(s);
         check(!closed);
         invoking = true;
-        // The core can abbreviate text in the middle of a JSON string. request()
-        // already matched the outstanding call ID. Forward that call's bounded
-        // original result intact when its textual rendering has changed.
-        if (step > 0 && !receipt.equals(observation)) observation = receipt;
-        Gateway.Reply reply = model.request(step == 0 ? receipt : observation);
+        // The core may abbreviate its text representation mid-JSON. After
+        // matching the outstanding call ID, send its exact bounded receipt.
+        Gateway.Reply reply = model.request(receipt);
         invoking = false;
         check(!closed);
         JSONObject args = new JSONObject(reply.action.toString());

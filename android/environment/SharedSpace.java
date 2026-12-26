@@ -87,8 +87,16 @@ final class SharedSpace {
     }
   }
 
+  // Bindings are inserted once per conversation. Cache only its path, never a
+  // grant, connection, files or the current revision. Don't cache rollback state.
+  private String owner, boundPath;
   String currentProject() {
-    return project(a.thread);
+    if (db == null || a.thread == null || db.inTransaction()) return project(a.thread);
+    if (!a.thread.equals(owner)) {
+      boundPath = project(a.thread);
+      owner = a.thread;
+    }
+    return boundPath;
   }
 
   private String bound() {
@@ -131,6 +139,7 @@ final class SharedSpace {
     if (path.stored().isEmpty()) return;
     String scope = path.host() ? WorkspacePath.HOST : historyFor(path).scope;
     path.snapshot(filesAt(path));
+    owner = null;
     db.execSQL("INSERT INTO space_context VALUES(?,?,?)", new Object[] {thread, scope, path.stored()});
   }
 

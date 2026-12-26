@@ -84,7 +84,7 @@ final class Commands {
         return true;
       case "state":
         if (q.optBoolean("accessOnly")) return new JSONObject().put("fullAccess", a.access.full());
-        return EnvironmentSnapshot.current(a);
+        return EnvironmentSnapshot.state(a);
       case "info":
         return new JSONObject()
             .put("id", v.id)
@@ -297,14 +297,28 @@ final class Commands {
       case "resume":
         return a.scheduler.resume();
       case "snapshot":
-        JSONObject snapshot = EnvironmentSnapshot.capture(a);
-        return (AgentWorker.Work) () -> {
-          String wire = new JSONObject().put("value",snapshot).toString();
-          return () -> new AgentWorker.Encoded(wire);
-        };
       case "program":
-        a.local.run(q.getString("program"), EnvironmentSnapshot.capture(a).toString());
-        return true;
+        AgentWorker.Work facts = EnvironmentSnapshot.state(a);
+        PromptCache profile = a.tasks.cache;
+        return (AgentWorker.Work) () -> {
+          AgentWorker.Result loaded = facts.run();
+          JSONArray versions = v.history();
+          JSONObject cache = profile.totals(v);
+          return () -> {
+            JSONObject snapshot = EnvironmentSnapshot.capture(a, (JSONObject)loaded.publish(), versions, cache);
+            return (AgentWorker.Work) () -> {
+              if (op.equals("program")) {
+                String text = snapshot.toString();
+                return () -> {
+                  a.local.run(q.getString("program"),text);
+                  return true;
+                };
+              }
+              String wire = new JSONObject().put("value",snapshot).toString();
+              return () -> new AgentWorker.Encoded(wire);
+            };
+          };
+        };
       case "outline":
         return a.live.outline();
       case "document":

@@ -15,12 +15,12 @@ final class Delivery {
   static final int SAVE = 44;
   private Delivery() {}
 
-  static JSONObject describe(Main a, BuildClient.Capabilities cap) throws JSONException {
+  static JSONObject describe(Main a, BuildClient.Capabilities cap, JSONObject exported) throws JSONException {
     return new JSONObject().put("target", cap.target).put("label", AppIdentity.LABEL)
         .put("installedBuild", cap.targetCode)
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
         .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.localReady())
-        .put("exported", ExportedBuild.describe(a))
+        .put("exported", exported)
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
         .put("canBuildCurrent", cap.localReady());
   }
@@ -53,7 +53,7 @@ final class Delivery {
 
   static JSONObject request(Main a, JSONObject q) throws Exception {
     String action = q.optString("action", "build");
-    if (action.equals("inspect")) return describe(a, a.builder.capabilities());
+    if (action.equals("inspect")) return describe(a, a.builder.capabilities(), ExportedBuild.describe(a));
     if (!action.equals("build")) return error("Unknown delivery action");
     JSONObject task = a.task;
     if (!a.running || !a.authorized || a.steps < 1 || !a.thread.equals(task.optString("thread"))
@@ -190,7 +190,7 @@ final class Delivery {
       a.task.remove("exportOnly");
       a.busy = false;
       a.agent.event("deliveryFailure", new JSONObject().put("error",message)
-          .put("delivery",describe(a,a.builder.capabilities())));
+          .put("delivery",describe(a, a.builder.capabilities(), ExportedBuild.describe(a))));
       return true;
     } catch (Exception invalid) { return false; }
   }
