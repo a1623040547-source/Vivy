@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 /** Only compiled modules supply pages. Route IDs are local to their installed binding. */
 internal interface SkillPages {
     val routes:Set<String>
@@ -52,4 +54,13 @@ internal interface SkillPages {
         Text(value.ifBlank { "—" }, Modifier.weight(1f), textAlign = TextAlign.End,
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+@Composable internal fun skillTarget(host: Main): JSONObject? {
+    val revision=host.space.observe()
+    val state=remember(host.thread,revision) { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(state) {
+        state.value=withContext(host.workspace.asCoroutineDispatcher()) { host.skills.target() }
+    }
+    return state.value
 }

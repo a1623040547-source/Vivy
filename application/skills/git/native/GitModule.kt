@@ -14,7 +14,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
     override val routes = setOf("repository")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en
-        val target=host.skills.target() ?: return
+        val target=skillTarget(host) ?: return
         var sourceReady by remember(target) { mutableStateOf(false) }
         val source by produceState<SkillSnapshot?>(null,target) {
             value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

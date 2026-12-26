@@ -25,7 +25,7 @@ internal class BuildModule : SkillModule, SkillPages {
     @Composable override fun Page(host:Main, route:String, zh:Boolean, hasDraft:Boolean, startChat:()->Unit, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
         fun available(ok:Boolean) = if(ok)t("Available","可用") else t("Unavailable","不可用")
-        val target = host.skills.target() ?: return
+        val target = skillTarget(host) ?: return
         val path = runCatching { WorkspacePath.resolve(target.getString("path")) }.getOrNull()
         if (path==null || target.optBoolean("unavailable")) {
             Text(t("Workspace unavailable", "工作区不可用"))
