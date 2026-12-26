@@ -1,0 +1,14 @@
+{
+  "schema":2,"hostApi":1,"runtime":"compiled","nativeEntry":"ImageStudio",
+  "id":"image_studio","name":"Image Studio","nameZh":"图像创作","version":"1.0.0","icon":"icon.svg",
+  "description":"Generate PNG artwork with the current connection and reuse files in this chat.",
+  "descriptionZh":"通过当前连接生成 PNG 图像，在会话工作区中再次使用原图。",
+  "ui":{"home":"gallery","pages":["gallery"]},
+  "actions":["generate","inspect"],
+  "actionSpecs":{
+    "generate":{"description":"Create one PNG from prompt via the selected connection's OpenAI Images API. Optional model overrides the image model. May incur charges. Returns the verified local file and ID.","discoverable":true,"effect":"externalWrite","fields":["prompt","model"],"required":["prompt"],"outputs":{"data":"data","verified":"boolean","id":"id","http":"count"},"expected":["saved"],"proof":"id","evidence":"receipt"},
+    "inspect":{"description":"Verify a saved PNG by id in this chat and workspace, returning its location, dimensions, model and SHA-256.","discoverable":true,"effect":"read","fields":["id"],"required":["id"],"outputs":{"data":"data"}}
+  },
+  "agentGuide":"Use generate for requested image creation. Only send the image description. The selected HTTPS provider must support images/generations with PNG b64_json. Use inspect with the returned id for later work, then use the path directly with local tools. Never replay a generation when the outcome is uncertain.",
+  "starter":"Make an image of ","starterZh":"请生成一幅图，画面是"
+}

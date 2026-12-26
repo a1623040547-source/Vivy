@@ -81,6 +81,7 @@ internal class SkillSpace(private val host: Main) {
 
     private val steps = mutableStateMapOf<String, SkillStep>()
     fun step(thread: String): SkillStep? = steps[thread]
+    fun cancel(thread:String) { modules.values.forEach { it.cancel(thread) } }
     fun abandon(thread: String) { steps.remove(thread) }
 
     fun hold(step: SkillStep) {

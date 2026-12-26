@@ -9,6 +9,7 @@ internal interface SkillModule {
     val actions: Set<String>
     fun status(host: Main): JSONObject = JSONObject().put("ok", true)
     fun execute(guide: SkillGuide, request: JSONObject)
+    fun cancel(thread:String) {}
     fun onResult(host: Main, code: Int, result: Int) = false
 }
 

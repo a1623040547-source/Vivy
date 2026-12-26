@@ -54,6 +54,12 @@ public final class CompositionTest {
     JSONObject repeated=catalog.query(member,tools.definitions,"{}");
     check(repeated.getBoolean("unchanged"));
     check(catalog.query(member.put("refresh",true),tools.definitions,"{}").has("members"));
+    JSONObject lookup=new JSONObject("{member:image_studio}");
+    JSONObject image=catalog.query(lookup,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
+    check(!image.getBoolean("selected") && image.getJSONObject("actionSpecs").has("generate") &&
+        image.getJSONObject("actionSpecs").has("inspect") && !image.has("resources"));
+    CoreCatalog readOnly=new CoreCatalog(apps,412,true,"Running",false,true,false);
+    check(!readOnly.query(lookup,tools.definitions,"{}").toString().contains("actionSpecs"));
     JSONObject git=catalog.query(new JSONObject("{member:git}"),tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
     check(!git.has("resources")&&!git.has("actions")&&!git.has("actionSpecs"));
     check(catalog.query(new JSONObject("{member:skill_creator}"),tools.definitions,"{}").toString().contains("workspace"));

@@ -6,6 +6,23 @@ import org.json.JSONObject
 internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = null, private val completed: (JSONObject) -> Unit) {
     private val thread = host.thread
     private val worker = host.agent
+    val messageSeq get() = TurnStore.seq(host.task)
+    val workspacePath get() = host.space.target().getString("path")
+    inner class ImageRequest {
+        private val gateway=host.gateway.transport()
+        val cancelled get()=gateway.cancelled
+        fun stop() {
+            gateway.cancelled=true
+            kotlin.concurrent.thread { gateway.connection?.disconnect() }
+        }
+        fun generate(prompt:String,model:String)=gateway.createImage(prompt,model)
+    }
+    fun imageRequest()=ImageRequest()
+    fun present(ref:Attachments.Ref) {
+        if(current())host.live?.media?.let{items->
+            items[messageSeq]=items[messageSeq].orEmpty().filter{it.position!=ref.position}+ref
+        }
+    }
     private val job = host.task.optString("taskId")
     private val zh = host.resources.configuration.locales[0].language == "zh"
     private var done = false

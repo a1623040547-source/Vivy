@@ -40,6 +40,10 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 [核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和就地交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
+[图像创作](application/skills/image_studio/skill.json) 使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。可在技能页设置图像模型。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
+
+完整访问下，已安装技能可在 actionSpecs 中逐项声明 `discoverable: true`，允许在未选中技能时通过 core_info 获取对应参数并调用该动作。未声明的动作、脚本和资源继续按会话选择提供。选择技能还会将指引带入当前回合。
+
 [界面预览](application/skills/ui_preview/skill.json) 是独立编译型技能。Android 11 及以上的 ARM64 设备可在项目根目录接入该技能，通过 `selected_app` 调用 `render`。传入顶层 Compose 函数的限定名、源文件和必要的 Kotlin/Java 依赖路径。无参组件可直接渲染，带状态的组件通过单个 JSONObject 参数接收数据。页面宽高使用 dp，字体使用系统缩放倍数，数值以字符串传入。当前使用内置 Compose 依赖和项目 Android 资源，不自动推导完整 Gradle 依赖图。
 
 预览读取会话当前草稿或独立工程，复用 Engine 的编译工具。AAPT2 单独链接资源。资源符号、源码和编译环境决定是否重建 DEX，字符串只改值时可复用字节码。私有预览 Activity 使用独立进程加载只读 DEX 和资源表。它与 Vivy 共享 UID，只适合可信源码。回执包含缓存图片路径、语义节点像素边界、输入摘要和阶段耗时。图像是临时文件，可被系统回收。需要模型看图且当前连接支持视觉时可传 `observe: "true"`，由宿主将画面交给下一次模型请求。生产页面仍通过完整构建、安装和交互复核。

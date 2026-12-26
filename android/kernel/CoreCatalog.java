@@ -55,6 +55,14 @@ final class CoreCatalog {
         row.put("workspace",m.opt("workspace"));
         row.put("agentGuide",m.opt("agentGuide")).put("members",m.opt("members"));
         if(!scoped.contains(id)){
+          if(!inspect && (checkout || external)) {
+            JSONObject specs=m.optJSONObject("actionSpecs"), visible=new JSONObject();
+            if(specs!=null) for(Iterator<String> it=specs.keys();it.hasNext();){
+              String name=it.next();
+              if(specs.getJSONObject(name).optBoolean("discoverable"))visible.put(name,specs.get(name));
+            }
+            if(visible.length()>0)row.put("actionSpecs",visible).put("operations",visible.names());
+          }
           rows.put(row.put("selected",false));
           continue;
         }

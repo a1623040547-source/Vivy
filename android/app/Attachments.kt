@@ -96,6 +96,18 @@ internal class Attachments(private val host: Main) {
 
     // Display metadata travels with the transcript page, pixels only with visible cards.
     class Ref(val position:Int, val name:String, val kind:String)
+    fun generated(thread:String,seq:Int,name:String,jpeg:ByteArray):Ref {
+        // Leave the user-selected slots untouched.
+        db.beginTransactionNonExclusive()
+        try {
+            val position=db.rawQuery("SELECT coalesce(max(position),5)+1 FROM chat_attachments WHERE thread=? AND seq=?",
+                arrayOf(thread,seq.toString())).use { it.moveToFirst(); maxOf(6,it.getInt(0)) }
+            db.execSQL("INSERT INTO chat_attachments VALUES(?,?,?,?,?,?)",
+                arrayOf(thread,seq,position,name,"IMAGE",jpeg))
+            db.setTransactionSuccessful()
+            return Ref(position,name,"IMAGE")
+        } finally { db.endTransaction() }
+    }
     fun refs(thread:String, from:Int, to:Int):Map<Int,List<Ref>> {
         val rows=mutableMapOf<Int,MutableList<Ref>>()
         db.rawQuery("SELECT seq,position,name,kind FROM chat_attachments WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq,position",

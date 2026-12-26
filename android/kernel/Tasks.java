@@ -19,6 +19,7 @@ final class Tasks {
   }
 
   void finishTask(String result) {
+    a.skills.cancel(a.thread);
     a.requests.stopEngine(a.thread);
     TaskActivity.finish(a, result);
     a.knowledge.cancel();
@@ -75,6 +76,7 @@ final class Tasks {
   }
 
   void cancel() {
+    a.skills.cancel(a.thread);
     if (a.workspaces.busy()) a.workspaces.reset();
     a.executor.cancel();
     a.requests.cancelCurrent();

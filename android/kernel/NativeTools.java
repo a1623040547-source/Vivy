@@ -24,7 +24,7 @@ final class NativeTools {
         guidance=notes.toString();
       }
     }
-    add("core_info","Discover installed skills, including how to develop reusable capabilities. Unselected apps expose public guidance only. List summaries, query or load member by id for guide, actions and resource names. Page via offset=next. refresh reloads unchanged details. Read only.","{member:string,query:string,offset:integer,refresh:boolean}");
+    add("core_info","Discover installed skills, including how to develop reusable capabilities. Look up available actions and public guidance by skill id. List summaries, query or load member by id for guide, actions and resource names. Page via offset=next. refresh reloads unchanged details. Read only.","{member:string,query:string,offset:integer,refresh:boolean}");
     add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Filter by build number or skill ID. Use next as after. Up to 32 rows. metrics:true summarizes matching retained events without rows.","{metrics:boolean,status:string,build:integer,skill:string,kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
     if(full && !inspect) {
       add("workspace_list","List project mounts and child folders. Use path empty for current folder or an absolute virtual path. No changes.","{path:string}");
@@ -220,7 +220,7 @@ final class NativeTools {
         if(selected.isEmpty())continue;
         Set<String> ids=new LinkedHashSet<>();
         for(JSONObject item:selected.values())ids.add(item.optString("skill"));
-        tool.put("description","Call selected namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. "+ids);
+        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. "+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. "+new JSONObject(operations));

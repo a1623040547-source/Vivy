@@ -280,7 +280,7 @@ final class NativeCodex {
     });
   }
 
-  private static File chatDirectory(Main a,String id) {
+  static File chatDirectory(Main a,String id) {
     return new File(a.getNoBackupFilesDir(),"codex/"+UUID.nameUUIDFromBytes(
         id.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
   }

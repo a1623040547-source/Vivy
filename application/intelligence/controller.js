@@ -223,11 +223,13 @@ function dispatchStep(active, step, retry) {
         catch { extensions = localCatalog({}, true); } // malformed draft modules must remain repairable
       }
       for (const app of active.state.skills || []) {
-        if (!active.state.attachedSkills?.includes(app.id)) continue;
+        const attached = active.state.attachedSkills?.includes(app.id);
         for (const action of app.actions) {
+          if (!attached && app.specs[action].discoverable !== true) continue;
           const {description,effect,fields,required,format} = app.specs[action];
           extensions.push({skill:app.id,action,help:JSON.stringify({description,effect,fields,required,format})});
         }
+        if (!attached) continue;
         for (const name of [...(app.tools || []),...(app.scripts || [])])
           extensions.push({skill:app.id,action:"run",entry:name,help:"Run installed tool with named args."});
         for (const name of Object.keys(app.resources || {}))

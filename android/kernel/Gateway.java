@@ -261,17 +261,7 @@ final class Gateway {
     return encoded;
   }
 
-  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini)
-      throws Exception {
-    return exchange(url,cfg,obj,gemini,null,null);
-  }
-
-  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress)
-      throws Exception {
-    HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
-    connection = h;
-    try {
-      if (cancelled) throw new InterruptedIOException();
+  private static void configureTransport(HttpsURLConnection h,JSONObject cfg,JSONObject obj,boolean gemini) throws Exception {
       String pin = cfg.getString("pin");
       if (!pin.isEmpty()) {
         SSLContext tls = SSLContext.getInstance("TLS");
@@ -308,6 +298,53 @@ final class Gateway {
       h.setRequestProperty(
           gemini ? "x-goog-api-key" : "Authorization",
           (gemini ? "" : "Bearer ") + cfg.getString("token"));
+  }
+
+  // Only the selected connection may supply the origin and credentials.
+  byte[] createImage(String prompt,String model) throws Exception {
+    JSONObject cfg=config();
+    String endpoint=cfg.getString("url");
+    if (!endpoint.matches("https://.+/(chat/completions|responses)/?")) throw new ModelFailure("unavailable");
+    URL url=new URL(endpoint.replaceFirst("/(chat/completions|responses)/?$","/images/generations"));
+    JSONObject body=new JSONObject().put("model",model).put("prompt",prompt).put("n",1);
+    byte[] payload=body.toString().getBytes("UTF-8");
+    HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
+    connection=h;
+    try {
+      configureTransport(h,cfg,body,false);
+      h.setReadTimeout(180000);
+      h.setFixedLengthStreamingMode(payload.length);
+      if(cancelled)throw new InterruptedIOException();
+      try(OutputStream out=h.getOutputStream()){out.write(payload);}
+      int status=h.getResponseCode();
+      if(status!=200)throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
+      try(InputStream in=h.getInputStream(); ByteArrayOutputStream raw=new ByteArrayOutputStream()){
+        byte[] buf=new byte[16384];
+        int n;
+        while((n=in.read(buf))!=-1) {
+          if(cancelled)throw new InterruptedIOException();
+          if(raw.size()+n>16*1024*1024)throw new ModelFailure("too_large");
+          raw.write(buf,0,n);
+        }
+        JSONObject item=new JSONObject(raw.toString("UTF-8")).getJSONArray("data").getJSONObject(0);
+        if(!item.has("b64_json"))throw new ModelFailure("unsupported");
+        return Base64.decode(item.getString("b64_json"),Base64.DEFAULT);
+      }
+    } finally {connection=null;h.disconnect();}
+  }
+
+  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini)
+      throws Exception {
+    return exchange(url,cfg,obj,gemini,null,null);
+  }
+
+  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress)
+      throws Exception {
+    HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
+    connection = h;
+    try {
+      if (cancelled) throw new InterruptedIOException();
+      configureTransport(h,cfg,obj,gemini);
       if (obj != null)
         try (OutputStream out = h.getOutputStream()) {
           if (cancelled) throw new InterruptedIOException();
