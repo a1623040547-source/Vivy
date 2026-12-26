@@ -2,7 +2,7 @@ package app.vivy.android;
 
 import org.json.*;
 
-/** A draft export must cover exactly the settings changed by this turn. */
+/** A draft export must cover exactly the settings in the pinned draft. */
 final class DraftExport {
   private DraftExport() {}
 

@@ -14,6 +14,12 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     fun current() = !done && !host.isDestroyed && !host.isFinishing && thread == host.thread &&
         (page?.invoke() ?: (host.running && worker === host.agent && job == host.task.optString("taskId")))
 
+    /** An explicitly requested local frame follows the same one-exchange policy as screenshots. */
+    fun offerFrame(frame:android.graphics.Bitmap, ready:(Boolean)->Unit) {
+        if (!current() || page != null) return
+        host.bridge.ui.offerFrame(frame, ::current, ready)
+    }
+
     fun phase(tag: String, effect: String? = null) {
         if (!current() || page!=null) return
         if (effect != null && host.task.optJSONObject("skillCall")?.has("operation") != true)

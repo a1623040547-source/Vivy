@@ -31,6 +31,13 @@ final class NativeTools {
       add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. For an existing app open its workspace instead.","{name:string,packageId:string}");
       add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
     }
+    if(!inspect) {
+      add("selected_app","Use a selected application action.","{namespace:string,action:string,args:object}");
+      if(extensions!=null)for(int i=0;i<extensions.length();i++){
+        JSONObject row=extensions.getJSONObject(i);
+        if(row.has("skill"))selected.put(row.getString("skill")+"."+row.getString("action")+"."+row.optString("entry",""),row);
+      }
+    }
     if(external) {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
@@ -52,17 +59,13 @@ final class NativeTools {
     String expected=" Supply changed preview settings in expected, or {sourceOnly:true} for source edits without preview changes.";
     add("check_build","Verify edits using the built-in Android compiler or runtime preview, without installation. Supply an observable criterion and checks such as [{op:actionable,selector:requirement,criterion:1}].","{criterion:string,checks:array}");
     add("install_update","Apply requested changes to this running Vivy app: verify the draft, compile and sign it on device, then request Android installation. No shell Gradle needed. An APK or pending install is not installed."+expected,"{expected:object}");
-    add("export_apk","Export an APK via Android Save without installation."+expected,"{expected:object}");
+    add("export_apk","Export the current draft, including edits already present in this chat, via Android Save without installation."+expected,"{expected:object}");
     // Stable Core definitions preserve the thread across changes in selection.
-    add("selected_app","Use a selected application action.","{namespace:string,action:string,args:object}");
     add("app_operation","Call Android operation.","{name:string,args:object}");
     if(extensions!=null)for(int i=0;i<extensions.length();i++) {
       JSONObject row=extensions.getJSONObject(i);
       if(row.has("guides"))continue;
-      if(row.has("skill")) {
-        selected.put(row.getString("skill")+"."+row.getString("action")+"."+row.optString("entry",""),row);
-        continue;
-      }
+      if(row.has("skill"))continue;
       if(row.has("operation")) {
         operations.put(row.getString("operation"),row.getString("help"));
         continue;

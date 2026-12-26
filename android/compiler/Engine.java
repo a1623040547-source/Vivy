@@ -22,10 +22,14 @@ final class Engine {
   private volatile Process active;
 
   Engine(Context ctx, Progress listener) {
+    this(ctx, listener, new File(ctx.getNoBackupFilesDir(), "compiler/current"));
+  }
+
+  Engine(Context ctx, Progress listener, File work) {
     context = ctx;
     bin = new File(ctx.getApplicationInfo().nativeLibraryDir);
     home = new File(ctx.getCacheDir(), "compiler");
-    job = new File(ctx.getNoBackupFilesDir(), "compiler/current");
+    job = work;
     progress = listener;
   }
 
@@ -118,6 +122,16 @@ final class Engine {
   }
 
   private void unpack() throws Exception {
+    directory(home);
+    synchronized (Engine.class) {
+      try (RandomAccessFile lock = new RandomAccessFile(new File(home, "kit.lock"), "rw");
+           java.nio.channels.FileLock held = lock.getChannel().lock()) {
+        restoreTools();
+      }
+    }
+  }
+
+  private void restoreTools() throws Exception {
     String id;
     try (InputStream i = context.getAssets().open("kit.id")) {
       byte[] hash = new byte[64];
@@ -184,7 +198,7 @@ final class Engine {
     Files.move(staging.toPath(), kit.toPath(), StandardCopyOption.ATOMIC_MOVE);
   }
 
-  private static String jars(File folder) throws IOException {
+  static String jars(File folder) throws IOException {
     File[] names = folder.listFiles((d, s) -> s.endsWith(".jar"));
     if (names == null || names.length == 0) throw new IOException("Missing dependencies");
     Arrays.sort(names);
@@ -197,7 +211,7 @@ final class Engine {
     return new ArrayList<>(Arrays.asList(values));
   }
 
-  private void run(List<String> command) throws Exception {
+  void run(List<String> command) throws Exception {
     check();
     File log = new File(job, "diagnostics");
     ProcessBuilder pb =
@@ -263,12 +277,83 @@ final class Engine {
     }
   }
 
-  private static boolean sourcePath(String path) {
+  static boolean sourcePath(String path) {
     return path.matches(
             "android/(?:[a-zA-Z0-9_]{1,48}/){1,6}[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](java|kt)")
         || path.equals("android/app/AndroidManifest.xml")
         || path.matches(
             "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)");
+  }
+
+  File tools() throws Exception {
+    unpack();
+    return kit;
+  }
+
+  File compile(File src, File r, String cp, String sdk, List<String> extra) throws Exception {
+      File classes = directory(new File(job, "classes"));
+      List<String> kt =
+          java(
+              "-cp",
+              jars(new File(kit, "compiler")),
+              "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+              "-no-reflect",
+              "-no-stdlib",
+              "-no-jdk",
+              "-jvm-target",
+              "17",
+              "-Xplugin=" + kit + "/compiler/plugin.jar",
+              "-cp",
+              cp,
+              "-d",
+              classes.toString());
+      int options = kt.size();
+      files(src, ".kt", kt);
+      boolean hasKotlin = kt.size() > options;
+      List<String> inputs = new ArrayList<>();
+      files(src, ".java", inputs);
+      if (!hasKotlin && inputs.isEmpty()) throw new IOException("Missing Java or Kotlin files");
+      files(r, ".java", inputs);
+      kt.addAll(inputs);
+      if (hasKotlin) run(kt);
+      progress.show(4, "Compiling Java", "编译 Java");
+      List<String> javac =
+          java(
+              "-m",
+              "jdk.compiler/com.sun.tools.javac.Main",
+              "-proc:none",
+              "-encoding",
+              "UTF-8",
+              "-source",
+              "17",
+              "-target",
+              "17",
+              "-cp",
+              classes + ":" + cp,
+              "-d",
+              classes.toString());
+      javac.addAll(inputs);
+      if (!inputs.isEmpty()) run(javac);
+      progress.show(5, "Creating Android bytecode", "生成 Android 字节码");
+      File dex = directory(new File(job, "dex"));
+      List<String> d8 =
+          java(
+              "-cp",
+              kit + "/android/d8.jar",
+              "com.android.tools.r8.D8",
+              "--release",
+              "--min-api",
+              "28",
+              "--thread-count",
+              "3",
+              "--lib",
+              sdk,
+              "--output",
+              dex.toString());
+      files(classes, ".class", d8);
+      d8.addAll(extra);
+      run(d8);
+      return dex;
   }
 
   long build(File requestFile) throws Exception {
@@ -379,68 +464,7 @@ final class Engine {
           cp += ":" + f;
         }
       for (String jar : libraries.jars) cp += ":" + jar;
-      File classes = directory(new File(job, "classes"));
-      List<String> kt =
-          java(
-              "-cp",
-              jars(new File(kit, "compiler")),
-              "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
-              "-no-reflect",
-              "-no-stdlib",
-              "-no-jdk",
-              "-jvm-target",
-              "17",
-              "-Xplugin=" + kit + "/compiler/plugin.jar",
-              "-cp",
-              cp,
-              "-d",
-              classes.toString());
-      int options = kt.size();
-      files(src, ".kt", kt);
-      boolean hasKotlin = kt.size() > options;
-      List<String> inputs = new ArrayList<>();
-      files(src, ".java", inputs);
-      if (!hasKotlin && inputs.isEmpty()) throw new IOException("Missing Java or Kotlin files");
-      files(r, ".java", inputs);
-      kt.addAll(inputs);
-      if (hasKotlin) run(kt);
-      progress.show(4, "Compiling Java", "编译 Java");
-      List<String> javac =
-          java(
-              "-m",
-              "jdk.compiler/com.sun.tools.javac.Main",
-              "-proc:none",
-              "-encoding",
-              "UTF-8",
-              "-source",
-              "17",
-              "-target",
-              "17",
-              "-cp",
-              classes + ":" + cp,
-              "-d",
-              classes.toString());
-      javac.addAll(inputs);
-      if (!inputs.isEmpty()) run(javac);
-      progress.show(5, "Creating Android bytecode", "生成 Android 字节码");
-      File dex = directory(new File(job, "dex"));
-      List<String> d8 =
-          java(
-              "-cp",
-              kit + "/android/d8.jar",
-              "com.android.tools.r8.D8",
-              "--release",
-              "--min-api",
-              "28",
-              "--thread-count",
-              "3",
-              "--lib",
-              sdk,
-              "--output",
-              dex.toString());
-      files(classes, ".class", d8);
-      d8.addAll(libraries.jars);
-      run(d8);
+      File dex = compile(src, r, cp, sdk, libraries.jars);
       String name = update ? AppIdentity.LABEL : target;
       progress.show(6, "Packaging " + name, "打包 " + name);
       File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "signed.apk");

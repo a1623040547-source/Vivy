@@ -119,8 +119,9 @@ final class Delivery {
       String revision = Distribution.revision(a);
       if (revision.equals(task.optString("failedBuildRevision")))
         return error("The same draft already failed verification. Repair it before submitting again.");
-      if (!revision.equals(task.optString("writtenRevision")))
-        return error("Draft changed since the last edit in this turn. Read it again before editing.");
+      String pinned = !install && task.has("exportSnapshot")
+          ? task.getString("exportSnapshot") : task.optString("writtenRevision");
+      if (!revision.equals(pinned)) return error("Draft changed. Review the current revision before delivery.");
       JSONObject settings;
       try {
         settings = new ScreenSpec(a.versions.draft).changedSettings(new ScreenSpec(a.versions.live));
@@ -130,7 +131,7 @@ final class Delivery {
       boolean screenEdited = !a.versions.live.getString(ScreenSpec.PATH)
           .equals(a.versions.draft.getString(ScreenSpec.PATH))
           || !a.versions.live.optString(DialogStyle.PATH).equals(a.versions.draft.optString(DialogStyle.PATH));
-      if (!DraftExport.matches(task.optString("writtenRevision"),revision,screenEdited,settings,q.opt("expected")))
+      if (!DraftExport.matches(pinned,revision,screenEdited,settings,q.opt("expected")))
         return error(settings.length()==0 && !screenEdited
                 ? "No delivery. Preview settings did not change. For requested source delivery use expected={\"sourceOnly\":true}."
                 : "No delivery. Compare the requested changes with changedPreviewSettings. Retry the requested action with the exact expected object only if they agree.")

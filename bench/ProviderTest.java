@@ -225,6 +225,17 @@ final class ProviderTest {
         try { scope.action(name,new JSONObject());throw new AssertionError(); }
         catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
     }
+    JSONArray extension = new JSONArray("[{skill:'ui_preview',action:'render'}]");
+    for(boolean external:new boolean[]{false,true}) {
+      NativeTools scoped=new NativeTools(true,external,false,extension);
+      JSONObject preview=new JSONObject("{namespace:'ui_preview',action:'render',args:{component:'demo.Card',files:['Card.kt']}}");
+      JSONObject op=scoped.action("selected_app",preview);
+      check("skill".equals(op.getString("op")) && "Card.kt".equals(op.getJSONArray("files").getString(0)));
+      for(NativeTools other:new NativeTools[]{new NativeTools(true,external,true,extension),new NativeTools(true,external,false,null)}) {
+        try { other.action("selected_app",new JSONObject("{namespace:'ui_preview',action:'render',args:{}}")); throw new AssertionError(); }
+        catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
+      }
+    }
     NativeTools standalone=new NativeTools(true,true,false,new JSONArray());
     for (NativeTools scope:new NativeTools[]{full,standalone,limited,inspect,project}) {
       JSONObject context = new JSONObject().put("tools",new JSONArray(scope.definitions.toString()));

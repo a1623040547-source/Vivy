@@ -213,12 +213,15 @@ function dispatchStep(active, step, retry) {
   try {
 
     let extensions;
-    if (step === 1 && !active.projectId && !active.readOnly) {
-      const modules = {};
-      for (const path of active.files)
-        if (path.startsWith("application/tools/") && path.endsWith(".json")) modules[path] = readSource(path);
-      try { extensions = localCatalog(modules, true); }
-      catch { extensions = localCatalog({}, true); } // malformed draft modules must remain repairable
+    if (step === 1 && !active.readOnly) {
+      extensions = [];
+      if (!active.projectId) {
+        const modules = {};
+        for (const path of active.files)
+          if (path.startsWith("application/tools/") && path.endsWith(".json")) modules[path] = readSource(path);
+        try { extensions = localCatalog(modules, true); }
+        catch { extensions = localCatalog({}, true); } // malformed draft modules must remain repairable
+      }
       for (const app of active.state.skills || []) {
         if (!active.state.attachedSkills?.includes(app.id)) continue;
         for (const action of app.actions) {
@@ -230,7 +233,7 @@ function dispatchStep(active, step, retry) {
         for (const name of Object.keys(app.resources || {}))
           extensions.push({skill:app.id,action:"resource",entry:name,help:app.resources[name]});
       }
-      for (const [operation,help] of Object.entries(active.state.operations || {}))
+      for (const [operation,help] of Object.entries(active.projectId ? {} : active.state.operations || {}))
         if (!operation.startsWith("attachment.")) extensions.push({operation,help});
     }
     const guides = skillGuides(active.state);

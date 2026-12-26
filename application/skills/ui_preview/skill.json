@@ -1,0 +1,11 @@
+{
+  "schema":2, "hostApi":1, "runtime":"compiled","nativeEntry":"PreviewModule",
+  "id":"ui_preview","name":"Android UI Preview","nameZh":"界面预览","version":"1.0.0","icon":"icon.svg",
+  "description":"Render trusted Compose source and Android resources without installing an app.",
+  "descriptionZh":"用手机直接渲染可信的 Compose 源码和 Android 资源，无需安装应用。",
+  "ui":{"home":"canvas","pages":["canvas"]},
+  "actions":["render"],
+  "actionSpecs":{"render":{"description":"Run trusted local Compose under the app UID. Supply files (Kotlin and Java paths), component (qualified top-level @Composable), optional data (JSONObject parameter), width, height (dp), font (scale). Returns screenshot, layout and stage timings.","effect":"read","fields":["component","files","data","width","height","font","observe"],"format":{"files":"json","data":"json"},"required":["component","files"],"outputs":{"data":"data"}}},
+  "agentGuide":"For a visual check select the UI Preview skill, call render with only the page and necessary source dependencies from the current project. Use a top-level no-arg composable, or pass data for one JSONObject argument. Use observe=\"true\" only to inspect a trusted preview once with the current vision-capable provider. Width/height in dp and font scale are strings. Android resources come from android/app/res. Only run trusted code: the renderer shares Vivy's UID. Check ok, component bounds, code and resource hashes. Never present stale output as current or a preview as an installed app.",
+  "starter":"Preview this Compose page: ","starterZh":"帮我预览这个 Compose 页面："
+}

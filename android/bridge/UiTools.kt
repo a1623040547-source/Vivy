@@ -190,6 +190,31 @@ internal class UiTools(private val host: Main) {
         }
     }
 
+    fun offerFrame(pixels: Bitmap, current:()->Boolean, ready:(Boolean)->Unit) {
+        val screen=host.live
+        if(grant!=null || screen==null || host.attachments.awaitingRequest() || !current()) {
+            ready(false)
+            return
+        }
+        val g=Grant(host.generation,host.task.getString("taskId"),host.thread,host.gateway.modelRevision(),host.steps,screen)
+        grant=g
+        host.io.execute {
+            val frame=runCatching { Images.fromBitmap(pixels) }.getOrNull()
+            host.runOnUiThread {
+                if(grant!==g)return@runOnUiThread
+                if(frame==null || !current() || !active(g) || host.gateway.modelRevision()!=g.revision) {
+                    grant=null
+                    ready(false)
+                } else {
+                    frame.rendered=true
+                    g.image=frame.restrictTo { host.running && host.generation==g.generation && host.thread==g.thread &&
+                        host.gateway.modelRevision()==g.revision }
+                    ready(true)
+                }
+            }
+        }
+    }
+
     private fun finish(g: Grant, result: JSONObject) {
         if (!owns(g)) return
         if (g.image==null) grant=null

@@ -300,6 +300,7 @@ public final class Images {
 
   public static final class Attachment {
     String source;
+    boolean rendered;
     private final int width, height;
     final Bitmap preview;
     private Encoded jpeg;

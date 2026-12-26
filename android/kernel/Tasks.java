@@ -587,7 +587,7 @@ final class Tasks {
     int g = a.generation;
     if (checkpoint.toString().length() > 22000) throw new IOException();
     Images.Attachment attachment = a.bridge.ui.take(g);
-    if (attachment != null) a.task.put("sentMedia", true);
+    if (attachment != null && !attachment.rendered) a.task.put("sentMedia", true);
     a.steps++;
     if (a.task.optBoolean("selectedDraft") && !a.task.optBoolean("draftQuestion")) {
       a.workspaces.unselect();

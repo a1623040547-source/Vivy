@@ -38,6 +38,11 @@ internal class SkillSnapshot(
 }
 
 internal class SkillWorkspace(private val host: Main) {
+    fun workingSource(): JSONObject {
+        val target = WorkspacePath.resolve(host.space.target().getString("path"))
+        return if (target.host()) target.snapshot(host.versions.draft) else host.space.snapshot()
+    }
+
     fun pin(): SkillSnapshot {
         val thread = host.thread
         val target = host.space.target()

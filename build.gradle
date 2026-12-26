@@ -41,6 +41,10 @@ def verifyIdentity = tasks.register('verifyDevelopmentIdentity') {
 def rules = layout.buildDirectory.file('generated/r8/host.pro')
 def hostRules = tasks.register('writeHostRules') {
     inputs.property('rules', '''-keep class app.vivy.android.** { *; }
+# Device-compiled Compose screens link against this runtime ABI.
+-keep,allowoptimization public class androidx.compose.** { public *; protected *; }
+-keep,allowoptimization public class kotlin.** { public *; protected *; }
+-keep,allowoptimization public class kotlinx.coroutines.** { public *; protected *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 ''')
     outputs.file(rules)
