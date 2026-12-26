@@ -33,6 +33,13 @@ final class Sessions {
   // One initial screen snapshot, consumed when its restored chat mounts.
   private String composer;
   private java.util.Map<Integer,JSONObject> initialTurns;
+  private java.util.List<String[]> initialPublic;
+
+  java.util.List<String[]> takePublic() {
+    var rows = initialPublic;
+    initialPublic = null;
+    return rows;
+  }
 
   String takeComposer() {
     String text = composer;
@@ -72,7 +79,12 @@ final class Sessions {
     a.conversation = window(size);
     composer = v.get("composer", "");
     a.skills.getLibrary().restoreSelection(v.get("skills.attached","[]"));
-    initialTurns = TurnStore.page(a, size - a.conversation.length() + 1, size);
+    int first = size - a.conversation.length() + 1;
+    initialTurns = TurnStore.page(a, first, size);
+    // Restore commentary alongside the cold-start snapshot. UI-initiated switches
+    // keep their existing asynchronous read and never wait on a database query here.
+    initialPublic = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        ? null : TurnStore.publicPage(db, a.thread, first, size);
   }
 
   private int length(String thread) {

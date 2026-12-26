@@ -348,7 +348,6 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val items=s.messages
     val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
     val anchor=remember(s){if(s.trial)null else s.host.sessions.readingPositions.get(owner)?.takeIf{it[2]==total}}
-    val state=rememberLazyListState(anchor?.get(0)?:0,anchor?.get(1)?:0)
     val first=total-items.length()+1
     // Keep pages already on screen when an incoming reply shifts the bounded live window.
     var history by remember(s) { mutableStateOf(emptyList<JSONObject>()) }
@@ -379,6 +378,15 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         !s.trial && s.activity(total)?.optString("status")=="Running"
     } }
     val unbound=s.working && !s.trial && !bound
+    // Start at the same row we would follow after composition. Never paint
+    // the beginning of a restored transcript on the way to its last item.
+    val initialIndex = remember(s) {
+        val extra = if (s.trial) 0 else parts.filter { it.role == "user" }.sumOf {
+            1 + s.publicRows[it.seq].orEmpty().size + (if (s.streamingSeq == it.seq) 1 else 0)
+        }
+        anchor?.get(0) ?: (parts.lastIndex + extra + (if (more) 1 else 0) + (if (unbound) 1 else 0)).coerceAtLeast(0)
+    }
+    val state = rememberLazyListState(initialIndex, anchor?.get(1) ?: 0)
     var follow by remember(s) { mutableStateOf(anchor==null) }
     var previous by remember(s) { mutableIntStateOf(total) }
     val currentTotal by rememberUpdatedState(total)

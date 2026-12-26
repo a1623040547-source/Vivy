@@ -92,16 +92,16 @@ internal class ChatScreen private constructor(
         val prior=publicRows[seq].orEmpty()
         if(prior.none { it.key==key }) publicRows[seq]=prior+PublicItem(key,text)
     }
+    private fun groupPublic(rows: List<Array<String>>) =
+        rows.groupBy({ it[0].toInt() }, { PublicItem(it[1], it[2]) })
+
     private fun loadPublic(first:Int,last:Int) {
         if(trial || last<first)return
         val thread=host.thread
         val db=host.versions.db
         host.workspace.execute {
             if(!db.isOpen)return@execute
-            val page=mutableMapOf<Int,MutableList<PublicItem>>()
-            TurnStore.publicPage(db,thread,first,last).forEach { row ->
-                page.getOrPut(row[0].toInt()){mutableListOf()}.add(PublicItem(row[1],row[2]))
-            }
+            val page = groupPublic(TurnStore.publicPage(db, thread, first, last))
             host.runOnUiThread {
                 if(current() && thread==host.thread) page.forEach { (seq,items) ->
                     publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
@@ -191,7 +191,12 @@ internal class ChatScreen private constructor(
             val n = host.sessions.count()
             val restored = host.sessions.takeTurns()
             if (restored == null) loadActivities(n - messages.length() + 1, n)
-            else { loadPublic(n-messages.length()+1,n); restored.forEach { (seq, row) -> bindActivity(seq, row) } }
+            else {
+                val initial = host.sessions.takePublic()
+                if (initial == null) loadPublic(n - messages.length() + 1, n)
+                else publicRows.putAll(groupPublic(initial))
+                restored.forEach { (seq, row) -> bindActivity(seq, row) }
+            }
         }
         if (visit != null) {
             visit.mount(this)
