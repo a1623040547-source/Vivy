@@ -207,10 +207,15 @@ function answer(text, status = "Completed", options = {}) {
     throw Error("Supply an answer.");
   const s = session;
   if (status === "Completed" && !options.cancel && !options.unrelated && !options.proposal &&
-      s.editedRevision && !s.tested && !s.deliveryAttempted && !s.handoff && !s.deliveryReviewed &&
+      (s.editedRevision || s.rejectedEdit) && !s.tested && !s.deliveryAttempted && !s.handoff && !s.deliveryReviewed &&
       !s.restored && !s.manual && !s.projectId && !s.readOnly && !s.declined.size &&
       s.state.delivery?.canBuildCurrent && s.steps < s.limit) {
     const changes = call("info").changes;
+    if (!changes.length && s.rejectedEdit) {
+      s.deliveryReviewed = true;
+      return next({draftReview:{changes, status:"The write failed; no changes persisted.",
+        instruction:"Check the actual project and last error. Repair the edit now if possible. Report a concrete blocker if you cannot proceed."}});
+    }
     if (changes.length) {
       s.deliveryReviewed = true;
       return next({draftReview:{changes, changedPreviewSettings:s.previewChanges,
@@ -241,6 +246,7 @@ function completed(action, result) {
     ? result.saved.length
     : !!result?.saved;
   if (changed) {
+    session.rejectedEdit = false;
     session.previewChanges = result.evidence?.changedPreviewSettings;
     session.editedRevision = session.revision = (session.revision || 0) + 1;
     session.tested = false;
@@ -262,6 +268,7 @@ function completed(action, result) {
   next(result);
 }
 function operationError(error) {
+  if (["patch","write","workspace_patch"].includes(session.lastOp)) session.rejectedEdit = true;
   session.pendingAction = null;
   session.runningCheck = null;
 

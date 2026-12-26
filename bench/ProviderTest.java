@@ -86,6 +86,15 @@ final class ProviderTest {
     }
     reject(prefix+event(delta(0,"export_apk","{}"),null)+end,"invalid_decision");
     reject(prefix+event(delta(0,"export_apk","{\"expected\":\"\"}"),null)+end,"invalid_decision");
+    ModelAdapter.Dialogue creating=new ModelAdapter.Dialogue();
+    creating.decision(parse(prefix+event(delta(0,"write_source",new JSONObject("{path:'note',value:'body'}").toString()),null)+end),"synthetic");
+    JSONObject afterWrite=new JSONObject("{messages:[{role:'system',content:'rules'},{role:'user',content:'goal'},{role:'assistant',content:'copy'},{role:'user',content:'receipt'}]}");
+    creating.encode(afterWrite,"{evidence:{changedPreviewSettings:{}}}");
+    for (ModelAdapter.Tool tool : new ModelAdapter.Tool[]{ModelAdapter.Tool.install_update,ModelAdapter.Tool.export_apk}) {
+      JSONObject shape=afterWrite.getJSONArray("tools").getJSONObject(tool.ordinal()).getJSONObject("function")
+          .getJSONObject("parameters").getJSONObject("properties").getJSONObject("expected");
+      check(shape.getJSONArray("required").getString(0).equals("sourceOnly"));
+    }
     ModelAdapter.Dialogue scoped=new ModelAdapter.Dialogue();
     JSONObject edit = new JSONObject("{path:'note',find:'x',replace:'y'}");
     scoped.decision(parse(prefix+event(delta(0,"edit_source",edit.toString()),null)+end),"synthetic");

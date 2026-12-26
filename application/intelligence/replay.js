@@ -252,6 +252,14 @@ function replayCandidate(snapshot) {
   changes.length = 0;
   const target = "test.vivy";
   state.delivery = {target, source:"current", installedBuild:10, nextBuild:11, canBuildCurrent:true, export:true};
+  start("Create an editable module");
+  const beforeRejected = answers.length;
+  choose({op:"write", path:"application/new.json", value:"{"});
+  choose({op:"answer",text:"I will try again"});
+  const reviewed = answers.length === beforeRejected && JSON.stringify(last()).includes("draftReview");
+  choose({op:"answer",text:"Invalid syntax"});
+  expect(reviewed && answers.length===beforeRejected+1 && !deliveries.length,
+    "one review after a rejected edit without executing a delivery");
   const ship = {op:"deliver",target,goal:"Build the current app",install:true};
   start("那你重新编译一个");
   choose({op:"answer",text:"请发送 /build"});

@@ -166,7 +166,7 @@ final class ModelAdapter {
     private void previewSchema(JSONArray calls,String receipt) throws JSONException {
       if (calls.length()!=1) return;
       String tool=calls.getJSONObject(0).getJSONObject("function").getString("name");
-      if (!tool.equals("edit_source") && !tool.equals("workspace_patch") && !tool.matches("export_apk|install_update")) return;
+      if (!tool.equals("edit_source") && !tool.equals("write_source") && !tool.equals("workspace_patch") && !tool.matches("export_apk|install_update")) return;
       expectedSchema=null;
       JSONObject result;
       try { result=new JSONObject(receipt); } catch (JSONException invalid) { return; }

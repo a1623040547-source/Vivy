@@ -127,7 +127,9 @@ final class Delivery {
           .equals(a.versions.draft.getString(ScreenSpec.PATH))
           || !a.versions.live.optString(DialogStyle.PATH).equals(a.versions.draft.optString(DialogStyle.PATH));
       if (!DraftExport.matches(task.optString("writtenRevision"),revision,screenEdited,settings,q.opt("expected")))
-        return error("No delivery. Compare the requested changes with changedPreviewSettings. Retry the requested action with the exact expected object only if they agree.")
+        return error(settings.length()==0 && !screenEdited
+                ? "No delivery. Preview settings did not change. For requested source delivery use expected={\"sourceOnly\":true}."
+                : "No delivery. Compare the requested changes with changedPreviewSettings. Retry the requested action with the exact expected object only if they agree.")
             .put("validation",new JSONObject().put("argument","expected")
                 .put("received",q.opt("expected")).put("changedPreviewSettings",settings)
                 .put("screenEdited",screenEdited));
