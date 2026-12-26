@@ -36,6 +36,36 @@ final class NativeCodex {
   private volatile String turnId;
   private String baseHash;
   private volatile String recovery;
+  private volatile Gateway upstream;
+  private String activeSpan;
+  private long activeSince;
+  private boolean resumeWait;
+  boolean requireWait;
+
+  synchronized boolean canReconnect(String key) {
+    return resumeWait && waitToken.equals(key) && host.getSharedPreferences("native_wait",0).contains(key);
+  }
+  synchronized void discardWait(){
+    resumeWait=false;
+    host.getSharedPreferences("native_wait",0).edit().remove(waitToken).apply();
+  }
+  private synchronized void beginRequest(String span,long started) throws IOException {
+    check(!closed);
+    activeSpan=span;
+    activeSince=started;
+  }
+  private synchronized boolean endRequest(){
+    boolean active=activeSpan!=null;
+    activeSpan=null;
+    return active;
+  }
+  private synchronized void interruptRequest(String reason){
+    if(activeSpan==null)return;
+    log.event("model",reason.isEmpty()?"cancelled":"error",activeSpan,reason,
+        upstream.responseStatus,0,upstream.received,(System.nanoTime()-activeSince)/1000000);
+    activeSpan=null;
+  }
+
   private volatile Images.Attachment media;
 
   // Bind a resumable wait to the original thread and its ordered model-visible
@@ -49,6 +79,8 @@ final class NativeCodex {
       if("user".equals(row.optString("role"))) facts.put(row.get("content"));
     }
     check(facts.length()>1);
+    if(tools.workspace!=null && !tools.checkout)facts.put(tools.workspace.optString("id"))
+        .put(tools.workspace.optString("revision"));
     return Gateway.hash(facts.toString().getBytes("UTF-8"));
   }
   private java.nio.channels.FileChannel lease;
@@ -201,7 +233,14 @@ final class NativeCodex {
     if(closed)return;
     closed = true;
     if(proxyThread!=null) proxyThread.interrupt();
-    host.getSharedPreferences("native_wait",0).edit().remove(waitToken).apply();
+    interruptRequest("");
+    if(!resumeWait)discardWait();
+    Gateway active=upstream;
+    if(active!=null){
+      active.cancelled=true;
+      javax.net.ssl.HttpsURLConnection h=active.connection;
+      if(h!=null)new Thread(h::disconnect,"Vivy-close-model").start();
+    }
     try { if (listener != null) listener.close(); } catch (IOException ignored) {}
     try { if (peer != null) peer.close(); } catch (IOException ignored) {}
     Process p=child;
@@ -248,8 +287,8 @@ final class NativeCodex {
   private JSONObject event() throws Exception {
     String line = reader.readLine();
     if (line == null) throw new EOFException();
-    check(line.length() <= 524288);
-    return new JSONObject(line);
+    if(line.length()>8*1024*1024)throw new ModelFailure("core_event");
+    try{return new JSONObject(line);}catch(JSONException invalid){throw new ModelFailure("core_event");}
   }
 
   private void proxy(Gateway transport, String revision) {
@@ -292,8 +331,10 @@ final class NativeCodex {
         providerFailure=new ModelFailure("changed");
         throw providerFailure;
       }
+      if(recovery!=null)log.event("recovery","ok","","core_closed",0,0,0,0);
       recovery=null;
       check(!closed && !waitToken.isEmpty() && waits.edit().putString(waitToken,checkpoint).commit());
+      if(closed){waits.edit().remove(waitToken).apply();throw new EOFException();}
       if(pendingReview) {
         UpgradeJournal.reviewStarted(host.versions,task,new JSONObject(installedReceipt).getString("transaction"));
         pendingReview=false;
@@ -308,6 +349,7 @@ final class NativeCodex {
       while (true) {
         String span=SessionLog.span();
         long sent=System.nanoTime();
+        beginRequest(span,sent);
         log.event("model","start",span,"",0,source.getJSONArray("input").length(),length,0);
         try {
           StringBuilder publicText=new StringBuilder();
@@ -322,10 +364,12 @@ final class NativeCodex {
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
           }));
+          if(!endRequest())return;
           if (publicText.length() > 0) preview.accept(publicText.toString());
           log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
           break;
         } catch (Exception problem) {
+          if(!endRequest())return;
           ModelFailure failure=ModelFailure.classify(problem);
           log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
               failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
@@ -345,7 +389,7 @@ final class NativeCodex {
         }
       }
       } finally {
-        check(waits.edit().remove(waitToken).commit());
+        synchronized(this){if(!closed)discardWait();}
       }
       OutputStream out=s.getOutputStream();
       out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "+result.length+"\r\n\r\n").getBytes("UTF-8"));
@@ -440,6 +484,7 @@ final class NativeCodex {
     java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");
     Files.write(config,cfg.getBytes("UTF-8"));
     Files.move(config,new File(store,"config.toml").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    upstream=transport;
     proxyThread=new Thread(()->proxy(transport,revision),"VivyResponses");
     proxyThread.start();
     ProcessBuilder pb=new ProcessBuilder(binary.getPath(),"--listen","stdio://").directory(cwd);
@@ -475,6 +520,7 @@ final class NativeCodex {
     JSONObject params=new JSONObject().put("cwd",cwd.getAbsolutePath());
     JSONObject thread;
     recovery=host.getSharedPreferences("native_wait",0).getString(waitToken,null);
+    if(requireWait && recovery==null)throw new ModelFailure("changed");
     check(recovery==null || state.isFile());
     if(recovery!=null)log.event("recovery","start","","",0,0,0,0);
     if (state.isFile()) {
@@ -704,7 +750,19 @@ final class NativeCodex {
       throw new EOFException();
     } catch (Exception e) {
       android.util.Log.w("VivyCore","RPC "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0].getLineNumber());
-      close();
+      synchronized(this){
+        if(!closed && providerFailure==null){
+          Process proc=child;
+          boolean exited=proc!=null && !proc.isAlive();
+          String reason=exited?"child_exit":e instanceof EOFException?"rpc_eof":
+              e instanceof ModelFailure?"core_event":"rpc_invalid";
+          log.event("recovery","error","",reason,0,exited?proc.exitValue():0,0,0);
+          resumeWait=activeSpan!=null && (exited || e instanceof EOFException)
+              && attachment==null && !requireWait;
+          interruptRequest("core_closed");
+        }
+        close();
+      }
       if(providerFailure!=null) throw providerFailure;
       throw e instanceof ModelFailure ? e : new ModelFailure("core_closed");
     }

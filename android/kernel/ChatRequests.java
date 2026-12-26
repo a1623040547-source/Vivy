@@ -38,14 +38,14 @@ final class ChatRequests {
     final long started = SystemClock.elapsedRealtime();
     final int step = a.steps;
     final PromptCache profile = a.tasks.cache;
-    final Gateway transport = a.gateway.transport();
+    Gateway transport = a.gateway.transport();
     final String revision = a.gateway.modelRevision();
     final AgentWorker worker = a.agent;
     final boolean plain;
     final Images.Attachment media;
     int generation = a.generation;
     NativeTools tools;
-    boolean reviewed;
+    boolean reviewed, reconnecting;
     boolean parked, ready, waitingForUser;
     String preview = "";
     long received, detachedAttempt;
@@ -106,6 +106,8 @@ final class ChatRequests {
     if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     core.tools.buildContext=c.tools.buildContext;
+    core.tools.workspace=c.tools.workspace;
+    core.requireWait=c.reconnecting;
     pool.execute(
         () -> {
           if (c.cancelled) return;
@@ -120,7 +122,29 @@ final class ChatRequests {
                 }));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
-            a.runOnUiThread(() -> receive(c, null, error));
+            a.runOnUiThread(() -> {
+              if(c.cancelled || calls.get(c.thread)!=c || a.isDestroyed()){core.discardWait();return;}
+              if(error instanceof ModelFailure f && "core_closed".equals(f.code)
+                  && !c.reconnecting && c.owns() && a.running && c.media==null
+                  && !a.task.optBoolean("sentMedia") && !a.task.optBoolean("userStopped")
+                  && c.base==a.versions.id && c.revision.equals(a.gateway.modelRevision())
+                  && core.canReconnect(waitId())) {
+                try {
+                  JSONObject here=a.sessions.context();
+                  if(here.optString("id").equals(c.tools.workspace.optString("id")) &&
+                      here.optString("revision").equals(c.tools.workspace.optString("revision"))){
+                    c.reconnecting=true;
+                    c.transport=a.gateway.transport();
+                    c.preview="";
+                    a.live.streaming(TurnStore.seq(a.task),"");
+                    submit(c);
+                    return;
+                  }
+                }catch(Exception unavailable){ /* Report the interruption below. */ }
+              }
+              core.discardWait();
+              receive(c,null,error);
+            });
           }
         });
   }
@@ -173,7 +197,7 @@ final class ChatRequests {
     return (saved==null || saved.equals(token)) && "Interrupted".equals(a.task.optString("status"))
         && a.task.has("checkpoint") && !a.task.has("inFlightOp") && !a.task.optBoolean("userStopped")
         && !a.task.has("distributionTarget") && !a.task.optBoolean("sentMedia")
-        && !a.task.optBoolean("manual") && !a.task.has("projectId");
+        && !a.task.optBoolean("manual");
   }
 
   boolean canPark() {
