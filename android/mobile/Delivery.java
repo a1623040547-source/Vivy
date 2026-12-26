@@ -163,8 +163,8 @@ final class Delivery {
   static boolean repairDraft(Main a, String message) {
     JSONObject t=a.task;
     if (!a.running || !a.authorized || t.optBoolean("manual") || !t.optBoolean("deliveryStarted")
-        || !t.has("deliveryRevision") || t.has("failedBuildRevision") || t.has("transfer")
-        || a.steps>=t.optInt("limit") || !a.thread.equals(t.optString("thread"))) return false;
+        || !t.has("deliveryRevision") || t.optString("deliveryRevision").equals(t.optString("failedBuildRevision")) || t.has("transfer")
+        || !a.thread.equals(t.optString("thread"))) return false;
     try {
       Distribution.checkTarget(a);
       t.put("repairIntent",t.getString("lastDelivery")).put("failedBuildRevision",t.getString("deliveryRevision")).put("status","Running");
@@ -173,7 +173,7 @@ final class Delivery {
       a.busy=false;
       a.versions.put("task",t.toString());
       a.agent.event("deliveryFailure",new JSONObject().put("error",message)
-          .put("draftFailed",true).put("installerInvoked",false));
+          .put("revision",t.getString("failedBuildRevision")).put("draftFailed",true).put("installerInvoked",false));
       return true;
     } catch (Exception invalid) { return false; }
   }

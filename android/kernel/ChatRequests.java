@@ -264,53 +264,6 @@ final class ChatRequests {
     a.task.put("callReport", report);
   }
 
-  // Retry a failed model exchange only before any decision is dispatched.
-  // Attachments have one-shot consent and cannot be replayed.
-  private boolean retry(Call c) throws JSONException {
-    ModelFailure problem = c.error;
-    if (c.media != null
-        || ("unsupported_tool".equals(problem.code) && problem.code.equals(c.firstIssue))
-        || c.base != a.versions.id
-        || !c.revision.equals(c.transport.modelRevision())) return false;
-    long now = SystemClock.elapsedRealtime();
-    if (c.recoveryStarted < 0) c.recoveryStarted = now;
-    long delay = Math.max(problem.retryAfter, 500L << Math.min(c.attempts - 1, 6));
-    if (delay > 300_000L - (now - c.recoveryStarted)) return false;
-    if (problem.needsRepair()) {
-      if (++c.repairs > 2) return false;
-      boolean tools = !"gemini".equals(c.profile.family);
-      c.prompt=problem.corrected(c.originalPrompt,tools);
-    } else if (!problem.temporary()) return false;
-    if (c.firstIssue == null) c.firstIssue = problem.code;
-    a.task.put("modelRetries", a.task.optInt("modelRetries")+1);
-    TaskActivity.mark(a, "retry", new JSONObject().put("reason", problem.code)
-        .put("attempt", c.attempts + 1).put("delayMs", delay));
-    c.ready = false;
-    a.frame.postDelayed(
-        () -> {
-          if (c.cancelled || calls.get(c.thread) != c) return;
-          if (c.base != a.versions.id || !c.revision.equals(c.transport.modelRevision()))
-            receive(c, null, new ModelFailure("changed"));
-          else submit(c);
-        },
-        delay);
-    return true;
-  }
-
-  private boolean repack(Call c) throws JSONException {
-    int count = a.task.optInt("contextRetryCount");
-    if (!"context_limit".equals(c.error.code)
-        || c.media != null
-        || a.task.optInt("lastContextStep", -1) == c.step) return false;
-    a.task
-        .put("lastContextStep", c.step)
-        .put("retryContextStep", c.step)
-        .put("contextRetryCount", count + 1);
-    a.agent.event(
-        "contextOverflow", new JSONObject().put("code", c.error.code).put("step", c.step));
-    return true;
-  }
-
   private void deliver(Call c) {
     if (!c.owns() || !a.running || calls.get(c.thread) != c) return;
     if (!c.revision.equals(c.transport.modelRevision()) || c.base != a.versions.id)
@@ -323,7 +276,7 @@ final class ChatRequests {
         if (c.error != null) last.put("reason", c.error.code);
       }
       report(c);
-      if (c.error != null && retry(c)) return;
+
     } catch (JSONException invalid) {
       c.error = new ModelFailure("protocol");
     }
@@ -331,10 +284,7 @@ final class ChatRequests {
     c.originalPrompt = c.prompt = null;
     a.busy = false;
     if (c.error != null) {
-      try {
-        if (repack(c)) return;
-      } catch (JSONException ignored) {
-      }
+
       a.tasks.finishTask("Provider failed");
       if (a.hasCandidate()) a.clearCandidate();
       boolean zh = a.task.optString("requirement").matches("(?s).*[\\u3400-\\u9fff].*");

@@ -25,8 +25,9 @@ final class NativeCodex {
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
   private File root;
-  private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
-  private ScheduledFuture<?> timeout;
+  private static final ExecutorService cleanup = Executors.newSingleThreadExecutor();
+  private volatile ModelFailure providerFailure;
+  private volatile java.util.function.Consumer<String> updates;
 
   NativeCodex(Main a, String id) {
     host = a;
@@ -87,7 +88,6 @@ final class NativeCodex {
   }
 
   synchronized void close() {
-    if (timeout != null) timeout.cancel(false);
     closed = true;
     try { if (listener != null) listener.close(); } catch (IOException ignored) {}
     try { if (peer != null) peer.close(); } catch (IOException ignored) {}
@@ -95,11 +95,11 @@ final class NativeCodex {
     if (p != null) {
       child = null;
       p.destroyForcibly();
-      timer.execute(() -> {
+      cleanup.execute(() -> {
         try { p.waitFor(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         clean(home);
       });
-    } else if (home.exists()) timer.execute(() -> clean(home));
+    } else if (home.exists()) cleanup.execute(() -> clean(home));
   }
 
   private static void clean(File dir) {
@@ -110,12 +110,6 @@ final class NativeCodex {
 
   private static void check(boolean valid) throws IOException {
     if (!valid) throw new IOException();
-  }
-
-  private synchronized void arm() throws Exception {
-    check(!closed);
-    if (timeout != null) timeout.cancel(false);
-    timeout = timer.schedule(this::close, 180, TimeUnit.SECONDS);
   }
 
   private JSONObject event() throws Exception {
@@ -139,7 +133,29 @@ final class NativeCodex {
       check(length>0 && length<=8*1024*1024);
       byte[] body=new byte[length];
       in.readFully(body);
-      byte[] result=transport.responses(new JSONObject(new String(body,"UTF-8")),revision,wire);
+      JSONObject source=new JSONObject(new String(body,"UTF-8"));
+      byte[] result;
+      long started=android.os.SystemClock.elapsedRealtime();
+      int attempt=0;
+      while (true) {
+        try {
+          result=transport.responses(source,revision,wire);
+          break;
+        } catch (Exception problem) {
+          ModelFailure failure=ModelFailure.classify(problem);
+          long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
+          if (closed || !failure.temporary() ||
+              delay>300000L-(android.os.SystemClock.elapsedRealtime()-started)) {
+            providerFailure=failure;
+            throw failure;
+          }
+          updates.accept(failure.code+" · retry "+attempt+" · "+delay+" ms");
+          long until=android.os.SystemClock.elapsedRealtime()+delay;
+          while (!closed && android.os.SystemClock.elapsedRealtime()<until)
+            Thread.sleep(Math.max(1,Math.min(250,until-android.os.SystemClock.elapsedRealtime())));
+          check(!closed);
+        }
+      }
       OutputStream out=s.getOutputStream();
       out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "+result.length+"\r\n\r\n").getBytes("UTF-8"));
       out.write(result);
@@ -189,9 +205,13 @@ final class NativeCodex {
     check(bin.mkdir());
     Files.createSymbolicLink(new File(bin,"git").toPath(),new File(binary.getParent(),"libgit.so").toPath());
     pb.environment().put("PATH","/system/bin:"+bin);
+    for (String who:new String[]{"AUTHOR","COMMITTER"}) {
+      pb.environment().put("GIT_"+who+"_NAME","Vivy");
+      pb.environment().put("GIT_"+who+"_EMAIL","workspace@vivy.invalid");
+    }
     pb.environment().put("GIT_CONFIG_NOSYSTEM","1");
     pb.environment().put("GIT_CEILING_DIRECTORIES",canonical.getPath());
-    for (String[] args:new String[][]{{"init","-q"},{"add","--","."}}) {
+    for (String[] args:new String[][]{{"init","-q"},{"add","--","."},{"commit","-qm","Workspace snapshot"}}) {
       ProcessBuilder git=new ProcessBuilder(new File(bin,"git").getPath(),args[0],args[1]).directory(root);
       if(args.length==3) git.command().add(args[2]);
       git.environment().clear(); git.environment().putAll(pb.environment());
@@ -268,6 +288,7 @@ final class NativeCodex {
   Gateway.Reply turn(String goal,String receipt,Gateway transport,String revision,
                      java.util.function.Consumer<String> progress) throws Exception {
     try {
+      updates=progress;
       if (child==null) start(goal,transport,revision);
       else {
         check(pending!=null && receipt!=null);
@@ -319,6 +340,7 @@ final class NativeCodex {
     } catch (Exception e) {
       android.util.Log.w("VivyCore","RPC "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0].getLineNumber());
       close();
+      if(providerFailure!=null) throw providerFailure;
       throw e instanceof ModelFailure ? e : new ModelFailure("core_closed");
     }
   }

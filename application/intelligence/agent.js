@@ -224,6 +224,7 @@ function answer(text, status = "Completed", options = {}) {
     }
     if (failed) status = "Failed";
   }
+  if (s.coreFinal && failed && status === "Completed") status = "Failed";
   if (options.proposal) session.suggestion = options.proposal;
   end(text, false, options.cancel ? "Cancelled" : status, !!options.unrelated);
 }

@@ -81,16 +81,16 @@ UI 是人对具体对象采取操作的方式。只有需要交互时才选择�
 
 ## 本机执行与恢复
 
-普通消息由 `ChatRequests` 绑定到任务和模型连接。每个任务的 `NativeCodex` 在应用 UID 下启动临时线程。核心请求经本机回环转给 `Gateway`。Android 端使用动态工具，模型请求由工作区上下文和 `ModelAdapter` 组装。文件操作使用当前草稿，`list_source` 列出可编辑路径。模型返回工具调用时，核心发出 `item/tool/call`，宿主在核对编号和参数后将操作交给 `AgentWorker` 与 Android 工具。执行结果按调用编号回传。模型决定回答、提问或继续调用。宿主保留模型原文，操作回执和故障以独立状态展示。普通消息不按文字匹配恢复旧任务。继续按钮按任务 ID 恢复，模型只能用 resume 工具挂载当前会话提供的同版本草稿。模型推理片段仅在当前任务内存中供协议续接，不写入工作区、界面或任务记录。Android 恢复 Activity 时，只有已写入检查点且正在等待模型的请求可按系统保存的摘要续接。摘要绑定安装版本、工作区版本、会话、任务、步号和连接。已取消、等待授权、附带媒体或副作用未决的请求不自动续接。
+每轮启动临时 Codex 线程。ChatWire 转换 Responses 和 Chat Completions，保留调用 ID 与回执。网络重试仅重送未完成的模型请求。进程销毁后无法恢复原生进程和未提交的目录变更。
 
 `PlatformExecutor` 供聊天命令和 Agent 的 `invoke/space.execute` 共用。每次只运行一个任务。已安装 Skill 的规范来自 skill.json 和内容摘要。私有数据、用户注册的表达式和访问策略保存在 noBackupFilesDir 下，按 Skill ID 隔离。每个 Skill 的每个聊天各有一份最近任务记录。原子替换保存 ID、任务、输入摘要、绑定、状态、尝试次数和耗时。恢复会重新执行可复现的只读操作，不能恢复进程内存。取消、已完成、授权调用和写入均不可续跑。执行记录不含原始数据或脚本。用户在聊天输入的命令与显示的结果属于会话历史。
 
-聊天中的 android_shell 按当前任务的访问设置决定是否询问。对虚拟项目路径的简单 ls 由当前草稿提供目录和文件元数据。命令可用 stdin_path 选择当前工作区内一个草稿文件送入标准输入。命令在单次隔离 UID 下运行，不能直接访问应用私有目录。多文件 apply_patch 使用 Codex 解析器和上下文匹配算法，所有操作在同一草稿事务中校验并提交。读取、搜索、替换和写入可以合批，构建与安装单独执行。
+模拟器实验分支仅供合成数据使用。完整访问下，官方 app-server 在任务目录中运行 exec_command、write_stdin 和补丁。Git 索引与初始提交来自会话草稿，构建前按同一目录计算差异并校验基线。Android 上该进程仍共享应用 UID，工作目录不提供安全隔离，禁止分发。
 
 系统过滤器只启动固定的 /system/bin/sh 和 toybox，限制 stdin、输出、运行时长。文本不能变成命令或文件路径。子进程仍是宿主 UID，不能开放任意 shell。动态表达式交给 AndroidX JavaScriptSandbox 的空隔离实例，仅注入所选文本。脚本没有宿主桥。包内受信任原生模块仍共享应用 UID，工作区访问由既有授权管理。可编程 Skill 的文件视图剔除其他 Skill 的包目录。独立工具数据不参与项目快照。模型访问自动拒绝未附加、未开启询问或绑定已改变的 Skill，即使开启询问也需针对具体键和过滤器确认。默认不开放原始读取、写入或执行用户脚本给模型。
 
 ### 取舍与来源
 
-- [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 使用 Apache-2.0 许可。移动端链接 Rust core，通过空执行环境和一个动态工具接入本地执行器。不提供桌面沙箱。
+- [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 使用 Apache-2.0 许可。使用同一版本的 ARM64 Android codex-app-server 可执行文件，构建时以 libvivycore.so 的名称打包。
 - [Termux](https://github.com/termux/termux-app/tree/e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d) 主仓 GPLv3-only，部分库有例外。TerminalSession 与 JNI 依赖 PTY、fork、exec 和 waitpid。其构建按架构准备 bootstrap。这里不复制其实现或分发环境。
 - [Android 10 执行限制](https://developer.android.com/about/versions/10/behavior-changes-10) 限制从可写应用目录直接执行文件。使用系统二进制和现有 APK 工具链，未下载可执行文件或捆绑 Python。WASM 能力取决于本机 JavaScript 引擎，不含 WASI。

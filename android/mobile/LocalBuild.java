@@ -213,6 +213,12 @@ final class LocalBuild {
     }
     if (code != Activity.RESULT_OK) {
       String detail = response == null ? null : response.getStringExtra("diagnostic");
+      // A compile ticket reserves a version before the compiler starts. It
+      // cannot be an installer receipt here. Only retire it on compiler error.
+      if (detail != null && !compileOnly && a.task.has("deliveryRevision")) {
+        a.task.remove("transfer");
+        a.task.remove("acceptance");
+      }
       fail(detail == null ? "Build stopped. Check available storage." : detail);
       return;
     }
