@@ -3,6 +3,7 @@ package app.vivy.android;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import org.json.*;
+import java.util.*;
 
 final class ProviderTest {
   static int checks;
@@ -22,7 +23,64 @@ final class ProviderTest {
         .put("id","call_1").put("type","function").put("function",new JSONObject()
         .put("name",name).put("arguments",arg))));
   }
+
+  private static final long SEED = 367;
+  static InputStream fragmented(byte[] bytes, int seed) {
+    Random r = new Random(SEED + seed);
+    return new ByteArrayInputStream(bytes) {
+      public int read(byte[] out, int offset, int count) {
+        return super.read(out, offset, Math.min(count, 1 + r.nextInt(1 + seed)));
+      }
+    };
+  }
+  static byte[] utf(String value) { return value.getBytes(StandardCharsets.UTF_8); }
+  private static void streamFaults() throws Exception {
+    String text="你\n\r🧑🏽‍💻 e\u0301 \"\\ العربية";
+    String stop=event(new JSONObject(),"stop");
+    String wire = ": ping\r\n\r\n"+event(new JSONObject().put("reasoning_content","opaque"),null)
+        +event(new JSONObject().put("content",text),null)+stop+"data: [DONE]\n\n";
+    String response = "data: "+new JSONObject().put("type","response.output_text.delta")
+        .put("delta",text)+"\n\ndata: {\"type\":\"response.completed\",\"response\":"
+        +"{\"id\":\"resp\",\"status\":\"completed\",\"output\":[{\"type\":\"message\","
+        +"\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":"+JSONObject.quote(text)+"}]}]}}\n\n";
+    for (int i=0;i<128;i++) {
+      StringBuilder visible=new StringBuilder();
+      JSONObject msg=ModelAdapter.stream(fragmented(utf(wire),i),false,null,visible::append);
+      check(visible.toString().equals(text) && text.equals(ModelAdapter.content("openai",msg)));
+      visible.setLength(0);
+      JSONObject received=ChatWire.receive(fragmented(utf(response),i),visible::append);
+      check(visible.toString().equals(text) && "completed".equals(received.getString("status")));
+    }
+    String call = event(delta(0,"example",new JSONObject().put("x",text).toString()),null);
+    byte[] bytes=utf(call+event(new JSONObject(),"tool_calls"));
+    int prefixes=utf(call).length;
+    for(int n=0;n<=prefixes;n++) {
+      try {
+        ModelAdapter.stream(new ByteArrayInputStream(bytes,0,n),false,Set.of("example"));
+        throw new AssertionError("partial call at byte "+n);
+      } catch(Exception failure) {
+        check(ModelFailure.classify(failure).temporary());
+      }
+    }
+    for(String reason:List.of("length","max_tokens","content_filter","safety")) {
+      try {
+        ModelAdapter.stream(fragmented(utf(call+event(new JSONObject(),reason)),17),false,Set.of("example"));
+        throw new AssertionError(reason);
+      } catch(ModelFailure f) {
+        check(!f.temporary() && f.code.equals(Set.of("length","max_tokens").contains(reason)?"truncated":"refusal"));
+      }
+    }
+    for(int code:new int[]{400,401,403,408,413,422,429,500,502,503,504}) {
+      ModelFailure error=ModelFailure.service(code,"","2");
+      check(error.temporary()==Set.of(408,429,500,502,503,504).contains(code));
+    }
+    check(ModelFailure.classify(new java.net.SocketTimeoutException()).temporary());
+    System.out.println("seed="+SEED+" Chat/Responses UTF-8 fragmentations=128 each, tool prefixes="+(prefixes+1)
+        +", truncation/refusal, HTTP classes and idle timeout OK");
+  }
+
   public static void main(String[] ignored) throws Exception {
+    streamFaults();
     String stop=event(new JSONObject(),"stop")+"data: [DONE]\n\n";
     for(int step:new int[]{1,2048}){
       byte[] raw=(event(new JSONObject().put("role","assistant").put("content","x".repeat(step)),null).repeat(8192/step)+stop).getBytes(StandardCharsets.UTF_8);
