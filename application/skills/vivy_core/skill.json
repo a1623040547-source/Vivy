@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "icon": "icon.svg",
   "hostApi": 1,
   "id": "vivy_core",
   "name": "Vivy-Core-Skill",

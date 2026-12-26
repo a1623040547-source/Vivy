@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "icon": "icon.svg",
   "hostApi": 1,
   "id": "environment",
   "name": "Environment",
@@ -18,7 +19,7 @@
     "search"
   ],
   "ui": {
-    "home": "overview",
+    "home": "environment",
     "pages": [
       "overview",
       "environment"

@@ -15,10 +15,20 @@ import kotlinx.coroutines.withContext
 internal interface SkillPages {
     val routes:Set<String>
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit)
-    @Composable fun Page(host:Main, route:String, zh:Boolean,open:(String)->Unit)
+    @Composable fun Page(host:Main, route:String, zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit)
 }
 
 internal object CorePages:SkillPages {
+    @Composable fun Workspace(host: Main, zh: Boolean) {
+        val revision = host.space.observe()
+        val path = remember(revision, host.thread) { runCatching { host.space.target().getString("path") }.getOrNull() }
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (zh) "当前工作区" else "Current workspace", style = MaterialTheme.typography.labelLarge)
+            Text(path ?: if (zh) "目录不可用" else "Folder unavailable", style = MaterialTheme.typography.headlineMedium)
+            Text("Build " + host.versions.code, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
     private val members=mapOf("mobile_design" to setOf("interaction","review"),"agent" to setOf("agent"), "environment" to setOf("environment"),
         "build" to setOf("build"), "observability" to setOf("observability","metrics","evaluation"))
     override val routes=members.values.flatten().toSet()
@@ -36,7 +46,13 @@ internal object CorePages:SkillPages {
     @Composable override fun Home(host:Main,item:InstalledSkill,zh:Boolean,open:(String)->Unit) {
         for(route in item.pages.filter {supports(item.id,it)})TextButton({open(route)}) { Text(title(route,zh)) }
     }
-    @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
+    @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
+        if (route == "observability") {
+            Row {
+                for (key in listOf("metrics", "evaluation")) TextButton({ open(key) }) { Text(title(key, zh)) }
+            }
+        }
+        if (route == "interaction") TextButton({ open("review") }) { Text(title("review", zh)) }
         Text(title(route,zh),style=MaterialTheme.typography.titleLarge)
         if(route=="interaction") {
             var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }

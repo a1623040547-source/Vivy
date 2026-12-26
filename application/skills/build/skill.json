@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "icon": "icon.svg",
   "hostApi": 1,
   "id": "build",
   "name": "Build",

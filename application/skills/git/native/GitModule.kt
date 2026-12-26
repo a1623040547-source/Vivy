@@ -10,7 +10,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         TextButton({open("snapshot")}) { Text(if(zh)"当前项目快照" else "Project snapshot") }
         TextButton({open("repository")}) { Text(if(zh)"仓库与提交" else "Repositories and commits") }
     }
-    @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
+    @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en
         val source=remember { runCatching { host.skills.workspace.pin() }.getOrNull() }
         Text(source?.label ?: t("Project unavailable","项目不可用"))

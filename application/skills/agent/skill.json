@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "icon": "icon.svg",
   "hostApi": 1,
   "id": "agent",
   "name": "Agent",
@@ -12,7 +13,7 @@
     "core_info"
   ],
   "ui": {
-    "home": "overview",
+    "home": "agent",
     "pages": [
       "overview",
       "agent"

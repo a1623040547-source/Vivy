@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "icon": "icon.svg",
   "hostApi": 1,
   "id": "observability",
   "name": "Observability",
@@ -12,7 +13,7 @@
     "session_log"
   ],
   "ui": {
-    "home": "overview",
+    "home": "observability",
     "pages": [
       "overview",
       "observability",

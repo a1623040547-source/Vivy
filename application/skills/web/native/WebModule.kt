@@ -12,7 +12,7 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
         TextButton({open("browse")}) { Text(if(zh)"打开网页" else "Open website") }
         TextButton({open("resources")}) { Text(if(zh)"可读资源" else "Readable resources") }
     }
-    @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
+    @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         if(route=="resources") {
             val resources=host.skills.library.installed().find{it.id==id}?.resources.orEmpty()
             Text(if(zh)"已声明资源" else "Declared resources")

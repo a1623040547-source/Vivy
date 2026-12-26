@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "icon": "icon.svg",
   "hostApi": 1,
   "id": "mobile_design",
   "name": "Mobile Design",
@@ -10,5 +11,5 @@
   "agentGuide": "Start from the user's task, existing screen and product identity. Read resources/patterns.json in this Skill for examples. Compare the same interaction before and after, including interruption, back, font scale and text contrast. Use session_log for correlated workload, frame traces for rendering and user feedback for comprehension. Treat reference values as starting points.",
   "hostTools": ["session_log"],
   "resources": {"patterns": "resources/patterns.json"},
-  "ui": {"home": "overview", "pages": ["overview", "interaction", "review"]}
+  "ui": {"home": "interaction", "pages": ["overview", "interaction", "review"]}
 }

@@ -36,6 +36,15 @@ internal fun openSkillLibrary(s: ChatScreen) {
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
 
+    fun startChat(root: AppPage, item: InstalledSkill) {
+        if (!s.current()) return
+        library.setAttached(item.id, true)
+        if (s.draft.isBlank()) s.draft = item.starter.ifBlank {
+            t("Use ${item.name} to ", "使用「${item.name}」帮我")
+        }
+        root.dismiss()
+    }
+
     fun options(root: AppPage, item: InstalledSkill) {
         host.pages.open(item.name, scroll = false) {
             val active = remember(library.revision) { item.id in library.selected(all) }
@@ -47,15 +56,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
                     }
                 },
                 toggle = { if (s.current()) library.setAttached(item.id, !active) },
-                use = {
-                    if (s.current()) {
-                        library.setAttached(item.id, true)
-                        if (s.draft.isBlank()) s.draft = item.starter.ifBlank {
-                            t("Use ${item.name} to ", "使用「${item.name}」帮我")
-                        }
-                        root.dismiss()
-                    }
-                })
+                use = { startChat(root, item) })
         }
     }
 
@@ -75,9 +76,9 @@ internal fun openSkillLibrary(s: ChatScreen) {
             val open: (String) -> Unit = { key ->
                 if (page.isShowing && key != route && supported(key)) visit(root, item, key)
             }
-            if (supported(route)) provider?.Page(host, route, zh, open)
+            if (supported(route)) provider?.Page(host, route, zh, s.draft.isNotBlank(), { if (page.isShowing) startChat(root, item) }, open)
             else {
-                if (children.isNotEmpty()) MemberList(children, ink) { child ->
+                if (children.isNotEmpty()) MemberList(host, item, children, zh, ink) { child ->
                     if (page.isShowing) visit(root, child)
                 }
                 provider?.Home(host, item, zh, open)
@@ -90,7 +91,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
         var filter by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Filter(t("All", "全部"), !filter, ink) { filter = false }
             Filter(t("This chat", "当前会话") + "  " + attached.size, filter, ink) { filter = true }
         }
@@ -108,26 +109,33 @@ internal fun openSkillLibrary(s: ChatScreen) {
 }
 
 @Composable
-private fun MemberList(children: List<InstalledSkill>, ink: Color, visit: (InstalledSkill) -> Unit) {
-    val muted = ink.copy(alpha = .62f)
-        for(child in children) Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){ visit(child) }
-                .heightIn(min=48.dp).padding(horizontal=8.dp,vertical=12.dp),
-            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(child.name,color=ink,fontSize=16.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium)
-                Text(child.description,color=muted,fontSize=14.sp,lineHeight=20.sp)
+private fun MemberList(host: Main, item: InstalledSkill, children: List<InstalledSkill>,
+                       zh: Boolean, ink: Color, visit: (InstalledSkill) -> Unit) {
+    if (item.id == CoreCatalog.ID) CorePages.Workspace(host, zh)
+    Column {
+        for (child in children) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { visit(child) }
+                .heightIn(min = 60.dp).padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SkillIcon(child.icon, child.name, Modifier.size(22.dp))
+                Text(child.name, Modifier.weight(1f), color = ink, fontSize = 16.sp,
+                    lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+                Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
             }
-            Glyph("arrow",muted,Modifier.size(18.dp).rotate(-90f))
         }
+        HorizontalDivider()
+    }
 }
 
 @Composable
 private fun Filter(title: String, active: Boolean, ink: Color, choose: () -> Unit) {
-    Box(Modifier.clip(CircleShape).background(if (active) ink else ink.copy(alpha = .055f))
-        .semantics { selected = active }.clickable(role = Role.Tab, onClick = choose)
-        .padding(horizontal = 17.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Text(title, color = if (active) Color.White else ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Column(Modifier.semantics { selected = active }.clickable(role = Role.Tab, onClick = choose)
+        .heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
+        Text(title, Modifier.padding(vertical = 12.dp), color = ink.copy(alpha = if (active) 1f else .65f),
+            fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+        Box(Modifier.size(20.dp, 2.dp).background(if (active) ink else Color.Transparent))
     }
 }
 
@@ -149,7 +157,7 @@ private fun SkillGrid(
     Column(Modifier.fillMaxSize()) {
         HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
             val start = page * PAGE_SIZE
-            LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(),
+            LazyVerticalGrid(columns = GridCells.Adaptive(132.dp), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items((count - start).coerceIn(0, PAGE_SIZE), key = { items[start + it].id }) {
@@ -184,9 +192,9 @@ private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boo
         horizontalAlignment = Alignment.CenterHorizontally) {
         val shape = RoundedCornerShape(23.dp)
         Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.size(74.dp).background(ink.copy(alpha = .04f), shape)
+            Box(Modifier.size(64.dp).background(ink.copy(alpha = .04f), shape)
                 .border(1.dp, ink.copy(alpha = .055f), shape), contentAlignment = Alignment.Center) {
-                SkillIcon(item.icon, name, Modifier.size(46.dp))
+                SkillIcon(item.icon, name, Modifier.size(34.dp))
             }
             if (active) Canvas(Modifier.align(Alignment.BottomEnd).size(22.dp)
                 .background(ink, CircleShape).border(2.dp, Color.White, CircleShape)) {
