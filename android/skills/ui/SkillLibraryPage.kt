@@ -69,10 +69,8 @@ internal fun openSkillLibrary(s: ChatScreen) {
     fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
         val provider = host.skills.module(item.id) as? SkillPages
-            ?: CorePages.takeIf { core -> item.pages.any { core.supports(item.id, it) } }
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
-        fun supported(key: String) = key in item.pages && provider != null && key in provider.routes &&
-            (provider !== CorePages || CorePages.supports(item.id, key))
+        fun supported(key: String) = key in item.pages && provider != null && key in provider.routes
         if (children.isEmpty() && item.pages.none(::supported)) return options(root, item)
         host.pages.open(item.name, action = { page ->
             IconButton({ if (page.isShowing) options(root, item) }, Modifier.semantics {
@@ -84,10 +82,10 @@ internal fun openSkillLibrary(s: ChatScreen) {
             }
             if (supported(route)) provider?.Page(host, route, zh, s.draft.isNotBlank(), { if (page.isShowing) startChat(root, item) }, open)
             else {
-                if (children.isNotEmpty()) MemberList(host, item, children, zh, ink) { child ->
+                provider?.Home(host, item, zh, open)
+                if (children.isNotEmpty()) MemberList(children, ink) { child ->
                     if (page.isShowing) visit(root, child)
                 }
-                provider?.Home(host, item, zh, open)
             }
         }
     }
@@ -141,9 +139,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
 }
 
 @Composable
-private fun MemberList(host: Main, item: InstalledSkill, children: List<InstalledSkill>,
-                       zh: Boolean, ink: Color, visit: (InstalledSkill) -> Unit) {
-    if (item.id == CoreCatalog.ID) CorePages.Workspace(host, zh)
+private fun MemberList(children: List<InstalledSkill>, ink: Color, visit: (InstalledSkill) -> Unit) {
     Column {
         for (child in children) {
             HorizontalDivider()
@@ -152,8 +148,10 @@ private fun MemberList(host: Main, item: InstalledSkill, children: List<Installe
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SkillIcon(child.icon, child.name, Modifier.size(22.dp))
-                Text(child.name, Modifier.weight(1f), color = ink, fontSize = 16.sp,
-                    lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+                Column(Modifier.weight(1f)) {
+                    Text(child.name, color=ink, fontSize=16.sp, lineHeight=24.sp, fontWeight=FontWeight.Medium)
+                    Text(child.description, color=ink.copy(alpha=.69f), fontSize=14.sp, lineHeight=20.sp)
+                }
                 Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
             }
         }

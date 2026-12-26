@@ -5,7 +5,7 @@
   "id": "build",
   "name": "Build",
   "version": "1.0.0",
-  "runtime": "runtime",
+  "runtime": "compiled",
   "description": "Compile, verify, export or install",
   "descriptionZh": "编译、检查、导出与更新",
   "agentGuide": "Use the built-in compiler. Inspect the receipt for actual installation and checks before reporting delivery.",
@@ -20,5 +20,6 @@
       "overview",
       "build"
     ]
-  }
+  },
+  "nativeEntry": "BuildModule"
 }

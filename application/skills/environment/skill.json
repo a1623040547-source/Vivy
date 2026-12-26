@@ -5,7 +5,7 @@
   "id": "environment",
   "name": "Environment",
   "version": "1.0.0",
-  "runtime": "runtime",
+  "runtime": "compiled",
   "description": "Workspace, files and execution",
   "descriptionZh": "工作区、文件与执行环境",
   "agentGuide": "Use the offered Codex tools in the checkout. External projects use scoped project tools. Use workspace_list to locate folders. workspace_open creates a chat for the requested work or switches to an existing chat. Check the new session, path and its instructions before editing. Generated files stay in the workspace.",
@@ -24,5 +24,6 @@
       "overview",
       "environment"
     ]
-  }
+  },
+  "nativeEntry": "EnvironmentModule"
 }

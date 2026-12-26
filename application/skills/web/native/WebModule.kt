@@ -18,16 +18,23 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         if(route=="resources") {
             val resources=host.skills.library.installed().find{it.id==id}?.resources.orEmpty()
-            Text(if(zh)"已声明资源" else "Declared resources")
-            Text(resources.keys.joinToString().ifBlank { if(zh)"没有声明可读资源。网页登录状态不会交给模型。" else "No readable resources declared. Browser credentials stay private." })
+            SkillIcon(host.skills.artwork(id,"icon"),"W",Modifier.size(36.dp))
+            SkillHeading(if(zh)"技能资源" else "Skill resources", if(resources.isEmpty())
+                (if(zh)"未声明资源" else "No resources declared") else resources.size.toString())
+            for((key,description) in resources) SkillField(key,description)
+            HorizontalDivider()
+            Text(if(zh)"浏览隐私" else "Browser privacy",style=MaterialTheme.typography.titleMedium)
+            Text(if(zh)"在网站中登录不会将浏览器凭据交给模型。" else "Browser sign-in does not share credentials with the model.")
             return
         }
         Text(if (zh) "打开网页" else "Open a website", style = MaterialTheme.typography.headlineSmall)
         var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("https://") }
         var error by remember { mutableStateOf(false) }
-        OutlinedTextField(address,{address=it;error=false},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("HTTPS")},isError=error)
-        Button({error=!WebBrowser.open(host,address.trim())}, Modifier.fillMaxWidth().heightIn(min=50.dp)) { Text(if(zh)"浏览" else "Browse") }
-        if(error) Text(if(zh)"无法打开，请检查 HTTPS 地址。" else "Unable to open. Check the HTTPS address.")
+        OutlinedTextField(address,{address=it;error=false},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text(if(zh)"HTTPS 地址" else "HTTPS address")},isError=error,
+            colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=androidx.compose.ui.graphics.Color(0xff245f9e)))
+        Button({error=!WebBrowser.open(host,address.trim())}, Modifier.fillMaxWidth().heightIn(min=50.dp),colors=ButtonDefaults.buttonColors(containerColor=androidx.compose.ui.graphics.Color(0xff21578e))) { Text(if(zh)"浏览" else "Browse") }
+        if(error) Text(if(WebBrowser.allowed(address.trim())) (if(zh)"未能打开网页，地址已保留。" else "Unable to open. Your address has been kept.")
+            else (if(zh)"请输入完整的 HTTPS 地址。" else "Enter a complete HTTPS address."),color=MaterialTheme.colorScheme.error)
         Text(if (zh) "直接在浏览器内登录。登录信息不会传给模型。" else "Sign in directly in the browser. Browser credentials stay private.",
             color=MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider()

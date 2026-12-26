@@ -5,7 +5,7 @@
   "id": "observability",
   "name": "Observability",
   "version": "1.0.0",
-  "runtime": "runtime",
+  "runtime": "compiled",
   "description": "Events, metrics and goal evidence",
   "descriptionZh": "日志、指标与目标证据",
   "agentGuide": "Inspect scoped session events by seq and subtree. Retained metrics and task acceptance are different.",
@@ -18,7 +18,9 @@
       "overview",
       "observability",
       "metrics",
-      "evaluation"
+      "evaluation",
+      "diagnostics"
     ]
-  }
+  },
+  "nativeEntry": "ObservabilityModule"
 }

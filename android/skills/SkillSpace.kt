@@ -21,6 +21,32 @@ internal class SkillSpace(private val host: Main) {
         }
     }
 
+    // Presentation metadata only. Never hand the task, connection or source map to a page.
+    val installedBuild get() = host.versions.code
+    val connectionConfigured get() = host.gateway.ready()
+    val fullAccess get() = host.access.full()
+    fun target(): JSONObject? {
+        host.space.observe()
+        return runCatching { host.space.target() }.getOrNull()
+    }
+    fun buildInfo() = Delivery.describe(host,host.builder.capabilities(),null)
+    fun artwork(id:String, name:String):String? {
+        if (id !in modules || !name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return null
+        return host.versions.live.optString("application/skills/$id/$name.svg").ifEmpty { null }
+    }
+    fun sessionInfo(): JSONObject {
+        val task=host.task
+        val rows=task.optJSONArray("activity")
+        val end=rows?.optJSONObject(rows.length()-1)
+        val error=task.optJSONObject("providerError")
+        val seq=TurnStore.seq(task)
+        val last=host.conversation.optJSONObject(host.conversation.length()-1)
+        return JSONObject().put("status",task.optString("status")).put("running",host.running)
+            .put("reply",seq>0 && host.sessions.count()==seq+1 && last?.optString("role")=="assistant")
+            .put("elapsedMs",end?.optJSONObject("totals")?.optLong("elapsedMs"))
+            .put("http",error?.optInt("http")).put("code",error?.optString("code"))
+    }
+
     fun module(id: String): SkillModule? = modules[id]
     fun onResult(code: Int, result: Int) = modules.values.any { it.onResult(host,code,result) }
     private inline fun <reified T> service(): T? = library.installed().asSequence()
