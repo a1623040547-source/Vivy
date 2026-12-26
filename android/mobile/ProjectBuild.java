@@ -15,7 +15,35 @@ import org.json.JSONObject;
 /** Standalone APK export never creates a Vivy update or enters its installation journal. */
 final class ProjectBuild {
   private static final int BUILD = 42, SAVE = 43, SOURCE = 745;
-  private String revision, digest, chat;
+  private String revision, digest, chat, task;
+  private JSONObject installRecord;
+
+  static JSONObject last(android.content.Context context,String chat,JSONObject workspace) {
+    try {
+      if(workspace==null)return null;
+      String id=WorkspacePath.resolve(workspace.getString("path")).project;
+      if(!validId(id))return null;
+      SharedPreferences prefs=context.getSharedPreferences("project.signing",0);
+      JSONObject row=new JSONObject(prefs.getString("install:"+id,""));
+      if(!chat.equals(row.getString("chat")) || !workspace.getString("revision").equals(row.getString("revision")))return null;
+      row.remove("chat");
+      row.remove("task");
+      int session=row.getInt("session");
+      if("pending".equals(row.getString("status")) &&
+          context.getPackageManager().getPackageInstaller().getSessionInfo(session)==null) {
+        row.put("status","unconfirmed");
+        try {
+          android.content.pm.PackageInfo info=context.getPackageManager().getPackageInfo(
+              id,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+          if(info.getLongVersionCode()==row.getLong("versionCode") &&
+              Updates.certificate(info).equals(prefs.getString("pin:"+id,"")))
+            row.put("status","installed");
+        }catch(Exception notVisible){}
+      }
+      return row;
+    } catch(Exception missing){return null;}
+  }
+
   private int session=-1;
   private File saved(String id) {
     return new File(a.getCacheDir(),"export-"+id+".apk");
@@ -37,6 +65,7 @@ final class ProjectBuild {
     if(target!=null || !validId(id) || !a.access.automatic()){done.accept(problem("Project unavailable or busy."));return;}
     target=id;
     chat=a.thread;
+    task=a.task.optString("taskId");
     completion=done;
     a.io.execute(()->{
       try {
@@ -44,12 +73,20 @@ final class ProjectBuild {
         File apk=saved(id);
         if(!workspace.equals(prefs.getString("owner:"+id,"")) || !apk.isFile()
             || !rev.equals(prefs.getString("rev:"+id,"")))throw new IOException();
+        JSONObject prior=new JSONObject(prefs.getString("install:"+id,"{}"));
+        if(task.equals(prior.optString("task")) && chat.equals(prior.optString("chat"))){
+          a.runOnUiThread(()->{if(completion==done)fail("Installation already requested in this task. Check the existing result.");});
+          return;
+        }
         String sha=Updates.apkDigest(apk);
         int code=prefs.getInt("saved:"+id,0);
         if(code<=0 || !sha.equals(prefs.getString("export:"+id,"")) ||
             !DeviceSigner.ownsProject(a,apk,id))throw new IOException();
+        JSONObject record=new JSONObject().put("packageId",id).put("versionCode",code).put("revision",rev)
+            .put("sha256",sha).put("chat",chat).put("task",task).put("status","pending");
         a.runOnUiThread(()->{
           if(completion!=done)return;
+          installRecord=record;
           version=code;
           digest=sha;
           launch(true);
@@ -61,7 +98,7 @@ final class ProjectBuild {
   }
 
   private void launch(boolean ask) {
-    if(!a.running || !a.access.automatic() || !a.thread.equals(chat) || a.isDestroyed()){
+    if(!a.running || !a.access.automatic() || !a.thread.equals(chat) || !a.task.optString("taskId").equals(task) || a.isDestroyed()){
       fail("Project installation interrupted.");return;
     }
     try {
@@ -71,7 +108,7 @@ final class ProjectBuild {
             Uri.parse("package:"+a.getPackageName())),SOURCE);
         return;
       }
-      session=Updates.installProject(a,target,saved(target),digest);
+      session=Updates.installProject(a,target,saved(target),digest,installRecord);
     }catch(Exception failed){fail("Android could not start installation.");}
   }
 
@@ -335,7 +372,7 @@ final class ProjectBuild {
     if (job != null) job.delete();
     job = null;
     target = null;
-    session=-1; digest=null; chat=null; revision=null;
+    session=-1; digest=null; chat=null; revision=null; installRecord=null; task=null;
   }
 
   private void fail(String error) {

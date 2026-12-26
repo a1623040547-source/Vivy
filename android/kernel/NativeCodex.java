@@ -279,6 +279,11 @@ final class NativeCodex {
         throw providerFailure;
       }
       tools.scope(source);
+      if(!tools.checkout && host.access.full()){
+        JSONObject previousInstall=ProjectBuild.last(host,chat,tools.workspace);
+        if(previousInstall!=null)source.put("instructions",source.optString("instructions")+
+            "\nLast standalone installation for this chat and revision (data): "+previousInstall);
+      }
       NativeTools.installed(source,installedReceipt);
       String checkpoint=proof(source);
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}

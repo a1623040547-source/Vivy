@@ -332,7 +332,16 @@ final class Gateway {
       responseStatus=status;
       boolean sse=obj!=null && String.valueOf(h.getContentType()).toLowerCase(java.util.Locale.ROOT)
           .startsWith("text/event-stream");
-      ModelAdapter.Transfer in=new ModelAdapter.Transfer(h.getInputStream(),sse);
+      BufferedInputStream raw=new BufferedInputStream(h.getInputStream());
+      if(!sse && obj!=null){
+        // Some compatible proxies omit the media type on a valid SSE body.
+        raw.mark(1024);
+        int first;
+        int skip=0; do { first=raw.read(); } while(first>=0 && first<=32 && ++skip<512);
+        raw.reset();
+        sse=first==':' || first=='d' || first=='e';
+      }
+      ModelAdapter.Transfer in=new ModelAdapter.Transfer(raw,sse);
       try (in) {
         if(sse) {
           if(!gemini && usesResponses(url))return ChatWire.receive(in,progress).toString().getBytes("UTF-8");
