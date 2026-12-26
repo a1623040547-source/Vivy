@@ -205,26 +205,7 @@ function answer(text, status = "Completed", options = {}) {
     throw Error("Supply an answer.");
   const s = session;
   const failed = s.verification?.passed === false || s.hostFailure?.tool === "deliver" || s.rejectedEdit;
-  const explored = s.profile?.format === "turns" && s.receipts?.some(r =>
-    ["discover","prompt_trace","search","list","read","git_grep","git_diff","batch"].includes(r.op));
-  if (!s.coreFinal && status === "Completed" && !options.cancel && !options.unrelated && !options.proposal &&
-      !s.handoff && !s.manual && !s.projectId && !s.readOnly && !s.declined.size &&
-      (s.editedRevision || failed || explored) && !s.tested && !s.deliveryAttempted &&
-      !s.restored && s.state.delivery?.canBuildCurrent && s.steps < s.limit) {
-    const review = failed ? "failure" : s.editedRevision ? "draft" : "inspection";
-    const reviewed = s.deliveryReviewed ||= new Set();
-    if (!reviewed.has(review)) {
-      reviewed.add(review);
-      const changes = call("info").changes;
-      return next({draftReview:{changes, changedPreviewSettings:s.previewChanges,
-        revision:s.revision, verification:s.verification, failure:s.hostFailure || s.failure,
-        status:failed ? "Operation failed; inspect the error." : changes.length ?
-          "Draft saved only. No build or installation submitted." : "No source changes.",
-        instruction:"Compare the evidence with the latest user request. For a question answer directly. If requested work remains, continue with the appropriate tools now or explain a concrete blocker. Do not claim unverified results."}});
-    }
-    if (failed) status = "Failed";
-  }
-  if (s.coreFinal && failed && status === "Completed") status = "Failed";
+  if (failed && status === "Completed") status = "Failed";
   if (options.proposal) session.suggestion = options.proposal;
   end(text, false, options.cancel ? "Cancelled" : status, !!options.unrelated);
 }
@@ -270,7 +251,7 @@ function completed(action, result) {
   next(result);
 }
 function operationError(error) {
-  if (["patch","write","apply_patch"].includes(session.lastOp)) session.rejectedEdit = true;
+  if (["patch","write"].includes(session.lastOp)) session.rejectedEdit = true;
   session.pendingAction = null;
   session.runningCheck = null;
 
@@ -300,7 +281,6 @@ function decision(action) {
       throw Error("Return one JSON object with op.");
     }
     if (action.op === "chat") action.op = "answer";
-    if (action.op === "answer" && action.workspaceEdits) session.coreFinal = true;
     if (session.declined.has(action.op))
       throw Error("The user declined this operation. Do not retry it.");
     if (action.workspaceEdits) {

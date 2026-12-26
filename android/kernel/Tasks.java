@@ -530,31 +530,24 @@ final class Tasks {
     });
   }
 
-  void request(int step, Object prompt, JSONObject checkpoint, String observation) throws Exception {
+  void request(int step, JSONObject checkpoint, String observation) throws Exception {
     // A worker retry must not submit a second billable request for the same step.
-    boolean repack =
-        step > 0 && step == a.steps && !a.busy && a.task.optInt("retryContextStep", -1) == step;
-    if (!repack && step == a.steps && step > 0 && a.running) return;
-    if (!repack && step != a.steps + 1) throw new IOException();
+    if(step==a.steps && step>0 && a.running)return;
+    if(step!=a.steps+1)throw new IOException();
     int window = a.task.optInt("idleWindow");
     int limit = a.task.optInt("limit", 30);
     JSONObject budget = checkpoint.optJSONObject("budget");
     // Only the worker's receipt for this completed decision may advance the
-    // window. Retry and context repack cannot buy additional calls.
-    if (!repack && window > 0 && a.steps > 0 && budget != null
+    // window. A transport retry does not enter this method.
+    if (window > 0 && a.steps > 0 && budget != null
         && budget.optInt("progressStep") == a.steps)
       limit = a.steps + window;
-    if (!a.running
-        || a.busy
-        || (!repack && a.steps >= limit)
-        || (!(prompt instanceof String) && !(prompt instanceof JSONArray))
-        || prompt.toString().length() > 180000) throw new IOException();
+    if (!a.running || a.busy || a.steps >= limit) throw new IOException();
     int g = a.generation;
     if (checkpoint.toString().length() > 22000) throw new IOException();
-    Images.Attachment attachment = repack ? null : a.bridge.ui.take(g);
+    Images.Attachment attachment = a.bridge.ui.take(g);
     if (attachment != null) a.task.put("sentMedia", true);
-    if (repack) a.task.remove("retryContextStep");
-    else a.steps++;
+    a.steps++;
     if (a.task.optBoolean("selectedDraft") && !a.task.optBoolean("draftQuestion")) {
       a.workspaces.unselect();
       a.task.remove("selectedDraft");
@@ -567,6 +560,6 @@ final class Tasks {
       if (prior!=null && prior.optString("id").equals(checkpoint.optString("acceptanceParent")))
         a.task.put("acceptanceParent",prior.getString("id"));
     }
-    checkpoint(() -> a.requests.start(prompt, attachment, observation));
+    checkpoint(() -> a.requests.start(attachment, observation));
   }
 }

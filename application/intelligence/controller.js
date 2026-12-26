@@ -61,7 +61,7 @@ function checkpoint() {
     work: s.work,
     turn: turnCheckpoint(s),
     receipts: s.receipts,
-    packing: s.contextStats,
+
     acceptance: s.acceptance,
     revision: s.revision,
     ...(s.projectId ? {project: {
@@ -218,12 +218,12 @@ function next(result, failed = false) {
 function dispatchStep(active, step, retry) {
   if (session !== active || session.steps !== step) return;
   try {
-    const prompt = modelPrompt(active);
+
     call("request", {
       step,
       checkpoint: checkpoint(),
       observation: active.lastAction ? packObservation(active, 10500) : "{}",
-      prompt,
+
     });
   } catch (error) {
     if (retry < 2)

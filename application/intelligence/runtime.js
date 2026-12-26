@@ -6,7 +6,6 @@ function receive(event, payload) {
   try {
     if (event === "start") return iterate(payload);
     if (!session) return;
-    if (event === "contextOverflow") return recoverContext(session, payload);
     if (event === "deliveryFailure") return deliveryFailed(payload);
     if (event === "decision") return decision(payload);
     if (event === "skill") return skillResult(payload);
@@ -62,7 +61,6 @@ function selfTest() {
   return (
     typeof iterate === "function" &&
     typeof decision === "function" &&
-    typeof projectPrompt === "function" &&
     typeof projectDecision === "function" &&
     typeof checkpoint === "function" &&
     typeof submit === "function" &&
@@ -70,12 +68,9 @@ function selfTest() {
     hasAssertions([{ op: "tool", selector: "discover" }], []) &&
     !hasAssertions([{ op: "click" }], []) &&
     environment.verify() &&
-    resolvePolicy().trace.length > 0 &&
     qualityCatalog().includes("agent_test") &&
     localCatalog().some((t) => t.name === "filesystem.patch") &&
-    typeof modelPrompt === "function" &&
     modelProfile().format === "turns" &&
-    typeof decisionPrompt === "function" &&
     hostOperations.every(([name]) => environment.example(name).op === name) &&
     editable("application/presentation/screen.json") &&
     !editable("../outside")

@@ -6,8 +6,6 @@
   "evolution/workspace.js",
   "evolution/extensions.js",
   "evolution/skills.js",
-  "intelligence/prompts.js",
-  "intelligence/policy.js",
   "intelligence/recall.js",
   "intelligence/context.js",
   "intelligence/workflow.js",

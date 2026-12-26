@@ -125,10 +125,6 @@ final class NativeCodex {
     }
   }
 
-  static JSONObject patch(Main a, JSONObject draft, String input) throws Exception {
-    throw new IOException("Use the native apply_patch tool in the active workspace");
-  }
-
   static String grep(Main a,String source,String pattern) throws Exception {
     if (pattern.trim().isEmpty() || pattern.length()>256 || pattern.indexOf(0)>=0 ||
         pattern.contains("\n") || source.length()>256000) throw new IOException();

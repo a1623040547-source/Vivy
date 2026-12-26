@@ -30,7 +30,7 @@ function transaction(input, editable, install, work, memory, seen) {
         try { JSON.parse(text); }
         catch (error) {
           const hint = path.startsWith("application/tools/") ?
-            " Tool fields: description, inputs, steps, tests. See prompt_trace module operations." : "";
+            " Tool fields: description, inputs, steps, tests." : "";
           throw Error(path + ": " + error.message + ". Use valid JSON without trailing commas." + hint);
         }
       }

@@ -137,14 +137,6 @@ final class Commands {
             return () -> output;
           };
         }
-        if (q.has("patch")) {
-          if (a.task.optBoolean("manual") || q.has("side")) throw new IOException();
-          JSONObject snapshot = v.draft;
-          return (AgentWorker.Work) () -> {
-            JSONObject plan = NativeCodex.patch(a,snapshot,q.getString("patch"));
-            return () -> plan;
-          };
-        }
         if (q.has("side"))
           return a.workspaces.readConflict(q.getString("path"), q.getString("side"));
         return (q.optBoolean("original") ? v.live : v.draft).getString(q.getString("path"));
@@ -160,7 +152,7 @@ final class Commands {
       case "observe":
         return a.evidence;
       case "request":
-        a.tasks.request(q.getInt("step"), q.get("prompt"), q.getJSONObject("checkpoint"), q.optString("observation","{}"));
+        a.tasks.request(q.getInt("step"), q.getJSONObject("checkpoint"), q.optString("observation","{}"));
         return true;
       case "progress":
         if ("note".equals(q.optString("phase"))) {

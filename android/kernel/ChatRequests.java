@@ -49,7 +49,6 @@ final class ChatRequests {
     Gateway.Reply result;
     ModelFailure error;
     String firstIssue;
-    Object prompt;
     int attempts;
 
 
@@ -79,11 +78,10 @@ final class ChatRequests {
     }
   }
 
-  void start(Object prompt, Images.Attachment media, String observation) throws Exception {
+  void start(Images.Attachment media, String observation) throws Exception {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
     Call c = new Call(media,observation);
-    c.prompt = prompt;
     calls.put(c.thread, c);
     submit(c);
   }
@@ -92,7 +90,7 @@ final class ChatRequests {
     if (c.cancelled || calls.get(c.thread) != c || a.isDestroyed()) return;
     c.received = 0;
     c.attempts++;
-    if (c.owns()) TaskActivity.request(a, c.attempts, c.prompt.toString().length(), SystemClock.elapsedRealtime());
+    if (c.owns()) TaskActivity.request(a, c.attempts, c.goal.length(), SystemClock.elapsedRealtime());
     else c.detachedAttempt = SystemClock.elapsedRealtime();
     String goal = c.goal;
     NativeCodex current = engines.get(c.thread);
@@ -210,7 +208,7 @@ final class ChatRequests {
     a.tasks.cache = c.profile;
     a.live.event("resumed", true);
     if (c.detachedAttempt != 0) {
-      TaskActivity.request(a, c.attempts, c.prompt.toString().length(), c.detachedAttempt);
+      TaskActivity.request(a, c.attempts, c.goal.length(), c.detachedAttempt);
       c.detachedAttempt = 0;
     } else a.live.publishActivity();
     return c.worker;
@@ -285,7 +283,6 @@ final class ChatRequests {
       c.error = new ModelFailure("protocol");
     }
     calls.remove(c.thread);
-    c.prompt = null;
     a.busy = false;
     if (c.error != null) {
 

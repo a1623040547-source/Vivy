@@ -4,7 +4,6 @@
     {"id":"local.patch","op":"tool","name":"filesystem.patch"},
     {"id":"review.check","op":"tool","name":"execute"},
     {"id":"agent.replay","op":"tool","name":"agent_test"},
-    {"id":"policy.modules","op":"requires","path":"application/intelligence/policy.js","requires":"application/intelligence/prompts.js"},
     {"id":"local.contracts","op":"requires","path":"application/evolution/workspace.js","requires":"application/evolution/toolkit.js"},
     {"id":"agent.replay.module","op":"requires","path":"application/intelligence/actions.js","requires":"application/intelligence/replay.js"},
     {"id":"agent.goal","op":"tool","name":"goal"},

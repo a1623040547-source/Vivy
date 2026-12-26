@@ -105,7 +105,7 @@ function replayCandidate(snapshot) {
     cases.push(label);
   }
   const worker = new Function("prompt", "setTimeout", code +
-    "\n;return {selfTest, receive, skillCatalog, example:environment.example};")(transport, () => {throw Error("Unexpected retry");});
+    "\n;return {selfTest, receive, skillCatalog, state:()=>session.state, guide:compact=>skillGuide(session.state,compact), example:environment.example};")(transport, () => {throw Error("Unexpected retry");});
   expect(worker.selfTest() === true, "startup");
   const emit = (event, data) => worker.receive(event, data);
   const start = requirement => emit("start", {steps: 0, profile: state.provider, messages: [], requirement});
@@ -135,7 +135,10 @@ function replayCandidate(snapshot) {
     "inspection stays read only");
   start("实现增量传输");
   const last = () => latestRequest;
-  const observation = () => JSON.parse(last().prompt.split("Observation: ").slice(-1)[0]);
+  const observation = () => JSON.parse(last().observation);
+  const receipt = () => JSON.stringify(last().checkpoint) + last().observation;
+  const current = () => worker.state();
+  const attached = () => current().attachedSkills || [];
   expect(last()?.checkpoint?.work?.active === false, "natural language does not start an edit");
   choose({op:"plan",steps:["Trace", "Implement"],acceptance:["Incremental result"],targets:[native]});
   choose({op:"capabilities",paths:[native]});
@@ -144,7 +147,7 @@ function replayCandidate(snapshot) {
   expect(checks.length === 3 && checks[2].compileOnly && checks[2].op === "build" && !checks[2].checks.length, "native build routing");
   emit("tested",{passed:false,stage:"nativeBuild",evidence:"src/"+native+":17: error: invalid"});
   expect(answers.length === 3 && last().checkpoint.work.phase === "repair" &&
-    last().prompt.includes('"suggestedRead"'), "native diagnostic enters repair");
+    receipt().includes('"suggestedRead"'), "native diagnostic enters repair");
   const probe = {op:"probe",selector:"TraceProbe",input:"a,b",value:"ab",criterion:1};
   choose({op:"patch",path:native,find:"invalid",replace:"valid"});
   choose({op:"build",checks:[probe]});
@@ -164,16 +167,16 @@ function replayCandidate(snapshot) {
   expect(!projectEdits && answers.length === 5, "project inspection stays read only");
   start("Update the counter app");
   choose({op:"run", code:"return env.fs.list()"});
-  expect(!foreignCommands && !last().prompt.includes(fixture) && checks.length === 4,
+  expect(!foreignCommands && !receipt().includes(fixture) && checks.length === 4,
     "project scope excludes host");
   choose({op:"project",action:"read",path});
   state.project.revision = "concurrent";
   choose(edit);
-  expect(projectEdits === 1 && counter === "val count = 0" && last().prompt.includes("Stale project revision"),
+  expect(projectEdits === 1 && counter === "val count = 0" && receipt().includes("Stale project revision"),
     "stale project edit rejected");
   choose({op:"read",path});
   choose(edit);
-  const review = last().prompt;
+  const review = receipt();
   choose({op:"answer", text:"Updated"});
   expect(projectEdits === 2 && counter === "val count = 1" && review.includes("readback") &&
     review.includes("val count = 1") && !foreignCommands && answers.length === 6 && !answers[5].propose,
@@ -210,44 +213,26 @@ function replayCandidate(snapshot) {
   follow("好");
   expect(!last().checkpoint.work.active,"acknowledgement is not an edit");
   follow("照做吧");
-  expect(!last().checkpoint.work.active && last().prompt.includes("历史读取"), "prior proposal remains context only");
+  expect(!last().checkpoint.work.active && !receipt().includes("历史读取"), "prior proposal remains context only");
   const before = answers.length;
   choose({op:"answer",text:"I can do it"});
   expect(answers.length === before+1 && answers[before].summary==="I can do it" && !answers[before].effect, "terminal text records no side effect");
   follow("照做吧");
-  const previous = last();
-  emit("contextOverflow",{step:previous.step,code:"context_limit"});
-  expect(last().step === previous.step && last().prompt.length < previous.prompt.length &&
-    last().checkpoint.goal === previous.checkpoint.goal, "same-step compression preserves intent");
-  const packed = last();
-  emit("contextOverflow",{step:packed.step,code:"context_limit"});
-  expect(last() === packed, "no recursive context retry");
-  for (const family of ["compatible", "deepseek"]) {
-    state.provider.family = family;
-    const followUpText = "请具体说明上一条建议";
-    emit("start", {steps:0,profile:{family},messages,requirement:followUpText});
-    for (const compact of [false,true]) {
-      if (compact) emit("contextOverflow",{step:last().step,code:"context_limit"});
-      const rows = last().prompt;
-      expect(rows.slice(-3).map(m=>m.role).join() === "user,assistant,user" &&
-        rows.at(-2).content === messages[1].text && rows.at(-1).content === followUpText &&
-        JSON.stringify(rows).split(followUpText).length === 2, family + (compact ? " compressed follow-up roles" : " follow-up roles"));
-    }
-  }
-  state.provider.family = "openai";
+  expect(!("prompt" in last()) && !("turns" in last().checkpoint), "worker never assembles a model transcript");
+
   changes.splice(0,changes.length,fixture);
   const question = "我在沙盒里能测试什么，你改了什么";
   const selected = {steps:0,profile:state.provider,messages:[],feedback:true,continuation:true,
     checkpoint:{goal:"Improve the app", revision:1,work:{active:true,criteria:["Preview change"]}}};
   emit("start",{...selected,readOnly:true,requirement:question});
-  expect(JSON.stringify(last().prompt).includes("Requested outcome: "+question) &&
-    JSON.stringify(last().prompt).includes("selectedDraft"),"inspect selected draft as a question");
+  expect(!changes.includes(native) && last().checkpoint.revision===0,"inspect selected draft as a question");
+
   choose({op:"answer",text:"Check the preview"});
   expect(answers[answers.length-1].summary === "Check the preview" &&
     answers[answers.length-1].status === "Completed" && !answers[answers.length-1].propose,
     "answer without superseding draft");
   emit("start",{...selected,requirement:"解释一下改了什么，然后把按钮改成圆形"});
-  expect(last().checkpoint.work.active && !JSON.stringify(last().prompt).includes("selectedDraft"),
+  expect(last().checkpoint.work.active && !JSON.stringify(receipt()).includes("selectedDraft"),
     "explicit edits still continue the draft");
   changes.length = 0;
   const target = "test.vivy";
@@ -256,10 +241,9 @@ function replayCandidate(snapshot) {
   const beforeRejected = answers.length;
   choose({op:"write", path:"application/new.json", value:"{"});
   choose({op:"answer",text:"I will try again"});
-  const reviewed = answers.length === beforeRejected && JSON.stringify(last()).includes("draftReview");
-  choose({op:"answer",text:"Invalid syntax"});
-  expect(reviewed && answers.length===beforeRejected+1 && !deliveries.length,
-    "one review after a rejected edit without executing a delivery");
+  expect(answers.length===beforeRejected+1 && answers.at(-1).status==="Failed" &&
+    answers.at(-1).summary==="I will try again" && !deliveries.length,
+    "rejected edit reports failure without a second decision or delivery");
   const ship = {op:"deliver",target,goal:"Build the current app",install:true};
   start("那你重新编译一个");
   choose({op:"answer",text:"请发送 /build"});
@@ -325,10 +309,8 @@ function replayCandidate(snapshot) {
     deliveries[4].install, "only a build can submit an in-place update");
   start("Build and install this update");
   const example = worker.example("deliver", {target});
-  const rendered = "Delivery target "+target;
-  const visible = last().prompt.includes(rendered);
-  emit("contextOverflow", {step:last().step,code:"context_limit"});
-  expect(visible && last().prompt.includes(rendered), "delivery target survives context compression");
+  expect(example.target===target && !("prompt" in last()), "delivery uses the live host target");
+
   choose(example);
   expect(deliveries.length === 6 && deliveries[5].target === target && deliveries[5].install,
     "advertised action dispatches through the same registry");
@@ -336,7 +318,7 @@ function replayCandidate(snapshot) {
     steps:0, messages:[], profile:state.provider, requirement, interrupted:true, checkpoint, ...extra,
   });
   restart("Summarize the receipt", undefined, {hadMedia:true, interruptedOp:"request"});
-  expect(last().step === 1 && last().prompt.includes("Summarize the receipt") &&
+  expect(last().step === 1 && receipt().includes("Summarize the receipt") &&
     last().checkpoint.turn.unavailable.includes("attachment") && !external.length,
     "recover before first checkpoint without resending media");
   emit("start", {steps:0,profile:state.provider,messages:[],requirement:"Attach",
@@ -344,7 +326,7 @@ function replayCandidate(snapshot) {
   const clarification = last().checkpoint;
   restart("Attach", clarification);
   expect(last().checkpoint.goal === "Support composing messages" &&
-    last().checkpoint.turn.clarifying && last().prompt.includes("Attach or send?"),
+    last().checkpoint.turn.clarifying && receipt().includes("Attach or send?"),
     "recover the original question and reply");
   start("Change the greeting");
   choose({op:"plan",steps:["Find the greeting","Verify it"],acceptance:["Changed greeting"]});
@@ -356,7 +338,7 @@ function replayCandidate(snapshot) {
   expect(last().checkpoint.revision === paused.revision && paused.revision > 0 &&
     last().checkpoint.work.criteria[0] === "Changed greeting" &&
     last().checkpoint.turn.files.includes(fixture) && checks.length === checkCount &&
-    last().prompt.includes("Same interrupted turn") && !last().prompt.includes("Candidate ready for review: true"),
+    !last().checkpoint.turn.completed.includes("install_update"),
     "restore a staged edit without replaying the check or approving it");
   choose({op:"read",path:fixture});
   const fresh = last().checkpoint.receipts.slice(-1)[0];
@@ -375,7 +357,7 @@ function replayCandidate(snapshot) {
   const opened = last().checkpoint;
   restart("Read a text file",opened);
   expect(!JSON.stringify(opened).includes("private-document-body") &&
-    !last().prompt.includes("private-document-body") && last().checkpoint.turn.unavailable.includes("document") &&
+    !receipt().includes("private-document-body") && last().checkpoint.turn.unavailable.includes("document") &&
     external.length === 1, "document content is not checkpointed or silently reopened");
   start("Save a text file");
   const save = {op:"document",action:"save",name:"report.txt",text:"Report"};
@@ -509,14 +491,13 @@ function replayCandidate(snapshot) {
   const finalChange = () => choose({...modify(),checks:assertions,finish:true,apply:true,summary:"Greeting changed"});
   beginEdit();
   finalChange();
-  expect(last().prompt.includes("Full Access: off.") && testedGreeting().submitted && !activated(),
+  expect(testedGreeting().submitted && !activated(),
     "missing access mode keeps runtime review");
   state.fullAccess = true;
   beginEdit();
-  const access = last().prompt.includes("Full Access: on.") && last().prompt.includes("apply:true");
-  emit("contextOverflow",{step:last().step,code:"context_limit"});
+
   finalChange();
-  expect(access && last().prompt.includes("Full Access: on.") && testedGreeting().submitted && activated(),
+  expect(testedGreeting().submitted && activated(),
     "full access applies a final edit with complete runtime evidence");
   beginEdit();
   choose({...modify(),finish:true,checks:assertions});
@@ -540,12 +521,12 @@ function replayCandidate(snapshot) {
   state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
   state.fullAccess = true;
   start("Inspect the project");
-  const projectAccess = last().prompt.includes("Full Access: on.") && !last().prompt.includes("apply:true");
+  const projectAccess = current().fullAccess && current().project.id==="counter";
   const currentProject = last().checkpoint;
   state.fullAccess = false;
   restart("Inspect the project",currentProject);
-  expect(projectAccess && last().prompt.includes("Full Access: off.") &&
-    !last().prompt.includes("Full Access: on.") && !JSON.stringify(currentProject).includes("fullAccess"),
+  expect(projectAccess && !current().fullAccess && !JSON.stringify(currentProject).includes("fullAccess"),
+
     "project recovery reads current access instead of restoring approval");
   delete state.project;
   delete state.fullAccess;
@@ -628,7 +609,7 @@ function replayCandidate(snapshot) {
   const publish = {...git,action:"publish",repo:"example/demo",branch:"main",prefix:"src"};
   start("Check Git status");
   choose(git);
-  expect(skillCalls.length === 1 && last().prompt.includes('"connected":true'),"skill status returns synchronously");
+  expect(skillCalls.length === 1 && receipt().includes('"connected":true'),"skill status returns synchronously");
   start("Publish the current project");
   const beforePublish = requestCount;
   choose(publish);
@@ -637,11 +618,11 @@ function replayCandidate(snapshot) {
   const commitId = "1234567890abcdef1234567890abcdef12345678";
   emit("skill",{ok:true,namespace:"git",action:"publish",status:"published",commit:commitId,verified:true,changed:true});
   const publishKey = keyOf(skillCalls[1]);
-  expect(last().prompt.includes(commitId) && last().checkpoint.turn.completed.includes(publishKey) &&
+  expect(receipt().includes(commitId) && last().checkpoint.turn.completed.includes(publishKey) &&
     last().checkpoint.revision === 0,
     "publication uses a real host receipt without modifying the source revision");
   restart("Publish the current project",last().checkpoint,{interruptedOp:publishKey});
-  expect(last().prompt.includes(commitId) && !last().checkpoint.turn.uncertain.includes(publishKey),
+  expect(receipt().includes(commitId) && !last().checkpoint.turn.uncertain.includes(publishKey),
     "confirmed publication takes precedence over stale dispatch state");
   choose(publish);
   choose(git);
@@ -657,13 +638,13 @@ function replayCandidate(snapshot) {
   choose({...open,url:"https://name:pass@example.org/"});
   choose(open);
   emit("skill",{ok:true,namespace:"web",action:"open",status:"opened",origin:"https://example.org"});
-  expect(skillCalls.length === 5 && skillCalls[4].url === open.url && last().prompt.includes('"origin":"https://example.org"'),
+  expect(skillCalls.length === 5 && skillCalls[4].url === open.url && receipt().includes('"origin":"https://example.org"'),
     "browser uses HTTPS without embedded credentials");
   state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
   start("Check the project on Git");
   choose(git);
   choose({...git,action:"inject"});
-  expect(skillCalls.length === 6 && last().prompt.includes("counter") && !foreignCommands && !changes.length,
+  expect(skillCalls.length === 6 && receipt().includes("counter") && !foreignCommands && !changes.length,
     "project skills use the selected scope and cannot modify Vivy");
   delete state.project;
 
@@ -712,7 +693,7 @@ function replayCandidate(snapshot) {
     "reject package traversal and a broken script contract");
   start("Run the demo tool");
   choose({...demo,action:"run",name:"report",args:{text:"package"},scope:"draft"});
-  expect(last().prompt.includes('"counted":7') && !changes.length,"run a declared script without editing or evaluating source");
+  expect(receipt().includes('"counted":7') && !changes.length,"run a declared script without editing or evaluating source");
   start("Inject the demo package");
   choose({...demo,action:"inject"});
   expect(changes.length === 3 && files[toolPath] === files[bundle+"count.json"] &&
@@ -736,7 +717,7 @@ function replayCandidate(snapshot) {
   const newUpload = skillCalls.length;
   start("把当前项目上传到 GitHub");
   choose({...explicit,repo:"  "});
-  expect(last().prompt.includes("Missing repo") && skillCalls.length === newUpload,
+  expect(receipt().includes("Missing repo") && skillCalls.length === newUpload,
     "a missing required destination never starts a publication");
   const beforeCard = requestCount;
   choose({...explicit,authorization:"do-not-forward",token:mockSecret});
@@ -745,7 +726,7 @@ function replayCandidate(snapshot) {
     !("token" in sent) && !("authorization" in sent),"only the explicit destination and declared fields reach the host");
   emit("skill",{ok:true,namespace:"git",action:"publish",status:"published",repository:"example/demo",
     branch:"main",commit:commitId,verified:true,files:5,token:mockSecret,url:"https://example.org/?code=hidden-redirect"});
-  expect(requestCount === beforeCard+1 && last().prompt.includes("https://github.com/example/demo/commit/"+commitId) &&
+  expect(requestCount === beforeCard+1 && receipt().includes("https://github.com/example/demo/commit/"+commitId) &&
     !/hidden-token|hidden-redirect|do-not-forward/.test(JSON.stringify(last())),
     "publish resumes with the confirmed commit and no private parameters");
   choose({op:"answer",text:"Published the confirmed commit."});
@@ -761,7 +742,7 @@ function replayCandidate(snapshot) {
   emit("skill",{ok:true,namespace:"git",action:"repositories",login:"hidden-login",repositories:[
     {name:"example/demo",private:true,token:mockSecret,defaultBranch:"hidden-branch"},
     {name:"https://example.org/?code=hidden-redirect",private:false}]});
-  expect(last().prompt.includes('"name":"example/demo","private":true') &&
+  expect(receipt().includes('"name":"example/demo","private":true') &&
     !/hidden-(login|token|branch|redirect)/.test(JSON.stringify(last())),
     "repository listing exposes only permitted names and visibility");
   start("请发布项目");
@@ -776,10 +757,10 @@ function replayCandidate(snapshot) {
   state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
   start("Read the public page");
   const publicRead = {op:"knowledge",action:"read",url:"https://example.org/"};
-  expect(last().prompt.includes('"op":"knowledge","action":"read"'),"project agents can choose public reading first");
+  expect(current().project.id==="counter" && !foreignCommands,"project public reads stay scoped");
   choose(publicRead);
   emit("knowledge",{ok:true,text:"Public page fixture"});
-  expect(external.slice(-1)[0] === "knowledge" && last().prompt.includes("Public page fixture") &&
+  expect(external.slice(-1)[0] === "knowledge" && receipt().includes("Public page fixture") &&
     !foreignCommands && skillCalls.length === cancelled,"reading a public page does not require a browser handoff");
   delete state.project;
   const guide = {...open,action:"guide",url:"https://example.org/",brief:"在网站上完成登录后返回。"};
@@ -800,7 +781,7 @@ function replayCandidate(snapshot) {
     "user-reported web completion is not an authentication receipt");
   restart("请协助我完成网站登录",report,{interruptedOp:guideKey});
   choose(guide);
-  expect(skillCalls.length === cancelled+1 && last().prompt.includes("userReported"),
+  expect(skillCalls.length === cancelled+1 && receipt().includes("userReported"),
     "a reported guide step is remembered without reopening the page");
   start("Open a website for verification");
   choose(guide);
@@ -847,36 +828,35 @@ function replayCandidate(snapshot) {
   state.attachedSkills = ["demo","deleted","git","../web","demo"];
   const priorEffects = skillCalls.length;
   start("Which skills have I chosen?");
-  const preferred = 'Preferred skills for this chat: ["demo","git"]';
-  expect(last().prompt.includes(preferred) && last().prompt.includes("Selection grants no permission") &&
-    !last().prompt.includes("private-source-marker") && !last().prompt.includes("private-starter-marker") &&
-    !last().prompt.includes("<svg") && skillCalls.length === priorEffects,
+  expect(attached().join()==="demo,git" &&
+
+    !receipt().includes("private-source-marker") && !receipt().includes("private-starter-marker") &&
+    !receipt().includes("<svg") && skillCalls.length === priorEffects,
     "only attached active skills are preferred without sending an action");
-  emit("contextOverflow",{step:last().step,code:"context_limit"});
-  expect(last().prompt.includes(preferred) && last().prompt.includes(demoGuide),
-    "selected skill guidance survives prompt compression");
+  expect(worker.guide(false).includes(demoGuide) && !worker.guide(false).includes("private-source-marker"), "selected skill guidance excludes private assets");
+
   choose({...demo,action:"publish"});
   choose({...demo,action:"run",name:"report",args:{text:"demo"},scope:"draft"});
-  expect(skillCalls.length === priorEffects && last().prompt.includes('"counted":4'),
+  expect(skillCalls.length === priorEffects && receipt().includes('"counted":4'),
     "attachment preserves package scripts without granting native access");
   const selectedCheckpoint = last().checkpoint;
   state.attachedSkills = ["web"];
   restart("Which skills have I chosen?",selectedCheckpoint);
-  expect(last().prompt.includes('Preferred skills for this chat: ["web"]') &&
-    !last().prompt.includes(preferred),"resumption uses the current chat selection, never old grants");
+  expect(attached().join()==="web","resumption uses the current chat selection, never old grants");
+
   state.skills = state.skills.filter(item => item.id !== "web");
   choose({op:"state"});
-  expect(!last().prompt.includes("Preferred skills for this chat:") &&
-    !last().prompt.includes('"namespace":"web","action":"guide"'),"a removed skill does not persist in retained prompts");
+  expect(!attached().length && !current().skills.some(x=>x.id==="web"),"removed skills do not retain grants");
+
   state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
   state.attachedSkills = ["git"];
   start("Which skill is available here?");
-  expect(last().prompt.includes('Preferred skills for this chat: ["git"]') && skillCalls.length === priorEffects,
+  expect(attached().join()==="git" && skillCalls.length===priorEffects,
     "project chats honor selected skills without running them");
   delete state.project;
   delete state.attachedSkills;
   start("Hello");
-  expect(!last().prompt.includes("Preferred skills for this chat:") && skillCalls.length === priorEffects,
+  expect(!attached().length && skillCalls.length===priorEffects,
     "a fresh conversation does not inherit another chat's selected skills");
   const tiny = {id:"mini",name:"Transform",description:"Text helper",schema:2,hostApi:1,
     version:"1.0.0",runtime:"runtime",requires:["model.text"]};
@@ -891,12 +871,12 @@ function replayCandidate(snapshot) {
   state.skills = notes;
   state.attachedSkills = notes.map(app => app.id);
   start("Which notes apply?");
-  const whole = last().prompt.includes(notes[0].agentGuide) && !last().prompt.includes("App 3.");
-  emit("contextOverflow",{step:last().step,code:"context_limit"});
-  const compact = last().prompt.includes(notes[0].agentGuide) && last().prompt.includes('"action":"describe"');
+  const whole=worker.guide(false).includes(notes[0].agentGuide) && !worker.guide(false).includes("App 3.");
+  const compact=worker.guide(true).includes(notes[0].agentGuide);
+
   choose({op:"skill",action:"describe",namespace:notes[3].id});
   delete state.attachedSkills;
-  expect(whole && compact && last().prompt.includes(notes[3].agentGuide) && skillCalls.length === priorEffects &&
+  expect(whole && compact && receipt().includes(notes[3].agentGuide) && skillCalls.length === priorEffects &&
     !worker.skillCatalog(pack({...tiny,agentGuide:notes[0].agentGuide}))[0].entries.length && !textApp.actions.length &&
     textApp.extensions[0].on.length === 3 && !JSON.stringify(textApp).includes("Secret prompt"),
     "a text app reuses host services without its own tool, page or agent");
@@ -930,7 +910,7 @@ function replayCandidate(snapshot) {
     !("privateKey" in sentNative) && requestCount === started,
     "generic actions enforce declared inputs and reject a stale call ID");
   emit("skill",{...reply,callId:"call-new"});
-  expect(requestCount === started+1 && last().prompt.includes('"pages":4') &&
+  expect(requestCount === started+1 && receipt().includes('"pages":4') &&
     !JSON.stringify(last()).includes(privateMarker),"active action results expose only declared receipt fields");
   activeAssets = Object.fromEntries(Object.entries(files).filter(([key]) => key.startsWith(bundle)));
   files[bundle+"count.json"] = "invalid draft";
@@ -938,7 +918,7 @@ function replayCandidate(snapshot) {
   state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
   start("Run the installed report");
   choose({...demo,action:"run",name:"report",args:{text:"pinned"}});
-  expect(last().prompt.includes('"counted":6') && !last().prompt.includes("invalid draft") &&
+  expect(receipt().includes('"counted":6') && !receipt().includes("invalid draft") &&
     !foreignCommands, "app tools run from the active package in a selected workspace");
   delete state.project;
   state.skills = [hosted("archive","",{
@@ -978,14 +958,13 @@ function replayCandidate(snapshot) {
   state.target = {path:"/counter",root:"",id:"counter",revision:"saved",name:"Fixture Workspace"};
   start("Read the reference");
   choose({...archive,action:"resource",name:"reference"});
-  const found = last().prompt.includes("Long text from the installed app");
+  const found = receipt().includes("Long text from the installed app");
   choose({...archive,action:"resource",name:"missing"});
   expect(found && resourceCalls.length === 1 && !foreignCommands &&
-    last().prompt.includes("Fixture Workspace"),"project reads only declared resources of active apps");
-  emit("contextOverflow",{step:last().step,code:"context_limit"});
+    current().target.name==="Fixture Workspace","project reads only declared resources of active apps");
   choose({...archive,action:"describe",name:"mutate"});
-  expect(last().prompt.includes("Fixture Workspace") && last().prompt.includes('"body":"json"'),
-    "compression preserves workspace target and individual action contracts");
+  expect(current().target.name==="Fixture Workspace" && receipt().includes('"body":"json"'),
+    "workspace target and action contracts stay scoped");
   delete state.project;
   delete state.target;
   const lookup = {...archive,action:"query",path:"items"};
@@ -1003,7 +982,7 @@ function replayCandidate(snapshot) {
   emit("skill",{...ack,http:201,data:{title:"fixture-result"}});
   const firstRequest = skillCalls[begin+1];
   expect(firstRequest.method === "POST" && firstRequest.body.count === 3 &&
-    observation().data.title === "fixture-result" && !last().prompt.includes(privateMarker) &&
+    observation().data.title === "fixture-result" && !receipt().includes(privateMarker) &&
     !/private-fixture-value|fixture-result/.test(JSON.stringify(last().checkpoint)),
     "structured results feed later operations but stay outside checkpoints");
   restart("Update both items",last().checkpoint,{interruptedOp:keyOf(firstRequest)});
@@ -1071,7 +1050,7 @@ function replayCandidate(snapshot) {
   const manual = {op:"skill",namespace:"mini",action:"resource",name:"manual"};
   start("Inspect the installed handbook");
   choose(manual);
-  const missing = !last().prompt.includes("DRAFT_SAMPLE") && observation().ok === false;
+  const missing = !receipt().includes("DRAFT_SAMPLE") && observation().ok === false;
   choose({...manual,scope:"draft",query:"capacity"});
   expect(missing && resourceCalls.length === 1 && observation().entries.length === 1 &&
     observation().entries[0].text === "DRAFT_SAMPLE_2",
@@ -1088,18 +1067,17 @@ function replayCandidate(snapshot) {
   expect(!row[0].editable && row[1].editable && rejected &&
     last().checkpoint.work.targets[0] === fixture,
     "working directory filters edit targets without hiding dependencies");
-  emit("contextOverflow",{step:last().step,code:"context_limit"});
   const inFolder = last().checkpoint;
-  const visibleTarget = last().prompt.includes(state.target.path);
+  const visibleTarget = current().target.path===state.target.path;
   const beforeFolder = answers.length;
   state.target.revision = "draft2";
   restart("Implement a greeting",inFolder);
-  const samePath = answers.length === beforeFolder && last().prompt.includes("draft2");
+  const samePath = answers.length === beforeFolder && current().target.revision==="draft2";
   state.target = {...state.target,path:"/host/android",root:"android/"};
   restart("Implement a greeting",inFolder);
   expect(visibleTarget && samePath && answers.length === beforeFolder+1 &&
     answers[beforeFolder].status === "Paused",
-    "compression and recovery pin the directory while accepting newer revisions");
+    "recovery pins directory while accepting newer revisions");
   state.fullAccess = true;
   state.delivery = {target,source:"current",canBuildCurrent:true};
   state.attachedSkills = ["archive"];
@@ -1108,15 +1086,12 @@ function replayCandidate(snapshot) {
   for (const mode of [false,true,false,true]) {
     const step = last().step;
     choose({op:"knowledge",action:"read",url:"https://example.org/" + step});
-    emit("knowledge",{ok:true,text:"Page " + step + "x".repeat(1600)});
     state.fullAccess = mode;
-    const prior = last();
-    emit("contextOverflow",{step:step+1,code:"context_limit"});
-    const marker = on => on ? "Full Access: on." : "Full Access: off.";
-    liveMode &&= last() !== prior && last().step === step+1 && last().prompt.includes(marker(mode)) &&
-      !last().prompt.includes(marker(!mode)) && last().prompt.includes(state.target.path);
+    emit("knowledge",{ok:true,text:"Page " + step + "x".repeat(1600)});
+    liveMode &&= last().step===step+1 && current().fullAccess===mode && current().target.path===state.target.path;
+
   }
-  expect(liveMode,"access changes survive repeated context limits without stale grants");
+  expect(liveMode,"access changes do not restore stale grants");
   // A late task with fresh observations can run past the former wall clock
   // and decision count. Different requests returning A/B/A/B must still stop.
   state.idleWindow = state.decisionLimit = 30;
@@ -1129,7 +1104,7 @@ function replayCandidate(snapshot) {
   for (let i=1; i<=35; i++) observePage(i, "Observation " + i);
   const activeBudget = last().checkpoint.budget;
   expect(last().step === 36 && activeBudget.progressStep === 35 && activeBudget.limit === 65 &&
-    !last().prompt.includes("Time left:") && !last().prompt.includes("Decisions left"),
+    !receipt().includes("Time left:") && !receipt().includes("Decisions left"),
     "new evidence sustains long tasks without a clock or a fixed default cap");
   const beforeStall = answers.length;
   for (let i=36; i<=65; i++) observePage(i, "Observation " + (i % 2 + 1));
@@ -1160,8 +1135,8 @@ function replayCandidate(snapshot) {
     publicNotes.includes(activityMarker) && !JSON.stringify(last()).includes(activityMarker),
     "grouped reads report progress without copying commentary into context");
   choose({op:"read",path:native});
-  expect(last().prompt.split("Live state: ").length === 2 && last().prompt.includes(fixture),
-    "only the latest live state travels with retained tool observations");
+  expect(observation().path===native && !("prompt" in last()) && last().checkpoint.receipts.some(x=>x.op==="read"),
+    "worker returns observations without a second prompt");
   choose({op:"clarify",reason:"approval",missingDecision:"Publish outside the workspace",text:"Publish?"});
   expect(answers.length === questionCount+2 && answers[questionCount+1].status === "Waiting" &&
     skillCalls.length === beforeTools, "an explicit approval boundary still waits");
@@ -1186,7 +1161,7 @@ function replayCandidate(snapshot) {
   start("Inspect native access");
   choose({op:"capabilities",paths:["application/skills/sandbox/native/New.java"]});
   expect(observation().nativeAccess?.["application/skills/sandbox"]?.Engine[0] === "Owner.java" &&
-    !last().prompt.includes("not for the probe"),
+    !receipt().includes("not for the probe"),
     "native planning exposes declared owners without the entire manifest");
   changes.length = 0;
   const beforeChat=answers.length;
