@@ -95,10 +95,11 @@ final class ProviderTest {
   }
 
   public static void main(String[] ignored) throws Exception {
-    for(String tag:new String[]{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected","responseTooManyFailedAttempts","contextWindowExceeded","unauthorized","unknown"}) {
+    for(String tag:new String[]{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected","responseTooManyFailedAttempts","contextWindowExceeded","unauthorized","invalidPrompt","badRequest","other","unknown"}) {
       JSONObject failed=new JSONObject().put("status","failed").put("error",new JSONObject().put("message","not public")
           .put("codexErrorInfo",new JSONObject().put(tag,new JSONObject())));
       String reason=ModelFailure.terminal(failed);
+      check("turn_failed".equals(reason)==tag.equals("other"));
       check(ModelFailure.transportLoss(reason)==(tag.startsWith("http")||tag.startsWith("response")));
       check(!ModelFailure.transportLoss(ModelFailure.terminal(failed.put("status","interrupted"))));
     }

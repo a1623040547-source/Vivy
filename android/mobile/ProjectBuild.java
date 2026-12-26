@@ -360,7 +360,9 @@ final class ProjectBuild {
                     if (job != file) return;
                     JSONObject receipt=new JSONObject();
                     try {receipt.put("saved",true).put("packageId",id).put("versionCode",number)
-                        .put("bytes",size).put("verified",true).put("installAvailable",available);}
+                        .put("bytes",size).put("verified",true).put("installAvailable",available);
+                      if(available)receipt.put("installTool","project_install").put("requiresSystemConfirmation",true);
+                    }
                     catch(org.json.JSONException invalid){fail("Invalid receipt");return;}
                     finish(receipt);
                     a.message(text("APK saved", "APK 已保存"));

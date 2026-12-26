@@ -42,7 +42,9 @@ final class ModelFailure extends IOException {
       case "contextWindowExceeded" -> "context_limit";
       case "unauthorized" -> "auth";
       case "rateLimitExceeded" -> "rate_limit";
-      default -> "turn_failed";
+      case "badRequest", "invalidPrompt" -> "rpc_rejected";
+      case "null", "other" -> "turn_failed";
+      default -> "rpc_unknown";
     };
   }
 
