@@ -183,6 +183,7 @@ final class Distribution {
     a.evidence = message;
     try { a.task.put("summary", message); } catch (JSONException ignored) {}
     a.tasks.finishTask(state);
-    a.live.event("status", message);
+    // Keep transient submission status on the activity row across retries.
+    a.live.event("status", "Awaiting install".equals(state) ? "" : message);
   }
 }

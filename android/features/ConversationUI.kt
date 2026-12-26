@@ -381,7 +381,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             val mine=row.optString("role")=="user"
             val notice=row.optString("role")=="notice"
             val original=row.optString("text")
-            val text=if (mine || notice || s.trial) original else InstallReceipts.display(activities[seq-1], original)
+            val text=if (mine || s.trial) original else InstallReceipts.display(activities[seq-1], original)
             val card = if (!mine) revisionFor(s, seq, text) else null
             val showText = card == null || text.length > 40 || text != card.optString("title")
             Column(Modifier.fillMaxWidth(),

@@ -232,6 +232,11 @@ final class UpgradeJournal {
       if (!a.task.getString("taskId").equals(saved.getString("taskId"))) return;
       a.task = saved;
       a.busy = false;
+      a.clearCandidate();
+      // A cancelled session now has a saved continuation. Reload the row, including
+      // its resumable flag, rather than just replacing the installation receipt.
+      int seq = TurnStore.seq(saved);
+      if (a.live != null && seq > 0) a.live.loadActivities(seq,seq);
       a.sessions.changed();
       Updates.stopped(a);
     } catch (Exception unavailable) {
