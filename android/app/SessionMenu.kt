@@ -156,23 +156,26 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             runCatching {
                 val all = sessions.storedRows()
                 val chats=List(all.length()) { ChatRow(all.getJSONObject(it)) }
-                val groups = chats.groupBy { it.title.take(18) }
+                val collisions = chats.groupBy { it.title.take(18) }.filterValues { it.size > 1 }
                 val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
-                groups.values.flatMap { group ->
-                    if (group.size == 1) return@flatMap group.map { it.copy(excerpt = "") }
+                val hints = collisions.mapValues { (_, group) ->
                     val prefix = group.map { it.excerpt }.reduce { a, b -> a.commonPrefixWith(b) }
-                    val sameFolder = group.all { it.directory == group.first().directory }
-                    group.map { chat ->
-                        val difference = chat.excerpt.removePrefix(prefix).trim()
-                        val snippet = when {
-                            difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
-                            !sameFolder -> chat.directory.ifBlank { "/vivy" }
-                            else -> if (zh) "${chat.count} 条消息" else "${chat.count} messages"
-                        }
-                        chat.copy(excerpt = snippet, time = time.format(java.util.Date(chat.updated)))
+                    prefix to group.all { it.directory == group.first().directory }
+                }
+                chats.map { chat ->
+                    val hint = hints[chat.title.take(18)] ?: return@map chat.copy(excerpt = "")
+                    val (prefix, sameFolder) = hint
+                    val difference = chat.excerpt.removePrefix(prefix).trim()
+                    val snippet = when {
+                        difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
+                        !sameFolder -> chat.directory.ifBlank { "/vivy" }
+                        chat.count == 0 -> if (zh) "草稿" else "Draft"
+                        zh -> "${chat.count} 条消息"
+                        chat.count == 1 -> "1 message"
+                        else -> "${chat.count} messages"
                     }
-                }.sortedBy { row -> order[row.id] }
+                    chat.copy(excerpt = snippet, time = time.format(java.util.Date(chat.updated)))
+                }
             }.getOrNull()
         }
         rows = stored?.map { it.copy(status = sessions.status(it.id, it.status)) }
