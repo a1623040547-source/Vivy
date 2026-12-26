@@ -263,7 +263,7 @@ final class WorkspaceLedger {
   private boolean confirming;
   private String repairCard;
 
-  private static final class Card {
+  static final class Card {
     final String id, head, state, title, detail;
     final JSONObject job;
     final long base;
@@ -287,18 +287,17 @@ final class WorkspaceLedger {
     }
   }
 
-  private Card find(String id, int seq) throws Exception {
+  private Card find(String id) throws Exception {
     try (Cursor c =
         db().rawQuery(
                 "SELECT id,head,state,title,details,base,job FROM previews WHERE thread=? AND "
-                    + (id == null ? "seq" : "id")
-                    + "=?",
-                new String[] {a.thread, id == null ? "" + seq : id})) {
+                    + "id=?",
+                new String[] {a.thread, id})) {
       return c.moveToFirst() ? new Card(c) : null;
     }
   }
 
-  private JSONObject describe(Card row) throws Exception {
+  JSONObject describe(Card row) throws Exception {
     if (row == null) return null;
     boolean stale = row.base != a.versions.id;
     String detail = row.detail;
@@ -315,18 +314,21 @@ final class WorkspaceLedger {
         .put("continue", row.writable());
   }
 
-  JSONObject card(int seq) {
-    try {
-      return describe(find(null, seq));
-    } catch (Exception invalid) {
-      return null;
-    }
+  // Match the immutable row identity and its original answer in one query.
+  Card linkedCard(String thread, int seq, String body) {
+    try (Cursor c = db().rawQuery(
+        "SELECT p.id,p.head,p.state,p.title,p.details,p.base,p.job FROM previews p"
+        + " JOIN turns t ON t.thread=p.thread AND t.seq=p.seq"
+        + " WHERE p.thread=? AND p.seq=? AND t.role='assistant' AND t.body=?",
+        new String[] {thread, "" + seq, body})) {
+      return c.moveToFirst() ? new Card(c) : null;
+    } catch (Exception invalid) { return null; }
   }
 
   JSONObject editing() {
     try {
       String editing = editingId();
-      Card c = editing == null ? null : find(editing, 0);
+      Card c = editing == null ? null : find(editing);
       return c != null && c.writable() ? describe(c) : null;
     } catch (Exception invalid) {
       return null;
@@ -419,7 +421,7 @@ final class WorkspaceLedger {
   JSONObject selected() throws Exception {
     String editing = editingId();
     if (editing == null) return null;
-    Card c = find(editing, 0);
+    Card c = find(editing);
     if (c == null || !c.writable()) {
       unselect();
       throw new IOException("Draft not available");
@@ -441,7 +443,7 @@ final class WorkspaceLedger {
       return;
     }
     try {
-      Card c = find(id, 0);
+      Card c = find(id);
       if (c == null || !c.open()) return;
       if (open) {
         if (!c.job.optBoolean("nativeBuild"))
@@ -597,7 +599,7 @@ final class WorkspaceLedger {
       }
       return true;
     }
-    Card original = find(id, 0);
+    Card original = find(id);
     if (original == null) throw new IOException("Missing preview");
     a.tasks.finishTask("Review required");
     if (original.base != a.versions.id) {
@@ -657,7 +659,7 @@ final class WorkspaceLedger {
 
   String approvedHead() throws Exception {
     String id = a.task.optString("lastCard");
-    Card c = find(id, 0);
+    Card c = find(id);
     if (c == null
         || !c.writable()
         || c.base != a.versions.id

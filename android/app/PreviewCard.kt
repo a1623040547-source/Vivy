@@ -9,6 +9,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,8 +32,14 @@ import org.json.JSONObject
 internal fun revisionFor(screen: ChatScreen, seq: Int, text: String): JSONObject? {
     if (screen.trial || !screen.current()) return null
     val host = screen.host
-    return remember(screen, host.thread, seq, text, host.previews.revision) {
-        host.previewCard(seq)?.takeIf { host.sessions.matchesAnswer(seq, text) }
+    val thread = host.thread
+    val dispatcher = remember(screen) { host.workspace.asCoroutineDispatcher() }
+    return key(screen, thread, seq, text, host.previews.revision) {
+        produceState<JSONObject?>(null, thread) {
+            val card = withContext(dispatcher) { host.workspaces.linkedCard(thread, seq, text) }
+            if (card != null && host.thread == thread && screen.current())
+                value = host.workspaces.describe(card)
+        }.value
     }
 }
 

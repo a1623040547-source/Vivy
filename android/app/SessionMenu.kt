@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -139,11 +141,20 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
     var editing by remember { mutableStateOf<ChatRow?>(null) }
     var deleting by remember { mutableStateOf<ChatRow?>(null) }
     var linking by remember { mutableStateOf<ChatRow?>(null) }
-    val rows = remember(s, revision, refresh) {
-        runCatching {
-            val all = sessions.list()
-            List(all.length()) { ChatRow(all.getJSONObject(it)) }
-        }.getOrNull()
+    // Database work follows pending workspace writes. Only the UI thread
+    // reads the current call registry when overlaying live task status.
+    val dispatcher = remember(s) { s.host.workspace.asCoroutineDispatcher() }
+    var rows by remember(s) { mutableStateOf<List<ChatRow>?>(emptyList()) }
+    var loaded by remember(s) { mutableStateOf(false) }
+    LaunchedEffect(s, revision, refresh) {
+        val stored = withContext(dispatcher) {
+            runCatching {
+                val all = sessions.storedRows()
+                List(all.length()) { ChatRow(all.getJSONObject(it)) }
+            }.getOrNull()
+        }
+        rows = stored?.map { it.copy(status = sessions.status(it.id, it.status)) }
+        loaded = true
     }
     val matches = remember(rows, query) {
         val needle = query.trim()
@@ -197,7 +208,7 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
             dismiss { update { sessions.fresh() } }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 18.dp)) {
-            if (matches.isEmpty()) item {
+            if (loaded && matches.isEmpty()) item {
                 Text(
                     when {
                         rows == null -> if (zh) "无法读取会话" else "Couldn't load chats"

@@ -95,10 +95,6 @@ public class Main extends androidx.activity.ComponentActivity {
   final PreviewHost previews = new PreviewHost(this);
   final WorkspaceLedger workspaces = new WorkspaceLedger(this);
 
-  JSONObject previewCard(int seq) {
-    return workspaces.card(seq);
-  }
-
   JSONObject editingCard() {
     return workspaces.editing();
   }

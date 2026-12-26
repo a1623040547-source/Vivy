@@ -81,15 +81,6 @@ final class Sessions {
     }
   }
 
-  boolean matchesAnswer(int seq, String text) {
-    try (Cursor c =
-        db.rawQuery(
-            "SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='assistant' AND body=?",
-            new String[] {a.thread, "" + seq, text})) {
-      return c.moveToFirst();
-    }
-  }
-
   int count() {
     return size;
   }
@@ -100,7 +91,7 @@ final class Sessions {
     }
   }
 
-  private String status(String id, String saved) {
+  String status(String id, String saved) {
     String status = a.requests.state(id);
     if (status != null) return status;
     String value = a.thread.equals(id) ? a.task.optString("status") : saved == null ? "" : saved;
@@ -114,7 +105,7 @@ final class Sessions {
     changed();
   }
 
-  JSONArray list() throws Exception {
+  JSONArray storedRows() throws Exception {
     JSONArray items = new JSONArray();
     try (Cursor c =
         db.rawQuery(
@@ -129,7 +120,7 @@ final class Sessions {
                 .put("title", c.getString(1))
                 .put("directory", c.isNull(5) ? "" : WorkspacePath.resolve(c.getString(5)).path)
                 .put("updated", c.getLong(2))
-                .put("status", status(c.getString(0), c.getString(4)))
+                .put("status", c.getString(4))
                 .put("count", c.getInt(3)));
     }
     return items;
