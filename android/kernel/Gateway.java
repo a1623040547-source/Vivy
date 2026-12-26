@@ -65,7 +65,7 @@ final class Gateway {
     return g.generateKey();
   }
 
-  void configure(String expected,String endpoint, String token, String model, String pin)
+  void configure(String expected,boolean add,String endpoint, String token, String model, String pin)
       throws Exception {
     if (endpoint.isEmpty()) {
       endpoint = DEEPSEEK_URL;
@@ -87,7 +87,7 @@ final class Gateway {
             .put("token", token)
             .put("model", model)
             .put("pin", pin);
-    ConnectionFolder.store(this,expected, seal(obj));
+    ConnectionFolder.store(this,expected,seal(obj),add,null);
   }
 
   boolean folderEnabled() { return context.getSharedPreferences("vault",0).contains("tree"); }

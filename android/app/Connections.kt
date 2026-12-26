@@ -158,13 +158,37 @@ internal class Connections(private val host: Main) {
                 }
                 Text(t("Saved", "已保存"), fontSize = 13.sp, color = colors.onSurfaceVariant)
             }
-            val change = t("Change connection", "更换连接")
+            val folder = host.gateway.folderEnabled()
+            val change = if (folder) t("Edit connection", "编辑当前连接") else t("Change connection", "更换连接")
             Button(onClick = {
                 confirming = false
                 edit(change, family != "deepseek", page, next)
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(change) }
+            if (folder) {
+                var others by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+                var failed by remember { mutableStateOf(false) }
+                LaunchedEffect(expected) {
+                    try { others = withContext(Dispatchers.IO) { ConnectionFolder.alternatives(host.gateway) } }
+                    catch (_: Exception) { failed = true }
+                }
+                val add = t("Add connection", "新增连接")
+                OutlinedButton(onClick = { edit(add, false, page, next, true) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(add) }
+                if (failed) Text(unavailable, color = colors.error)
+                if (others.isNotEmpty()) Text(t("Switch to", "切换到"), fontWeight = FontWeight.SemiBold)
+                others.forEach { (id, name) ->
+                    TextButton(onClick = {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { ConnectionFolder.store(host.gateway, expected, "", false, id) }
+                                if (page.isShowing) { page.dismiss(); show(next) }
+                            } catch (_: Exception) { host.message(unavailable) }
+                        }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(name) }
+                }
+            }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val disconnect = t("Disconnect", "断开连接")
+                val disconnect = if (folder) t("Delete current connection", "删除当前连接") else t("Disconnect", "断开连接")
                 if (!confirming) {
                     TextButton(onClick = { confirming = true }) {
                         Text(disconnect, color = colors.onSurfaceVariant)
@@ -184,7 +208,7 @@ internal class Connections(private val host: Main) {
                                 host.requests.disconnect()
                                 host.authorized = false
                                 page.dismiss()
-                                host.message(t("Disconnected", "已断开连接"))
+                                if (folder) show(next) else host.message(t("Disconnected", "已断开连接"))
                             }
                         }) { Text(disconnect, color = colors.error) }
                     }
@@ -193,7 +217,7 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    private fun edit(title: String, initiallyCustom: Boolean, parent: AppPage?, next: Runnable?) {
+    private fun edit(title: String, initiallyCustom: Boolean, parent: AppPage?, next: Runnable?, add: Boolean = false) {
         host.pages.open(title, secure = true) { page ->
             // Only keep input in this composition. Never restore a password via saved state.
             val focus = LocalFocusManager.current
@@ -238,7 +262,7 @@ internal class Connections(private val host: Main) {
                 val fingerprint = if (custom) pin.trim() else ""
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { host.gateway.configure(expected, endpoint, secret, selected, fingerprint) }
+                        withContext(Dispatchers.IO) { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint) }
                     } catch (e: Exception) {
                         when {
                             custom && (e is MalformedURLException ||
