@@ -153,6 +153,24 @@ final class ProviderTest {
     check("ok".equals(visibleText.toString()) && responseEvent.getJSONObject("usage").getInt("input_tokens")==91);
     try {ChatWire.receive(new ByteArrayInputStream(valid.getBytes()),null);throw new AssertionError();}
     catch(ModelFailure stopped){check(stopped.code.equals("incomplete_stream"));}
+    for (boolean projectMode : new boolean[]{false,true}) {
+      JSONArray guides=new JSONArray("[{guides:[{id:notes,guide:'Quartz marker'}]}]");
+      NativeTools reference=new NativeTools(true,projectMode,false,guides);
+      NativeTools detached=new NativeTools(true,projectMode,false,null);
+      check(reference.definitions.toString().equals(detached.definitions.toString()));
+      for(NativeTools scope:new NativeTools[]{reference,detached}) {
+        JSONObject request=new JSONObject("{instructions:'core',tools:[{type:function,name:selected_app}],input:[{type:message,role:user,content:question}]}");
+        scope.scope(request);
+        check(request.getJSONArray("tools").length()==0);
+        check(request.getString("instructions").contains("Quartz marker")== (scope==reference));
+        check(request.getString("instructions").startsWith("core") && request.getJSONArray("input").length()==1);
+        JSONObject wireBody=new ChatWire().encode(request,"test");
+        check(wireBody.toString().contains("Quartz marker")== (scope==reference));
+        check(wireBody.getJSONArray("messages").length()==2);
+        try {scope.action("selected_app",new JSONObject("{namespace:notes,action:status,args:{}}")); throw new AssertionError();}
+        catch(ModelFailure rejected){check(true);}
+      }
+    }
     System.out.println("Protocol checks: "+checks);
   }
 }
