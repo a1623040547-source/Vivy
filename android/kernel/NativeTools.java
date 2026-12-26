@@ -29,7 +29,7 @@ final class NativeTools {
     if(full && !inspect) {
       add("workspace_list","List project mounts and child folders. Use path empty for current folder or an absolute virtual path. No changes.","{path:string}");
       add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit and project_export. Ends work here. For an existing app open its workspace instead.","{name:string,packageId:string}");
-      add("workspace_open","Navigate only when requested. Use an absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
+      add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
     }
     if(external) {
       add("project_list","List the selected project and revision.","{}");
@@ -157,12 +157,19 @@ final class NativeTools {
     if(!checkout && !directory.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nDevelopment folder (relative to the Vivy checkout): "+JSONObject.quote(directory)+
         ". Paths for file tools are relative to the checkout root.");
+    if(names.contains("workspace_create_android")) {
+      String context=names.contains("project_export")
+          ? "This is an independent Android project. Use project_edit and project_export here."
+          : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
+      request.put("instructions",request.optString("instructions")+"\n"+context+
+          " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives the original request automatically.");
+    }
     if(!buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);
       request.put("instructions",request.optString("instructions")+"\nVivy Core · Android workspace build "+state.optLong("installedBuild")+
           ", edits "+state.optInt("draftChanges")+", compiler "+state.optBoolean("canCompile")+
-          ". For behavior changes verify and apply via install_update unless only a draft, check or export was requested. No shell Gradle needed. Repair failed checks. Only installed receipts prove installation.");
+          ". For changes to Vivy itself verify and apply via install_update unless only a draft, check or export was requested. No shell Gradle needed. Repair failed checks. Only installed receipts prove installation.");
     }
     // Per-exchange context only. Neither thread history nor tool grants change.
     if(!guidance.isEmpty()) request.put("instructions",request.optString("instructions","")

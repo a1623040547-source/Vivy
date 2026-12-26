@@ -192,15 +192,15 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                 val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                 val hints = collisions.mapValues { (_, group) ->
                     val prefix = group.map { it.excerpt }.reduce { a, b -> a.commonPrefixWith(b) }
-                    prefix to group.all { it.directory == group.first().directory }
+                    prefix to group.map { it.directory.ifBlank { "/vivy" } }.distinct().size
                 }
                 chats.map { chat ->
                     val hint = hints[chat.title.take(18)] ?: return@map chat.copy(excerpt = "")
-                    val (prefix, sameFolder) = hint
+                    val (prefix, folders) = hint
                     val difference = chat.excerpt.removePrefix(prefix).trim()
                     val snippet = when {
+                        folders > 1 -> chat.directory.ifBlank { "/vivy" }
                         difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
-                        !sameFolder -> chat.directory.ifBlank { "/vivy" }
                         chat.count == 0 -> if (zh) "草稿" else "Draft"
                         zh -> "${chat.count} 条消息"
                         chat.count == 1 -> "1 message"

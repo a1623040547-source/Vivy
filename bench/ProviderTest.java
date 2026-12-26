@@ -101,6 +101,14 @@ final class ProviderTest {
         catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
     }
     NativeTools standalone=new NativeTools(true,true,false,new JSONArray());
+    for (NativeTools scope:new NativeTools[]{full,standalone,limited,inspect,project}) {
+      JSONObject context = new JSONObject().put("tools",new JSONArray(scope.definitions.toString()));
+      scope.scope(context);
+      String notes=context.optString("instructions");
+      check(notes.contains("workspace_create_android") == (scope==full || scope==standalone));
+      check(notes.contains("project_export") == (scope==standalone));
+      check(notes.contains("workspace_open") == (scope==full));
+    }
     check("export".equals(standalone.action("project_export",new JSONObject()).getString("action")));
     for(NativeTools scope:new NativeTools[]{limited,inspect,full,project})
       try {scope.action("project_export",new JSONObject());throw new AssertionError();}
