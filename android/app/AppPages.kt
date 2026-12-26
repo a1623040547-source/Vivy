@@ -2,7 +2,11 @@ package app.vivy.android
 
 import android.view.View
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** Activity destinations share Main's one inset-adjusted viewport. Covered
+/** Each destination paints edge to edge and insets its own content. Covered
  * destinations stay mounted so navigating back preserves input and scroll. */
 internal class AppPages(private val host: Main) {
     private val stack = mutableListOf<AppPage>()
@@ -34,8 +38,10 @@ internal class AppPages(private val host: Main) {
     }
 
     fun open(title: String, secure: Boolean = false, scroll: Boolean = true,
+             action: (@Composable (AppPage) -> Unit)? = null,
              content: @Composable ColumnScope.(AppPage) -> Unit) {
         if (host.isDestroyed || host.isFinishing) return
+        settle()
         clearInput()
         if (secure && host.window.attributes.flags and FLAG_SECURE == 0) {
             host.window.addFlags(FLAG_SECURE)
@@ -47,40 +53,95 @@ internal class AppPages(private val host: Main) {
             view.isSaveEnabled = false
         }
         val page = AppPage(this, view, secure)
-        val previous = stack.lastOrNull()
-        previous?.view?.visibility = View.INVISIBLE
-        if (previous == null) host.live?.view?.visibility = View.INVISIBLE
+        stack.lastOrNull()?.active = false
         stack.add(page)
         view.setContent {
-            BackHandler { page.back() }
-            PageContent(page, title, scroll, content)
+            PredictiveBackHandler(enabled = page.active) { gesture ->
+                try {
+                    gesture.collect { event ->
+                        if (current(page) && page.onBack == null) {
+                            settle()
+                            reveal(page)
+                            view.translationX = direction(view) * event.progress * .65f
+                        }
+                    }
+                    page.back()
+                } catch (cancel: CancellationException) {
+                    if (current(page)) enter(page)
+                    throw cancel
+                }
+            }
+            PageContent(page, title, scroll, action, content)
         }
+        view.translationX = direction(view)
         host.frame.addView(view, -1, -1)
+        enter(page)
+    }
+
+    private fun direction(view: View): Float =
+        host.frame.width.toFloat() * if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+
+    private fun behind(page: AppPage) = stack.getOrNull(stack.indexOf(page) - 1)?.view ?: host.live?.view
+
+    private fun reveal(page: AppPage) {
+        behind(page)?.visibility = View.VISIBLE
+        page.view.animate().cancel()
+    }
+
+    private fun enter(page: AppPage) {
+        page.view.animate().translationX(0f).setDuration(260)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction { if (current(page)) behind(page)?.visibility = View.INVISIBLE }
+            .start()
     }
 
     fun current(page: AppPage) = stack.lastOrNull() === page
 
-    fun dismiss(page: AppPage) {
-        val index = stack.indexOf(page)
-        if (index < 0) return
-        clearInput()
-        while (stack.size > index) {
-            val removed = stack.removeAt(stack.lastIndex)
-            host.frame.removeView(removed.view)
-            removed.view.disposeComposition()
-            removed.onBack = null
-        }
-        (stack.lastOrNull()?.view ?: host.live?.view)?.visibility = View.VISIBLE
+    // Keep a departing secure window protected until its last frame is removed.
+    private var departing: AppPage? = null
+    private fun settle() {
+        val page = departing ?: return
+        departing = null
+        dispose(page)
         if (ownSecureFlag && stack.none { it.secure }) {
             host.window.clearFlags(FLAG_SECURE)
             ownSecureFlag = false
         }
     }
 
-    fun clear() { stack.firstOrNull()?.let(::dismiss) }
+    private fun dispose(page: AppPage) {
+        page.view.animate().cancel()
+        host.frame.removeView(page.view)
+        page.view.disposeComposition()
+        page.onBack = null
+    }
+
+    fun dismiss(page: AppPage, animate: Boolean = true) {
+        val index = stack.indexOf(page)
+        if (index < 0) return
+        settle()
+        clearInput()
+        val top = stack.removeAt(stack.lastIndex)
+        top.active = false
+        top.view.animate().cancel()
+        while (stack.size > index) dispose(stack.removeAt(stack.lastIndex))
+        stack.lastOrNull()?.active = true
+        (stack.lastOrNull()?.view ?: host.live?.view)?.visibility = View.VISIBLE
+        departing = top
+        if (!animate || !top.view.isLaidOut) settle()
+        else top.view.animate().translationX(direction(top.view)).setDuration(220)
+            .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+            .withEndAction { if (departing === top) settle() }.start()
+    }
+
+    fun clear() {
+        settle()
+        stack.firstOrNull()?.let { dismiss(it, false) }
+    }
 
     @Composable
     private fun PageContent(page: AppPage, title: String, scroll: Boolean,
+                            action: (@Composable (AppPage) -> Unit)?,
                             content: @Composable ColumnScope.(AppPage) -> Unit) {
         val style = DialogStyle.current(host)
         val ink = Color(style.ink)
@@ -94,12 +155,13 @@ internal class AppPages(private val host: Main) {
             outlineVariant = ink.copy(alpha = .09f)
         )) {
             Surface(Modifier.fillMaxSize().semantics { paneTitle = title }) {
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 60.dp)) {
                         IconButton(page::back, Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
                             .semantics { contentDescription = back }) {
                             Glyph("arrow", ink, Modifier.rotate(90f))
                         }
+                        if (action != null) Box(Modifier.align(Alignment.CenterEnd)) { action(page) }
                         Text(title, Modifier.align(Alignment.Center).padding(horizontal = 58.dp)
                             .semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -117,6 +179,7 @@ internal class AppPages(private val host: Main) {
 }
 
 internal class AppPage(private val pages: AppPages, val view: ComposeView, val secure: Boolean) {
+    var active by mutableStateOf(true)
     var onBack: (() -> Unit)? = null
     val isShowing get() = pages.current(this)
     fun back() { if (isShowing) (onBack ?: ::dismiss).invoke() }

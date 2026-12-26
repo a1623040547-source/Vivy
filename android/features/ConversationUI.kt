@@ -2,6 +2,7 @@ package app.vivy.android
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
@@ -200,9 +201,12 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                                 fontWeight=FontWeight.SemiBold)
                         } else Component(s,id)
                         // Keep an app-defined Home free of extra suggestions.
-                        if (!compact && spec.home == listOf("welcome") && !hasPending &&
-                            s.draft.isBlank() && !s.working && spec.top.isEmpty() && spec.bottom.isEmpty())
+                        AnimatedVisibility(!compact && spec.home == listOf("welcome") && !hasPending &&
+                            s.draft.isBlank() && !s.working && spec.top.isEmpty() && spec.bottom.isEmpty(),
+                            enter = fadeIn(tween(140)) + expandVertically(tween(180)),
+                            exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
                             Shortcuts(s, zh, ::choose)
+                        }
                     }
                 } else Thread(s, extensions)
             }
@@ -454,7 +458,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 else InstallReceipts.display(s.activity(seq-1),part.original)
             val card=if (!mine && part.last) revisionFor(s,seq,part.original) else null
             val showText = card == null || text.length > 40 || text != card.optString("title")
-            Column(Modifier.fillMaxWidth(),
+            Column(Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(130), placementSpec = null, fadeOutSpec = null),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(7.dp)) {
                 if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
@@ -476,7 +480,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             for(entry in s.publicRows[seq].orEmpty()) {
                 item(key="public/"+entry.key,contentType="commentary") {
                     Text(entry.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
-                        modifier=Modifier.fillMaxWidth().semantics { testTag="publicCommentary" })
+                        modifier=Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(130), placementSpec = null, fadeOutSpec = null).semantics { testTag="publicCommentary" })
                 }
             }
             if(streaming==seq) item(key="live/$seq",contentType="stream") {
@@ -504,7 +508,8 @@ private fun Composer(
 ) {
     val shape=RoundedCornerShape((s.spec.radius+6).dp)
     val ink=Color(s.spec.ink)
-    val ready = s.working || s.draft.isNotBlank() || hasPending
+    val selecting = !s.trial && s.host.attachments.selecting()
+    val ready = s.working || (!selecting && (s.draft.isNotBlank() || hasPending))
     val focus=LocalFocusManager.current
     fun visible(id:String):Boolean {
         val condition=s.spec.custom.getValue(id).visibleWhen
@@ -515,6 +520,7 @@ private fun Composer(
     val above=s.spec.composerAbove.filter(::visible)
     Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=12.dp)
         .control(s,"@composer")
+        .animateContentSize(tween(160), alignment = Alignment.BottomCenter)
         .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
         .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
         .padding(horizontal=4.dp,vertical=5.dp)) {
@@ -555,22 +561,17 @@ private fun Composer(
                         fontSize=s.spec.body.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     input()
                 }
-                if (extensions.selected.isEmpty()) {
-                    BasicTextField(s.draft, { if (it.length <= 4000) s.draft = it }, inputModifier,
-                        textStyle = style, cursorBrush = SolidColor(ink), maxLines = lines, decorationBox = decorate)
-                } else {
-                    var field by remember(s) { mutableStateOf(TextFieldValue(s.draft, TextRange(s.draft.length))) }
-                    val value = if (field.text == s.draft) field else TextFieldValue(s.draft, TextRange(s.draft.length))
-                    SideEffect { if (field != value) field = value }
-                    DraftSelectionActions(extensions, value) {
-                        BasicTextField(value, { next ->
-                            if (next.text.length <= 4000) {
-                                field = next
-                                s.draft = next.text
-                            }
-                        }, inputModifier, textStyle = style, cursorBrush = SolidColor(ink),
-                            maxLines = lines, decorationBox = decorate)
-                    }
+                var field by remember(s) { mutableStateOf(TextFieldValue(s.draft, TextRange(s.draft.length))) }
+                val value = if (field.text == s.draft) field else TextFieldValue(s.draft, TextRange(s.draft.length))
+                SideEffect { if (field != value) field = value }
+                DraftSelectionActions(extensions, value) {
+                    BasicTextField(value, { next ->
+                        if (next.text.length <= 4000) {
+                            field = next
+                            s.draft = next.text
+                        } else if (!s.trial) s.host.message(if (zh) "消息最多 4000 个字符，原文已保留。" else "Limit: 4,000 characters. Draft preserved.")
+                    }, inputModifier, textStyle = style, cursorBrush = SolidColor(ink),
+                        maxLines = lines, decorationBox = decorate)
                 }
                 if (end.isNotEmpty()) {
                     ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
@@ -578,11 +579,20 @@ private fun Composer(
                 }
                 Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
                     .semantics { contentDescription=if(zh) (if(s.working) "停止" else "发送") else s.label("run") }
-                    .clickable(enabled=ready,role=Role.Button) { focus.clearFocus();s.click("run") },
+                    .clickable(enabled=ready,role=Role.Button) {
+                        if (!s.trial && !s.working && s.host.tasks.busyForMessage()) {
+                            s.host.message(if (zh) "请先完成当前操作，草稿已保留。" else "Finish the current operation first. Draft preserved.")
+                        } else {
+                            focus.clearFocus()
+                            s.click("run")
+                        }
+                    },
                     contentAlignment=Alignment.Center) {
-                    val background = if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f)
+                    val background by animateColorAsState(if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f), tween(120), label = "send readiness")
                     Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
-                        Glyph(if(s.working) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                        Crossfade(s.working, animationSpec = tween(120), label = "composer action") { busy ->
+                            Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                        }
                     }
                 }
             }

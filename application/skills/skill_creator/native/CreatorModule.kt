@@ -15,7 +15,7 @@ internal class CreatorModule : SkillModule, SkillPages {
         TextButton({ open("inventory") }) { Text(if (zh) "已安装的技能" else "Installed Skills") }
     }
 
-    @Composable override fun Page(host: Main, route: String, zh: Boolean) {
+    @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         val installed = host.skills.library.installed()
         Text(if (zh) "技能开发" else "Skill Creator", style = MaterialTheme.typography.titleLarge)
         Text("${installed.size} " + if (zh) "项已安装" else "installed")
@@ -32,7 +32,6 @@ internal class CreatorModule : SkillModule, SkillPages {
             "For example, turn selected passages into a dated weekly journal with links to the originals.")
         Text(if (zh) "先选定项目工作区，保留规范、源码、测试和版本记录，再检查已有技能能否复用或组合。需要新能力时，制作可操作的页面与工具，用样例检查结果。涉及应用更新时，由 Android 确认安装。" else
             "Choose the project workspace and keep source, tests and release evidence together. Check what can be reused or combined. Implement the needed pages and tools, then test with examples. Android confirms any app update.")
-        Text(if (zh) "安装后，在技能空间检查入口，并用真实输入核对输出。返回概览查看已安装清单或在聊天中选用本技能。" else
-            "After installation, open the Skill and verify the result on real input. Go back to see the inventory or use this Skill in chat.")
+        TextButton({ open("inventory") }) { Text(if (zh) "已安装的技能" else "Installed Skills") }
     }
 }

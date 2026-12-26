@@ -4,8 +4,9 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,11 +48,11 @@ internal fun ChatNavigation(
     content: @Composable (openSidebar: () -> Unit) -> Unit
 ) {
     if (s.trial) {
-        content {}
+        Box(Modifier.safeDrawingPadding()) { content {} }
         return
     }
-    var libraryOpen by remember(s) { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    val history = rememberLazyListState()
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var sheetWidth by remember { mutableIntStateOf(0) }
@@ -61,8 +62,11 @@ internal fun ChatNavigation(
                 (sheetWidth > 0 && drawer.currentOffset > -sheetWidth.toFloat())
         }
     }
+    LaunchedEffect(drawer.targetValue) {
+        if (drawer.targetValue == DrawerValue.Open) focus.clearFocus()
+    }
     // A partially dragged sheet already exposes titles from other conversations.
-    if (showing || libraryOpen) DisposableEffect(s) {
+    if (showing) DisposableEffect(s) {
         s.host.bridge.ui.setOverlay(s, true)
         onDispose { s.host.bridge.ui.setOverlay(s, false) }
     }
@@ -77,7 +81,7 @@ internal fun ChatNavigation(
         val width = (maxWidth * .87f).coerceAtMost(360.dp)
         ModalNavigationDrawer(
             drawerState = drawer,
-            gesturesEnabled = !panelOpen && !libraryOpen,
+            gesturesEnabled = !panelOpen,
             scrimColor = Color.Black.copy(alpha = .18f),
             drawerContent = {
                 ModalDrawerSheet(
@@ -86,16 +90,16 @@ internal fun ChatNavigation(
                     drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
                     drawerContainerColor = Color(s.spec.paper),
                     drawerContentColor = Color(s.spec.ink),
-                    windowInsets = WindowInsets(0, 0, 0, 0)
+                    windowInsets = WindowInsets.safeDrawing
                 ) {
-                    if (showing) ChatList(s, ::dismiss) { libraryOpen = true }
+                    if (showing) ChatList(s, history, ::dismiss) { openSkillLibrary(s) }
                 }
             }
         ) {
             // Only the drawer owns navigation while it covers the toolbar.
-            Box(if (showing || libraryOpen) Modifier.clearAndSetSemantics { } else Modifier) {
+            Box(Modifier.safeDrawingPadding().then(if (showing) Modifier.clearAndSetSemantics { } else Modifier)) {
                 content {
-                    if (s.current() && !panelOpen && !libraryOpen) {
+                    if (s.current() && !panelOpen) {
                         focus.clearFocus()
                         scope.launch { drawer.open() }
                     }
@@ -103,7 +107,6 @@ internal fun ChatNavigation(
             }
         }
     }
-    if (libraryOpen) SkillLibraryPage(s) { libraryOpen = false }
 }
 
 private data class ChatRow(
@@ -130,7 +133,7 @@ private data class ChatRow(
 }
 
 @Composable
-private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
+private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
@@ -207,13 +210,13 @@ private fun ChatList(s: ChatScreen, dismiss: (() -> Unit) -> Unit, skills: () ->
                 contentDescription = if (zh) "关闭侧边栏" else "Close sidebar"
             }) { Glyph("sidebar", ink) }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
+            if (!loaded) item(key="loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if(query.isBlank()) item(key="destinations") {
                 MenuRow("layers", if (zh) "工作空间" else "Workspace", ink) {
                     dismiss { WorkspacePanel(s.host).show() }
                 }
                 MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
-                AgentAccessRow(s,zh,ink)
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }
             if (loaded && matches.isEmpty()) item {
@@ -358,39 +361,6 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
             }
         }
     )
-}
-
-@Composable
-private fun AgentAccessRow(s: ChatScreen, zh: Boolean, ink: Color) {
-    val access = s.host.access
-    var enabled by remember(access) { mutableStateOf(access.full()) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .toggleable(enabled, role = Role.Switch) { value ->
-                if (s.current()) {
-                    access.setFull(value)
-                    enabled = access.full()
-                }
-            }
-            .heightIn(min = 62.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Glyph("access", ink, Modifier.size(22.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (zh) "完全访问" else "Full Access", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ink)
-            val detail = if (enabled) {
-                if (zh) "所有会话可自动执行和远端写入" else "All chats can act and write remotely"
-            } else {
-                if (zh) "运行命令或写入远端前询问" else "Ask before commands and remote writes"
-            }
-            Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .68f))
-        }
-        Switch(checked = enabled, onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = ink, checkedThumbColor = Color(s.spec.paper),
-                uncheckedTrackColor = ink.copy(alpha = .08f), uncheckedBorderColor = ink.copy(alpha = .32f),
-                uncheckedThumbColor = ink.copy(alpha = .52f)))
-    }
 }
 
 @Composable

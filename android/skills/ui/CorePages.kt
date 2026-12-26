@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 internal interface SkillPages {
     val routes:Set<String>
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit)
-    @Composable fun Page(host:Main, route:String, zh:Boolean)
+    @Composable fun Page(host:Main, route:String, zh:Boolean,open:(String)->Unit)
 }
 
 internal object CorePages:SkillPages {
@@ -36,7 +36,7 @@ internal object CorePages:SkillPages {
     @Composable override fun Home(host:Main,item:InstalledSkill,zh:Boolean,open:(String)->Unit) {
         for(route in item.pages.filter {supports(item.id,it)})TextButton({open(route)}) { Text(title(route,zh)) }
     }
-    @Composable override fun Page(host:Main,route:String,zh:Boolean) {
+    @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
         Text(title(route,zh),style=MaterialTheme.typography.titleLarge)
         if(route=="interaction") {
             var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }

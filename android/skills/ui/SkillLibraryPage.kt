@@ -1,6 +1,5 @@
 package app.vivy.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -18,8 +17,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,110 +26,100 @@ import kotlinx.coroutines.launch
 
 private const val PAGE_SIZE = 12
 
-@Composable
-internal fun SkillLibraryPage(s: ChatScreen, close: () -> Unit) {
-    val zh = LocalConfiguration.current.locales[0].language == "zh"
-    val focus = LocalFocusManager.current
-    val ink = Color(s.spec.ink)
-    val library = s.host.skills.library
-    val all=remember(s,zh){library.installed()}
-    val entries=remember(all) {
-        val children=all.flatMap { it.members }.toSet()
-        all.filter { it.id==CoreCatalog.ID || it.id !in children }.sortedBy { it.id!=CoreCatalog.ID }
-    }
-    val attached = remember(s, all, library.revision) { library.selected(all) }
-    var filter by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var stack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    val target=stack.substringAfterLast("|")
-    val detail=all.find { it.id+"/"+it.binding==target }
-    var route by androidx.compose.runtime.saveable.rememberSaveable(target) { mutableStateOf(detail?.home?.takeUnless {it=="overview"}.orEmpty()) }
-    val pages=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+internal fun openSkillLibrary(s: ChatScreen) {
+    val host = s.host
+    val library = host.skills.library
+    val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
-    fun exit() {
-        focus.clearFocus()
-        close()
+    val ink = Color(s.spec.ink)
+    val all = library.installed()
+    val members = all.flatMap { it.members }.toSet()
+    val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
+
+    fun options(root: AppPage, item: InstalledSkill) {
+        host.pages.open(item.name, scroll = false) {
+            val active = remember(library.revision) { item.id in library.selected(all) }
+            SkillDetail(s, item, active, ink, zh,
+                develop = {
+                    if (s.current()) {
+                        root.dismiss()
+                        host.sessions.develop(item.workspace)
+                    }
+                },
+                toggle = { if (s.current()) library.setAttached(item.id, !active) },
+                use = {
+                    if (s.current()) {
+                        library.setAttached(item.id, true)
+                        if (s.draft.isBlank()) s.draft = item.starter.ifBlank {
+                            t("Use ${item.name} to ", "使用「${item.name}」帮我")
+                        }
+                        root.dismiss()
+                    }
+                })
+        }
     }
-    fun back() {
-        if(route.isNotEmpty()) route="" else if (detail != null) stack=stack.substringBeforeLast("|","") else exit()
-    }
-    fun prepare(starter: String, item: InstalledSkill? = null) {
+
+    fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
-        if (item != null) library.setAttached(item.id, true)
-        if (s.draft.isBlank()) s.draft = starter
-        else if (item == null) {
-            val next = s.draft + "\n" + starter
-            if (next.length > 4000) {
-                s.host.message(t("Your message is full.", "当前消息已达到字数上限。"))
-                return
+        val provider = host.skills.module(item.id) as? SkillPages
+            ?: CorePages.takeIf { core -> item.pages.any { core.supports(item.id, it) } }
+        val children = item.members.mapNotNull { id -> all.find { it.id == id } }
+        fun supported(key: String) = key in item.pages && provider != null && key in provider.routes &&
+            (provider !== CorePages || CorePages.supports(item.id, key))
+        if (children.isEmpty() && item.pages.none(::supported)) return options(root, item)
+        host.pages.open(item.name, action = { page ->
+            IconButton({ if (page.isShowing) options(root, item) }, Modifier.semantics {
+                contentDescription = t("Skill settings", "技能设置")
+            }) { Text("•••", color = ink) }
+        }) { page ->
+            val open: (String) -> Unit = { key ->
+                if (page.isShowing && key != route && supported(key)) visit(root, item, key)
             }
-            s.draft = next
-        }
-        exit()
-    }
-    BackHandler { back() }
-    Surface(Modifier.fillMaxSize(), color = Color(s.spec.paper), contentColor = ink) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-            Box(Modifier.fillMaxWidth().height(60.dp)) {
-                IconButton(::back, Modifier.align(Alignment.CenterStart).semantics {
-                    contentDescription = t("Back", "返回")
-                }) { Glyph("arrow", ink, Modifier.rotate(90f)) }
-                Text(t("Skills", "技能空间"), Modifier.align(Alignment.Center).semantics { heading() },
-                    fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-            }
-            val selected = detail
-            if (selected == null) {
-                SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
-                Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Filter(t("All", "全部"), !filter, ink) { filter = false }
-                    Filter(t("This chat", "当前会话") + "  " + attached.size, filter, ink) { filter = true }
+            if (supported(route)) provider?.Page(host, route, zh, open)
+            else {
+                if (children.isNotEmpty()) MemberList(children, ink) { child ->
+                    if (page.isShowing) visit(root, child)
                 }
-            }
-            Box(Modifier.weight(1f)) {
-                val needle = query.trim()
-                val items = remember(entries, filter, attached, needle) {
-                    (if(filter)all else entries).filter {
-                        (!filter || it.id in attached) && (it.name.contains(needle, true) ||
-                            it.id.contains(needle, true) || it.description.contains(needle, true))
-                    }
-                }
-                Box(if (selected != null) Modifier.clearAndSetSemantics { } else Modifier) {
-                    key(filter, needle) {
-                        SkillGrid(items, attached, ink, zh,
-                            open = { focus.clearFocus(); stack=it.id+"/"+it.binding })
-                    }
-                }
-                if (selected != null) Surface(Modifier.fillMaxSize(), color = Color(s.spec.paper)) {
-                    val active = selected.id in attached
-                    val provider=s.host.skills.module(selected.id) as? SkillPages ?: CorePages.takeIf { core -> selected.pages.any { core.supports(selected.id,it) } }
-                    if(route.isNotEmpty() && provider!=null && route in provider.routes && route in selected.pages &&
-                        (provider !== CorePages || CorePages.supports(selected.id,route))) {
-                        pages.SaveableStateProvider(target+"/"+route) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-                                verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                                provider.Page(s.host,route,zh)
-                            }
-                        }
-                    } else pages.SaveableStateProvider(target) {
-                    SkillDetail(s, selected, active, ink, zh, {
-                        if(s.current()) {
-                            exit()
-                            s.host.sessions.develop(selected.workspace)
-                        }
-                    }, provider, {route=it},
-                        children=all.filter { it.id in selected.members }.sortedBy {selected.members.indexOf(it.id)},
-                        visit={child->val next=child.id+"/"+child.binding
-                            if(next !in stack.split("|"))stack+="|"+next},
-                        toggle = { if (s.current()) library.setAttached(selected.id, !active) },
-                        use = { prepare(selected.starter.ifBlank {
-                            t("Use ${selected.name} to ", "使用「${selected.name}」帮我")
-                        }, selected) })
-                    }
-                }
+                provider?.Home(host, item, zh, open)
             }
         }
     }
+
+    host.pages.open(t("Skills", "技能空间"), scroll = false) { root ->
+        val attached = remember(library.revision) { library.selected(all) }
+        var filter by remember { mutableStateOf(false) }
+        var query by remember { mutableStateOf("") }
+        SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Filter(t("All", "全部"), !filter, ink) { filter = false }
+            Filter(t("This chat", "当前会话") + "  " + attached.size, filter, ink) { filter = true }
+        }
+        val needle = query.trim()
+        val items = remember(filter, attached, needle) {
+            (if (filter) all else entries).filter {
+                (!filter || it.id in attached) && (it.name.contains(needle, true) ||
+                    it.id.contains(needle, true) || it.description.contains(needle, true))
+            }
+        }
+        key(filter, needle) {
+            SkillGrid(items, attached, ink, zh) { if (root.isShowing) visit(root, it) }
+        }
+    }
+}
+
+@Composable
+private fun MemberList(children: List<InstalledSkill>, ink: Color, visit: (InstalledSkill) -> Unit) {
+    val muted = ink.copy(alpha = .62f)
+        for(child in children) Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){ visit(child) }
+                .heightIn(min=48.dp).padding(horizontal=8.dp,vertical=12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(child.name,color=ink,fontSize=16.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium)
+                Text(child.description,color=muted,fontSize=14.sp,lineHeight=20.sp)
+            }
+            Glyph("arrow",muted,Modifier.size(18.dp).rotate(-90f))
+        }
 }
 
 @Composable

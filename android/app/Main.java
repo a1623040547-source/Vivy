@@ -170,40 +170,62 @@ public class Main extends androidx.activity.ComponentActivity {
                 }
               }
             });
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+      // The first app frame already contains the mark or the restored chat.
+      getSplashScreen().setOnExitAnimationListener(view -> view.remove());
+    }
     frame = new FrameLayout(this);
     frame.setBackgroundColor(Color.WHITE);
-    getWindow().setStatusBarColor(Color.WHITE);
-    getWindow().setNavigationBarColor(Color.WHITE);
-    getWindow()
-        .getDecorView()
-        .setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-    frame.setOnApplyWindowInsetsListener(
-        (v, i) -> {
-          v.setPadding(
-              i.getSystemWindowInsetLeft(),
-              i.getSystemWindowInsetTop(),
-              i.getSystemWindowInsetRight(),
-              i.getSystemWindowInsetBottom());
-          return i.consumeSystemWindowInsets();
-        });
+    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     if (state == null) {
       opening = (FrameLayout) getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
+      opening.setOnApplyWindowInsetsListener((v, i) -> {
+        v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
+            i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
+        return i;
+      });
       View mark = opening.getChildAt(0);
       android.widget.TextView line = (android.widget.TextView) opening.getChildAt(1);
-      line.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-        // Keep the system splash center unless the label needs the space.
-        float center = frame.getHeight() / 2f - frame.getPaddingTop();
-        float room = Math.max(0, t - line.getTextSize() / 2);
-        float size = Math.max(1, mark.getHeight());
-        float scale = Math.min(1, room / size);
+      FrameLayout stage = opening;
+      // vi_launch bounds are x30..78 and y37..74 on a 108-unit artboard.
+      View.OnLayoutChangeListener align = (v, l, t, r, b, ol, ot, or, ob) -> {
+        float dp = stage.getResources().getDisplayMetrics().density;
+        float top = stage.getPaddingTop();
+        float safe = stage.getHeight() - top - stage.getPaddingBottom();
+        float width = stage.getWidth() - stage.getPaddingLeft() - stage.getPaddingRight();
+        float pad = Math.min(24 * dp, safe * .08f);
+        float unit = mark.getHeight() / 108f;
+        if (unit <= 0 || safe <= 0 || line.getHeight() <= 0) return;
+        float available = safe - 2 * pad - line.getHeight();
+        float scale = Math.min(1f, Math.min((width - 40 * dp) / (48 * unit),
+            available / (37 * unit + 22 * dp)));
+        if (scale <= 0) {
+          mark.setVisibility(View.INVISIBLE);
+          line.setTranslationY(top + (safe - line.getHeight()) / 2f - line.getTop());
+          return;
+        }
+        mark.setVisibility(View.VISIBLE);
+        float below = (20 * unit + 22 * dp) * scale;
+        float center = frame.getHeight() / 2f - stage.getTop();
+        float y = Math.max(top + pad + 17 * unit * scale,
+            Math.min(center, top + safe - pad - line.getHeight() - below));
         mark.setScaleX(scale);
         mark.setScaleY(scale);
-        mark.setTranslationY(Math.min(center, room - size * scale / 2) - mark.getTop() - size / 2);
-      });
+        mark.setTranslationY(y - mark.getTop() - mark.getHeight() / 2f);
+        line.setTranslationY(y + below - line.getTop());
+      };
+      stage.addOnLayoutChangeListener(align);
+      line.addOnLayoutChangeListener(align);
       frame.addView(opening);
     }
     setContentView(frame);
+    getWindow().setStatusBarColor(Color.TRANSPARENT);
+    getWindow().setNavigationBarColor(Color.TRANSPARENT);
+    if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+    androidx.core.view.WindowInsetsControllerCompat bars =
+        androidx.core.view.WindowCompat.getInsetsController(getWindow(), frame);
+    bars.setAppearanceLightStatusBars(true);
+    bars.setAppearanceLightNavigationBars(true);
     if (state != null) tasks.recreation = state.getString("modelWait");
     workspace.execute(() -> {
       try {

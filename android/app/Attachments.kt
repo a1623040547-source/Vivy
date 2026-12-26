@@ -7,6 +7,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.CancellationSignal
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -22,7 +25,7 @@ internal class Attachments(private val host: Main) {
 
     private val pending = mutableStateMapOf<String, List<AttachmentFiles.Item>>()
     private var approved: Approval? = null
-    private var owner: Any? = null
+    private var owner by mutableStateOf<Any?>(null)
     private var picker: Picker? = null
     private var loading: CancellationSignal? = null
     private val zh get() = host.resources.configuration.locales[0].language == "zh"

@@ -231,7 +231,7 @@ public final class ArchitectureContract {
             issue(i, "skill-direction", "Pass values and callbacks down. Keep rendering and application services independent.");
         }
         if ((t.equals("setFull") && method && (prev.equals(".") || prev.equals("::"))
-                && at(i-2).equals("access") && !path.equals("android/app/SessionMenu.kt"))
+                && at(i-2).equals("access") && !path.equals("android/app/WorkspacePanel.kt"))
             || (t.equals("getSharedPreferences") && at(i+2).equals("'agent_access")
                 && !path.equals("android/kernel/AgentAccess.java")))
           issue(i, "access-owner", "Only the local user controls agent access. Use the host review interface.");

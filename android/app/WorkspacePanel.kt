@@ -1,6 +1,8 @@
 package app.vivy.android
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.animation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +21,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -153,6 +156,9 @@ internal class WorkspacePanel(private val host: Main) {
                     if (!unavailable) Chevron()
                 }
             }
+            Section(t("Agent permissions", "Agent 权限")) {
+                AgentAccessRow(host, zh, MaterialTheme.colorScheme.onSurface)
+            }
             Section(t("On this device", "本机项目")) {
                 Line(t("New Android project", "新建 Android 项目"), icon = "add", navigate = true) { create(true) }
                 if (current != WorkspacePath.HOST || unavailable) {
@@ -199,28 +205,37 @@ internal class WorkspacePanel(private val host: Main) {
             WatchChat(screen)
             val tick = space.observe()
             var path by remember { mutableStateOf(initial) }
-            val children = remember(path, tick) { runCatching { space.folders(path) }.getOrNull() }
+            fun foldersAt(path: String) = runCatching { space.folders(path) }.getOrNull()
+            val children = remember(path, tick) { foldersAt(path) }
             fun up() {
                 if (path == root) screen.dismiss() else path = path.substringBeforeLast('/')
             }
-            SideEffect { screen.onBack = ::up }
-            key(path) {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            SideEffect { screen.onBack = if (path == root) null else ::up }
+            val positions = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            AnimatedContent(path, modifier = Modifier.fillMaxWidth().weight(1f), transitionSpec = {
+                val direction = if (targetState.length > initialState.length) 1 else -1
+                (slideInHorizontally { direction * it } togetherWith
+                    slideOutHorizontally { -direction * it }).using(null)
+            }, label = "folder") { folderPath ->
+                val rows = remember(folderPath, tick) { if (folderPath == path) children else foldersAt(folderPath) }
+                positions.SaveableStateProvider(folderPath) {
+                LazyColumn(Modifier.fillMaxSize()) {
                     item {
-                        Text(path, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
+                        Text(folderPath, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                        if (path != root) Line(t("Parent folder", "上一级目录"), icon = "send") { up() }
+                        if (folderPath != root) Line(t("Parent folder", "上一级目录"), icon = "send") { up() }
                     }
                     when {
-                        children == null -> item {
+                        rows == null -> item {
                             Note(t("This folder is unavailable. Check the project or its connection.",
                                 "此目录不可用，请检查项目或共享连接。"))
                         }
-                        children.isEmpty() -> item { Note(t("No subfolders", "没有子目录")) }
-                        else -> items(children, key = { it }) { folder ->
-                            Line(folder, icon = "folder", navigate = true) { path = "$path/$folder" }
+                        rows.isEmpty() -> item { Note(t("No subfolders", "没有子目录")) }
+                        else -> items(rows, key = { it }) { folder ->
+                            Line(folder, icon = "folder", navigate = true) { if (path == folderPath) path = "$folderPath/$folder" }
                         }
                     }
+                }
                 }
             }
             Button(onClick = { runAction { host.sessions.fresh(path) } }, enabled = children != null,
@@ -330,6 +345,9 @@ internal class WorkspacePanel(private val host: Main) {
                 space.rows(null, false).filter { it.item.startsWith(SpaceAcceptance.PREFIX) }.distinctBy { it.item }
             }
             var limit by remember { mutableIntStateOf(8) }
+            Section(t("Agent permissions", "Agent 权限")) {
+                AgentAccessRow(host, zh, MaterialTheme.colorScheme.onSurface)
+            }
             Section(t("On this device", "本机记录")) {
                 if (local.isEmpty()) Note(t("No recorded builds yet.", "暂无验收记录。"))
                 local.forEach { row ->
@@ -517,5 +535,38 @@ internal class WorkspacePanel(private val host: Main) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AgentAccessRow(host: Main, zh: Boolean, ink: Color) {
+    val access = host.access
+    var enabled by remember(access) { mutableStateOf(access.full()) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .toggleable(enabled, role = Role.Switch) { value ->
+                if (!host.isFinishing && !host.isDestroyed) {
+                    access.setFull(value)
+                    enabled = access.full()
+                }
+            }
+            .heightIn(min = 62.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Glyph("access", ink, Modifier.size(22.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(if (zh) "完全访问" else "Full Access", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ink)
+            val detail = if (enabled) {
+                if (zh) "所有会话可自动执行和远端写入" else "All chats can act and write remotely"
+            } else {
+                if (zh) "运行命令或写入远端前询问" else "Ask before commands and remote writes"
+            }
+            Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .68f))
+        }
+        Switch(checked = enabled, onCheckedChange = null,
+            colors = SwitchDefaults.colors(checkedTrackColor = ink, checkedThumbColor = MaterialTheme.colorScheme.surface,
+                uncheckedTrackColor = ink.copy(alpha = .08f), uncheckedBorderColor = ink.copy(alpha = .32f),
+                uncheckedThumbColor = ink.copy(alpha = .52f)))
     }
 }

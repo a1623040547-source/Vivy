@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SkillDetail(
     s: ChatScreen, item: InstalledSkill, attached: Boolean, ink: Color, zh: Boolean,
-    develop:()->Unit, pages:SkillPages?, navigate:(String)->Unit, children:List<InstalledSkill>,visit:(InstalledSkill)->Unit, toggle: () -> Unit, use: () -> Unit
+    develop:()->Unit, toggle: () -> Unit, use: () -> Unit
 ) {
     val muted = ink.copy(alpha = .62f)
     fun t(en: String, cn: String) = if (zh) cn else en
@@ -45,19 +45,6 @@ internal fun SkillDetail(
         Text(item.workspace, color = muted, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = ink.copy(alpha = .10f))
-        for(child in children) Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){ visit(child) }
-                .heightIn(min=48.dp).padding(horizontal=8.dp,vertical=12.dp),
-            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(child.name,color=ink,fontSize=16.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium)
-                Text(child.description,color=muted,fontSize=14.sp,lineHeight=20.sp)
-            }
-            Glyph("arrow",muted,Modifier.size(18.dp).rotate(-90f))
-        }
-        if(pages!=null && item.pages.isNotEmpty()) {
-            key(item.binding) { pages.Home(s.host,item,zh) { if(it in pages.routes && it in item.pages)navigate(it) } }
-        }
         if (item.extensions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {

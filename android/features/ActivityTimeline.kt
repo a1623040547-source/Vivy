@@ -1,6 +1,9 @@
 package app.vivy.android
 
 import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -267,7 +270,8 @@ internal fun ActivityTimeline(
                 }
                 if (expandable) {
                     Spacer(Modifier.width(4.dp))
-                    Glyph("arrow", muted, Modifier.size(16.dp).rotate(if (expanded) 0f else -90f))
+                    val angle by animateFloatAsState(if (expanded) 0f else -90f, tween(160), label = "activity disclosure")
+                    Glyph("arrow", muted, Modifier.size(16.dp).rotate(angle))
                 }
             }
             if (resume) TextButton(enabled = !s.working, onClick = {
@@ -296,7 +300,12 @@ internal fun ActivityTimeline(
                 }
             }
         }
-        if (expanded && expandable) {
+        AnimatedContent(expanded && expandable, transitionSpec = {
+            (fadeIn(tween(130)) togetherWith fadeOut(tween(90))).using(
+                SizeTransform { _, _ -> tween(180) })
+        }, label = "tool activity") { showAll ->
+          Column(Modifier.fillMaxWidth()) {
+          if (showAll) {
             if (steps.size > expandedCount) TextButton(onClick = { expandedCount += 12 }) {
                 Text(if (zh) "查看更早步骤" else "Show earlier steps", fontSize = 13.sp)
             }
@@ -311,6 +320,8 @@ internal fun ActivityTimeline(
                 color = ink, fontSize = 16.sp, lineHeight = 24.sp)
             if (running && !waiting) for ((step, count) in recent)
                 ActivityStep(step, false, step === recent.last().first, now, zh, ink, count)
+          }
+          }
         }
     }
 }

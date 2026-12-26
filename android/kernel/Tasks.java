@@ -207,6 +207,10 @@ final class Tasks {
     }
   }
 
+  boolean busyForMessage() {
+    return a.running || a.busy || a.hasCandidate() || a.workspaces.busy() || a.attachments.selecting();
+  }
+
   void begin(String requirement) {
     if (!a.agent.checked() || !a.live.checked) {
       queued = requirement;
@@ -216,8 +220,7 @@ final class Tasks {
       a.message("The agent failed to start. Open recovery.");
       return;
     }
-    if (a.running || a.busy || a.hasCandidate() || a.workspaces.busy()) return;
-    if (a.attachments.selecting()) return;
+    if (busyForMessage()) return;
     if (requirement.trim().isEmpty() || requirement.length() > 4000) return;
     boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
     String project = selectedProject();
