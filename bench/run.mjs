@@ -17,7 +17,7 @@ if (task==='trace' || task==='resume') {
 } else if(task==='device') {
   // Read only synthetic Chat Completions bodies from a disposable device run.
   const dir=option('captures');
-  const rows=readdirSync(dir).filter(f=>f.endsWith('.req')).sort().map(f=>JSON.parse(readFileSync(join(dir,f))));
+  const rows=readdirSync(dir).filter(f=>f.endsWith('.req')).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).map(f=>JSON.parse(readFileSync(join(dir,f))));
   assert(rows.length>1);
   const actions=new Map(), receipts=new Set(), names=new Set();
   let selected=false, revoked=false;
