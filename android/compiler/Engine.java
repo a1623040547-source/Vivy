@@ -272,8 +272,8 @@ final class Engine {
   }
 
   long build(File requestFile) throws Exception {
-    if (android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) != 4096)
-      throw new IOException("This compiler needs ARM64 Android with 4 KiB memory pages.");
+    if (!LocalBuild.supported())
+      throw new IOException("This compiler needs ARM64 Android with 4 or 16 KiB memory pages.");
     progress.show(1, "Preparing the workspace", "准备构建环境");
     remove(job);
     directory(job);

@@ -7,7 +7,6 @@ import lzma
 import os
 import shutil
 import subprocess
-import subprocess
 import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -160,8 +159,8 @@ def package(output, archive, launcher, aapt, xz):
     shutil.copyfile(aapt, libs / "libaapt2.so")
     shutil.copyfile(aapt.parent / "NOTICE.txt", assets / "NOTICE-AAPT2.txt")
     (assets / "COMPONENTS.txt").write_text(
-        "OpenJDK 17 (see jre/legal), https://github.com/itsaky/openjdk-17-android\n"
-        "aapt2 34.0.4, https://github.com/AndroidIDEOfficial/androidide-tools\n"
+        "Termux OpenJDK 17.0.21.1 (jre/legal), https://github.com/termux/termux-packages/tree/master/packages/openjdk-17\n"
+        "Termux aapt2 16.0.0.4-4 and dependencies (NOTICE-AAPT2.txt), https://github.com/termux/termux-packages\n"
         "XZ for Java 1.10, https://tukaani.org/xz/java.html\n"
         "Kotlin 2.2.21 and AndroidX libraries, Apache License 2.0\n",
         encoding="utf-8",

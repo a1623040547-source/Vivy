@@ -40,7 +40,8 @@ public final class SelfUpdateTest {
         || !AppIdentity.diagnostic("/build status") || AppIdentity.diagnostic("/build export")
         || AppIdentity.diagnostic("请修改编译器状态界面")
         || !AppIdentity.deviceProblem(true,4096).isEmpty()
-        || !"unsupportedPageSize".equals(AppIdentity.deviceProblem(true,16384))
+        || !AppIdentity.deviceProblem(true,16384).isEmpty()
+        || !"unsupportedPageSize".equals(AppIdentity.deviceProblem(true,8192))
         || !"unsupportedAbi".equals(AppIdentity.deviceProblem(false,4096))
         || !"pageSizeUnknown".equals(AppIdentity.deviceProblem(true,-1))) throw new AssertionError();
     for (int mask=0;mask<16;mask++) {

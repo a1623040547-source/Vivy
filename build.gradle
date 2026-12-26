@@ -109,7 +109,7 @@ android {
 def sources = fileTree('.') {
     include 'README.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'services/verification/agent.cjs',
         'services/verification/SelfUpdateTest.java'
-    include 'services/mobile-builder/*.py', 'services/mobile-builder/*.sh',
+    include 'services/mobile-builder/arm64.lock.json', 'services/mobile-builder/*.py', 'services/mobile-builder/*.sh',
         'services/mobile-builder/*.gradle', 'services/mobile-builder/*.c'
     include 'build.gradle', 'settings.gradle', 'gradle.properties'
     include 'application/skills/*/native/*.kt', 'application/skills/*/native/*.java',
@@ -138,6 +138,18 @@ tasks.register('packSeed') {
         }
         snapshot.setText(groovy.json.JsonOutput.toJson(files), 'UTF-8')
     }
+}
+if (withCompiler) {
+    def checkPages = tasks.register('verifyCompilerPages', Exec) {
+        def audit = file('services/mobile-builder/arm64.py')
+        inputs.files(audit, new File(embedded, 'assets/kit.xz'), new File(embedded, 'assets/kit.id'))
+        inputs.dir(new File(embedded, 'jniLibs/arm64-v8a'))
+        def stamp = new File(outDir, 'checks/compiler-pages')
+        outputs.file(stamp)
+        commandLine 'python3', audit, '--verify', embedded
+        doLast { stamp.parentFile.mkdirs(); stamp.text = 'verified' }
+    }
+    preBuild.dependsOn checkPages
 }
 preBuild.dependsOn packSeed, hostRules
 preBuild.dependsOn verifyIdentity

@@ -117,8 +117,8 @@ final class ProjectBuild {
     if (!LocalBuild.available(a)) {
       a.message(
           text(
-              "This build requires the ARM64 compiler and 4 KiB memory pages.",
-              "构建需要 ARM64 编译器和 4 KiB 内存页。"));
+              "This build requires the ARM64 compiler and 4 or 16 KiB memory pages.",
+              "构建需要 ARM64 编译器和 4 或 16 KiB 内存页。"));
       return;
     }
     if (!validId(packageId) || files == null || !files.has("android/app/AndroidManifest.xml")) {

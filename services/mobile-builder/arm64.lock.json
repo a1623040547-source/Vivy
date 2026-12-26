@@ -1,0 +1,18 @@
+{
+  "pool/main/a/aapt2/aapt2_16.0.0.4-4_aarch64.deb": "1b3e4d716670d78fed4a66e04a1ba92827a36fe3000e9bef98208392f3100050",
+  "pool/main/a/abseil-cpp/abseil-cpp_20260817.0_aarch64.deb": "b698963bb7096494ad928ce89cd869a53e6adf0b05f5f407b40fda9c85c6e2b0",
+  "pool/main/f/fmt/fmt_1:12.2.1_aarch64.deb": "562111c110ef5b8ebdfd0688c8d63c890aa255e0091567d2fabbe86f49a0b537",
+  "pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb": "0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6",
+  "pool/main/liba/libandroid-spawn-static/libandroid-spawn-static_0.3_aarch64.deb": "bbbf60f22fea99dd9924430f1e7cb8f48c3591dd9626771516773be4a7f60728",
+  "pool/main/liba/libandroid-spawn/libandroid-spawn_0.3_aarch64.deb": "7988fa788ef48ab5da9660443905a2e4099ac36221739d72f5c39acc644b4d1c",
+  "pool/main/libc/libc++/libc++_30_aarch64.deb": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca",
+  "pool/main/libe/libexpat/libexpat_2.11.0_aarch64.deb": "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1",
+  "pool/main/libi/libiconv/libiconv_1.19.1_aarch64.deb": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1",
+  "pool/main/libp/libpng/libpng_1.6.59_aarch64.deb": "32d61f0b1a60cf7283aa3a80e288737493df2c6b84c8c749606b77c94a10f2b2",
+  "pool/main/libp/libprotobuf/libprotobuf_2:36.2-1_aarch64.deb": "daa3b9169e094644ba95c35d40a5cc283473144decc7dae8396c49cc51440815",
+  "pool/main/o/openjdk-17-x/openjdk-17-x_17.0.21.1_aarch64.deb": "9a2951258d0fe95c0f2fc5f9830f93932248f4206d0b2c90f362eaf3fb30152d",
+  "pool/main/o/openjdk-17/openjdk-17_17.0.21.1_aarch64.deb": "2a5d2dd9da2bca153877b664a100495262562c4a7bb6c850b00c1d6412b4c6b8",
+  "pool/main/t/termux-licenses/termux-licenses_2.2_all.deb": "a3265cd1cf7d04754f2fb683eaf5b21918263792fd714457127900c1d6d9bcd9",
+  "pool/main/z/zlib/zlib_1.4_aarch64.deb": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e",
+  "https://raw.githubusercontent.com/protocolbuffers/protobuf/v36.2/LICENSE": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+}

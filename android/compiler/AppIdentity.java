@@ -29,7 +29,7 @@ public final class AppIdentity {
   static String deviceProblem(boolean arm64, long page) {
     if (!arm64) return "unsupportedAbi";
     if (page <= 0) return "pageSizeUnknown";
-    return page == 4096 ? "" : "unsupportedPageSize";
+    return page == 4096 || page == 16384 ? "" : "unsupportedPageSize";
   }
 
   static boolean diagnostic(String input) {

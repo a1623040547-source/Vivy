@@ -69,7 +69,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 
 ## 开发构建
 
-开发包面向 ARM64 Android，最低 API 28。当前本机编译器需要 64 位进程和 4096 字节页。普通问答、读写源码和草稿不要求本机具有更新签名。可用 `/build status` 查询设备及编译、签名条件。在空闲会话用 `/build check` 对当前源码执行编译和打包检查，结束即删除临时未签名包。`/build export` 导出签名包，`/build` 提交同包名、版本号加一的更新。
+开发包面向 ARM64 Android，最低 API 28。当前本机编译器需要 64 位进程和 4096 或 16384 字节页。普通问答、读写源码和草稿不要求本机具有更新签名。可用 `/build status` 查询设备及编译、签名条件。在空闲会话用 `/build check` 对当前源码执行编译和打包检查，结束即删除临时未签名包。`/build export` 导出签名包，`/build` 提交同包名、版本号加一的更新。
 
 向 Vivy 说明要改什么并要求更新到这台手机。手机本地编译和签名，无需登录、配对或联网签发。使用网络模型和下载新依赖仍需要网络。
 
@@ -96,7 +96,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 桌面端从源码复现包需要 JDK 17、Gradle 8.13、Android SDK 36、Build Tools 36.0.0、Node.js 和 Python 3。依赖版本见 `build.gradle`。在独立工作副本构建，外部路径均使用绝对路径。
 
 1. 准备工具链时，将 `VIVY_KIT` 与 `VIVY_OUT` 分别指向两个独立的项目外目录。运行 `gradle -I services/mobile-builder/kit.gradle exportMobileKit` 导出运行库。依赖缓存需包含 `package.py` 中指定的 Kotlin 和 Android 构件。
-2. 准备 Android ARM64 OpenJDK 17、NDK 的 API 28 编译器、Android ARM64 aapt2 及其 NOTICE、XZ for Java 1.10。使用 `CC` 指定 NDK clang，执行 `sh services/mobile-builder/launch-build.sh "$JRE" "$BIN"`。使用 `python3 services/mobile-builder/package.py --kit "$BIN/kit.xz" --libraries "$VIVY_KIT" --java "$JRE" --launcher "$BIN/libjrun.so" --aapt "$AAPT2" --xz "$XZ_JAR" --out "$EMBEDDED"` 装配。
+2. 使用 JDK 17、NDK r27d、bsdtar 和 XZ for Java 1.10。执行 `python3 services/mobile-builder/arm64.py --bin "$NDK_BIN" --jlink "$JDK17/bin/jlink" --cache "$CACHE" --out "$BIN"`，输出到新的外部目录。脚本按 arm64.lock.json 校验 Termux 包，裁剪 JRE 并重新链接 16 KiB 对齐的 libandroid-spawn。保留按摘要命名的缓存即可离线重建。设置 `JRE="$BIN/jre"`、`AAPT2="$BIN/aapt2"` 和 `CC="$NDK_BIN/aarch64-linux-android28-clang"`，执行 `sh services/mobile-builder/launch-build.sh "$JRE" "$BIN"`。使用 `python3 services/mobile-builder/package.py --kit "$BIN/kit.xz" --libraries "$VIVY_KIT" --java "$JRE" --launcher "$BIN/libjrun.so" --aapt "$AAPT2" --xz "$XZ_JAR" --out "$EMBEDDED"` 装配。
 3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。按 `port/RELEASE.md` 准备 `VIVY_CODEX_INPUTS`。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
 
 仓库发布与验收要求见 [贡献与仓库规范](CONTRIBUTING.md)。
