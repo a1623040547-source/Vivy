@@ -19,7 +19,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 在完全访问的开发会话中，workspace_list 返回项目和子目录。workspace_open 的 create 在指定目录建立新会话，关联来源会话与任务，继续处理原需求。switch 打开该目录已有的最近会话，return 按来源 ID 返回。这两种切换不代发消息。当前回合尚有未提交编辑时，先结束这一轮。人从目录选择器、技能开发页进入同一套会话和目录绑定。
 
-Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。系统保存后返回实际字节数、包名、版本和源码修订，取消及编译失败分别返回诊断。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
+Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。系统保存后返回实际字节数、包名、版本和源码修订，取消及编译失败分别返回诊断。project_install 仅在完全访问的独立工程中可用。它核对工作空间、修订、包名、签名与缓存摘要，复用 Updates 的 PackageInstaller 提交和确认回调，独立安装不进入宿主升级事务。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
 
 [SourceTree](android/kernel/SourceTree.java) 比较检出树和原快照，回传工程源码差异。Git 可观察临时生成物，常规编译中间文件留在工作区。Versions 管理生效版本和草稿。选择技能不改变工作路径，切换目录也不会自动授予技能权限。
 
@@ -36,9 +36,9 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 ## Skill 的两个使用面
 
-[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
+[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和就地交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
-技能空间展示根节点，ui.home 选择入口，ui.pages 声明可进入的页面。成员可继续组合。
+技能空间默认展示根节点。搜索和当前会话可直达成员。ui.home 选择入口，ui.pages 声明页面。叶子模块可声明 inlineInGroup，在父级就地展开，仍保留其设置和源码入口。成员可继续组合。
 
 Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当前会话的真实工具定义返回能力，选择技能后按需提供指引、资源与操作。人从 ui.home 进入页面，通过 SkillModule 与 Agent 共享能力和状态。内置成员的原生页面、图形和领域操作位于各自的 Skill 包，宿主提供路由、通用控件和会话数据服务。页面导航、接入会话和开发源码是三种独立操作。
 
@@ -75,3 +75,5 @@ Gradle 和手机编译器共用项目公开开发签名。更新保留包名，�
 [AGENTS.md](AGENTS.md) 是仓库的工作指引，[CONTRIBUTING.md](CONTRIBUTING.md) 描述分支、提交和评审。改动跨层接口时同步核对调用方、源码快照和两种构建路径。android/quality、application/quality 和 services/verification 提供本工程现行检查，规则可随实现调整。桌面运行 verifyArchitecture、verifyProduct、verifyAgent、lintRelease 和 assembleRelease。bench 的协议与日志测试独立于产品。实际核验记录设备、入口、真实回执、源码差异、安装后的行为及未覆盖项，区分协议模拟与真实模型自主决策。
 
 - [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 使用 Apache-2.0 许可。使用同一版本的 ARM64 Android codex-app-server 可执行文件，构建时以 libvivycore.so 的名称打包。
+
+模型流读取分别限制协议传输、单事件、有效内容和工具参数。诊断仅记录接收字节、留存字符计数和具体限额类别。断流时沿用同一请求检查点恢复，不重新执行已完成的工具。

@@ -21,7 +21,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 
 ## 会话权限
 
-本开发版默认开启侧栏中的「完全访问」（Full Access）。该设置适用于本机这份应用的所有会话，跨重启保存。开启时，Agent 可以按任务需要访问公开网页、调用或切换已连接的模型、向当前模型发送应用内截图、修改偏好与记忆，以及使用已连接账号创建仓库、写入远端和发布当前目录。上述操作可能消耗 API 额度或改变外部数据。要求只看预览时，修改留在沙盒中。
+本开发版默认开启「工作空间 → Agent 权限」中的「完全访问」（Full Access）。该设置适用于本机这份应用的所有会话，跨重启保存。开启时，Agent 可以按任务需要访问公开网页、调用或切换已连接的模型、向当前模型发送应用内截图、修改偏好与记忆，以及使用已连接账号创建仓库、写入远端和发布当前目录。上述操作可能消耗 API 额度或改变外部数据。要求只看预览时，修改留在沙盒中。
 
 关闭后，后续需要审核的操作恢复逐项确认。切换开关不会代替用户回答已经出现的卡片，也不会撤销已发出的请求。首次登录、第三方验证、选择文件及 Android 要求的安装确认仍需本人操作。
 
@@ -46,11 +46,13 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 | `/local/<包名>` | 本机独立 Android 项目 | 保存在本应用数据中，可构建 APK 或导出 ZIP |
 | `/shared/<包名>` | 共享目录中的 Android 项目 | 固定共享空间身份，按版本同步 |
 
-完全访问下可让 Agent 查找工作目录，在指定目录新建会话继续当前需求，或切换到已有会话。目录内的 AGENTS.md 随工程维护。子目录采用相同规则。工具可以读取同一源码树内的依赖，提交文件修改时检查整批路径。需要跨目录修改时在共同的父目录开始会话。工具接入和目录选择独立，调用 Git 不会把当前目录切换到 Git 的源码。
+完全访问下可以直接描述想要的独立 Android 应用，由 Agent 选择包名、创建工程、在新会话继续原需求并导出 APK。保存后可以在工程会话中请求安装，Android 可能先要求允许此来源，再显示安装确认。仅复用同工程、同修订的最近一次已验证导出。若缓存已被清理或旧版未保留产物，需要重新导出。
+
+也可让 Agent 查找工作目录，在指定目录新建会话继续当前需求，或切换到已有会话。目录内的 AGENTS.md 随工程维护。子目录采用相同规则。工具可以读取同一源码树内的依赖，提交文件修改时检查整批路径。需要跨目录修改时在共同的父目录开始会话。工具接入和目录选择独立，调用 Git 不会把当前目录切换到 Git 的源码。
 
 ## 技能空间
 
-从侧栏打开「技能空间」，左右翻页，上下滚动。点技能查看用途，打开「接入当前会话」即可让 Vivy 在后续相关请求中优先使用它。点输入框上方的技能标签即可移除。提供试用示例的应用可点「在对话中试用」，会保留已有输入，空白时填入可编辑示例。直接在聊天中描述新增或修改需求。独立的 Creator 技能提供开发指引，可从技能详情回到对应源码目录。
+从侧栏打开「技能空间」，左右翻页，上下滚动。点技能进入其主页，在更多设置中打开「接入当前会话」即可让 Vivy 在后续相关请求中优先使用它。点输入框上方的技能标签即可移除。提供试用示例的应用可点「在对话中试用」，会保留已有输入，空白时填入可编辑示例。直接在聊天中描述新增或修改需求。独立的 Creator 技能可带现有草稿回到会话，可从技能详情回到对应源码目录。
 
 [应用架构与技能扩展](ARCHITECTURE.md) 说明了会话绑定、自动检查和自定义 SVG 的支持范围。每个技能都是独立组织的应用，可直接使用主 Agent 和系统服务，按需提供交互、工具和原生实现。Git 登录页和网页浏览器分别由各自的应用包提供。技能目录以 `application/skills/<id>/skill.json` 为入口，声明版本、动作、脚本、校验规则、工具及可注入的源码映射。运行时按当前生效版本发现技能。可在草稿中检查、测试脚本和注入文件，经过验证与应用后生效。添加原生执行器需要重新编译。
 
@@ -97,7 +99,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 
 1. 准备工具链时，将 `VIVY_KIT` 与 `VIVY_OUT` 分别指向两个独立的项目外目录。运行 `gradle -I services/mobile-builder/kit.gradle exportMobileKit` 导出运行库。依赖缓存需包含 `package.py` 中指定的 Kotlin 和 Android 构件。
 2. 使用 JDK 17、NDK r27d、bsdtar 和 XZ for Java 1.10。执行 `python3 services/mobile-builder/arm64.py --bin "$NDK_BIN" --jlink "$JDK17/bin/jlink" --cache "$CACHE" --out "$BIN"`，输出到新的外部目录。脚本按 arm64.lock.json 校验 Termux 包，裁剪 JRE 并重新链接 16 KiB 对齐的 libandroid-spawn。保留按摘要命名的缓存即可离线重建。设置 `JRE="$BIN/jre"`、`AAPT2="$BIN/aapt2"` 和 `CC="$NDK_BIN/aarch64-linux-android28-clang"`，执行 `sh services/mobile-builder/launch-build.sh "$JRE" "$BIN"`。使用 `python3 services/mobile-builder/package.py --kit "$BIN/kit.xz" --libraries "$VIVY_KIT" --java "$JRE" --launcher "$BIN/libjrun.so" --aapt "$AAPT2" --xz "$XZ_JAR" --out "$EMBEDDED"` 装配。
-3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。按 `port/RELEASE.md` 准备 `VIVY_CODEX_INPUTS`。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
+3. 取消设置 `VIVY_KIT`，将 `VIVY_COMPILER_INPUTS` 指向以上装配目录。按 [原生工具构建说明](port/README.md) 准备 `VIVY_CODEX_INPUTS`。指定 `VIVY_OUT` 和递增的 `VIVY_CODE`，运行 `gradle verifyArchitecture verifyProduct verifyAgent lintRelease assembleRelease`。开发 APK 位于 `$VIVY_OUT/outputs/apk/release/`。
 
 仓库发布与验收要求见 [贡献与仓库规范](CONTRIBUTING.md)。
 
