@@ -181,7 +181,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 380.dp
         val strips = listOf(spec.top,spec.bottom).count { it.isNotEmpty() }
-        val extraRows = (if (skills.isEmpty()) 0 else 1) + (if (hasPending) 1 else 0) + (if (spec.composerAbove.isEmpty()) 0 else 1)
+        val extraRows = (if (skills.isEmpty()) 0 else 1) + (if (hasPending || (!s.trial && s.host.attachments.selecting())) 1 else 0) + (if (spec.composerAbove.isEmpty()) 0 else 1)
         val free = (maxHeight - (if (compact) 150.dp else 228.dp)).coerceAtLeast(0.dp)
         val share = free / (strips + extraRows).coerceAtLeast(1)
         val extraLimit = share.coerceAtMost(78.dp) * extraRows

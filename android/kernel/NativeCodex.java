@@ -592,7 +592,7 @@ final class NativeCodex {
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
-        .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal)))).getJSONObject("turn").getString("id");
+        .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
   }
 
   private void attachChanges(JSONObject action) throws Exception {
@@ -784,6 +784,21 @@ final class NativeCodex {
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",!data.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text",data.toString())))));
+            continue;
+          }
+          if(tool.equals("attachment_read")) {
+            JSONObject page;
+            try {
+              page=new AttachmentFiles(host).access(chat,p.getJSONObject("arguments"),picture->{
+                if(media!=null)throw new IllegalStateException();
+                media=picture;
+                return kotlin.Unit.INSTANCE;
+              });
+            } catch(Exception unavailable){page=new JSONObject().put("error","attachment_unavailable_or_invalid_range");}
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",page.toString())))));
+            log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),"attachment_read",0,0,0,0);
             continue;
           }
           if(tool.equals("session_log")) {

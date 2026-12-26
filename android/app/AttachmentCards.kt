@@ -33,9 +33,16 @@ internal fun AttachmentPreview(s: ChatScreen) {
     if (s.trial || !s.current()) return
     val attachments = s.host.attachments
     val items = attachments.items()
-    if (items.isEmpty()) return
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
+    if(attachments.progress.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
+            Text(attachments.progress,Modifier.weight(1f).padding(horizontal=8.dp))
+            TextButton(onClick=attachments::cancelImport){Text(if(zh)"取消" else "Cancel")}
+        }
+    }
+    if(items.isEmpty())return
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         for (item in items) key(item) {
@@ -125,7 +132,7 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             Column(Modifier.weight(1f)) {
                 Text(card.name, color = ink, fontWeight = FontWeight.Medium, fontSize = 14.sp,
                     lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val suffix = if (card.kind.startsWith("PDF · ")) {
+                val suffix = if(card.kind.endsWith(" B"))"" else if (card.kind.startsWith("PDF · ")) {
                     if (zh) " 页" else " pages"
                 } else if (zh) " 字符" else " chars"
                 Text(card.kind + suffix, color = ink.copy(alpha = .64f), fontSize = 12.sp,
@@ -139,8 +146,8 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             Text(when {
                 !file -> if(zh) "图片预览不可用" else "Image preview unavailable"
                 draft -> card.kind
-                zh -> card.kind + "\n会话保留了附件信息，未保存原文件。"
-                else -> card.kind + "\nThe chat retains details only. The original file was not saved."
+                card.kind.endsWith(" B") -> card.kind
+                else -> card.kind
             })
         }},
         confirmButton={ TextButton(onClick={expanded=false}) { Text(if(zh) "关闭" else "Close") } })

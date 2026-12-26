@@ -15,11 +15,15 @@ import java.io.IOException
 
 /** User-selected content stays private to the originating conversation. */
 internal class Attachments(private val host: Main) {
-    companion object { const val REQUEST_CODE = 30602 }
+    companion object {
+        const val REQUEST_CODE = 30602
+        private val copies=java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it,"Vivy imports") }
+        private val firstOpen=java.util.concurrent.atomic.AtomicBoolean(true)
+    }
     private class Picker(val thread: String, val generation: Int, val photos: Boolean, val source: String)
     private class Approval(
         val items: List<AttachmentFiles.Item>, val thread: String, val generation: Int,
-        val revision: String, val text: String
+        val text: String
     )
     class Card(val name: String, val kind: String, val thumbnail: Bitmap?)
 
@@ -29,12 +33,18 @@ internal class Attachments(private val host: Main) {
     private var picker: Picker? = null
     private var loading: CancellationSignal? = null
     private val zh get() = host.resources.configuration.locales[0].language == "zh"
+    var progress by mutableStateOf("")
+        private set
+    fun cancelImport(){ if(loading!=null)detach() }
     private val db get() = host.versions.db
 
     fun open() {
+        db.execSQL("CREATE TABLE IF NOT EXISTS imports(thread TEXT,seq INTEGER,position INTEGER,sha TEXT,info TEXT,PRIMARY KEY(thread,seq,position))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS imports_lookup ON imports(thread,sha)")
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_attachments(" +
             "thread TEXT,seq INTEGER,position INTEGER,name TEXT,kind TEXT,thumb BLOB," +
             "PRIMARY KEY(thread,seq,position))")
+        if(firstOpen.getAndSet(false))copies.execute{runCatching{AttachmentFiles(host).sweep()}}
     }
 
     fun items() = pending[host.thread].orEmpty()
@@ -42,6 +52,7 @@ internal class Attachments(private val host: Main) {
     fun preview() = items().firstOrNull()?.thumbnail
     fun awaitingRequest() = approved != null
     fun endTurn() { approved = null }
+    fun committed() { approved = null }
 
     fun defaultPrompt(): String = if (zh) "请查看随附的内容。" else "Please review the attachments."
 
@@ -49,14 +60,21 @@ internal class Attachments(private val host: Main) {
 
     private fun release(token: Any): Boolean {
         if (owner !== token) return false
+        progress=""
         owner = null
         return true
+    }
+
+    // Queue cleanup behind any in-flight copy, before another picker can publish.
+    private fun reclaim(thread:String) {
+        val keep=pending[thread].orEmpty().map{it.sha}.toSet()
+        copies.execute{runCatching{AttachmentFiles(host).reclaim(thread,keep)}}
     }
 
     /** Revoke in-flight grants without dropping another chat's unsent selection. */
     fun detach() {
         owner?.let { release(it) }
-        loading?.cancel()
+        loading?.let{it.cancel();reclaim(host.thread)}
         loading = null
         approved = null
         // Leave the original picker slot occupied until the OS returns its result.
@@ -65,17 +83,20 @@ internal class Attachments(private val host: Main) {
     fun clear() {
         detach()
         pending.remove(host.thread)
+        reclaim(host.thread)
     }
 
     fun remove(item: AttachmentFiles.Item) {
         if (selecting()) return
         val rest = items().filterNot { it === item }
         if (rest.isEmpty()) pending.remove(host.thread) else pending[host.thread] = rest
+        reclaim(host.thread)
     }
 
     fun erase(id: String) {
         pending.remove(id)
         trim()
+        db.delete("imports","thread=?",arrayOf(id))
         db.delete("chat_attachments", "thread=?", arrayOf(id))
     }
 
@@ -89,6 +110,7 @@ internal class Attachments(private val host: Main) {
     fun record(seq: Int) {
         val consent = consent() ?: return
         consent.items.forEachIndexed { index, item ->
+            db.execSQL("INSERT INTO imports VALUES(?,?,?,?,?)",arrayOf(consent.thread,seq,index,item.sha,item.metadata().toString()))
             db.execSQL("INSERT INTO chat_attachments VALUES(?,?,?,?,?,?)",
                 arrayOf(consent.thread, seq, index, item.name, item.label, item.encodedThumb))
         }
@@ -188,28 +210,24 @@ internal class Attachments(private val host: Main) {
         val prior = items()
         val signal = CancellationSignal()
         loading = signal
-        host.frame.postDelayed({
-            if (loading === signal && release(token)) {
-                loading = null
-                signal.cancel()
-                host.message(if (zh) "读取附件超时。" else "Loading the attachments timed out.")
-            }
-        }, 45000)
-        Thread({
+        progress=if(zh)"正在导入" else "Importing"
+        copies.execute {
             try {
                 val files = AttachmentFiles(host)
                 val staged = prior.toMutableList()
-                for (uri in uris) {
+                for ((index,uri) in uris.withIndex()) {
                     signal.throwIfCanceled()
-                    val item = files.read(uri, token.photos, signal)
-                    item.pictures.forEach { it.source = token.source }
-                    staged.add(item)
-                    AttachmentFiles.check(staged)
+                    val item = files.read(token.thread,uri,token.photos,signal){done,total->
+                        val part=if(total>0)"${done*100/total}%" else "${done/1024} KB"
+                        host.runOnUiThread{if(loading===signal)progress="${index+1}/${uris.size} · $part"}
+                    }
+                    if(staged.none{it.sha==item.sha && it.name==item.name})staged.add(item)
                 }
                 host.runOnUiThread {
                     if (loading !== signal) return@runOnUiThread
                     if (!current(token)) {
                         loading = null
+                        reclaim(token.thread)
                         release(token)
                         return@runOnUiThread
                     }
@@ -217,6 +235,7 @@ internal class Attachments(private val host: Main) {
                     release(token)
                     val others = pending.filterKeys { it != token.thread }.values.flatten()
                     if ((others + staged).sumOf { it.bytes } > 12_000_000 || others.size + staged.size > 30) {
+                        reclaim(token.thread)
                         host.message(if (zh) "待发送附件过多，请先移除其他会话中的部分附件。"
                             else "Remove some pending attachments in other chats first.")
                         return@runOnUiThread
@@ -230,11 +249,12 @@ internal class Attachments(private val host: Main) {
                 host.runOnUiThread {
                     if (loading === signal && release(token)) {
                         loading = null
+                        reclaim(token.thread)
                         report(error)
                     }
                 }
             }
-        }, "Vivy attachment reader").start()
+        }
     }
 
     private fun current(token: Picker) = owner === token && token.generation == host.generation &&
@@ -254,22 +274,11 @@ internal class Attachments(private val host: Main) {
         val list = pending[host.thread] ?: return launch.run()
         if (host.running || host.busy || host.hasCandidate() || host.isFinishing || host.isDestroyed ||
             !matchesDraft(text)) return
-        val grant = Approval(list, host.thread, host.generation + 1, host.gateway.modelRevision(), text)
+        val grant = Approval(list, host.thread, host.generation + 1, text)
         approved = grant
         launch.run()
         if (host.running && host.generation == grant.generation) pending.remove(grant.thread)
-        else if (approved === grant) approved = null
+        if (approved === grant && !host.running) approved = null
     }
 
-    @Throws(IOException::class)
-    fun take(generation: Int): Images.Attachment? {
-        val grant = approved ?: return null
-        approved = null
-        fun current() = host.running && host.generation == generation && host.thread == grant.thread &&
-            host.gateway.modelRevision() == grant.revision
-        if (generation != grant.generation || !current() || host.steps != 0 ||
-            host.task.optString("thread") != grant.thread || host.task.optString("requirement") != grant.text ||
-            host.task.optBoolean("manual")) throw IOException("Attachments no longer belong to this turn")
-        return AttachmentFiles.bundle(grant.items).restrictTo { current() }
-    }
 }

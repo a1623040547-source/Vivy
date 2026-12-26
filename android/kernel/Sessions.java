@@ -272,6 +272,7 @@ final class Sessions {
     } finally {
       db.endTransaction();
     }
+    if ("user".equals(role)) a.attachments.committed();
     size++;
     changed();
   }
