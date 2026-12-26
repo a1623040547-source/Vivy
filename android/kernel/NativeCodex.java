@@ -595,6 +595,12 @@ final class NativeCodex {
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal)))).getJSONObject("turn").getString("id");
   }
 
+  private void attachChanges(JSONObject action) throws Exception {
+    if (!tools.checkout) return;
+    JSONObject edits = delta();
+    if (edits.length() > 0) action.put("workspaceEdits", edits);
+  }
+
   private JSONObject delta() throws Exception {
     return SourceTree.diff(root.toPath(),baseline,Versions.MAX_BYTES,
         message -> { if (reported.add(message)) updates.accept(message); });
@@ -802,7 +808,7 @@ final class NativeCodex {
           if(tool.equals("install_update"))action.put("updateCall",p.getString("callId"));
           pendingSpan=p.getString("callId");
           pending=m.get("id");
-          if(tools.checkout)action.put("workspaceEdits",delta());
+          attachChanges(action);
           return new Gateway.Reply(action,usage());
         } else if ("turn/completed".equals(op)) {
           JSONObject finished=p.getJSONObject("turn");
@@ -817,7 +823,7 @@ final class NativeCodex {
           turnId=null;
           receipt(p.getJSONObject("turn").getString("id"));
           JSONObject action=new JSONObject().put("op","answer").put("text",answer);
-          if(tools.checkout)action.put("workspaceEdits",delta());
+          attachChanges(action);
           close();
           return new Gateway.Reply(action,usage());
         }
