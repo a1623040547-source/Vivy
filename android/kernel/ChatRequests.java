@@ -298,12 +298,13 @@ final class ChatRequests {
     a.busy = false;
     if (c.error != null) {
 
+      try {
+        a.task.put("providerError",new JSONObject().put("code",c.error.code)
+            .put("http",c.error.http).put("providerCode",c.error.providerCode));
+      } catch(JSONException ignored){}
       a.tasks.finishTask("Provider failed");
       if (a.hasCandidate()) a.clearCandidate();
-      boolean zh = a.task.optString("requirement").matches("(?s).*[\\u3400-\\u9fff].*");
-      String reason = c.error.describe(zh);
-      if (c.media != null) reason += zh ? " 附件仅发送一次，重试时请重新选择。" : " Reattach the file to try again.";
-      a.live.event("failed", reason);
+      a.live.event("failed", "");
       return;
     }
     try {

@@ -1,0 +1,45 @@
+package app.vivy.android;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+public class TraceTest {
+  static void check(boolean ok){if(!ok)throw new AssertionError();}
+  public static void main(String[] args)throws Exception{
+    File root=new File(args[0]);
+    SessionLog.start(root);
+    SessionLog a=new SessionLog("p","a","first");
+    SessionLog b=new SessionLog("p","b","first");
+    SessionLog c=new SessionLog("q","a","first");
+    if(args[1].equals("read")){
+      JSONObject r=a.query(new JSONObject(),null);
+      check(r.getJSONArray("rows").length()>0);
+      System.out.println("recovered without partial tail");
+      return;
+    }
+    String id=SessionLog.span();
+    for(int j=0;j<60;j++){
+      for(int i=0;i<1000;i++)b.event("tool","ok",id,"git",0,0,0,0);
+      b.query(new JSONObject().put("limit",1),null);
+    }
+    for(int i=0;i<45;i++)a.event("tool","ok",id,"grep",0,0,0,0);
+    c.event("build","ok",id,"",0,1,0,0);
+    a.event("model","error",id,"tool_format",400,1,0,23);
+    JSONObject page=a.query(new JSONObject().put("limit",99),null);
+    JSONArray rows=page.getJSONArray("rows");
+    check(rows.length()==32);
+    check(a.query(new JSONObject().put("after",page.getLong("next")).put("limit",32),null).getInt("count")==14);
+    long seq=rows.getJSONObject(0).getLong("seq");
+    check(a.query(new JSONObject().put("seq",seq),null).getInt("count")==1);
+    check(a.query(new JSONObject().put("subtree",a.turn).put("kind","model"),null).getInt("count")==1);
+    check(c.query(new JSONObject(),null).getInt("count")==1);
+    check(new SessionLog("p","a","second").previousFailure().contains("HTTP 400"));
+    ByteArrayOutputStream tmp=new ByteArrayOutputStream();
+    a.query(new JSONObject(),tmp);
+    String[] lines=tmp.toString("UTF-8").trim().split("\n");
+    check(lines.length==46);
+    for(String l:lines){ long n=new JSONObject(l).getLong("seq");check(n>=seq);seq=n+1; }
+    File[] files=new File(root,"diagnostics").listFiles();
+    Arrays.sort(files);check(files.length==16);
+    System.out.println("16 segments, 60000 background events, 46 filtered records, scoped pages, subtree, single and export OK");
+  }
+}

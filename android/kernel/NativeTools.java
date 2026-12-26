@@ -23,6 +23,7 @@ final class NativeTools {
         guidance=notes.toString();
       }
     }
+    add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Use next as after. Up to 32 rows.","{kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
     if(external) {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
@@ -73,7 +74,7 @@ final class NativeTools {
       JSONObject spec=new JSONObject().put("type",type);
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
       properties.put(key,spec);
-      if(!key.matches("start|end|offset|stdin_path"))required.put(key);
+      if(!name.equals("session_log") && !key.matches("start|end|offset|stdin_path"))required.put(key);
     }
     definitions.put(new JSONObject().put("name",name).put("type","function").put("description",description)
         .put("inputSchema",new JSONObject().put("type","object").put("properties",properties)

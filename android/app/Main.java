@@ -12,10 +12,12 @@ import org.json.*;
 
 public class Main extends androidx.activity.ComponentActivity {
   File pending;
+  String logTicket;
   final Features features = new Features(this);
 
   protected void onActivityResult(int code, int result, Intent intent) {
     super.onActivityResult(code, result, intent);
+    if(code==LogExport.SAVE){LogExport.saved(this,result,intent);return;}
     if (skills.onResult(code, result)) return;
     if (code == Delivery.SAVE) {
       Delivery.result(this, result, intent);
@@ -139,11 +141,14 @@ public class Main extends androidx.activity.ComponentActivity {
 
   @Override protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
+    state.putString("diagnostic",logTicket);
     if (gateway != null) state.putString("modelWait", requests.recreation());
   }
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    SessionLog.start(getNoBackupFilesDir());
+    if(state!=null)logTicket=state.getString("diagnostic");
     getOnBackPressedDispatcher()
         .addCallback(
             this,

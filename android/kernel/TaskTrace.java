@@ -16,7 +16,7 @@ final class TaskTrace {
       "prepare|compress|resume|repair|progress|observe|review|inspect|edit|test|model|retry|tool"
           + "|handoff|build|package|install|end|repositories|compare|publish|query|request");
   private static final Pattern CODES = Pattern.compile(
-      "core_start|core_receipt|core_request|core_response|core_event|tool_format|reasoning_only|core_timeout|core_closed|auth|timeout|context_limit|rate_limit|unavailable|service|network|tls|io|protocol|configuration"
+      "continuation|tool_pair|core_start|core_receipt|core_request|core_response|core_event|tool_format|reasoning_only|core_timeout|core_closed|auth|timeout|context_limit|rate_limit|unavailable|service|network|tls|io|protocol|configuration"
           + "|invalid_decision|truncated|empty|unsupported_tool|changed|incomplete_stream|response_limit"
           + "|refusal|unconfirmed|partial|declined|invalid|unsupported|stale|api|failed|interrupted"
           + "|check_failed|operation_failed|question_review|blocker_review|stalled|budget|repeated"

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -136,7 +137,7 @@ private fun ActivityStep(
         row.has("savedFiles") -> if (zh) "已保存 ${row.optInt("savedFiles")} 个文件" else "Saved ${row.optInt("savedFiles")} files"
         row.has("sourceChars") -> if (zh) "已读取 ${row.optInt("sourceChars")} 个字符" else "Read ${row.optInt("sourceChars")} characters"
         row.has("matched") -> if (zh) "匹配 ${row.optInt("matched")} 项" else "${row.optInt("matched")} matches"
-        row.has("code") && row.optString("kind") == "model" -> ModelFailure(row.optString("code")).describe(zh)
+        row.has("code") && row.optString("kind") == "model" -> null
         row.optString("code") == "truncated" -> if (zh) "只收到了部分结果" else "Received a partial result"
         attempt > 1 -> if (zh) "第 $attempt 次请求" else "Attempt $attempt"
         else -> null
@@ -175,15 +176,18 @@ internal fun ActivityTimeline(
     val rows = remember(log) {
         if (log == null) emptyList() else List(log.length()) { log.optJSONObject(it) }.filterNotNull()
     }
+    val terminal=rows.lastOrNull()
+    val failure=terminal?.optJSONObject("failure")
+    val diagnostic=!running && !s.trial && turn?.optString("status") in setOf("Failed","Provider failed","Interrupted")
     val totals = rows.lastOrNull()?.optJSONObject("totals")
-    val steps = remember(rows) {
-        rows.filter { it.optString("kind") != "handoff" && !(it.optString("kind") == "end" && it.optString("code") in setOf("", "completed")) }
+    val steps = remember(rows,diagnostic) {
+        rows.filter { !(diagnostic && it.optString("kind")=="end") && it.optString("kind") != "handoff" && !(it.optString("kind") == "end" && it.optString("code") in setOf("", "completed")) }
     }
     val note = remember(steps) {
         steps.lastOrNull()?.optString("preview")?.takeIf { it.isNotBlank() }
             ?: steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
-    if (steps.isEmpty() && !running && !resume) return
+    if (steps.isEmpty() && !running && !resume && !diagnostic) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }
     var expanded by rememberSaveable(taskId) { mutableStateOf(false) }
     var expandedCount by rememberSaveable(taskId) { mutableIntStateOf(8) }
@@ -205,10 +209,10 @@ internal fun ActivityTimeline(
         running -> current?.label(zh, true) ?: (if (zh) "处理中" else "Working")
         else -> summary(turn?.optString("status").orEmpty(), zh)
     }
-    val recent = remember(steps, current, running, zh) {
+    val recent = remember(steps, current, running, zh, failure) {
         val groups = mutableListOf<Pair<JSONObject, Int>>()
         for (step in steps.asReversed()) {
-            if (step.optString("kind") == "note") continue
+            if (step.optString("kind") == "note" || (failure!=null && step.optString("kind")=="model")) continue
             if (!running && !step.has("code") && !step.has("reason") && (step.optString("kind")!="tool" || step.optString("op") in setOf("answer","chat","finish","clarify","blocked"))) continue
             if (step === current) continue
             if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
@@ -272,6 +276,23 @@ internal fun ActivityTimeline(
                 }
             }, modifier = Modifier.semantics { testTag = "resumeTurn" }) {
                 Text(if (zh) "继续" else "Resume", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (diagnostic) {
+            val scope=terminal?.optString("scope").orEmpty()
+            Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.045f),RoundedCornerShape(12.dp))
+                .padding(12.dp).semantics { testTag="sessionDiagnostics" }) {
+                if(failure!=null) {
+                    val http=failure.optInt("http")
+                    val provider=failure.optString("providerCode")
+                    Text(listOfNotNull(if(http>0)"HTTP $http" else null,provider.takeIf { it.isNotEmpty() },
+                        ModelFailure(failure.optString("code")).describe(zh)).joinToString(" · "),color=ink,fontSize=14.sp)
+                }
+                Text(if(zh)"本会话诊断日志 · JSONL" else "Session diagnostics · JSONL",color=muted,fontSize=13.sp)
+                Row {
+                    TextButton(onClick={ if(s.current()) LogExport.open(s.host,scope,false) }) { Text(if(zh)"保存日志" else "Save log") }
+                    TextButton(onClick={ if(s.current()) LogExport.open(s.host,scope,true) }) { Text(if(zh)"分享日志" else "Share log") }
+                }
             }
         }
         if (expanded && expandable) {

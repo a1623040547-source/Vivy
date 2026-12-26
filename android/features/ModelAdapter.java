@@ -74,13 +74,13 @@ final class ModelAdapter {
   }
 
   // Only explicitly registered calls may reach the worker. Reasoning stays in
-  // this task's volatile model history and is never treated as an action.
+  // the provider's private continuation and is never treated as an action.
   // The provider and the core must see the same names and argument shapes.
   private static final class Parts {
     java.util.Set<String> names;
     final boolean gemini;
     final StringBuilder text = new StringBuilder();
-    boolean finished, expectsCall;
+    boolean finished, expectsCall, hasContinuation;
     final StringBuilder reasoning = new StringBuilder();
     final java.util.TreeMap<Integer,Fragment> calls=new java.util.TreeMap<>();
     private static final class Fragment {
@@ -104,8 +104,8 @@ final class ModelAdapter {
           out.put(new JSONObject().put("id",part.id).put("type","function").put("function",fn));
         }
         message.put("tool_calls",out).put("content",text.toString().trim().isEmpty() ? JSONObject.NULL : text.toString());
-        if (reasoning.length()>0) message.put("reasoning_content",reasoning.toString());
       } else message.put("content",result());
+      if (!gemini && hasContinuation) message.put("reasoning_content",reasoning.toString());
       return message;
     }
 
@@ -176,8 +176,10 @@ final class ModelAdapter {
       if (!message.isNull("refusal") && !message.optString("refusal").isEmpty())
         throw new ModelFailure("refusal");
       JSONArray calls = message.optJSONArray("tool_calls");
-      if (!gemini && message.opt("reasoning_content") instanceof String)
+      if (!gemini && message.opt("reasoning_content") instanceof String) {
+        hasContinuation=true;
         reasoning.append(message.getString("reasoning_content"));
+      }
       if (calls!=null && calls.length()!=0) collect(calls, streaming);
       if (!message.isNull("function_call") || (!message.isNull("tool_calls") && calls==null))
         throw new ModelFailure("unsupported_tool");

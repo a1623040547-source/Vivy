@@ -11,6 +11,7 @@ import org.json.*;
 final class ModelFailure extends IOException {
   final String code;
   final int http;
+  String providerCode="";
   final long retryAfter;
 
   ModelFailure(String code) {
@@ -61,7 +62,22 @@ final class ModelFailure extends IOException {
         wait = Long.MAX_VALUE;
       }
     }
-    return new ModelFailure(code, http, wait);
+    String safe="";
+    try {
+      JSONObject error=new JSONObject(body).getJSONObject("error");
+      String value=error.optString("code");
+      if(value.isEmpty()||error.isNull("code"))value=error.optString("type");
+      if(value.matches("invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request"))safe=value;
+      String message=error.optString("message").toLowerCase(Locale.ROOT);
+      if(http==400 || http==422) {
+        if(message.contains("reasoning_content"))code="continuation";
+        else if(message.contains("tool_call_id"))code="tool_pair";
+        else if(message.contains("tool_calls")||message.contains("tool_choice"))code="tool_format";
+      }
+    } catch(JSONException ignored){}
+    ModelFailure failure=new ModelFailure(code, http, wait);
+    failure.providerCode=safe;
+    return failure;
   }
 
   static ModelFailure classify(Exception problem) {
@@ -104,6 +120,8 @@ final class ModelFailure extends IOException {
           case "core_response" -> zh ? "无法向本地 Codex 返回模型响应。" : "Cannot deliver the response to Codex.";
           case "core_event" -> zh ? "本地 Codex 返回了意外事件，未执行本次操作。" : "Unexpected Codex event. This action was not dispatched.";
           case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
+          case "continuation" -> zh ? "模型服务拒绝了历史消息的 reasoning_content 字段。" : "Provider rejected the reasoning_content history field.";
+          case "tool_pair" -> zh ? "模型服务拒绝了工具回执关联 ID。" : "Provider rejected tool_call_id.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";
           case "rate_limit" -> zh ? "模型服务已限流。" : "The model service is rate limiting requests.";

@@ -203,6 +203,7 @@ final class LocalBuild {
   }
 
   void result(int code, Intent response) {
+    if(current())SessionLog.of(a).event("build",code==Activity.RESULT_OK?"ok":code==Activity.RESULT_CANCELED?"cancelled":"error","","",0,0,0,0);
     if (!current() || exchange == null) {
       clear();
       return;

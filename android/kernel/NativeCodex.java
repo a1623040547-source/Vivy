@@ -21,6 +21,8 @@ final class NativeCodex {
   private BufferedReader reader;
   private final Main host;
   private final NativeTools tools;
+  private final SessionLog log;
+  private String previous,pendingSpan;
   private JSONObject baseline;
   private final long installedCode;
   private String threadId;
@@ -129,6 +131,7 @@ final class NativeCodex {
     host = a;
     task = id;
     chat=a.thread;
+    log=SessionLog.of(a);
     installedCode=a.versions.code;
     this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
@@ -265,12 +268,15 @@ final class NativeCodex {
       }
       tools.scope(source);
       String checkpoint=proof(source);
+      if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
+      if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". Use session_log for correlated tool results.");
       if(recovery!=null && !recovery.equals(checkpoint)) {
         providerFailure=new ModelFailure("changed");
         throw providerFailure;
       }
       recovery=null;
       check(!closed && !waitToken.isEmpty() && waits.edit().putString(waitToken,checkpoint).commit());
+      log.event("checkpoint","ok","","",0,0,0,0);
       byte[] result;
       try {
       Images.Attachment oneShot=media;
@@ -278,6 +284,9 @@ final class NativeCodex {
       long started=android.os.SystemClock.elapsedRealtime();
       int attempt=0;
       while (true) {
+        String span=SessionLog.span();
+        long sent=System.nanoTime();
+        log.event("model","start",span,"",0,source.getJSONArray("input").length(),length,0);
         try {
           StringBuilder publicText=new StringBuilder();
           long[] last={0};
@@ -287,15 +296,19 @@ final class NativeCodex {
             long now=android.os.SystemClock.elapsedRealtime();
             if(now-last[0]>=250) { preview.accept(publicText.toString()); last[0]=now; }
           },samples::add));
+          log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000);
           break;
         } catch (Exception problem) {
           ModelFailure failure=ModelFailure.classify(problem);
+          log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
+              failure.http,attempt,0,(System.nanoTime()-sent)/1000000);
           long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
           if (oneShot!=null || closed || !failure.temporary() ||
               delay>300000L-(android.os.SystemClock.elapsedRealtime()-started)) {
             providerFailure=failure;
             throw failure;
           }
+          log.event("retry","waiting",span,failure.code,failure.http,attempt,0,delay);
           updates.accept(failure.code+" · retry "+attempt+" · "+delay+" ms");
           long until=android.os.SystemClock.elapsedRealtime()+delay;
           while (!closed && android.os.SystemClock.elapsedRealtime()<until)
@@ -340,6 +353,7 @@ final class NativeCodex {
   private void start(String goal, Gateway transport, String revision) throws Exception {
     check((!tools.checkout || host.access.full()) && binary.canExecute() && home.mkdir());
     check(store.isDirectory() || store.mkdirs());
+    wire.state=transport.continuation(store);
     lease=java.nio.channels.FileChannel.open(new File(store,"lease").toPath(),
         java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);
     for(int i=0;;i++){
@@ -415,6 +429,7 @@ final class NativeCodex {
     JSONObject thread;
     recovery=host.getSharedPreferences("native_wait",0).getString(waitToken,null);
     check(recovery==null || state.isFile());
+    if(recovery!=null)log.event("recovery","start","","",0,0,0,0);
     if (state.isFile()) {
       String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
       UUID.fromString(id);
@@ -482,6 +497,7 @@ final class NativeCodex {
           receipt("worker");
         }
         JSONObject result=new JSONObject(receipt);
+        log.event("tool",!result.has("error")&&result.optBoolean("passed",true)?"ok":"error",pendingSpan,"dynamic",0,0,receipt.getBytes("UTF-8").length,0);
         send(new JSONObject().put("id",pending).put("result",new JSONObject()
             .put("success",!result.has("error") && result.optBoolean("passed",true))
             .put("contentItems",new JSONArray().put(new JSONObject().put("type","inputText").put("text",receipt)))));
@@ -496,6 +512,11 @@ final class NativeCodex {
           JSONObject item=p.getJSONObject("item");
           String type=item.getString("type");
           android.util.Log.i("VivyCore",op+" "+type+" "+item.optString("status"));
+          if(type.matches("commandExecution|fileChange")) {
+            int exit=item.optInt("exitCode",0);
+            log.event("tool",op.endsWith("started")?"start":exit==0&&!"failed".equals(item.optString("status"))?"ok":"error",
+                item.optString("id"),type.equals("fileChange")?"apply_patch":SessionLog.operation(item.optString("command")),0,exit,0,0);
+          }
           if(op.equals("item/completed") && type.matches("commandExecution|fileChange"))
             receipt(item.getString("id"));
           if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
@@ -513,6 +534,17 @@ final class NativeCodex {
         } else if ("item/tool/call".equals(op)) {
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
+          log.event("tool","start",p.getString("callId"),tool.matches("session_log|export_apk|install_update|selected_app|app_operation")?tool:"dynamic",0,0,0,0);
+          if(tool.equals("session_log")) {
+            JSONObject page;
+            try { page=log.query(p.getJSONObject("arguments"),null); }
+            catch(Exception unavailable) { page=new JSONObject().put("rows",new JSONArray()).put("error","log_unavailable"); }
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",page.toString())))));
+            log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),"session_log",0,page.getJSONArray("rows").length(),0,0);
+            continue;
+          }
           JSONObject action;
           try { action=tools.action(tool,p.getJSONObject("arguments")); }
           catch(JSONException | ModelFailure invalid) {
@@ -521,6 +553,7 @@ final class NativeCodex {
                 .put("type","inputText").put("text","Invalid arguments for "+tool)))));
             continue;
           }
+          pendingSpan=p.getString("callId");
           pending=m.get("id");
           if(tools.checkout)action.put("workspaceEdits",delta());
           return new Gateway.Reply(action,usage());

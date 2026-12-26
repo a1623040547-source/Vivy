@@ -207,12 +207,38 @@ final class Gateway {
     ChatWire.appendMedia(request,row.get("content"),responses);
   }
 
+  ChatWire.Continuation continuation(File store) {
+    return new ChatWire.Continuation() {
+      public String read(String id) throws Exception {
+        File path=new File(store,"continuations/"+id);
+        if (!path.isFile())return null;
+        String sealed=new String(new android.util.AtomicFile(path).readFully(),"UTF-8");
+        String[] parts=sealed.split("[.]");
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],0)));
+        JSONObject row=new JSONObject(new String(cipher.doFinal(Base64.decode(parts[1],0)),"UTF-8"));
+        if(!id.equals(row.getString("id")) || !store.getPath().equals(row.getString("scope")))
+          throw new ModelFailure("changed");
+        return row.getString("opaque");
+      }
+      public void write(String id,String value) throws Exception {
+        String sealed=seal(new JSONObject().put("id",id).put("scope",store.getPath()).put("opaque",value));
+        android.util.AtomicFile file=new android.util.AtomicFile(new File(store,"continuations/"+id));
+        FileOutputStream out=file.startWrite();
+        try { out.write(sealed.getBytes("UTF-8")); file.finishWrite(out); }
+        catch(Exception failed){file.failWrite(out);throw failed;}
+      }
+    };
+  }
+
   byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage) throws Exception {
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
     if (!url.startsWith("https://")) throw new IOException("HTTPS provider required");
+    request=new JSONObject(request.toString());
+    ChatWire.identity(request,new URL(url).getHost(),modelId(cfg));
     if (usesResponses(url)) {
       request.put("model",modelId(cfg)).put("store",false).put("stream",true);
       attach(request,image,true);

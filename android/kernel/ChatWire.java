@@ -103,7 +103,36 @@ final class ChatWire {
 
   final Set<String> names=new HashSet<>();
   private final Set<String> custom=new HashSet<>();
-  private final Map<String,String> reasoning=new HashMap<>();
+  interface Continuation {
+    String read(String key) throws Exception;
+    void write(String key,String value) throws Exception;
+  }
+  Continuation state;
+  private final Map<String,String> cache=new HashMap<>();
+  private final Map<String,Integer> occurrences=new HashMap<>();
+  private String key(JSONObject msg) throws Exception {
+    JSONArray calls=msg.optJSONArray("tool_calls");
+    String identity=calls==null ? "message:"+msg.optString("content","")
+        : "call:"+calls.getJSONObject(0).getString("id");
+    String id=UUID.nameUUIDFromBytes(identity.getBytes("UTF-8")).toString();
+    return id+"-"+occurrences.merge(id,1,Integer::sum);
+  }
+  private void restore(JSONObject msg) throws Exception {
+    String k=key(msg), value=cache.get(k);
+    if(value==null && state!=null)value=state.read(k);
+    if(value!=null) {
+      cache.put(k,value);
+      msg.put("reasoning_content",value);
+    }
+  }
+
+  static void identity(JSONObject source,String host,String model) throws JSONException {
+    String instructions=source.optString("instructions","");
+    String intro="You are Codex, a coding agent based on GPT-5.";
+    if(instructions.startsWith(intro)) instructions=instructions.substring(intro.length()).trim();
+    source.put("instructions","Runtime metadata: Codex is the agent harness. Configured provider host: "
+        +host+"; configured model ID: "+model+". Upstream model identity is not independently verified.\n"+instructions);
+  }
 
   JSONObject encode(JSONObject source,String model) throws Exception {
     JSONArray history=source.getJSONArray("input"), messages=new JSONArray(), tools=new JSONArray();
@@ -124,6 +153,7 @@ final class ChatWire {
       if(raw)fn.put("description",fn.getString("description")+" Supply the raw tool input in input. "+spec.opt("format"));
       tools.put(new JSONObject().put("type","function").put("function",fn));
     }
+    occurrences.clear();
     JSONObject pending=null;
     for(int i=0;i<history.length();i++) {
       JSONObject row=history.getJSONObject(i);
@@ -131,7 +161,11 @@ final class ChatWire {
         case "message" -> {
           pending=null;
           String role=row.getString("role");
-          messages.put(message(role.equals("developer")?"system":role,text(row.get("content"))));
+          JSONObject m=message(role.equals("developer")?"system":role,text(row.get("content")));
+          messages.put(m);
+          if(role.equals("assistant") && i+1<history.length()
+              && history.getJSONObject(i+1).optString("type").matches("function_call|custom_tool_call")
+              && !"final_answer".equals(row.optString("phase"))) pending=m.put("tool_calls",new JSONArray());
         }
         case "function_call","custom_tool_call" -> {
           String id=row.getString("call_id");
@@ -139,7 +173,6 @@ final class ChatWire {
             pending=message("assistant",JSONObject.NULL).put("tool_calls",new JSONArray());
             messages.put(pending);
           }
-          if(reasoning.containsKey(id)) pending.put("reasoning_content",reasoning.get(id));
           JSONObject fn=new JSONObject().put("name",row.getString("name")).put("arguments",
               row.has("input") ? new JSONObject().put("input",row.getString("input")).toString() : row.getString("arguments"));
           pending.getJSONArray("tool_calls").put(new JSONObject().put("id",id).put("type","function").put("function",fn));
@@ -151,6 +184,10 @@ final class ChatWire {
         case "reasoning" -> { }
         default -> throw new IOException("Unsupported input item");
       }
+    }
+    for(int i=0;i<messages.length();i++) {
+      JSONObject m=messages.getJSONObject(i);
+      if("assistant".equals(m.optString("role")))restore(m);
     }
     return new JSONObject().put("model",model).put("messages",messages).put("tools",tools).put("stream",true);
   }
@@ -188,7 +225,6 @@ final class ChatWire {
       JSONObject call=calls.getJSONObject(i),fn=call.getJSONObject("function");
       String id=call.getString("id"),name=fn.getString("name");
       if(!ids.add(id)||!names.contains(name))throw new ModelFailure("unsupported_tool");
-      if(!msg.isNull("reasoning_content")) reasoning.put(id,msg.getString("reasoning_content"));
       if(custom.contains(name)){
         JSONObject args=new JSONObject(fn.getString("arguments"));
         if(args.length()!=1 || !(args.opt("input") instanceof String))throw new ModelFailure("protocol");
@@ -198,6 +234,11 @@ final class ChatWire {
           .put("call_id",id).put("name",name).put("arguments",fn.getString("arguments")));
     }
     if(output.length()==0)throw new ModelFailure("empty");
+    if(msg.opt("reasoning_content") instanceof String opaque) {
+      String k=key(msg);
+      if(state!=null)state.write(k,opaque);
+      cache.put(k,opaque);
+    }
     JSONObject rsp=new JSONObject().put("id","resp_"+UUID.randomUUID());
     StringBuilder s=new StringBuilder(event("response.created",new JSONObject().put("response",rsp)));
     for(int i=0;i<output.length();i++)s.append(event("response.output_item.done",

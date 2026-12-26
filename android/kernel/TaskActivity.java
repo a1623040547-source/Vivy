@@ -23,6 +23,9 @@ final class TaskActivity {
     if (a.task == null || !a.running) return;
     try {
       TaskTrace.append(a.task, a.steps, kind, row, row.optLong("at", now()));
+      if(kind.matches("build|install|resume|retry|prepare|handoff"))
+        SessionLog.of(a).event(switch(kind){case "resume"->"recovery";case "prepare"->"turn";
+          case "handoff"->"checkpoint"; default->kind;},"start","","",0,a.steps,0,0);
       if (a.live != null) a.live.publishActivity();
     } catch (Exception ignored) {
       // A diagnostic must never cause a retry of a model or tool call.
@@ -113,7 +116,15 @@ final class TaskActivity {
         if (cause.matches("stalled|budget|repeated|failures|dispatch|diagnostic|unconfirmed|blocked"))
           row.put("code", cause);
       }
+      JSONObject error=a.task.optJSONObject("providerError");
+      if(result.equals("Provider failed") && error!=null) {
+        row.put("failure",error);
+        TaskTrace.problem(row,error.optString("code"),error.optInt("http"),false);
+      }
+      row.put("scope",SessionLog.of(a).project);
       mark(a, "end", row);
+      SessionLog.of(a).event("turn",result.matches("Failed|Provider failed|Interrupted")?"error":
+          result.equals("Cancelled")?"cancelled":"end","",row.optString("code"),row.optInt("http"),a.steps,0,0);
     } catch (JSONException ignored) {}
   }
 
