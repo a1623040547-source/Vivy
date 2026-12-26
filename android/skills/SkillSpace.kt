@@ -30,6 +30,7 @@ internal class SkillSpace(private val host: Main) {
         return runCatching { host.space.target() }.getOrNull()
     }
     fun buildInfo() = Delivery.describe(host,host.builder.capabilities(),null)
+        .put("standalone",LocalBuild.available(host))
     fun artwork(id:String, name:String):String? {
         if (id !in modules || !name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return null
         return host.versions.live.optString("application/skills/$id/$name.svg").ifEmpty { null }

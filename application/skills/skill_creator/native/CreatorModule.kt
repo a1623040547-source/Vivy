@@ -93,8 +93,22 @@ internal class CreatorModule : SkillModule, SkillPages {
                 Text(t("Development guide", "开发指南"), Modifier.weight(1f))
                 Text(if (show) "−" else "+")
             }
-            if (show) Text(t("Choose a workspace and check existing skills first. Keep source, tests and versions together. Verify the result with your own examples. Android asks before installing an update.",
-                "先在工作区查看已有技能能否复用或组合。把源码、测试和版本放在一起，使用实际样例验证结果。需要更新应用时由 Android 确认安装。"))
+            if (show) {
+                val steps = listOf(
+                    t("Explore", "查找") to t("Check installed Skills for a match.", "先找可复用的技能。"),
+                    t("Develop", "开发") to t("Keep code and tests in the same workspace.", "在同一工作区编写源码和测试。"),
+                    t("Check", "验证") to t("Try a real example after updating.", "更新后用真实样例检查结果。")
+                )
+                steps.forEachIndexed { index, (label, hint) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("0${index+1}", color=Color(0xff8a481d), style=MaterialTheme.typography.labelLarge)
+                        Column(Modifier.weight(1f)) {
+                            Text(label, fontWeight=FontWeight.Medium)
+                            Text(hint, style=MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
         }
     }
 }

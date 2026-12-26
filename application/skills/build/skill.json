@@ -11,6 +11,7 @@
   "agentGuide": "Use the built-in compiler. Inspect the receipt for actual installation and checks before reporting delivery.",
   "hostTools": [
     "check_build",
+    "project_export",
     "export_apk",
     "install_update"
   ],
