@@ -152,7 +152,8 @@ final class Commands {
       case "observe":
         return a.evidence;
       case "request":
-        a.tasks.request(q.getInt("step"), q.getJSONObject("checkpoint"), q.optString("observation","{}"));
+        a.tasks.request(q.getInt("step"), q.getJSONObject("checkpoint"), q.optString("observation","{}"),
+            q.optJSONArray("extensions"),q.optBoolean("inspect"));
         return true;
       case "progress":
         if ("note".equals(q.optString("phase"))) {

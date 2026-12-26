@@ -105,6 +105,7 @@
   "reject package traversal and a broken script contract",
   "run a declared script without editing or evaluating source",
   "injection stages tools and modules atomically without activation",
+  "discover and run a project operation through the native catalog",
   "unconfirmed publication permits inspection without a second upload",
   "partial publication permits inspection without a second upload",
   "a missing required destination never starts a publication",

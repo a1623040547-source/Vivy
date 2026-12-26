@@ -20,7 +20,7 @@ final class NativeCodex {
   private PrintWriter writer;
   private BufferedReader reader;
   private final Main host;
-  private final boolean permitted;
+  private final NativeTools tools;
   private JSONObject baseline;
   private String threadId;
   private volatile String turnId;
@@ -54,6 +54,7 @@ final class NativeCodex {
   }
 
   private void receipt(String id) throws Exception {
+    if(!tools.checkout){remember();return;}
     JSONObject changes=delta();
     JSONObject state=new JSONObject().put("base",baseHash).put("item",id).put("task",task)
         .put("version",host.versions.code).put("changes",changes);
@@ -95,16 +96,16 @@ final class NativeCodex {
   private volatile ModelFailure providerFailure;
   private volatile java.util.function.Consumer<String> updates;
 
-  NativeCodex(Main a, String id, String token) {
+  NativeCodex(Main a, String id, String token, NativeTools tools) {
     waitToken=token;
     host = a;
     task = id;
     chat=a.thread;
     baseline = a.versions.draft;
-    permitted = a.access.automatic() && !a.task.has("projectId") && !a.task.optBoolean("readOnly");
+    this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
-        a.gateway.modelRevision().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
+        (a.gateway.modelRevision()+"/"+a.task.optString("projectId")+"/"+tools.checkout+"/"+tools.definitions).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
     binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
   }
 
@@ -222,12 +223,13 @@ final class NativeCodex {
       check(length>0 && length<=8*1024*1024);
       byte[] body=new byte[length];
       in.readFully(body);
-      check(permitted && host.access.full());
+      check((!tools.checkout || host.access.full()));
       JSONObject source=new JSONObject(new String(body,"UTF-8"));
       // The native request now includes all completed tool outputs. Only this
       // network wait is resumable, never a command, install or partial reply.
       remember();
       android.content.SharedPreferences waits=host.getSharedPreferences("native_wait",0);
+      tools.scope(source);
       String checkpoint=proof(source);
       if(recovery!=null && !recovery.equals(checkpoint)) {
         providerFailure=new ModelFailure("changed");
@@ -243,7 +245,7 @@ final class NativeCodex {
       int attempt=0;
       while (true) {
         try {
-          result=transport.responses(source,revision,wire,oneShot);
+          result=tools.checked(transport.responses(source,revision,wire,oneShot));
           break;
         } catch (Exception problem) {
           ModelFailure failure=ModelFailure.classify(problem);
@@ -294,7 +296,7 @@ final class NativeCodex {
   }
 
   private void start(String goal, Gateway transport, String revision) throws Exception {
-    check(permitted && host.access.full() && binary.canExecute() && home.mkdir());
+    check((!tools.checkout || host.access.full()) && binary.canExecute() && home.mkdir());
     check(store.isDirectory() || store.mkdirs());
     lease=java.nio.channels.FileChannel.open(new File(store,"lease").toPath(),
         java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);
@@ -310,7 +312,7 @@ final class NativeCodex {
     File parent=new File("/data/data/"+host.getPackageName()+"/no_backup/codex/"+store.getParentFile().getName()+"/"+store.getName());
     parent=alias(store,parent);
     root=new File(parent,"project");
-    boolean reuse=restore();
+    boolean reuse=tools.checkout && restore();
     if (!reuse) {
       if(root.exists()) {
         if(new File(store,"completed.json").isFile())
@@ -319,7 +321,7 @@ final class NativeCodex {
       }
       check(root.mkdir());
     }
-    if(!reuse)
+    if(tools.checkout && !reuse)
     for (Iterator<String> it=baseline.keys();it.hasNext();) {
       String name=it.next();
       java.nio.file.Path path=root.toPath().resolve(name).normalize();
@@ -329,6 +331,7 @@ final class NativeCodex {
     }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     String cfg="model='gpt-5.4'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
+    if(!tools.checkout)cfg+="[features]\nshell_tool=false\nunified_exec=false\n";
     java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");
     Files.write(config,cfg.getBytes("UTF-8"));
     Files.move(config,new File(store,"config.toml").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
@@ -348,7 +351,7 @@ final class NativeCodex {
     }
     pb.environment().put("GIT_CONFIG_NOSYSTEM","1");
     pb.environment().put("GIT_CEILING_DIRECTORIES",canonical.getPath());
-    if(!reuse) for (String[] args:new String[][]{{"init","-q"},{"add","--","."},{"commit","-qm","Workspace snapshot"}}) {
+    if(tools.checkout && !reuse) for (String[] args:new String[][]{{"init","-q"},{"add","--","."},{"commit","-qm","Workspace snapshot"}}) {
       ProcessBuilder git=new ProcessBuilder(new File(bin,"git").getPath(),args[0],args[1]).directory(root);
       if(args.length==3) git.command().add(args[2]);
       git.environment().clear(); git.environment().putAll(pb.environment());
@@ -375,14 +378,7 @@ final class NativeCodex {
       check(id.equals(thread.getString("id")));
       android.util.Log.i("VivyCore","thread/resume");
     } else {
-      JSONArray tools=new JSONArray();
-      for(String name:new String[]{"install_update","export_apk"}) {
-        String purpose=name.equals("install_update")?"Build and update this phone when requested. Android confirms installation.":"Export an APK via Android Save without installation.";
-        tools.put(new JSONObject().put("name",name).put("type","function")
-            .put("description",purpose+" Supply changed preview settings in expected, or {sourceOnly:true} for source edits without preview changes.")
-            .put("inputSchema",new JSONObject("{type:object,properties:{expected:{type:object}},required:[expected],additionalProperties:false}")));
-      }
-      thread=request(2,"thread/start",params.put("dynamicTools",tools)).getJSONObject("thread");
+      thread=request(2,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
       android.util.Log.i("VivyCore","thread/start");
     }
     threadId=thread.getString("id");
@@ -445,8 +441,25 @@ final class NativeCodex {
       else {
         check(pending!=null && receipt!=null);
         check(chat.equals(host.thread) && task.equals(host.task.optString("taskId")));
-        baseline=host.versions.draft;
-        baseHash=digest(baseline);
+        if(tools.checkout) {
+          JSONObject next=host.versions.draft;
+          // Worker transactions can update the draft. Reconcile only the
+          // difference against the live checkout, preserving the Git index.
+          baseline=next;
+          baseHash=digest(next);
+          JSONObject diff=delta();
+          for(Iterator<String> it=diff.keys();it.hasNext();) {
+            String name=it.next();
+            check(inside(name));
+            java.nio.file.Path path=root.toPath().resolve(name);
+            if(!next.has(name))Files.delete(path);
+            else {
+              Files.createDirectories(path.getParent());
+              Files.write(path,next.getString(name).getBytes("UTF-8"));
+            }
+          }
+          receipt("worker");
+        }
         JSONObject result=new JSONObject(receipt);
         send(new JSONObject().put("id",pending).put("result",new JSONObject()
             .put("success",!result.has("error") && result.optBoolean("passed",true))
@@ -475,25 +488,30 @@ final class NativeCodex {
                  item.optJSONArray("changes")!=null && item.getJSONArray("changes").length()>0 ?
                  item.getJSONArray("changes").getJSONObject(0).optString("path"):""));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
-          boolean accepted=op.equals("item/fileChange/requestApproval") && permitted && host.access.full()
+          boolean accepted=op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
               && checkedPatches.remove(p.getString("itemId")) && p.isNull("grantRoot");
           send(new JSONObject().put("id",m.get("id")).put("result",
               new JSONObject().put("decision",accepted?"accept":"decline")));
         } else if ("item/tool/call".equals(op)) {
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
-          check(tool.matches("install_update|export_apk"));
+          JSONObject action;
+          try { action=tools.action(tool,p.getJSONObject("arguments")); }
+          catch(JSONException invalid) {
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text","Invalid arguments for "+tool)))));
+            continue;
+          }
           pending=m.get("id");
-          JSONObject action=new JSONObject().put("op",tool)
-              .put("expected",p.getJSONObject("arguments").getJSONObject("expected"))
-              .put("workspaceEdits",delta());
+          if(tools.checkout)action.put("workspaceEdits",delta());
           return new Gateway.Reply(action,new JSONObject());
         } else if ("turn/completed".equals(op)) {
           check("completed".equals(p.getJSONObject("turn").getString("status")) && answer!=null);
           turnId=null;
           receipt(p.getJSONObject("turn").getString("id"));
-          JSONObject action=new JSONObject().put("op","answer").put("text",answer)
-              .put("workspaceEdits",delta());
+          JSONObject action=new JSONObject().put("op","answer").put("text",answer);
+          if(tools.checkout)action.put("workspaceEdits",delta());
           close();
           return new Gateway.Reply(action,new JSONObject());
         }

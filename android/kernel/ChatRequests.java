@@ -43,6 +43,8 @@ final class ChatRequests {
     final boolean plain;
     final Images.Attachment media;
     int generation = a.generation;
+    NativeTools tools;
+    boolean reviewed;
     boolean parked, ready, waitingForUser;
     long received, detachedAttempt;
     volatile boolean cancelled;
@@ -78,10 +80,12 @@ final class ChatRequests {
     }
   }
 
-  void start(Images.Attachment media, String observation) throws Exception {
+  void start(Images.Attachment media, String observation, JSONArray extensions, boolean inspect) throws Exception {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
     Call c = new Call(media,observation);
+    c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
+        inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
     calls.put(c.thread, c);
     submit(c);
   }
@@ -95,7 +99,7 @@ final class ChatRequests {
     String goal = c.goal;
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
-    NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId()));
+    NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     pool.execute(
         () -> {
           if (c.cancelled) return;
@@ -269,6 +273,13 @@ final class ChatRequests {
     if (!c.owns() || !a.running || calls.get(c.thread) != c) return;
     if (!c.revision.equals(c.transport.modelRevision()) || c.base != a.versions.id)
       c.error = new ModelFailure("changed");
+    if(c.error==null && !c.reviewed && !a.access.automatic()
+        && "project".equals(c.result.action.optString("op")) && "edit".equals(c.result.action.optString("action"))) {
+      c.reviewed=true;
+      a.access.review("Save changes to this project?",c.result.action.optString("changes"),
+          ()->deliver(c),()->{ if(c.owns() && calls.get(c.thread)==c)a.tasks.cancel(); });
+      return;
+    }
     try {
       JSONArray log = a.task.optJSONArray("activity");
       JSONObject last = log == null ? null : log.optJSONObject(log.length() - 1);

@@ -46,6 +46,7 @@ function replayCandidate(snapshot) {
       case "state": return q.accessOnly ? {fullAccess:state.fullAccess} : state;
       case "list": return Object.keys(files);
       case "read":
+        if (q.path.startsWith("application/tools/") && q.path in files) return files[q.path];
         if (q.path === "application/skills/sandbox/skill.json")
           return JSON.stringify({nativeAccess:{Engine:["Owner.java"]},other:"not for the probe"});
         throw Error("Use fixture snapshot");
@@ -700,6 +701,11 @@ function replayCandidate(snapshot) {
     JSON.parse(files[manifestPath]).includes("evolution/demo.js") && last().checkpoint.revision === 1 &&
     !state.skills.some(s => s.id === "demo"),"injection stages tools and modules atomically without activation");
   changes.length = 0;
+  start("Use a local operation");
+  const publishedTool = last().extensions?.find(t => t.name === "local.demo_count");
+  choose({op:"batch", actions:[{op:"local.demo_count",text:"abcde"}]});
+  expect(publishedTool?.help.includes("Count") && receipt().includes("[5]"),
+    "discover and run a project operation through the native catalog");
   for (const code of ["unconfirmed","partial"]) {
     start("Publish this project");
     const count = skillCalls.length;

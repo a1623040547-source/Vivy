@@ -219,7 +219,16 @@ function dispatchStep(active, step, retry) {
   if (session !== active || session.steps !== step) return;
   try {
 
+    let extensions;
+    if (step === 1 && !active.projectId && !active.readOnly) {
+      const modules = {};
+      for (const path of active.files)
+        if (path.startsWith("application/tools/") && path.endsWith(".json")) modules[path] = readSource(path);
+      try { extensions = localCatalog(modules, true); }
+      catch { extensions = localCatalog({}, true); } // malformed draft modules must remain repairable
+    }
     call("request", {
+      extensions, inspect: !!(active.readOnly || active.draftQuestion),
       step,
       checkpoint: checkpoint(),
       observation: active.lastAction ? packObservation(active, 10500) : "{}",

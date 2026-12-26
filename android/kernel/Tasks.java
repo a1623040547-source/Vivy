@@ -530,7 +530,7 @@ final class Tasks {
     });
   }
 
-  void request(int step, JSONObject checkpoint, String observation) throws Exception {
+  void request(int step, JSONObject checkpoint, String observation, JSONArray extensions, boolean inspect) throws Exception {
     // A worker retry must not submit a second billable request for the same step.
     if(step==a.steps && step>0 && a.running)return;
     if(step!=a.steps+1)throw new IOException();
@@ -560,6 +560,6 @@ final class Tasks {
       if (prior!=null && prior.optString("id").equals(checkpoint.optString("acceptanceParent")))
         a.task.put("acceptanceParent",prior.getString("id"));
     }
-    checkpoint(() -> a.requests.start(attachment, observation));
+    checkpoint(() -> a.requests.start(attachment, observation, extensions, inspect));
   }
 }

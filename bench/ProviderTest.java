@@ -90,6 +90,28 @@ final class ProviderTest {
     JSONObject nativeResponse=new JSONObject("{id:r1,status:completed,output:[{type:message,role:assistant,content:[{type:output_text,text:hi}]}]}");
     check(ChatWire.validate(ChatWire.events(nativeResponse.toString().getBytes())).equals("hi"));
     core=original;
+    NativeTools project=new NativeTools(false,true,false,null);
+    NativeTools limited=new NativeTools(false,false,false,null);
+    NativeTools inspect=new NativeTools(true,false,true,null);
+    NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
+    check(full.checkout && !limited.checkout && !project.checkout && !inspect.checkout);
+    check(project.action("project_read",new JSONObject("{path:abc}")).getString("action").equals("read"));
+    check(limited.action("android_shell",new JSONObject("{cmd:pwd}")).getString("op").equals("android_shell"));
+    check(full.action("demo-echo",new JSONObject("{args:{op:write,text:abc}}")).getJSONArray("actions")
+        .getJSONObject(0).getString("op").equals("demo.echo"));
+    try { inspect.action("write",new JSONObject()); throw new AssertionError(); }
+    catch(ModelFailure rejected){ check(rejected.code.equals("unsupported_tool")); }
+    try { project.action("project_read",new JSONObject("{action:edit}")); throw new AssertionError(); }
+    catch(JSONException rejected){ check(true); }
+    JSONObject offered=new JSONObject("{tools:[{type:function,name:project_read},{type:function,name:exec_command},{type:custom,name:apply_patch}]}");
+    project.scope(offered);
+    check(offered.getJSONArray("tools").length()==1);
+    JSONObject item=new JSONObject("{type:function_call,name:exec_command,arguments:'{}',call_id:id}");
+    nativeResponse.put("output",new JSONArray().put(item));
+    try { project.checked(ChatWire.events(nativeResponse.toString().getBytes())); throw new AssertionError(); }
+    catch(ModelFailure rejected){ check(rejected.code.equals("unsupported_tool")); }
+    item.put("name","project_read");
+    check(new String(project.checked(ChatWire.events(nativeResponse.toString().getBytes()))).contains("project_read"));
     String valid="data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n";
     try {ChatWire.validate(valid.getBytes());throw new AssertionError();}catch(ModelFailure f){check(f.code.equals("incomplete_stream"));}
     check(ChatWire.validate((valid+"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n").getBytes()).equals("ok"));
