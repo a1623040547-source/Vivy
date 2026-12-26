@@ -59,9 +59,6 @@ public final class Enrollment {
       out.append(String.format(Locale.ROOT,"%02x",b));
     return out.toString();
   }
-  public static String code(byte[] request) throws Exception {
-    return hash(request).substring(0,20);
-  }
   public static X509Certificate certificate(byte[] der) throws Exception {
     X509Certificate c=(X509Certificate)CertificateFactory.getInstance("X.509")
         .generateCertificate(new ByteArrayInputStream(der));

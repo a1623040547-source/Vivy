@@ -49,7 +49,15 @@ final class TurnStore {
     }
   }
 
+  static boolean pausedUpdate(JSONObject t) {
+    return "Paused".equals(t.optString("status")) && !t.optBoolean("manual")
+        && !t.optBoolean("exportOnly") && !t.has("projectId") && !t.optBoolean("sentMedia")
+        && t.optBoolean("deliveryStarted") && t.has("deliveryRevision")
+        && AppIdentity.VIVY.equals(t.optString("distributionTarget")) && t.has("distributionPin");
+  }
+
   private static boolean recoverable(JSONObject t) {
+    if (pausedUpdate(t)) return true;
     if (t.optBoolean("manual")
         || t.has("transfer")
         || t.has("distributionTarget")
@@ -105,8 +113,19 @@ final class TurnStore {
         }) {
       if (task.has(key)) out.put(key, task.get(key));
     }
+    // Resume only the pinned draft. A fresh build and Android confirmation are required.
+    if (pausedUpdate(task)) {
+      for (String k : new String[]{"deliveryRevision","deliveryStarted","distributionTarget","distributionPin"})
+        out.put(k,task.get(k));
+    }
     WorkspaceLedger.inherit(out, task);
     return out;
+  }
+
+  static void retainPausedUpdate(SQLiteDatabase db, String thread, JSONObject task) throws Exception {
+    if (!pausedUpdate(task) || !matches(db,thread,task)) return;
+    db.execSQL("UPDATE turn_runs SET context=? WHERE thread=? AND job=? AND status='Paused' AND base=?",
+        new Object[]{continuation(task).toString(),thread,task.getString("taskId"),task.getLong("base")});
   }
 
   static void record(Versions v, String thread, JSONObject task, String draft) throws Exception {
@@ -245,7 +264,7 @@ final class TurnStore {
       if (c.getInt(4) != 0) t.put("sentMedia", true);
       t.put("activity", new JSONArray(c.getString(2)));
       String ref = EnvironmentStore.PREFIX + (c.isNull(3) ? v.store.ref(v.id) : c.getString(3));
-      if (!ref.equals(v.get("draft", ""))) {
+      if (!pausedUpdate(t) && !ref.equals(v.get("draft", ""))) {
         if (a.workspaces.editing() != null || v.changes().length() > 0) throw new IOException();
         JSONObject restored = v.store.read(ref.substring(4));
         v.put("draft", ref);

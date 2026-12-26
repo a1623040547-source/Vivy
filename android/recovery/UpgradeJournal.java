@@ -177,6 +177,7 @@ final class UpgradeJournal {
             task.put("status", status)
                 .put("result", "Android installation " + state);
             db.execSQL("UPDATE kv SET v=? WHERE k='task'", new Object[] {task.toString()});
+            TurnStore.retainPausedUpdate(db,thread,task);
             TaskHistory.record(db, thread, task);
           }
         }

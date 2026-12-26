@@ -37,8 +37,8 @@ final class LocalBuild {
   enum Status {
     READY("ready", "Preflight passed. Use /build export to compile and verify without installing.",
         "预检通过。发送 /build export 可实际编译并验签，不安装。"),
-    MIGRATION("migrationRequired", "Compilation available. Pair once with the trusted issuer using /build sign before signing updates.",
-        "可编译。签出更新需通过 /build sign 与可信签发端一次性配对。"),
+    MIGRATION("identityRequired", "You can compile now. The first signed update will ask you to verify your identity.",
+        "可以编译。第一次更新时，应用会提示你验证身份。"),
     SIGNING_MISMATCH("signingMismatch", "Signing identity differs or is absent. Check the installed build and signer. Do not uninstall.",
         "签名缺失或不匹配。核对安装版本和签名来源，请勿卸载或清除数据。"),
     KEYSTORE("keystoreUnavailable", "Unlock the device and retry /build status. If it persists, report this code. Do not clear data.",

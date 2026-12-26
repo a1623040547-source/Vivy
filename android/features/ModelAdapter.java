@@ -102,6 +102,7 @@ final class ModelAdapter {
     android_shell("android_shell","Run an Android shell command after user approval in a fresh isolated UID with system utilities. No workspace mount, credentials, network, or persistent files. Three seconds. Use file tools for source.","cmd"),
     git_diff("git_diff","Show Git diff against the installed version of a previously read file.","path"),
     git_grep("git_grep","Run Git grep with a literal pattern and line numbers in one previously read file.","path","pattern"),
+    install_update("install_update", "Build and update this phone from the edited draft when requested. Android asks for confirmation. Supply every changed preview setting and its exact value in expected, or sourceOnly true if unchanged.", "expected"),
     export_apk("export_apk", "Export this edited draft via Android Save, never install. expected is an object containing every changed preview setting by name and its exact requested value. Use sourceOnly true only if the preview is unchanged.", "expected"),
     vivy_action(null, "Other available operations. Supply op and operation parameters at top level.", "op");
 
@@ -131,8 +132,8 @@ final class ModelAdapter {
         JSONObject properties=new JSONObject();
         JSONArray required=new JSONArray();
         for (String field:tool.fields) {
-          properties.put(field,tool==export_apk && expectedSchema!=null ? expectedSchema :
-              new JSONObject().put("type",tool==export_apk ? "object" : "string"));
+          properties.put(field,(tool==export_apk || tool==install_update) && expectedSchema!=null ? expectedSchema :
+              new JSONObject().put("type",(tool==export_apk || tool==install_update) ? "object" : "string"));
           required.put(field);
         }
         JSONObject schema=new JSONObject().put("type","object").put("properties",properties)
@@ -163,11 +164,11 @@ final class ModelAdapter {
     private void previewSchema(JSONArray calls,String receipt) throws JSONException {
       if (calls.length()!=1) return;
       String tool=calls.getJSONObject(0).getJSONObject("function").getString("name");
-      if (!tool.equals("edit_source") && !tool.equals("workspace_patch") && !tool.equals("export_apk")) return;
+      if (!tool.equals("edit_source") && !tool.equals("workspace_patch") && !tool.matches("export_apk|install_update")) return;
       expectedSchema=null;
       JSONObject result;
       try { result=new JSONObject(receipt); } catch (JSONException invalid) { return; }
-      JSONObject evidence=result.optJSONObject(tool.equals("export_apk") ? "validation" : "evidence");
+      JSONObject evidence=result.optJSONObject(tool.matches("export_apk|install_update") ? "validation" : "evidence");
       if (evidence==null) return;
       JSONObject changes=evidence.optJSONObject("changedPreviewSettings");
       if (changes==null || changes.length()>64) return;
@@ -282,7 +283,7 @@ final class ModelAdapter {
             action=object(raw);
             if (action.length()!=tool.fields.length) throw new ModelFailure("invalid_decision");
             for (String field:tool.fields)
-              if (!(tool==Tool.export_apk ? action.opt(field) instanceof JSONObject : action.opt(field) instanceof String))
+              if (!((tool==Tool.export_apk || tool==Tool.install_update) ? action.opt(field) instanceof JSONObject : action.opt(field) instanceof String))
                 throw new ModelFailure("invalid_decision");
             action.put("op",tool.op);
           }

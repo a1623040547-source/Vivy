@@ -11,10 +11,20 @@ The host builds three APKs. It signs only v1 with a disposable issuer key. The a
 
 Production use would require authenticating the public certificate and device request, binding consent to the app and approved release, verifying the signed lineage, and updating certificate checks that currently require an exact match. After rotation an old-signer desktop release is not a normal forward update. Preserve a recovery plan before any migration. Do not reuse this fixture, its temporary keys or its debug file transport for distribution.
 
-## Vivy HTTPS enrollment
+## First-use test
 
-Use a clean API 37 arm64 emulator named VivyHttps on emulator-5616, with a synthetic, old-signed Vivy installation. Use a per-run scratch directory outside this repo. Set VIVY_ISSUER_URL=https://10.0.2.2:38741/ and VIVY_ISSUER_CERT to the public X.509 certificate of a disposable IP-SAN 10.0.2.2 TLS identity. Build the next version with the same synthetic signer. Verify the old permission is gone with aapt before upgrading. No USB forwarding or OS trust changes are needed.
+Use an isolated owner account, local HTTPS issuer and a disposable device. The lab host pins its synthetic signing identity. The account verifier takes the digest of a random synthetic password and a separate registration ledger outside the repository. Never use production credentials. Open the candidate through Android Downloads over the previous test version. Request an update in ordinary chat. Verify the original draft, source diff, owner confirmation, system installation, restart and second update. Keep the production gate separate from lab evidence. See services/signing/README.md.
 
-Compile EnrollmentLab.java alongside the issuer per services/signing/README.md. The lab driver pins the test issuer certificate. Pass the synthetic store path, installed version, disposable TLS store (alias tls, lab-only password test-only), then one of negative, cancel, deny, allow. The negative mode runs signing protocol assertions. For each other mode use a new issuer process, enter /build sign from Vivy, compare both screens, and stop the test process on cancellation. In allow mode the lab driver requires the exact phone code on stdin after confirmation. Verify status after restarting and stopping the issuer. Exercise /build via Android's normal install confirmation only when authorized. Record source permission refusal separately from package installation refusal. Retain signed artifacts, device metadata, screenshots and transcript evidence outside the repo. Never include the signing stores.
+For a repeatable issuer regression, use JDK 17+, the isolated lab PKCS12 (the lab checks its public fingerprint) and the compiler's apksig.jar. Run from the project root with LAB_STORE and APKSIG set to those two file paths. This test only binds an ephemeral loopback port.
 
-Run bash bench/rotation/permissions.sh with a fresh output directory to check old and new callers against the same signature-protected permission in separate synthetic packages. This is an OS permission control, not an app-install UI test.
+```sh
+testdir=$(mktemp -d)
+javac -cp "$APKSIG" -d "$testdir" android/compiler/Enrollment.java services/signing/Issuer.java bench/rotation/EnrollmentLab.java bench/rotation/OwnerTest.java
+for name in first other; do
+  keytool -genkeypair -alias tls -keyalg EC -keystore "$testdir/$name.p12" -storepass test-only -dname CN=localhost -validity 1 -ext SAN=IP:127.0.0.1
+done
+java -cp "$testdir:$APKSIG" OwnerTest "$LAB_STORE" "$testdir/first.p12" "$testdir/other.p12"
+java -cp "$testdir:$APKSIG" EnrollmentLab "$LAB_STORE" 126 "$testdir/first.p12" negative
+```
+
+The checks cover denial before enrollment, replay, an unrelated second certificate, restart and recovery after a missing response. They do not establish a production identity or authorize a real device.

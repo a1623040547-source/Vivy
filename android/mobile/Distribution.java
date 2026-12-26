@@ -29,9 +29,9 @@ final class Distribution {
       finish(a, a.builder.capabilities().report(zh), "Answered");
       return;
     }
-    boolean fromTurn = !a.task.optBoolean("manual") && a.task.has("exportRevision");
+    boolean fromTurn = !a.task.optBoolean("manual") && a.task.has("deliveryRevision");
     boolean draft = exportsDraft(command) || fromTurn;
-    if (draft || command.matches("(?i)/build export( add .+)?")) {
+    if (exportsDraft(command) || command.matches("(?i)/build export( add .+)?")) {
       export = true;
       a.task.put("exportOnly", true);
     }
@@ -41,7 +41,7 @@ final class Distribution {
     a.task.put("distribution", "build");
     if (a.task.has("projectId") || a.space.projectInfo().length() != 0
         || a.hasCandidate() || draft != (a.versions.changes().length() > 0)
-        || draft && (fromTurn == a.task.optBoolean("startedOnDraft") || !export || a.task.has("merge"))) {
+        || draft && (fromTurn == a.task.optBoolean("startedOnDraft") || a.task.has("merge"))) {
       stop(a, zh ? "已保留当前项目或草稿。请在空闲的 Vivy 会话中构建。" :
           "Current project or draft preserved. Build in an idle Vivy chat.");
       return;
@@ -51,10 +51,15 @@ final class Distribution {
     BuildClient.Capabilities build = a.builder.capabilities();
     boolean check = command.equalsIgnoreCase("/build check");
     if (check) a.task.put("compileOnly", true);
+    if (!check && build.local == LocalBuild.Status.MIGRATION) {
+      UpdateIdentity.request(a, zh, () -> {
+        try { begin(a); }
+        catch (Exception e) { a.builder.pause(zh ? "更新未开始，草稿已保留。" : "Update not started. Draft saved."); }
+      });
+      return;
+    }
     if (check ? !LocalBuild.canCompile(build.local) : !build.localReady()) {
       stop(a, build.detail);
-      if (!command.isEmpty() && build.local == LocalBuild.Status.MIGRATION)
-        SigningMigration.offer(a, zh);
       return;
     }
     try {
@@ -98,10 +103,14 @@ final class Distribution {
   }
 
   static void checkTarget(Main a) throws Exception {
-    if (a.task != null && a.task.has("exportRevision") &&
-        (!a.running || !a.task.optBoolean("exportOnly") || !a.task.optBoolean("deliveryStarted") ||
+    // The model turn ends before Android takes over, including the source-consent callback.
+    boolean installing = a.task != null && a.task.optBoolean("distribute")
+        && !a.task.optBoolean("exportOnly") && a.valid && a.builder.ready != null
+        && a.task.optString("status").matches("Awaiting install|Installing");
+    if (a.task != null && a.task.has("deliveryRevision") &&
+        ((!a.running && !installing) || !a.task.optBoolean("deliveryStarted") ||
          !a.thread.equals(a.task.optString("thread")) || a.versions.id != a.task.optLong("base") ||
-         !a.task.getString("exportRevision").equals(revision(a)))) throw new SecurityException();
+         !a.task.getString("deliveryRevision").equals(revision(a)))) throw new SecurityException();
     if (a.task == null || !a.task.has("distributionPin")) return;
     JSONObject pin = a.task.getJSONObject("distributionPin");
     String id = AppIdentity.VIVY;

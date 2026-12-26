@@ -1,8 +1,9 @@
 import app.vivy.android.Enrollment;
 import java.security.*;
+import java.nio.file.*;
 
 
-/** Runs the same one-session HTTPS issuer, restricted to the isolated test identity. */
+/** Runs the same HTTPS issuer, restricted to the isolated test identity. */
 public final class EnrollmentLab {
   static final String TEST="97ac564e55a34697a3604a27c9e9d9e1a2505c79a0e2426e1989c7d60a9220ab";
   public static void main(String[] args) throws Exception {
@@ -29,17 +30,13 @@ public final class EnrollmentLab {
       System.out.println("Rejected wrong proof, session, version, replay and modified grant");
       return;
     }
-    Issuer.serve(Issuer.context(Issuer.load(args[2],transport),transport),store,pass,version,new Issuer.Review(){
-      public void show(long v,String fingerprint,String code) {
-        System.out.println("CODE "+mode+" "+code);
-      }
-      public boolean approve(String code) {
-        System.out.println("PROOF "+mode);
-        boolean accept=mode.equals("allow") && code.equals(new java.util.Scanner(System.in).nextLine());
-        System.out.println("APPROVED "+accept);
-        return accept;
-      }
-    });
+    Enrollment.check(mode.equals("account") && args.length==6);
+    byte[] expected=Files.readAllBytes(Paths.get(args[4]));
+    Enrollment.check(expected.length==32);
+    Issuer.serve(Issuer.context(Issuer.load(args[2],transport),transport),store,pass,version,
+        credential->MessageDigest.isEqual(expected,MessageDigest.getInstance("SHA-256").digest(credential)),
+        Paths.get(args[5]),Enrollment.PORT);
+    System.out.println("Synthetic owner service ready");
   }
   interface Attempt { void run() throws Exception; }
   static void reject(Attempt attempt) throws Exception {

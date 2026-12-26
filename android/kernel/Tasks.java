@@ -191,14 +191,6 @@ final class Tasks {
     boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
     String project = selectedProject();
     if (project == null) return;
-    if (project.isEmpty() && !a.attachments.hasPending() && requirement.trim().equalsIgnoreCase("/build sign")) {
-      a.live.setDraft("");
-      a.sessions.saveInput();
-      BuildClient.Capabilities cap = a.builder.capabilities();
-      if (cap.local == LocalBuild.Status.MIGRATION) SigningMigration.offer(a, zh);
-      else a.message(cap.report(zh));
-      return;
-    }
     // Explicit local transactions use the same tools and checks without a model round trip.
     if (project.isEmpty() && !a.attachments.hasPending()
         && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement))) {
@@ -374,6 +366,7 @@ final class Tasks {
           a.task.put("originTaskId", dialogue.getString("taskId"));
       }
       boolean interrupted = resume && !repair;
+      boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
       String interruptedStatus = a.task.optString("status");
       JSONObject previousChecks = interrupted ? a.scheduler.previousChecks() : null;
       if (!repair) {
@@ -409,6 +402,19 @@ final class Tasks {
       a.task.put("status", "Running").put("manual", manual);
       if (manual) a.task.put("checkpoint", new JSONObject().put("goal", "Local edit"));
       if (resume || (manual && !delivery)) a.versions.put("task", a.task.toString());
+      if (retryUpdate) {
+        a.live.event("resumed", true);
+        try {
+          if (!a.task.getJSONObject("distributionPin").getString("installed").equals(Distribution.identity(a))
+              || !a.task.getString("deliveryRevision").equals(Distribution.revision(a))
+              || a.task.getLong("base")!=a.versions.id) throw new SecurityException();
+          Distribution.begin(a);
+        } catch (Exception stale) {
+          a.builder.pause(a.outcomes.chinese() ? "无法继续这次更新，草稿已保留。" :
+              "Cannot resume this update. Draft saved.");
+        }
+        return;
+      }
       if (delivery) {
         a.live.event("begin", requirement);
         try {

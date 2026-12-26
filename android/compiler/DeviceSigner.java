@@ -56,9 +56,9 @@ public final class DeviceSigner {
     generator.initialize(new KeyGenParameterSpec.Builder(DEVICE,KeyProperties.PURPOSE_SIGN)
         .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
         .setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA512).build());
-    byte[] device=generator.generateKeyPair().getPublic().getEncoded();
+    if (!vault().containsAlias(DEVICE)) generator.generateKeyPair();
     X509Certificate cert=(X509Certificate)vault().getCertificate(DEVICE);
-    Enrollment.check(Arrays.equals(device,cert.getPublicKey().getEncoded()));
+    Enrollment.check(cert!=null);
     return Enrollment.request(info.getLongVersionCode(),info.signingInfo.getApkContentsSigners()[0].toByteArray(),
         cert.getEncoded(),hello);
   }

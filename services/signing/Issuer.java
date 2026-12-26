@@ -12,7 +12,7 @@ import com.sun.net.httpserver.*;
 import javax.net.ssl.*;
 import java.util.concurrent.*;
 
-/** One foreground, loopback-only session. Transport never authenticates the owner. */
+/** Loopback HTTPS endpoint for one pre-enrolled owner. Never accept a first caller as the owner. */
 public final class Issuer {
   static byte[] issue(byte[] request,byte[] proof,byte[] hello,long version,KeyStore store,
                       char[] pass,PrivateKey session) throws Exception {
@@ -34,52 +34,76 @@ public final class Issuer {
     return grant;
   }
 
-  interface Review {
-    void show(long version,String fingerprint,String code);
-    boolean approve(String code);
+  private record Challenge(KeyPair key,long created) {}
+
+  interface Owner {
+    boolean authenticated(byte[] credential) throws Exception;
   }
 
-  static void serve(SSLContext tls,KeyStore store,char[] pass,long version,Review owner) throws Exception {
+  /** The ledger belongs to this owner, not the app version. Never clear it on restart. */
+  static HttpsServer serve(SSLContext tls,KeyStore store,char[] pass,long version,
+                           Owner owner,Path ledger,int port) throws Exception {
     KeyPairGenerator g=KeyPairGenerator.getInstance("EC");
     g.initialize(256);
-    KeyPair pair=g.generateKeyPair();
-    byte[] hello=Enrollment.pack(Enrollment.nonce(),pair.getPublic().getEncoded());
-    HttpsServer server=HttpsServer.create(new InetSocketAddress("127.0.0.1",Enrollment.PORT),1);
+    HttpsServer server=HttpsServer.create(new InetSocketAddress("127.0.0.1",port),4);
     server.setHttpsConfigurator(new HttpsConfigurator(tls));
-    CountDownLatch done=new CountDownLatch(1);
-    long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(3);
     server.createContext("/",new HttpHandler(){
-      byte[] request;
-      boolean started,closed;
-      public synchronized void handle(HttpExchange x) throws IOException {
+      final java.util.LinkedHashMap<String,Challenge> challenges=new java.util.LinkedHashMap<>();
+      long interval=System.nanoTime();
+      int attempts;
+
+      private byte[] challenge() throws Exception {
+        if(challenges.size()>=32)challenges.remove(challenges.keySet().iterator().next());
+        KeyPair pair=g.generateKeyPair();
+        byte[] hello=Enrollment.pack(Enrollment.nonce(),pair.getPublic().getEncoded());
+        challenges.put(Enrollment.hash(hello),new Challenge(pair,System.nanoTime()));
+        return hello;
+      }
+
+      private byte[] authorize(byte[] body) throws Exception {
+        byte[][] data=Enrollment.unpack(body,3);
         try {
-          Enrollment.check(!closed && System.nanoTime()<deadline && "POST".equals(x.getRequestMethod())
+          byte[][] req=Enrollment.unpack(data[0],5);
+          Challenge challenge=challenges.remove(Enrollment.hash(req[3]));
+          Enrollment.check(challenge!=null && System.nanoTime()-challenge.created()<TimeUnit.MINUTES.toNanos(2));
+          KeyPair pair=challenge.key();
+          Enrollment.check(req[4].length==32 && Arrays.equals(req[0],
+              Enrollment.unpack(Enrollment.request(version,req[1],req[2],req[3]),5)[0])
+              && Arrays.equals(store.getCertificate("vivy").getEncoded(),req[1]));
+          Enrollment.verify(Enrollment.certificate(req[2]).getPublicKey(),data[0],data[1]);
+          if(System.nanoTime()-interval>TimeUnit.MINUTES.toNanos(1)){interval=System.nanoTime();attempts=0;}
+          Enrollment.check(++attempts<=5 && owner.authenticated(data[2]));
+          byte[] binding=Enrollment.pack(req[0],req[1],req[2]);
+          // A lost HTTP response can only be recovered by the same proven key and owner.
+          if(Files.exists(ledger)){
+            byte[][] record=Enrollment.unpack(Files.readAllBytes(ledger),2);
+            Enrollment.check(Arrays.equals(binding,record[0]));
+            byte[] chain=record[1];
+            return Enrollment.pack(data[0],chain,Enrollment.sign(pair.getPrivate(),Enrollment.pack(data[0],chain)));
+          }
+          byte[] grant=issue(data[0],data[1],req[3],version,store,pass,pair.getPrivate());
+          byte[] chain=Enrollment.unpack(grant,3)[1];
+          try(java.nio.channels.FileChannel out=java.nio.channels.FileChannel.open(ledger,
+              StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)){
+            java.nio.ByteBuffer buffer=java.nio.ByteBuffer.wrap(Enrollment.pack(binding,chain));
+            while(buffer.hasRemaining())out.write(buffer);
+            out.force(true);
+          }
+          return grant;
+        } finally {Arrays.fill(data[2],(byte)0);}
+      }
+
+      public synchronized void handle(HttpExchange x) throws IOException {
+        byte[] body=null;
+        try {
+          Enrollment.check("POST".equals(x.getRequestMethod())
               && "application/octet-stream".equals(x.getRequestHeaders().getFirst("Content-Type")));
-          byte[] body=x.getRequestBody().readNBytes(32769);
+          body=x.getRequestBody().readNBytes(32769);
           Enrollment.check(body.length<=32768);
           byte[] result;
-          switch(x.getRequestURI().toString()) {
-            case "/challenge":
-              Enrollment.check(!started && body.length==0);
-              started=true;
-              result=hello;
-              break;
-            case "/review":
-              Enrollment.check(started && request==null);
-              byte[][] fields=Enrollment.unpack(body,5);
-              Enrollment.check(Arrays.equals(hello,fields[3]) && Arrays.equals(fields[1],store.getCertificate("vivy").getEncoded()));
-              request=body;
-              owner.show(version,Enrollment.hash(fields[2]),Enrollment.code(request));
-              result=hello;
-              break;
-            case "/approve":
-              closed=true;
-              byte[][] data=Enrollment.unpack(body,2);
-              Enrollment.check(request!=null && Arrays.equals(data[0],request));
-              Enrollment.verify(Enrollment.certificate(Enrollment.unpack(request,5)[2]).getPublicKey(),request,data[1]);
-              Enrollment.check(owner.approve(Enrollment.code(request)) && System.nanoTime()<deadline);
-              result=issue(request,data[1],hello,version,store,pass,pair.getPrivate());
-              break;
+          switch(x.getRequestURI().toString()){
+            case "/challenge": Enrollment.check(body.length==0);result=challenge();break;
+            case "/approve": result=authorize(body);break;
             default:throw new SecurityException();
           }
           byte[] reply=Enrollment.pack(result);
@@ -87,17 +111,15 @@ public final class Issuer {
           x.sendResponseHeaders(200,reply.length);
           x.getResponseBody().write(reply);
         } catch(Exception invalid) {
-          closed=true;
           x.sendResponseHeaders(403,-1);
         } finally {
+          if(body!=null)Arrays.fill(body,(byte)0);
           x.close();
-          if(closed)done.countDown();
         }
       }
     });
     server.start();
-    try {done.await(180,TimeUnit.SECONDS);}
-    finally {server.stop(1);}
+    return server;
   }
 
   static KeyStore load(String file,char[] pass) throws Exception {
@@ -114,22 +136,4 @@ public final class Issuer {
     return tls;
   }
 
-  public static void main(String[] args) throws Exception {
-    Console c=System.console();
-    if(args.length!=3 || c==null)throw new IllegalArgumentException("Issuer <issuer.p12> <installed version> <tls.p12>");
-    char[] pass=c.readPassword("Issuer store password: ");
-    char[] transport=c.readPassword("Separate HTTPS store password: ");
-    try {
-      KeyStore ks=load(args[0],pass),tls=load(args[2],transport);
-      Enrollment.check(tls.size()==1 && !tls.getCertificate(tls.aliases().nextElement()).getPublicKey().equals(ks.getCertificate("vivy").getPublicKey()));
-      serve(context(tls,transport),ks,pass,Long.parseLong(args[1]),new Review(){
-        public void show(long version,String fingerprint,String code) {
-          c.printf("Vivy %d -> %d%nDevice certificate %s%nPhone code %s%n",version,version+1,fingerprint,code);
-        }
-        public boolean approve(String code) {
-          return ("APPROVE "+code).equals(c.readLine("Verify owner, release and both screens independently. Type APPROVE and the phone code: "));
-        }
-      });
-    } finally {Arrays.fill(pass,'\0');Arrays.fill(transport,'\0');}
-  }
 }

@@ -44,7 +44,7 @@ final class ProviderTest {
     for (ModelAdapter.Tool tool: ModelAdapter.Tool.values()) {
       if (tool.op==null) continue;
       JSONObject args=new JSONObject();
-      for(String key:tool.fields) args.put(key,tool==ModelAdapter.Tool.export_apk ? new JSONObject("{size:17}") : "example");
+      for(String key:tool.fields) args.put(key,(tool==ModelAdapter.Tool.export_apk || tool==ModelAdapter.Tool.install_update) ? new JSONObject("{size:17}") : "example");
       String wire=prefix+event(delta(0,tool.name(),args.toString()),null)+end;
       check(new ModelAdapter.Dialogue().decision(parse(wire),"synthetic").getString("op").equals(tool.op));
       args.put("op","deliver");
@@ -61,13 +61,14 @@ final class ProviderTest {
     check(DraftExport.matches("r","r",false,new JSONObject(),sourceOnly));
     check(!DraftExport.matches("r","new",true,changed,changed));
     check(!DraftExport.matches("","",true,changed,changed));
-    for (String entry : new String[]{"export_apk","vivy_action"}) {
+    for (String op : new String[]{"export_apk","install_update"})
+    for (String entry : new String[]{op,"vivy_action"}) {
       for (int attempt=0;attempt<2;attempt++) {
         JSONObject args = new JSONObject().put("expected",attempt==0 ? sourceOnly : changed);
-        if (entry.equals("vivy_action")) args.put("op","export_apk");
+        if (entry.equals("vivy_action")) args.put("op",op);
         String wire=prefix+event(delta(0,entry,args.toString()),null)+end;
         JSONObject operation=new ModelAdapter.Dialogue().decision(parse(wire),"synthetic");
-        check(operation.getString("op").equals("export_apk"));
+        check(operation.getString("op").equals(op));
         check(DraftExport.matches("r","r",true,changed,operation.opt("expected"))==(attempt==1));
       }
     }

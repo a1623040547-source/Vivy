@@ -569,7 +569,7 @@ function replayCandidate(snapshot) {
   choose({op:"patch",path:fixture,find:originalFile,replace:"edited fixture"});
   expect(deliveries.length === beforeDraft && files[fixture]==="edited fixture","edit alone never exports");
   choose({...ship,source:"draft"});
-  expect(deliveries.length === beforeDraft,"draft cannot request installation");
+  expect(deliveries.length === beforeDraft,"draft cannot request installation without explicit validation");
   deliveryFailure={error:"mismatch",validation:{argument:"expected",received:{title:"missing"},changedPreviewSettings:{title:"revised"}}};
   choose({op:"export_apk",expected:{title:"missing"}});
   expect(observation().validation?.changedPreviewSettings?.title==="revised" &&

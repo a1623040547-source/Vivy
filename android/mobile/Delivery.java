@@ -19,10 +19,10 @@ final class Delivery {
     return new JSONObject().put("target", cap.target).put("label", AppIdentity.LABEL)
         .put("installedBuild", cap.targetCode)
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
-        .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.localReady())
+        .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.canRequestUpdate())
         .put("exported", ExportedBuild.describe(a))
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
-        .put("canBuildCurrent", cap.localReady());
+        .put("canBuildCurrent", cap.canRequestUpdate());
   }
 
   private static JSONObject error(String msg) throws JSONException {
@@ -68,8 +68,8 @@ final class Delivery {
     boolean draft = "draft".equals(source);
     if (!(q.opt("install") instanceof Boolean) || !(draft || "current".equals(source)))
       return error("Specify source and whether installation was requested.");
-    if (draft && (q.getBoolean("install") || q.optBoolean("fresh") || !q.optString("resumeId").isEmpty()))
-      return error("Draft export cannot install or resume another delivery.");
+    if (draft && (q.optBoolean("fresh") || !q.optString("resumeId").isEmpty()))
+      return error("Draft delivery cannot resume another transaction.");
     if (draft != (a.versions.changes().length() != 0) || a.workspaces.editing() != null ||
         task.has("merge") || task.has("reviewOf") || task.has("mergeHead") ||
         task.optBoolean("startedOnDraft"))
@@ -127,11 +127,11 @@ final class Delivery {
           .equals(a.versions.draft.getString(ScreenSpec.PATH))
           || !a.versions.live.optString(DialogStyle.PATH).equals(a.versions.draft.optString(DialogStyle.PATH));
       if (!DraftExport.matches(task.optString("writtenRevision"),revision,screenEdited,settings,q.opt("expected")))
-        return error("No export. Compare the requested changes with changedPreviewSettings. Retry export_apk with the exact expected object only if they agree.")
+        return error("No delivery. Compare the requested changes with changedPreviewSettings. Retry the requested action with the exact expected object only if they agree.")
             .put("validation",new JSONObject().put("argument","expected")
                 .put("received",q.opt("expected")).put("changedPreviewSettings",settings)
                 .put("screenEdited",screenEdited));
-      task.put("exportRevision",revision);
+      task.put("deliveryRevision",revision);
     }
     TaskGoals.bind(a,goal,"delivery",resume);
     task.put("distributionTarget",target).put("exportOnly",!install)
