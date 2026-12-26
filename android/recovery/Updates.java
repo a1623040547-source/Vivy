@@ -19,6 +19,9 @@ public class Updates extends BroadcastReceiver {
   private static int approvalSession = -1;
   private static Intent approval;
 
+  private static int projectSession=-1;
+  private static WeakReference<ProjectBuild> project=new WeakReference<>(null);
+
   static void watch(Main a) {
     foreground = new WeakReference<>(a);
     UpgradeJournal.refresh(a);
@@ -38,6 +41,13 @@ public class Updates extends BroadcastReceiver {
     if (approvalSession == session) {
       approval = null;
       approvalSession = -1;
+    }
+    if(session>=0 && session==projectSession){
+      projectSession=-1;
+      ProjectBuild owner=project.get();
+      project.clear();
+      if(owner!=null)owner.installed(session,state,detail);
+      return;
     }
     if (!UpgradeJournal.status(context, session, state, detail)) return;
     Main a = foreground.get();
@@ -169,13 +179,7 @@ public class Updates extends BroadcastReceiver {
     }
     Context context = a.getApplicationContext();
     PackageInstaller p = context.getPackageManager().getPackageInstaller();
-    PackageInstaller.SessionParams params =
-        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-    params.setAppPackageName(a.getPackageName());
-    params.setSize(file.length());
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-      params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
-    int id = p.createSession(params);
+    int id = createSession(p,a.getPackageName(),file);
     try {
       // The system callback can outlive the activity. Freeze the task before handing off the APK.
       UpgradeJournal.prepare(a, id);
@@ -185,7 +189,7 @@ public class Updates extends BroadcastReceiver {
       a.clearCandidate();
       a.busy = true;
       String expected = a.task.getString("apkSha256");
-      new Thread(() -> submit(context, p, id, file, expected), "Vivy-install").start();
+      new Thread(() -> submit(context, p, id, file, expected, true), "Vivy-install").start();
     } catch (Exception error) {
       writing = -1;
       UpgradeJournal.status(a, id, "failed");
@@ -193,6 +197,28 @@ public class Updates extends BroadcastReceiver {
       stopped(a);
       throw error;
     }
+  }
+
+  static int installProject(Main a,String target,File file,String digest) throws Exception {
+    if(!ProjectBuild.validId(target) || target.equals(a.getPackageName()) || projectSession>=0)
+      throw new SecurityException();
+    Context context=a.getApplicationContext();
+    PackageInstaller p=context.getPackageManager().getPackageInstaller();
+    int id=createSession(p,target,file);
+    projectSession=id;
+    project=new WeakReference<>(a.projectBuild);
+    a.io.execute(()->submit(context,p,id,file,digest,false));
+    return id;
+  }
+
+  private static int createSession(PackageInstaller p,String target,File file) throws IOException {
+    PackageInstaller.SessionParams params =
+        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+    params.setAppPackageName(target);
+    params.setSize(file.length());
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+      params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+    return p.createSession(params);
   }
 
   static boolean inProgress(Context c, int id, boolean awaitingLaunch) {
@@ -214,7 +240,7 @@ public class Updates extends BroadcastReceiver {
     } catch (RuntimeException alreadyClosed) {}
   }
 
-  private static void submit(Context context, PackageInstaller p, int id, File file, String expected) {
+  private static void submit(Context context, PackageInstaller p, int id, File file, String expected, boolean temporary) {
     try (PackageInstaller.Session s = p.openSession(id)) {
       try (InputStream in = new FileInputStream(file);
           OutputStream out = s.openWrite("base.apk", 0, file.length())) {
@@ -232,7 +258,7 @@ public class Updates extends BroadcastReceiver {
           "Could not submit the APK to Android."));
     } finally {
       if (writing == id) writing = -1;
-      file.delete();
+      if(temporary)file.delete();
     }
   }
 
@@ -243,8 +269,10 @@ public class Updates extends BroadcastReceiver {
     approval = null;
     approvalSession = -1;
     try {
-      if (!UpgradeJournal.status(a, id, "confirming")) return;
-      progress(a, true);
+      if(id!=projectSession){
+        if (!UpgradeJournal.status(a, id, "confirming")) return;
+        progress(a, true);
+      }
       a.startActivity(request);
     } catch (RuntimeException unavailable) {
       complete(a, id, "failed");
@@ -268,7 +296,7 @@ public class Updates extends BroadcastReceiver {
     if (id < 0 || id != i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, id)) return;
     int result = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
     if (result == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-      if (!UpgradeJournal.status(c, id, "approval")) return;
+      if (id!=projectSession && !UpgradeJournal.status(c, id, "approval")) return;
       Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
       if (confirm != null) {
         // The Android installer owns the only confirmation. Defer while the app is backgrounded.

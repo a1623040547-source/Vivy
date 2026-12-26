@@ -589,7 +589,7 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
           if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");

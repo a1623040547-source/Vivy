@@ -12,6 +12,7 @@
   "hostTools": [
     "check_build",
     "project_export",
+    "project_install",
     "export_apk",
     "install_update"
   ],

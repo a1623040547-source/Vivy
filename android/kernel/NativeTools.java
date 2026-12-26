@@ -36,6 +36,7 @@ final class NativeTools {
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
       add("project_search","Search project text.","{query:string}");
       if(full && !inspect)add("project_export","Compile and sign the current Android project revision on device. Opens the system Save picker. Check the receipt for actual export, cancellation or compiler diagnostics. No Gradle or installation required.","{}");
+      if(full && !inspect)add("project_install","When asked to install this standalone app, open Android confirmation for its last saved APK at the current revision. Does not compile. Wait for the system receipt. Never retry cancellation automatically.","{}");
       if(!inspect)add("project_edit","Edit the selected project. Supply changes with op patch(path,find,replace), write(path,body) or remove(path).","{changes:array}");
       return;
     }
@@ -159,7 +160,7 @@ final class NativeTools {
         ". Paths for file tools are relative to the checkout root.");
     if(names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
-          ? "This is an independent Android project. Use project_edit and project_export here."
+          ? "This is an independent Android project. Use project_edit and project_export here. For installation requests use project_install on the saved APK."
           : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives the original request automatically.");

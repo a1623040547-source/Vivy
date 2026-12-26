@@ -14,6 +14,7 @@
     "workspace_open",
     "workspace_create_android",
     "project_export",
+    "project_install",
     "exec_command",
     "apply_patch",
     "project_list",

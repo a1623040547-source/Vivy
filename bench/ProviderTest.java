@@ -130,9 +130,11 @@ final class ProviderTest {
       scope.scope(context);
       String notes=context.optString("instructions");
       check(notes.contains("workspace_create_android") == (scope==full || scope==standalone));
+      check(notes.contains("project_install") == (scope==standalone));
       check(notes.contains("project_export") == (scope==standalone));
       check(notes.contains("workspace_open") == (scope==full));
     }
+    check("install".equals(standalone.action("project_install",new JSONObject()).getString("action")));
     check("export".equals(standalone.action("project_export",new JSONObject()).getString("action")));
     for(NativeTools scope:new NativeTools[]{limited,inspect,full,project})
       try {scope.action("project_export",new JSONObject());throw new AssertionError();}

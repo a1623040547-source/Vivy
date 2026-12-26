@@ -350,7 +350,7 @@ final class ChatRequests {
           ? operation : op, c.result.usage, decision);
       a.tasks.checkpoint(() -> {
         a.busy = false;
-        if(op.equals("project") && "export".equals(decision.optString("action"))) {
+        if(op.equals("project") && decision.optString("action").matches("export|install")) {
           a.busy=true;
           java.util.function.Consumer<JSONObject> done=receipt->{
             if(!c.owns() || !a.running || a.isDestroyed())return;
@@ -361,7 +361,7 @@ final class ChatRequests {
               a.agent.event("decision",decision);
             } catch(Exception invalid){a.tasks.finishTask("Interrupted");}
           };
-          try {a.space.exportCurrent(c.tools.workspace,done);}
+          try {a.space.deliverCurrent(c.tools.workspace,"install".equals(decision.optString("action")),done);}
           catch(Exception stale){done.accept(new JSONObject().put("error","Check project revision and access."));}
         } else a.agent.event("decision", decision);
       });

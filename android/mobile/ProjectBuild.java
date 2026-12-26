@@ -14,7 +14,77 @@ import org.json.JSONObject;
 
 /** Standalone APK export never creates a Vivy update or enters its installation journal. */
 final class ProjectBuild {
-  private static final int BUILD = 42, SAVE = 43;
+  private static final int BUILD = 42, SAVE = 43, SOURCE = 745;
+  private String revision, digest, chat;
+  private int session=-1;
+  private File saved(String id) {
+    return new File(a.getCacheDir(),"export-"+id+".apk");
+  }
+
+  // Keep only the last successfully saved artifact per package. Cache eviction
+  // is a missing artifact, never authorization to rebuild or install another APK.
+  private boolean remember(File file,String id,int number) {
+    try {
+      File dest=saved(id);
+      String sha=Updates.apkDigest(file);
+      java.nio.file.Files.move(file.toPath(),dest.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      return signing().edit().putString("export:"+id,sha).putString("rev:"+id,revision)
+          .putInt("saved:"+id,number).commit();
+    }catch(Exception unavailable){return false;}
+  }
+
+  void install(String workspace,String id,String rev,java.util.function.Consumer<JSONObject> done) {
+    if(target!=null || !validId(id) || !a.access.automatic()){done.accept(problem("Project unavailable or busy."));return;}
+    target=id;
+    chat=a.thread;
+    completion=done;
+    a.io.execute(()->{
+      try {
+        SharedPreferences prefs=signing();
+        File apk=saved(id);
+        if(!workspace.equals(prefs.getString("owner:"+id,"")) || !apk.isFile()
+            || !rev.equals(prefs.getString("rev:"+id,"")))throw new IOException();
+        String sha=Updates.apkDigest(apk);
+        int code=prefs.getInt("saved:"+id,0);
+        if(code<=0 || !sha.equals(prefs.getString("export:"+id,"")) ||
+            !DeviceSigner.ownsProject(a,apk,id))throw new IOException();
+        a.runOnUiThread(()->{
+          if(completion!=done)return;
+          version=code;
+          digest=sha;
+          launch(true);
+        });
+      } catch(Exception stale) {
+        a.runOnUiThread(()->{if(completion==done)fail("No verified export for this revision. Use project_export first.");});
+      }
+    });
+  }
+
+  private void launch(boolean ask) {
+    if(!a.running || !a.access.automatic() || !a.thread.equals(chat) || a.isDestroyed()){
+      fail("Project installation interrupted.");return;
+    }
+    try {
+      if(!a.getPackageManager().canRequestPackageInstalls()){
+        if(!ask){fail("Android source permission not granted. Do not retry automatically.");return;}
+        a.startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:"+a.getPackageName())),SOURCE);
+        return;
+      }
+      session=Updates.installProject(a,target,saved(target),digest);
+    }catch(Exception failed){fail("Android could not start installation.");}
+  }
+
+  void installed(int id,String state,String detail) {
+    if(session!=id || session<0)return;
+    JSONObject result=new JSONObject();
+    try {
+      result.put("packageId",target).put("versionCode",version).put("sha256",digest)
+          .put("status",state).put("installed",state.equals("installed"));
+      if(!state.equals("installed"))result.put("error",detail+" Do not retry automatically.");
+    }catch(Exception invalid){fail("Invalid system receipt.");return;}
+    finish(result);
+  }
   private final Main a;
   private File job;
   private String target;
@@ -112,13 +182,14 @@ final class ProjectBuild {
 
   private java.util.function.Consumer<JSONObject> completion;
 
-  void start(String workspace, String packageId, JSONObject files, java.util.function.Consumer<JSONObject> done) {
+  void start(String workspace, String packageId, String rev, JSONObject files, java.util.function.Consumer<JSONObject> done) {
     if (target != null || done==null && (a.running || a.busy)) {
       if(done!=null){done.accept(problem("Another export is active."));return;}
       a.message(text("Wait for the current task to finish.", "请先等待当前任务结束。"));
       return;
     }
     completion=done;
+    revision=rev;
     if (!LocalBuild.available(a)) {
       if(done!=null){fail("Android compiler unavailable");return;}
       a.message(
@@ -178,10 +249,11 @@ final class ProjectBuild {
   }
 
   boolean handles(int code) {
-    return code == BUILD || code == SAVE;
+    return code == BUILD || code == SAVE || code == SOURCE;
   }
 
   void result(int code, int result, Intent data) {
+    if(code==SOURCE){if(target!=null && digest!=null && session<0)launch(false);return;}
     File file = job;
     String id = target;
     int number = version;
@@ -226,12 +298,14 @@ final class ProjectBuild {
                 if (out == null || Files.copy(file.toPath(), out) != file.length())
                   throw new IOException();
               }
+              boolean available=remember(file,id,number);
+              long size=available?saved(id).length():file.length();
               a.runOnUiThread(
                   () -> {
                     if (job != file) return;
                     JSONObject receipt=new JSONObject();
                     try {receipt.put("saved",true).put("packageId",id).put("versionCode",number)
-                        .put("bytes",file.length()).put("verified",true);}
+                        .put("bytes",size).put("verified",true).put("installAvailable",available);}
                     catch(org.json.JSONException invalid){fail("Invalid receipt");return;}
                     finish(receipt);
                     a.message(text("APK saved", "APK 已保存"));
@@ -261,6 +335,7 @@ final class ProjectBuild {
     if (job != null) job.delete();
     job = null;
     target = null;
+    session=-1; digest=null; chat=null; revision=null;
   }
 
   private void fail(String error) {

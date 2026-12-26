@@ -81,8 +81,9 @@ function projectDecision(action) {
   }
   const op = action.op === "project" ? action.action : action.op;
   switch (op) {
+    case "install":
     case "export":
-      if (!action.receipt || s.readOnly) throw Error("No export receipt.");
+      if (!action.receipt || s.readOnly) throw Error("No project delivery receipt.");
       return next(action.receipt);
     case "list":
     case "plan":
