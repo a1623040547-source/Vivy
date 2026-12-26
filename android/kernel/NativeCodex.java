@@ -16,7 +16,10 @@ final class NativeCodex {
   private final String route = "/" + UUID.randomUUID() + "/v1";
   private volatile ServerSocket listener;
   private volatile Process child;
-  private volatile Socket peer;
+  private final Set<Socket> peers=ConcurrentHashMap.newKeySet();
+  private final Map<String,String> agents=new ConcurrentHashMap<>();
+  private final Set<Gateway> workers=ConcurrentHashMap.newKeySet();
+  private final ExecutorService connections=Executors.newFixedThreadPool(5);
   private volatile boolean closed;
   private PrintWriter writer;
   private BufferedReader reader;
@@ -92,6 +95,7 @@ final class NativeCodex {
       String type=row.getString("type");
       if (until!=null && type.equals("function_call") && until.equals(row.optString("call_id"))) break;
       if(type.endsWith("_call_output")) facts.put(row.optString("call_id")).put(row.get("output"));
+      if(type.equals("agent_message"))facts.put(row.get("author")).put(row.get("recipient")).put(row.get("content"));
       if("user".equals(row.optString("role"))) facts.put(row.get("content"));
     }
     check(facts.length()>1);
@@ -261,7 +265,13 @@ final class NativeCodex {
       if(h!=null)new Thread(h::disconnect,"Vivy-close-model").start();
     }
     try { if (listener != null) listener.close(); } catch (IOException ignored) {}
-    try { if (peer != null) peer.close(); } catch (IOException ignored) {}
+    for(Socket socket:peers)try {socket.close();}catch(IOException ignored){}
+    connections.shutdownNow();
+    for(Gateway worker:workers) {
+      worker.cancelled=true;
+      javax.net.ssl.HttpsURLConnection h=worker.connection;
+      if(h!=null)cleanup.execute(h::disconnect);
+    }
     Process p=child;
     child=null;
     cleanup.execute(() -> {
@@ -311,8 +321,51 @@ final class NativeCodex {
   }
 
   private void proxy(Gateway transport, String revision) {
-    while (!closed) try (Socket s=listener.accept()) {
-      peer=s;
+    while(!closed) try {
+      Socket socket=listener.accept();
+      peers.add(socket);
+      try {connections.execute(()->exchange(socket,transport,revision));}
+      catch(RejectedExecutionException stopped){socket.close();return;}
+    } catch(IOException stopped){return;}
+  }
+
+  // Core owns child lifetimes, rollouts and delivery. Independent transports
+  // cannot consume the parent checkpoint, live preview or one-shot attachments.
+  private void childExchange(Socket socket,JSONObject request,String revision,String id) throws Exception {
+    Gateway worker=upstream.transport();
+    workers.add(worker);
+    long start=System.nanoTime();
+    String span=SessionLog.span();
+    try {
+      check(!closed && tools.checkout && !tools.planning && host.access.full());
+      ChatWire codec=new ChatWire();
+      codec.state=wire.state;
+      ChatWire.applyEffort(request,effort);
+      android.util.Log.i("VivyCore","worker "+id+" start");
+      log.event("model","start",span,"",0,request.getJSONArray("input").length(),0,0);
+      byte[] result=worker.responses(request,revision,codec,null,null,samples::add);
+      log.event("model","ok",span,"",200,request.getJSONArray("tools").length(),result.length,(System.nanoTime()-start)/1000000);
+      respond(socket,result);
+    } catch(Exception failure) {
+      if(closed)return;
+      int status=failure instanceof ModelFailure e?e.http:worker.responseStatus;
+      String code=failure instanceof ModelFailure e?e.code:"worker_closed";
+      log.event("model","error",span,code,status,0,0,(System.nanoTime()-start)/1000000);
+      updates.accept(agents.getOrDefault(id,"Agent")+" · "+code+(status>0?" HTTP "+status:""));
+      if(status<400 || status>599)status=502;
+      byte[] problem=new JSONObject().put("error",new JSONObject().put("message",code)).toString().getBytes("UTF-8");
+      OutputStream out=socket.getOutputStream();
+      out.write(("HTTP/1.1 "+status+" Error\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "+problem.length+"\r\n\r\n").getBytes("UTF-8"));
+      out.write(problem);
+      out.flush();
+    } finally {
+      workers.remove(worker);
+      android.util.Log.i("VivyCore","worker "+id+" end");
+    }
+  }
+
+  private void exchange(Socket socket,Gateway transport,String revision) {
+    try (Socket s=socket) {
       s.setSoTimeout(15000);
       DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
       String method=in.readLine();
@@ -326,6 +379,12 @@ final class NativeCodex {
       in.readFully(body);
       check((!tools.checkout || host.access.full()));
       JSONObject source=new JSONObject(new String(body,"UTF-8"));
+      JSONObject metadata=source.optJSONObject("client_metadata");
+      if(metadata!=null && metadata.has("x-codex-parent-thread-id")) {
+        String id=UUID.fromString(metadata.getString("thread_id")).toString();
+        childExchange(s,source,revision,id);
+        return;
+      }
       // The native request now includes all completed tool outputs. Only this
       // network wait is resumable, never a command, install or partial reply.
       remember();
@@ -455,13 +514,17 @@ final class NativeCodex {
           if(retainReply){retainReply=false;notifyAll();}
         }
       }
+      respond(s,result);
+    } catch (Exception failure) {
+      if (!closed) android.util.Log.w("VivyCore","Transport "+failure.getClass().getSimpleName()+" "+failure.getStackTrace()[0].getLineNumber());
+    } finally {peers.remove(socket);}
+  }
+
+  private static void respond(Socket s,byte[] result) throws IOException {
       OutputStream out=s.getOutputStream();
       out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "+result.length+"\r\n\r\n").getBytes("UTF-8"));
       out.write(result);
       out.flush();
-    } catch (Exception failure) {
-      if (!closed) android.util.Log.w("VivyCore","Transport "+failure.getClass().getSimpleName());
-    }
   }
 
   private JSONObject questions(JSONArray questions) throws Exception {
@@ -578,6 +641,7 @@ final class NativeCodex {
     // Use a profile present in the pinned Core catalog so the native
     // apply_patch handler is registered. Gateway sets the selected wire model.
     String cfg="model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
+    if(tools.checkout)cfg+="[features.multi_agent_v2]\nenabled=true\nmax_concurrent_threads_per_session=4\n";
     if(!tools.checkout)cfg+="[features]\nshell_tool=false\nunified_exec=false\n";
     java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");
     Files.write(config,cfg.getBytes("UTF-8"));
@@ -724,10 +788,24 @@ final class NativeCodex {
         JSONObject m=event(), p=m.optJSONObject("params");
         String op=m.optString("method");
         if (p==null) continue;
+        String origin=p.optString("threadId",threadId);
+        boolean worker=!threadId.equals(origin);
+        if(worker && !m.has("id") && !(op.equals("item/started") || op.equals("item/completed")))continue;
         if (op.equals("item/completed") || op.equals("item/started")) {
           JSONObject item=p.getJSONObject("item");
           String type=item.getString("type");
-          android.util.Log.i("VivyCore",op+" "+type+" "+item.optString("status"));
+          if(worker && !type.matches("fileChange|commandExecution"))continue;
+          android.util.Log.i("VivyCore",(worker?"worker ":"")+op+" "+type+" "+item.optString("status"));
+          if(type.equals("subAgentActivity") && op.equals("item/completed")) {
+            String id=item.getString("agentThreadId"), path=item.getString("agentPath"), kind=item.getString("kind");
+            if(kind.equals("started"))agents.put(id,path);
+            if(kind.equals("completed") || kind.equals("interrupted"))agents.remove(id);
+            progress.accept(path+" · "+kind);
+          } else if(type.equals("collabAgentToolCall")) {
+            if(!agents.isEmpty() && item.optString("tool").equals("wait") && op.endsWith("started"))
+              progress.accept("Waiting · "+String.join(", ",agents.values()));
+            else progress.accept(item.getString("tool")+" · "+item.getString("status"));
+          }
           if(type.matches("commandExecution|fileChange")) {
             int exit=item.optInt("exitCode",0);
             String operation=SessionLog.operation(item.optString("command"));
@@ -741,7 +819,7 @@ final class NativeCodex {
           if(op.equals("item/completed") && type.matches("commandExecution|fileChange"))
             receipt(item.getString("id"));
           if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
-            checkedPatches.add(item.getString("id"));
+            checkedPatches.add(origin+"/"+item.getString("id"));
           if (("agentMessage".equals(type) || "plan".equals(type)) && op.equals("item/completed")) {
             if(!item.optString("text").trim().isEmpty())log.event("feedback","ok",item.optString("id"),"",0,0,0,0);
             if ("commentary".equals(item.optString("phase"))) {
@@ -752,7 +830,8 @@ final class NativeCodex {
             progress.accept(summary(item));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
           boolean accepted=!tools.planning && op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
-              && checkedPatches.remove(p.getString("itemId")) && p.isNull("grantRoot");
+              && checkedPatches.remove(origin+"/"+p.getString("itemId")) && p.isNull("grantRoot");
+          android.util.Log.i("VivyCore","approval worker="+worker+" accepted="+accepted);
           send(new JSONObject().put("id",m.get("id")).put("result",
               new JSONObject().put("decision",accepted?"accept":"decline")));
         } else if ("item/tool/requestUserInput".equals(op)) {

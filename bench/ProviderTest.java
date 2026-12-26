@@ -377,6 +377,20 @@ final class ProviderTest {
       else if(level.equals("none"))check(!sent.has("reasoning_effort") && sent.getJSONObject("thinking").getString("type").equals("disabled"));
       else check(sent.getString("reasoning_effort").equals(level) && sent.getJSONObject("thinking").getString("type").equals("enabled"));
     }
+    ChatWire group=new ChatWire();
+    JSONObject root=new JSONObject("{tools:[{type:namespace,name:collaboration,tools:[{type:function,name:spawn_agent,parameters:{type:object}}]}],input:[]}");
+    JSONObject groupRequest=group.encode(root,"test");
+    check(group.names.contains("spawn_agent") && groupRequest.getJSONArray("tools").length()==1);
+    JSONObject spawn=new JSONObject("{choices:[{message:{tool_calls:[{id:worker1,type:function,function:{name:spawn_agent,arguments:'{}'}}]},finish_reason:tool_calls}]}");
+    String envelope=new String(group.decode(spawn),"UTF-8");
+    check(envelope.contains("collaboration") && envelope.contains("\"encrypted_function_args\":[]"));
+    root.getJSONArray("input").put(new JSONObject("{type:agent_message,author:delegate,recipient:parent,content:[{type:input_text,text:verified}]}"));
+    JSONObject relay=group.encode(root,"test").getJSONArray("messages").getJSONObject(0);
+    check(relay.getString("role").equals("user") && relay.getString("content").contains("verified") && relay.getString("content").contains("delegate"));
+    root.put("tools",new JSONArray());
+    group.encode(root,"test");
+    try {group.decode(spawn);throw new AssertionError();}
+    catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
     System.out.println("Protocol checks: "+checks);
   }
 }

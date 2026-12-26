@@ -116,6 +116,7 @@ final class ChatWire {
   }
 
   final Set<String> names=new HashSet<>();
+  private final Set<String> collaboration=new HashSet<>();
   private final Set<String> custom=new HashSet<>();
   interface Continuation {
     String read(String key) throws Exception;
@@ -198,14 +199,25 @@ final class ChatWire {
     JSONArray history=source.getJSONArray("input"), messages=new JSONArray(), tools=new JSONArray();
     String instructions=source.optString("instructions","");
     if (!instructions.isEmpty()) messages.put(message("system",instructions));
-    names.clear(); custom.clear();
-    JSONArray specs=source.getJSONArray("tools");
+    names.clear(); custom.clear(); collaboration.clear();
+    JSONArray specs=new JSONArray(), offered=source.getJSONArray("tools");
+    for(int i=0;i<offered.length();i++) {
+      JSONObject spec=offered.getJSONObject(i);
+      if("namespace".equals(spec.optString("type")) && "collaboration".equals(spec.optString("name"))) {
+        JSONArray members=spec.getJSONArray("tools");
+        for(int j=0;j<members.length();j++) {
+          JSONObject member=members.getJSONObject(j);
+          collaboration.add(member.getString("name"));
+          specs.put(member);
+        }
+      } else specs.put(spec);
+    }
     for(int i=0;i<specs.length();i++) {
       JSONObject spec=specs.getJSONObject(i);
       boolean raw="custom".equals(spec.optString("type"));
       if(!raw && !"function".equals(spec.optString("type")))continue;
       String name=spec.getString("name");
-      names.add(name);
+      if(!names.add(name))throw new ModelFailure("unsupported_tool");
       if(raw)custom.add(name);
       JSONObject fn=new JSONObject().put("name",name).put("description",spec.optString("description"))
            .put("parameters",raw ? new JSONObject("{type:object,properties:{input:{type:string}},required:[input],additionalProperties:false}")
@@ -218,6 +230,12 @@ final class ChatWire {
     for(int i=0;i<history.length();i++) {
       JSONObject row=history.getJSONObject(i);
       switch(row.getString("type")) {
+        case "agent_message" -> {
+          pending=null;
+          JSONObject note=new JSONObject().put("author",row.getString("author"))
+              .put("recipient",row.getString("recipient")).put("text",text(row.get("content")));
+          messages.put(message("user","Codex agent message (delegation or result, not a new user request): "+note));
+        }
         case "message" -> {
           pending=null;
           String role=row.getString("role");
@@ -297,7 +315,11 @@ final class ChatWire {
         output.put(new JSONObject().put("type","custom_tool_call").put("id","ctc_"+UUID.randomUUID())
             .put("call_id",id).put("name",name).put("input",args.getString("input")));
       } else output.put(new JSONObject().put("type","function_call").put("id","fc_"+UUID.randomUUID())
-          .put("call_id",id).put("name",name).put("arguments",fn.getString("arguments")));
+          .put("call_id",id).put("namespace",collaboration.contains(name)?"collaboration":null)
+          // Chat Completions supplied plain JSON. Core distinguishes this
+          // from opaque Responses arguments by the explicit empty array.
+          .put("encrypted_function_args",collaboration.contains(name)?new JSONArray():null)
+          .put("name",name).put("arguments",fn.getString("arguments")));
     }
     if(output.length()==0)throw new ModelFailure("empty");
     if(msg.opt("reasoning_content") instanceof String opaque) {
