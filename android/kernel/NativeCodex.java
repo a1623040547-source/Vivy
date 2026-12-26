@@ -20,8 +20,10 @@ final class NativeCodex {
   private PrintWriter writer;
   private BufferedReader reader;
   private final Main host;
-  private final NativeTools tools;
+  final NativeTools tools;
   private final SessionLog log;
+  private final int userSeq;
+  private final String installedReceipt;
   private String previous,pendingSpan;
   private JSONObject baseline;
   private final long installedCode;
@@ -132,6 +134,8 @@ final class NativeCodex {
     task = id;
     chat=a.thread;
     log=SessionLog.of(a);
+    userSeq=TurnStore.seq(a.task);
+    installedReceipt=a.task.optString("installedReceipt","");
     installedCode=a.versions.code;
     this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
@@ -267,6 +271,7 @@ final class NativeCodex {
         throw providerFailure;
       }
       tools.scope(source);
+      NativeTools.installed(source,installedReceipt);
       String checkpoint=proof(source);
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
       if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". Use session_log for correlated tool results.");
@@ -291,7 +296,7 @@ final class NativeCodex {
           StringBuilder publicText=new StringBuilder();
           long[] last={0};
           result=tools.checked(transport.responses(source,revision,wire,oneShot,chunk -> {
-            if(publicText.length()>=360 || closed)return;
+            if(closed)return;
             publicText.append(chunk);
             long now=android.os.SystemClock.elapsedRealtime();
             if(now-last[0]>=250) { preview.accept(publicText.toString()); last[0]=now; }
@@ -441,8 +446,10 @@ final class NativeCodex {
       android.util.Log.i("VivyCore","thread/start");
     }
     threadId=thread.getString("id");
+    boolean reviewing=!installedReceipt.isEmpty();
+    if(reviewing)log.event("recovery","ok","","",0,0,0,0);
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
-        .put("input",recovery!=null ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",goal)))).getJSONObject("turn").getString("id");
+        .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal)))).getJSONObject("turn").getString("id");
   }
 
   private JSONObject delta() throws Exception {
@@ -522,7 +529,8 @@ final class NativeCodex {
           if (type.equals("fileChange") && op.equals("item/started") && allowed(item))
             checkedPatches.add(item.getString("id"));
           if ("agentMessage".equals(type) && op.equals("item/completed")) {
-            if ("commentary".equals(item.optString("phase"))) progress.accept(item.getString("text"));
+            if ("commentary".equals(item.optString("phase")))
+              TurnStore.publish(host,chat,userSeq,task,item.getString("id"),item.getString("text"));
             else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));
@@ -534,7 +542,7 @@ final class NativeCodex {
         } else if ("item/tool/call".equals(op)) {
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
-          log.event("tool","start",p.getString("callId"),tool.matches("session_log|export_apk|install_update|selected_app|app_operation")?tool:"dynamic",0,0,0,0);
+          log.event("tool","start",p.getString("callId"),tool.matches("session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic",0,0,0,0);
           if(tool.equals("session_log")) {
             JSONObject page;
             try { page=log.query(p.getJSONObject("arguments"),null); }
@@ -553,6 +561,7 @@ final class NativeCodex {
                 .put("type","inputText").put("text","Invalid arguments for "+tool)))));
             continue;
           }
+          if(tool.equals("install_update"))action.put("updateCall",p.getString("callId"));
           pendingSpan=p.getString("callId");
           pending=m.get("id");
           if(tools.checkout)action.put("workspaceEdits",delta());

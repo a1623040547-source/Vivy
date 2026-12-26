@@ -91,6 +91,7 @@ final class UpgradeJournal {
         .put("liveChecks", a.task.optJSONArray("requestLiveChecks"));
     JSONObject journal =
         new JSONObject()
+            .put("previousBuild",v.code)
             .put("session", session)
             .put("apkSha256", a.task.getString("apkSha256"))
             .put("base", v.id)
@@ -326,6 +327,44 @@ final class UpgradeJournal {
     }
   }
 
+  // Consume only a verified transaction for the active task and unchanged model connection.
+  static boolean claim(Main a)throws Exception {
+    JSONObject t=a.task;
+    if(!t.has("updateCall")||t.has("projectId")||t.optBoolean("manual")||t.optBoolean("userStopped")
+        || !t.optString("status").matches("Activated|Awaiting evidence|Interrupted")
+        || !a.thread.equals(t.optString("thread")) || a.space.projectInfo().length()!=0
+        || !UUID.nameUUIDFromBytes(a.gateway.modelRevision().getBytes(StandardCharsets.UTF_8)).toString().equals(t.optString("updateProvider")))return false;
+    Versions v=a.versions;
+    JSONObject h=read(v.db,KEY);
+    if(!h.optString("state").matches("verified|awaitingEvidence|failedChecks")
+        || h.optLong("version")!=v.code || !t.optString("taskId").equals(h.optString("taskId"))
+        || !h.getJSONObject("task").getString("thread").equals(a.thread))return false;
+    String tx=t.getJSONObject("transfer").getString("id");
+    if(!tx.equals(h.getJSONObject("task").getJSONObject("transfer").getString("id"))
+        || h.has("reviewClaim") || v.changes().length()!=0)return false;
+    JSONObject receipt=new JSONObject().put("transaction",tx).put("callId",t.getString("updateCall"))
+        .put("from",h.getLong("previousBuild")).put("to",v.code).put("installed",true)
+        .put("state",h.getString("state")).put("sourceDigest",h.getString("source"))
+        .put("apkSha256",h.getString("apkSha256")).put("goal",t.getString("requirement"))
+        .put("checksPassed",h.getJSONObject("verification").optBoolean("passed"))
+        .put("diagnostic",h.getJSONObject("verification").optString("evidence").substring(0,
+            Math.min(1600,h.getJSONObject("verification").optString("evidence").length())));
+    JSONObject next=new JSONObject(t.toString()).put("installedReceipt",receipt).put("reviewInstalled",true);
+    for(String key:new String[]{"updateCall","updateProvider","distribution","distributionPin","distributionTarget",
+        "exportOnly","deliveryRevision","deliveryStarted","lastDelivery","distribute","transfer","acceptance",
+        "inFlightOp","candidate","checkpoint","writtenRevision","goalId","goalKind","goalTarget","goalInstall",
+        "acceptanceId","deliveryUnattempted","repairIntent","previous","failedBuildRevision"})next.remove(key);
+    v.db.beginTransaction();
+    try {
+      v.put(KEY,h.put("reviewClaim",tx+"/"+v.code).toString());
+      v.put("task",next.toString());
+      v.db.setTransactionSuccessful();
+    }finally{v.db.endTransaction();}
+    a.task=next;
+    SessionLog.of(a).event("install","ok",tx,"",0,0,0,0);
+    return true;
+  }
+
   static boolean checking(Main a) {
     return "Checking update".equals(a.task.optString("status"));
   }
@@ -399,6 +438,11 @@ final class UpgradeJournal {
             +AcceptanceLedger.describe(brief,zh);
       }
     } catch (Exception ignored) {}
+    if(a.task.has("updateCall") && !a.task.optBoolean("manual") && a.gateway.ready()
+        && UUID.nameUUIDFromBytes(a.gateway.modelRevision().getBytes(StandardCharsets.UTF_8)).toString().equals(a.task.optString("updateProvider"))) {
+      a.frame.post(()->{if(!a.isDestroyed()&&!a.isFinishing())a.tasks.ready();});
+      return true;
+    }
     a.live.event(foreground ? "status" : "failed", notice);
     if (!foreground)
       a.frame.post(

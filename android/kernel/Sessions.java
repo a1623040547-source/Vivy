@@ -57,6 +57,7 @@ final class Sessions {
             + " NULL,PRIMARY KEY(thread,seq))");
     db.execSQL(
         "CREATE TABLE IF NOT EXISTS chat_state(thread TEXT,k TEXT,v TEXT,PRIMARY KEY(thread,k))");
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
     a.thread = v.get("context.id", "initial");

@@ -322,7 +322,7 @@ function decision(action) {
           (attempts && hostOperations.some(([name]) => name === action.op)))
         throw Error("Already attempted in this state. Use previous evidence or another approach.");
     }
-    if (!session.projectId && (["patch","write","batch"].includes(action.op) ||
+    if (!session.projectId && (["patch","write","batch","build"].includes(action.op) ||
         action.op === "skill" && action.action === "inject") &&
         Array.isArray(action.acceptance)) {
       plan({goal:action.goal, acceptance:action.acceptance,

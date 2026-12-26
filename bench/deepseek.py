@@ -29,7 +29,7 @@ class Api(BaseHTTPRequestHandler):
     args={'kind':'model','limit':5,'after':int(cursor[1])}
    assert name in names
    raw=json.dumps(args)
-   chunks.extend([dict(content='Checking source.' if index==1 else None,tool_calls=[dict(index=0,id='test_'+str(index),type='function',function=dict(name=name,arguments=raw[:5]))]),dict(tool_calls=[dict(index=0,function=dict(arguments=raw[5:]))])])
+   chunks.extend([dict(content=('Inspecting source. '+('Android module. '*12)+'End first.') if index==1 else 'Checking fallback.' if index==2 else None,tool_calls=[dict(index=0,id='test_'+str(index),type='function',function=dict(name=name,arguments=raw[:5]))]),dict(tool_calls=[dict(index=0,function=dict(arguments=raw[5:]))])])
    end='tool_calls'
   else:
    if index==5:

@@ -80,6 +80,36 @@ internal class ChatScreen private constructor(
     var activityLog by mutableStateOf(JSONArray())
     private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()
 
+    internal data class PublicItem(val key:String,val body:String)
+    val publicRows=mutableStateMapOf<Int,List<PublicItem>>()
+    var streamingSeq by mutableIntStateOf(0)
+    var streamingText by mutableStateOf("")
+    fun streaming(seq:Int,text:String) {
+        streamingText=text
+        streamingSeq=if(text.isEmpty()) 0 else seq
+    }
+    fun publicItem(seq:Int,key:String,text:String) {
+        val prior=publicRows[seq].orEmpty()
+        if(prior.none { it.key==key }) publicRows[seq]=prior+PublicItem(key,text)
+    }
+    private fun loadPublic(first:Int,last:Int) {
+        if(trial || last<first)return
+        val thread=host.thread
+        val db=host.versions.db
+        host.workspace.execute {
+            if(!db.isOpen)return@execute
+            val page=mutableMapOf<Int,MutableList<PublicItem>>()
+            TurnStore.publicPage(db,thread,first,last).forEach { row ->
+                page.getOrPut(row[0].toInt()){mutableListOf()}.add(PublicItem(row[1],row[2]))
+            }
+            host.runOnUiThread {
+                if(current() && thread==host.thread) page.forEach { (seq,items) ->
+                    publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
+                }
+            }
+        }
+    }
+
     fun activity(seq:Int):JSONObject? = turnActivities[seq]?.value
     private fun bindActivity(seq:Int, value:JSONObject) {
         val slot=turnActivities[seq]
@@ -88,6 +118,7 @@ internal class ChatScreen private constructor(
 
     fun loadActivities(firstSeq:Int, lastSeq:Int) {
         if (trial || !current() || firstSeq > lastSeq) return
+        loadPublic(firstSeq,lastSeq)
         val rows = TurnStore.page(host, firstSeq, lastSeq)
         rows.forEach { (seq,row) -> bindActivity(seq,row) }
     }
@@ -160,7 +191,7 @@ internal class ChatScreen private constructor(
             val n = host.sessions.count()
             val restored = host.sessions.takeTurns()
             if (restored == null) loadActivities(n - messages.length() + 1, n)
-            else restored.forEach { (seq, row) -> bindActivity(seq, row) }
+            else { loadPublic(n-messages.length()+1,n); restored.forEach { (seq, row) -> bindActivity(seq, row) } }
         }
         if (visit != null) {
             visit.mount(this)
@@ -231,6 +262,7 @@ internal class ChatScreen private constructor(
     }
 
     fun event(name:String,payload:Any?) {
+        if(name in setOf("begin","cancel","failed","status","answer","discarded")) streaming(0,"")
         val text=payload.toString()
         when(name) {
             "begin" -> {

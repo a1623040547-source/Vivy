@@ -380,10 +380,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             follow = !state.canScrollForward
         }
     }
-    LaunchedEffect(total,unbound) {
+    val publicCount=s.publicRows.values.sumOf { it.size }
+    val streaming=s.streamingSeq
+    LaunchedEffect(total,unbound,publicCount,streaming,bound,s.working) {
         if (total>previous && items.optJSONObject(items.length()-1)?.optString("role")=="user") follow=true
         previous=total
-        val last=parts.lastIndex+(if(more) 1 else 0)+(if(unbound) 1 else 0)
+        withFrameNanos { }
+        val last=state.layoutInfo.totalItemsCount-1
         if (follow && !dragging && !state.isScrollInProgress && last>=0) state.scrollToItem(last)
     }
     LazyColumn(Modifier.fillMaxSize().control(s,"messages"),state,
@@ -400,7 +403,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                             val top=state.layoutInfo.visibleItemsInfo.firstOrNull { it.index==1 }?.offset ?: 0
                             val inserted=(0 until added).sumOf {
                                 val row=page.getJSONObject(it)
-                                if(row.optString("role")=="assistant") splitAnswer(row.optString("text")).size else 1
+                                if(row.optString("role")=="assistant") splitAnswer(row.optString("text")).size else if(row.optString("role")=="user") 2 else 1
                             }
                             val from=total-count-added+1
                             s.loadActivities(from,from+added-1)
@@ -418,7 +421,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         // Use the same stable sequence as the attachment store. Loading an
         // earlier page must never reuse another message's thumbnail state.
-        items(parts, key={ (it.seq.toLong() shl 32) + it.index }, contentType={ it.role }) { part ->
+        parts.forEach { part ->
+          item(key=(part.seq.toLong() shl 32)+part.index, contentType=part.role) {
             val seq=part.seq
             val mine=part.role=="user"
             val notice=part.role=="notice"
@@ -441,14 +445,29 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                         letterSpacing=(-.12).sp, color=Color(spec.ink))
                 }
                 if (card != null) PreviewCard(s, card, zh)
-                if (mine && !s.trial) s.activity(seq)?.let {
-                    ActivityTimeline(s, zh, it, seq==total && follow && !dragging) { opened ->
-                        follow = !opened && !state.canScrollForward
-                    }
-                    if (handoff != null && handoff.taskId == it.optString("taskId"))
-                        SkillPanel(s, handoff, zh)
+            }
+          }
+          if(part.role=="user" && !s.trial) {
+            val seq=part.seq
+            for(entry in s.publicRows[seq].orEmpty()) {
+                item(key="public/"+entry.key,contentType="commentary") {
+                    Text(entry.body,color=Color(spec.ink),fontSize=15.sp,lineHeight=23.sp,
+                        modifier=Modifier.fillMaxWidth().semantics { testTag="publicCommentary" })
                 }
             }
+            if(streaming==seq) item(key="live/$seq",contentType="stream") {
+                Text(s.streamingText,color=Color(spec.ink),fontSize=15.sp,lineHeight=23.sp,
+                    modifier=Modifier.fillMaxWidth().semantics { testTag="streamingText" })
+            }
+            item(key="activity/$seq",contentType="activity") {
+                s.activity(seq)?.let {
+                    ActivityTimeline(s,zh,it,seq==total && follow && !dragging) { opened ->
+                        follow=!opened && !state.canScrollForward
+                    }
+                    if(handoff!=null && handoff.taskId==it.optString("taskId"))SkillPanel(s,handoff,zh)
+                }
+            }
+          }
         }
         if (unbound) item(key="activity") { ActivityTimeline(s,zh,null,follow && !dragging) }
     }

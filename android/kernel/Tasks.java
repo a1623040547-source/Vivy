@@ -126,6 +126,15 @@ final class Tasks {
     String pending = recreation;
     recreation = null;
     if (a.requests.onScreenReady() || UpgradeJournal.resume(a)) return;
+    if(queued==null && !a.running && !a.busy && !a.hasCandidate() && a.gateway.ready()) {
+      try {
+        if(UpgradeJournal.claim(a)) {
+          a.authorized=true;
+          launch(a.task.getString("requirement"),true,false);
+          return;
+        }
+      }catch(Exception unavailable){a.message("Cannot reopen update receipt");}
+    }
     if (queued == null && a.requests.restoring(pending) && a.gateway.ready()) {
       resumeTurn(a.task.optString("taskId"));
       return;
@@ -372,7 +381,9 @@ final class Tasks {
         if (dialogue != null && !dialogue.optString("taskId").isEmpty())
           a.task.put("originTaskId", dialogue.getString("taskId"));
       }
-      boolean interrupted = resume && !repair;
+      boolean afterInstall=resume && a.task.has("installedReceipt") && a.task.optBoolean("reviewInstalled");
+      a.task.remove("reviewInstalled");
+      boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
       String interruptedStatus = a.task.optString("status");
       JSONObject previousChecks = interrupted ? a.scheduler.previousChecks() : null;
@@ -464,7 +475,7 @@ final class Tasks {
             .put("proposal",a.task.optJSONObject("turnProposal"))
             .put("previousChecks",previousChecks);
       }
-      if (resume) start.put("checkpoint", a.task.optJSONObject("checkpoint"));
+      if (resume && !afterInstall) start.put("checkpoint", a.task.optJSONObject("checkpoint"));
       else if (dialogue != null) start.put("dialogue", dialogue);
       else if (continuing)
         start

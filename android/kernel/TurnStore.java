@@ -12,6 +12,8 @@ final class TurnStore {
   private TurnStore() {}
 
   static void open(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS turn_public(thread TEXT,seq INTEGER,job TEXT,item TEXT,body TEXT,UNIQUE(thread,job,item))");
+    db.execSQL("CREATE INDEX IF NOT EXISTS public_sequence ON turn_public(thread,seq)");
     db.execSQL(
         "CREATE TABLE IF NOT EXISTS turn_runs(thread TEXT,seq INTEGER,job TEXT,owner TEXT,"
             + "base INTEGER,status TEXT,activity TEXT,context TEXT,head TEXT,branch TEXT,"
@@ -19,6 +21,30 @@ final class TurnStore {
     db.execSQL(
         "CREATE INDEX IF NOT EXISTS turn_owner ON turn_runs(thread,owner) WHERE context IS NOT"
             + " NULL");
+  }
+
+  static java.util.List<String[]> publicPage(SQLiteDatabase db,String thread,int first,int last) {
+    java.util.List<String[]> rows=new java.util.ArrayList<>();
+    try(Cursor c=db.rawQuery("SELECT seq,job,item,body FROM turn_public WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY rowid",
+        new String[]{thread,String.valueOf(first),String.valueOf(last)})) {
+      while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1)+"/"+c.getString(2),c.getString(3)});
+    }
+    return rows;
+  }
+
+  // Public Core messages only. They do not increment the transcript or enter another prompt.
+  static void publish(Main a,String thread,int seq,String job,String item,String body) {
+    if(seq<=0||item.isEmpty()||body.trim().isEmpty())return;
+    SQLiteDatabase db=a.versions.db;
+    a.workspace.execute(()->{
+      if(!db.isOpen())return;
+      db.execSQL("INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='user')",
+          new Object[]{thread,seq,job,item,body,thread,seq});
+      a.runOnUiThread(()->{
+        if(!a.isDestroyed() && thread.equals(a.thread) && a.live!=null)
+          a.live.publicItem(seq,job+"/"+item,body);
+      });
+    });
   }
 
   static void status(SQLiteDatabase db, String thread, String job, String status) {
@@ -76,6 +102,7 @@ final class TurnStore {
         new String[] {
           "thread",
           "taskId",
+          "installedReceipt",
           "attachedSkills",
           "targetId",
           "skillBindings",

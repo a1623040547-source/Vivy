@@ -94,6 +94,22 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
+    JSONObject verify=full.action("check_build",new JSONObject("{criterion:visible,checks:[{op:actionable,selector:requirement,criterion:1}]}"));
+    check(verify.getBoolean("compileOnly") && verify.getString("op").equals("build"));
+    for(NativeTools scope:new NativeTools[]{project,inspect})try {
+      scope.action("check_build",new JSONObject());throw new AssertionError();
+    } catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
+    String receipt="{callId:call1,installed:true,to:321}";
+    for(boolean hasOutput:new boolean[]{false,true}) {
+      JSONObject res=new JSONObject("{input:[{role:user,content:original},{type:function_call,name:install_update,call_id:call1}]}");
+      if(hasOutput)res.getJSONArray("input").put(new JSONObject("{type:function_call_output,call_id:call1,output:interrupted}"));
+      NativeTools.installed(res,receipt);
+      NativeTools.installed(res,receipt);
+      check(res.getJSONArray("input").length()==3 && receipt.equals(res.getJSONArray("input").getJSONObject(2).getString("output")));
+    }
+    JSONObject fresh=new JSONObject("{input:[]}");
+    NativeTools.installed(fresh,receipt);
+    check(fresh.getJSONArray("input").length()==0 && fresh.getString("instructions").contains(receipt));
     check(full.checkout && !limited.checkout && !project.checkout && !inspect.checkout);
     check(project.action("project_read",new JSONObject("{path:abc}")).getString("action").equals("read"));
     check(limited.action("android_shell",new JSONObject("{cmd:pwd}")).getString("op").equals("android_shell"));

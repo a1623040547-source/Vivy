@@ -231,8 +231,8 @@ internal fun ActivityTimeline(
     val close = if (zh) "收起" else "Close"
     val open = if (zh) "展开执行记录" else "Show activity"
     val expandable = steps.isNotEmpty()
-    LaunchedEffect(expanded, note, follow, if (running && follow && !expanded) recent.size else -1) {
-        if (reveal || (running && follow && !expanded)) {
+    LaunchedEffect(expanded, note, follow, diagnostic, if (running && follow && !expanded) recent.size else -1) {
+        if (reveal || ((running || diagnostic) && follow && !expanded)) {
             withFrameNanos { }
             if (!reveal && !follow) return@LaunchedEffect
             requester.bringIntoView()

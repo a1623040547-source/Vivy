@@ -85,6 +85,8 @@ final class ChatRequests {
     Call c = new Call(media,observation);
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
+    if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
+        .put("draftChanges",a.versions.changes().length()).toString();
     calls.put(c.thread, c);
     submit(c);
   }
@@ -99,6 +101,7 @@ final class ChatRequests {
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
+    core.tools.buildContext=c.tools.buildContext;
     pool.execute(
         () -> {
           if (c.cancelled) return;
@@ -107,7 +110,7 @@ final class ChatRequests {
                 text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
                 }), text -> a.runOnUiThread(() -> {
-                  if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.preview(a,text);
+                  if (!c.cancelled && calls.get(c.thread)==c && c.owns()) a.live.streaming(TurnStore.seq(a.task),text);
                 }));
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
@@ -317,6 +320,10 @@ final class ChatRequests {
       if (!op.matches("[a-z][a-z0-9_]{0,47}")) throw new IOException();
       if (c.media != null && c.media.preview != null)
         a.outcomes.observed("attachment.send", c.media.source);
+      if(op.equals("install_update")) {
+        a.task.put("updateCall",decision.remove("updateCall"));
+        a.task.put("updateProvider",java.util.UUID.nameUUIDFromBytes(c.revision.getBytes("UTF-8")).toString());
+      }
       a.task.getJSONArray("actions").put(op);
       String operation = op;
       if ("skill".equals(op) && decision.optString("namespace").matches("[a-z][a-z0-9_-]{0,47}")
