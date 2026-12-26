@@ -102,7 +102,10 @@ private fun blocks(source: String): List<Block> = buildList {
             while (i < lines.size && '|' in lines[i] && !quote.matches(lines[i])) {
                 rows.add(cells(lines[i++]))
             }
-            add(Block("", rows = rows))
+            // Bound layout to actual input even for malformed, very wide tables.
+            if (rows.size.toLong() * head.size > 4096) {
+                add(Block(rows.joinToString("\n") { it.joinToString("  ") }))
+            } else add(Block("", rows = rows))
         }
         start = i
     }

@@ -603,7 +603,7 @@ final class NativeCodex {
               JSONObject here=tools.workspace;
               if(creating){
                 problem="The active chat must have Full access and no pending Vivy edits.";
-                if(!chat.equals(host.thread)||!host.access.automatic()||host.hasCandidate()||
+                if(closed||!chat.equals(host.thread)||!host.running||!host.access.automatic()||host.hasCandidate()||
                     tools.checkout && delta().length()>0)throw new IOException();
                 problem="Use a new, valid Android packageId and a display name of 1–48 characters. Check workspace_list for existing projects.";
                 String pkg=args.getString("packageId");

@@ -172,8 +172,8 @@ public class Main extends androidx.activity.ComponentActivity {
                 }
               }
             });
-    if (android.os.Build.VERSION.SDK_INT >= 31) {
-      // The first app frame already contains the mark or the restored chat.
+    if (state == null && android.os.Build.VERSION.SDK_INT >= 31) {
+      // The matching app artwork owns the exit. Leave system-only restores to Android.
       getSplashScreen().setOnExitAnimationListener(view -> view.remove());
     }
     frame = new FrameLayout(this);
@@ -256,9 +256,51 @@ public class Main extends androidx.activity.ComponentActivity {
 
   private FrameLayout opening;
 
+  private android.animation.ValueAnimator openingExit;
+  private androidx.core.view.OneShotPreDrawListener openingDraw;
+  private void revealSession() {
+    final FrameLayout stage = opening;
+    if (stage == null || openingDraw != null || openingExit != null) return;
+    // Pre-draw observes layout without cancelling the draw or delaying input.
+    openingDraw = androidx.core.view.OneShotPreDrawListener.add(frame, () -> {
+      openingDraw = null;
+      if (opening != stage) return;
+      if (!foreground || isFinishing() || isDestroyed() ||
+          !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        dismissOpening();
+        return;
+      }
+      stage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+      android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(1f, 0f);
+      openingExit = exit;
+      exit.setDuration(180L);
+      exit.setInterpolator(new android.view.animation.DecelerateInterpolator());
+      exit.addUpdateListener(a -> {
+        float remaining = (Float) a.getAnimatedValue();
+        // Release the lettering before dense chat text shows through it.
+        for (int i = 0; i < stage.getChildCount(); i++) stage.getChildAt(i).setAlpha(remaining);
+        stage.setAlpha(remaining * (2f - remaining));
+      });
+      exit.addListener(new android.animation.AnimatorListenerAdapter() {
+        @Override public void onAnimationEnd(android.animation.Animator animation) {
+          if (openingExit != animation) return;
+          openingExit = null;
+          dismissOpening();
+        }
+      });
+      exit.start();
+    });
+  }
+
   private void dismissOpening() {
+    if (openingDraw != null) {
+      openingDraw.removeListener();
+      openingDraw = null;
+    }
+    android.animation.ValueAnimator exit = openingExit;
+    openingExit = null;
+    if (exit != null) exit.cancel();
     if (opening == null) return;
-    opening.animate().cancel();
     frame.removeView(opening);
     opening = null;
   }
@@ -272,22 +314,7 @@ public class Main extends androidx.activity.ComponentActivity {
       local = new LocalRuntime(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
-      // Fade over the first usable chat layout, without delaying input.
-      if (opening != null) {
-        FrameLayout stage = opening;
-        live.view.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-          @Override public boolean onPreDraw() {
-            stage.getViewTreeObserver().removeOnPreDrawListener(this);
-            if (opening == stage) {
-              if (!android.animation.ValueAnimator.areAnimatorsEnabled()) dismissOpening();
-              else stage.animate().alpha(0f).setDuration(180)
-                  .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                  .withEndAction(Main.this::dismissOpening).start();
-            }
-            return true;
-          }
-        });
-      }
+      revealSession();
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {
@@ -546,6 +573,7 @@ public class Main extends androidx.activity.ComponentActivity {
   @Override
   protected void onPause() {
     foreground = false;
+    if (openingDraw != null || openingExit != null) dismissOpening();
     Updates.unwatch(this);
     super.onPause();
   }

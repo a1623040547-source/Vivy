@@ -334,10 +334,13 @@ private fun splitAnswer(text:String):List<String> {
     var start=0
     var fenced=false
     var offset=0
-    for (line in text.split('\n')) {
+    val lines = text.split('\n')
+    for ((index, line) in lines.withIndex()) {
         if (line.startsWith("```")) fenced=!fenced
         offset=(offset+line.length+1).coerceAtMost(text.length)
-        if (!fenced && offset-start>=750) {
+        // Keep a table header, separator and rows in the same Markdown block.
+        val continuesTable = '|' in line && lines.getOrNull(index + 1)?.contains('|') == true
+        if (!fenced && !continuesTable && offset-start>=750) {
             pieces.add(text.substring(start,offset))
             start=offset
         }
