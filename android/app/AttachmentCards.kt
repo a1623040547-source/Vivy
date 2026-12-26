@@ -65,15 +65,16 @@ internal fun AttachmentPreview(s: ChatScreen) {
 }
 
 @Composable
-internal fun MessageAttachments(s: ChatScreen, seq: Int) {
+internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false) {
     if (s.trial || !s.current() || seq <= 0) return
     val thread = s.host.thread
-    val cards=s.media[seq].orEmpty()
+    val cards=s.media[seq].orEmpty().filter{(it.position>=6)==generated}
     if (cards.isEmpty()) return
     val ink = Color(s.spec.ink)
     val zh = LocalConfiguration.current.locales[0].language == "zh"
+    if(generated)Text(if(zh)"生成的图像" else "Generated image",Modifier.fillMaxWidth(),style=MaterialTheme.typography.labelLarge)
     LazyRow(Modifier.fillMaxWidth().height(if(cards.any { it.kind=="IMAGE" }) 130.dp else 56.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if(generated) Alignment.Start else Alignment.End),
         verticalAlignment = Alignment.CenterVertically) {
         items(cards,key={it.position}) { ref ->
             val photo=ref.kind=="IMAGE"

@@ -46,7 +46,8 @@ internal open class ImageActions:SkillModule {
         val h=opts.outHeight
         require(opts.outMimeType=="image/png" && w in 1..4096 && h in 1..4096)
         opts.inJustDecodeBounds=false
-        while(maxOf(w,h)/opts.inSampleSize>384)opts.inSampleSize*=2
+        opts.inSampleSize=1
+        while(maxOf(w,h)>320*opts.inSampleSize)opts.inSampleSize*=2
         val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)?:error("decode")
         return bitmap to JSONObject().put("width",w).put("height",h)
     }

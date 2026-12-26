@@ -526,6 +526,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                         fontSize=spec.body.sp,lineHeight=(spec.body+8).sp,
                         letterSpacing=(-.12).sp, color=Color(spec.ink))
                 }
+                if (mine && part.last) MessageAttachments(s,seq,generated=true)
                 if (card != null) PreviewCard(s, card, zh)
             }
           }
