@@ -137,9 +137,12 @@ final class UpgradeJournal {
     } finally {
       v.db.endTransaction();
     }
+    SessionLog.of(a).event("install","waiting",ticket.getString("id"),
+        session<0?"source_permission_required":"android_confirmation",0,0,0,0);
   }
 
   static void declined(Main a) {
+    SessionLog.of(a).event("install","cancelled","","source_permission_not_granted",0,0,0,0);
     a.evidence = "Android installation permission was declined.";
     status(a, -1, "cancelled", a.evidence);
     a.tasks.finishTask("Paused");
@@ -438,7 +441,9 @@ final class UpgradeJournal {
       return true;
     }
     // Installation proves the binary and recorded checks, not the user's experience.
-    SessionLog.of(a).event("assessment","end","","pending",0,0,0,0);
+    JSONObject recorded=receipt(a,a.task.optString("taskId"));
+    String technical=recorded!=null && recorded.optBoolean("verified")?"verified":!a.valid?"failed":"pending";
+    SessionLog.of(a).event("assessment","end","",technical,0,0,0,0);
     String notice = verified
             ? (zh ? "已安装，保存的检查均已通过。" : "Installed. Saved checks passed.")
             : pending

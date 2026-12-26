@@ -384,6 +384,16 @@ final class Tasks {
       boolean afterInstall=resume && a.task.has("installedReceipt") && a.task.optBoolean("reviewInstalled");
       // The stored claim remains pending until the first model dispatch is ready.
       if(!afterInstall)a.task.remove("reviewInstalled");
+      else {
+        // Rebind discovery to this installation. Do not inherit grants for changed apps.
+        JSONObject before=a.task.optJSONObject("skillBindings"), now=a.skills.getLibrary().bindings();
+        JSONArray old=a.task.optJSONArray("attachedSkills"), kept=new JSONArray();
+        for(int i=0;before!=null&&old!=null&&i<old.length();i++){
+          String id=old.getString(i);
+          if(now.has(id)&&now.getString(id).equals(before.optString(id)))kept.put(id);
+        }
+        a.task.put("attachedSkills",kept).put("skillBindings",now);
+      }
       boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
       String interruptedStatus = a.task.optString("status");

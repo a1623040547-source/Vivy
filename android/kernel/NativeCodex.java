@@ -565,7 +565,18 @@ final class NativeCodex {
           if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           if(tool.equals("core_info")) {
-            JSONObject data=catalog.query(p.getJSONObject("arguments"),tools.definitions,tools.buildContext);
+            JSONObject arguments=p.getJSONObject("arguments");
+            String build=tools.buildContext;
+            if("build".equals(arguments.optString("member"))&&!build.isEmpty()){
+              JSONObject latest=InstallReceipts.read(host.versions.db,chat,null);
+              if(latest!=null){
+                JSONObject summary=new JSONObject();
+                for(String field:new String[]{"build","state","installed","verified","updated","acceptanceId"})
+                  summary.put(field,latest.opt(field));
+                build=new JSONObject(build).put("lastInstallationInChat",summary).toString();
+              }
+            }
+            JSONObject data=catalog.query(arguments,tools.definitions,build);
             log.event("discovery",data.has("error")?"error":"ok",p.getString("callId"),
                 data.has("unchanged")?"repeat":p.getJSONObject("arguments").optString("member").isEmpty()?"search":"load",
                 0,0,data.toString().getBytes("UTF-8").length,0);

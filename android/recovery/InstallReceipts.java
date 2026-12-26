@@ -47,17 +47,20 @@ final class InstallReceipts {
   }
 
   static JSONObject read(Main a, String id) {
-    SQLiteDatabase db = a.versions.db;
+    return read(a.versions.db,a.thread,id);
+  }
+
+  static JSONObject read(SQLiteDatabase db,String thread,String id) {
     try (Cursor row = db.rawQuery(
         "SELECT body FROM install_receipts WHERE thread=?"
             + (id == null ? " ORDER BY rowid DESC LIMIT 1" : " AND job=?"),
-        id == null ? new String[] {a.thread} : new String[] {a.thread, id})) {
+        id == null ? new String[] {thread} : new String[] {thread, id})) {
       if (!row.moveToFirst()) return null;
       JSONObject item = new JSONObject(row.getString(0));
       if (!AppIdentity.VIVY.equals(item.optString("target"))
           || id != null && !id.equals(item.getString("taskId"))) return null;
       if (!item.optBoolean("installed") || !item.has("acceptanceId")) return item;
-      JSONObject run = AcceptanceLedger.find(db, a.thread, item.getString("acceptanceId"));
+      JSONObject run = AcceptanceLedger.find(db, thread, item.getString("acceptanceId"));
       if (item.optBoolean("verified"))
         item.put("verified", false).put("state", "awaitingEvidence").put("status", "Awaiting evidence");
       if (run == null || !item.getString("acceptanceId").equals(run.optString("id"))
