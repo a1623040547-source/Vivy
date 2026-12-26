@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import java.io.ByteArrayOutputStream
+import android.util.LruCache
 import java.io.IOException
 
 /** User-selected content stays private to the originating conversation. */
@@ -75,37 +75,56 @@ internal class Attachments(private val host: Main) {
 
     fun erase(id: String) {
         pending.remove(id)
+        trim()
         db.delete("chat_attachments", "thread=?", arrayOf(id))
     }
 
     // Only display cards join the message transaction. No URIs, raw files,
     // permissions or attachment content are written to the model transcript.
+    private fun consent() = approved?.takeIf {
+        it.generation==host.generation && it.thread==host.thread && host.running && host.task.optString("thread")==host.thread
+    }
+    fun sending():List<Ref> = consent()?.items?.mapIndexed { i,item -> Ref(i,item.name,item.label) }.orEmpty()
+
     fun record(seq: Int) {
-        val consent = approved ?: return
-        if (consent.generation != host.generation || consent.thread != host.thread ||
-            !host.running || host.task.optString("thread") != host.thread) return
+        val consent = consent() ?: return
         consent.items.forEachIndexed { index, item ->
-            val thumb = item.thumbnail?.let { bitmap ->
-                ByteArrayOutputStream().use { out ->
-                    if (bitmap.compress(Bitmap.CompressFormat.JPEG, 83, out)) out.toByteArray() else null
-                }
-            }
             db.execSQL("INSERT INTO chat_attachments VALUES(?,?,?,?,?,?)",
-                arrayOf(consent.thread, seq, index, item.name, item.label, thumb))
+                arrayOf(consent.thread, seq, index, item.name, item.label, item.encodedThumb))
         }
     }
 
-    fun cards(thread: String, seq: Int): List<Card> {
-        val rows = mutableListOf<Card>()
-        db.rawQuery("SELECT name,kind,thumb FROM chat_attachments WHERE thread=? AND seq=? ORDER BY position",
-            arrayOf(thread, seq.toString())).use { cursor ->
-            while (cursor.moveToNext()) {
-                val bytes = if (cursor.isNull(2)) null else cursor.getBlob(2)
-                val thumb = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                rows.add(Card(cursor.getString(0), cursor.getString(1), thumb))
-            }
+    // Display metadata travels with the transcript page, pixels only with visible cards.
+    class Ref(val position:Int, val name:String, val kind:String)
+    fun refs(thread:String, from:Int, to:Int):Map<Int,List<Ref>> {
+        val rows=mutableMapOf<Int,MutableList<Ref>>()
+        db.rawQuery("SELECT seq,position,name,kind FROM chat_attachments WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq,position",
+            arrayOf(thread,from.toString(),to.toString())).use { cursor ->
+            while(cursor.moveToNext()) rows.getOrPut(cursor.getInt(0)){ mutableListOf() }
+                .add(Ref(cursor.getInt(1),cursor.getString(2),cursor.getString(3)))
         }
         return rows
+    }
+    private val pixels=object:LruCache<String,Bitmap>(minOf(8*1024*1024,(Runtime.getRuntime().maxMemory()/24).toInt())) {
+        override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
+    }
+    private val epoch=java.util.concurrent.atomic.AtomicLong()
+    fun trim() { epoch.incrementAndGet(); pixels.evictAll() }
+    fun thumbnail(thread:String,seq:Int,ref:Ref):Bitmap? {
+        val stamp=epoch.get()
+        val key="$stamp/$thread/$seq/${ref.position}"
+        pixels.get(key)?.let { return it }
+        val data=db.rawQuery("SELECT thumb FROM chat_attachments WHERE thread=? AND seq=? AND position=?",
+            arrayOf(thread,seq.toString(),ref.position.toString())).use {
+            if (!it.moveToFirst() || it.isNull(0)) return null
+            it.getBlob(0)
+        }
+        val size=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        BitmapFactory.decodeByteArray(data,0,data.size,size)
+        if (size.outWidth !in 1..320 || size.outHeight !in 1..320) return null
+        val decoded=BitmapFactory.decodeByteArray(data,0,data.size) ?: return null
+        if(epoch.get()==stamp) pixels.put(key,decoded)
+        return decoded
     }
 
     fun pick(source: String) = launchPicker(true, source)

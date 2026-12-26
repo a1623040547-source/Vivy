@@ -34,6 +34,8 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 公开 commentary 由 TurnStore 按会话、原用户消息序号、任务和 Core item ID 保存。进行中的文字由独立 UI 条目增量显示，终态从持久化记录恢复。原生模型历史由 Core 持有，界面条目不回填提示。工具活动在原回合折叠展示。
 
+会话列表沿用 turns 的消息序号。ChatScreen 在后台按会话和绝对序号读取阅读点附近的 96 条消息、公开说明、活动与附件索引。翻页替换历史区间，保留可见消息的键和偏移。实时消息窗口与屏幕历史分开，浏览记录不扩充模型输入。Attachments 在选择文件时生成展示用缩略图，发送后随消息保存附件名、类型及可用缩略图。列表仅解码可见卡片，按会话、消息和附件位置缓存，在内存压力与删除会话时清理。原文件和选择器 URI 不写入会话。
+
 ## Skill 的两个使用面
 
 [核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和就地交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。

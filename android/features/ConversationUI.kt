@@ -365,19 +365,15 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
     val anchor=remember(s){if(s.trial)null else s.host.sessions.reading(owner)}
     val first=total-items.length()+1
-    // Keep pages already on screen when an incoming reply shifts the bounded live window.
-    var history by remember(s) { mutableStateOf(s.restoredPage) }
-    var start by remember(s) { mutableIntStateOf(first - history.size) }
-    val earlier=remember(history,first,start) {
-        if (first-start in 1..history.size) history.take(first-start) else emptyList()
-    }
-    val count=earlier.size+items.length()
-    val more=count<total
-    val parts=remember(earlier,items,total) {
+    val page=s.history
+    val atLive=page==null || page.end>=first-1
+    val start=page?.start ?: first
+    val end=if(atLive) total else page!!.end
+    val more=start>1
+    val parts=remember(page,items,total) {
         buildList {
-            repeat(count) { index ->
-                val seq=total-count+index+1
-                val row=if (index<earlier.size) earlier[index] else items.getJSONObject(index-earlier.size)
+            for(seq in start..end) {
+                val row=if(seq<first) page!!.rows[seq-start] else items.getJSONObject(seq-first)
                 val role=row.optString("role")
                 val original=row.optString("text")
                 val blocks=if (role=="assistant") splitAnswer(original) else listOf(original)
@@ -409,8 +405,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 for (entry in s.publicRows[seq].orEmpty()) row(seq,"public","public/"+entry.key,entry.body)
                 row(seq,"activity","activity")
             }
-            if (unbound) row(total,"unbound","pending")
-            if (streaming != 0) row(streaming+1,"live","message/0")
+            if (atLive && unbound) row(total,"unbound","pending")
+            if (atLive && streaming != 0) row(streaming+1,"live","message/0")
         }
     }
     val state = remember(s) {
@@ -440,7 +436,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         else if (!follow) {
             withFrameNanos { }
             snapshotFlow { state.isScrollInProgress }.first { !it }
-            if (!state.canScrollForward) {
+            if (atLive && !state.canScrollForward) {
                 follow=true
                 if (!s.trial) s.host.sessions.rememberReading(owner,null,0)
             }
@@ -449,6 +445,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     LaunchedEffect(total) {
         if (total > previous && items.optJSONObject(items.length()-1)?.optString("role") == "user") {
             follow=true
+            state.requestScrollToItem(rows.size + (if(more) 1 else 0))
             if (!s.trial) s.host.sessions.rememberReading(owner,null,0)
         }
         previous=total
@@ -457,6 +454,19 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     // remeasure on actual overflow. No scheduled post-launch scroll or saved index.
     LaunchedEffect(follow, state) {
         if (follow) snapshotFlow { state.layoutInfo }.collect { pinEnd() }
+    }
+    LaunchedEffect(state,start,end,follow,s.paging,s.pageError) {
+        if (follow || s.paging || s.pageError || s.trial) return@LaunchedEffect
+        snapshotFlow {
+            val visible=state.layoutInfo.visibleItemsInfo
+            val ids=visible.mapNotNull { it.key.toString().substringBefore('/').toIntOrNull() }
+            when {
+                ids.isEmpty() -> null
+                more && ids.first()<=start+5 -> start
+                !atLive && ids.last()>=end-5 -> end
+                else -> null
+            }
+        }.collect { pivot -> if (pivot!=null && !s.paging && !s.pageError) s.loadPage(pivot) }
     }
     LazyColumn(Modifier.fillMaxSize().control(s,"messages").drawWithContent {
         drawContent()
@@ -471,23 +481,9 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         verticalArrangement=Arrangement.spacedBy(spec.spacing.dp)) {
         if (more) item(key="earlier") {
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-                TextButton(onClick={
-                    if (s.trial || !s.current() || items!==s.messages) return@TextButton
-                    try {
-                        val page=s.host.sessions.older(count,40)
-                        val added=page.length()
-                        if (added>0) {
-                            val from=total-count-added+1
-                            s.loadActivities(from,from+added-1)
-                            follow=false
-                            start=from
-                            history=List(added) { page.getJSONObject(it) }+earlier+
-                                List(items.length()) { items.getJSONObject(it) }
-                        }
-                    } catch (_: Exception) {
-                        s.host.message(if (zh) "无法载入更早消息" else "Couldn't load earlier messages")
-                    }
-                }) { Text(if (zh) "查看更早消息" else "Earlier messages",fontSize=14.sp) }
+                TextButton(onClick={ follow=false; s.loadPage(start) },enabled=!s.paging) {
+                    Text(if(s.pageError) { if(zh) "重试" else "Retry" } else if(zh) "更早消息" else "Earlier messages",fontSize=14.sp)
+                }
             }
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
@@ -535,7 +531,12 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
           }
           }
         }
-        item(key="end") { Spacer(Modifier.height(1.dp)) }
+        item(key="end") {
+            if (atLive) Spacer(Modifier.height(1.dp))
+            else TextButton(onClick={ s.loadPage(end) },enabled=!s.paging) {
+                Text(if(zh) "较新消息" else "Newer messages")
+            }
+        }
 
     }
 }

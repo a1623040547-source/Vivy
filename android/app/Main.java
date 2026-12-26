@@ -584,6 +584,11 @@ public class Main extends androidx.activity.ComponentActivity {
     super.onStop();
   }
 
+  @Override public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    attachments.trim();
+  }
+
   @Override
   protected void onDestroy() {
     dismissOpening();

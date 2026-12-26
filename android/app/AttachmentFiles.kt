@@ -32,6 +32,11 @@ internal class AttachmentFiles(private val host: Main) {
         val text: String? = null
     ) {
         val thumbnail get() = pictures.firstOrNull()?.preview
+        val encodedThumb=thumbnail?.let { bitmap ->
+            java.io.ByteArrayOutputStream().use { out ->
+                if (bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,83,out)) out.toByteArray() else null
+            }
+        }
         val label get() = when {
             type == "PDF" -> "PDF · " + pictures.size
             text != null -> type + " · " + text.length

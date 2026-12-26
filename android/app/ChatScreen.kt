@@ -81,7 +81,16 @@ internal class ChatScreen private constructor(
     private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()
 
     internal data class PublicItem(val key:String,val body:String)
-    var restoredPage = emptyList<JSONObject>()
+    internal class History(val start:Int, val rows:List<JSONObject>) {
+        val end get() = start + rows.size - 1
+    }
+    val media=mutableStateMapOf<Int,List<Attachments.Ref>>()
+    var history by mutableStateOf<History?>(null)
+        private set
+    var paging by mutableStateOf(false)
+        private set
+    var pageError by mutableStateOf(false)
+        private set
     var historyReady by mutableStateOf(true)
     val publicRows=mutableStateMapOf<Int,List<PublicItem>>()
     var streamingSeq by mutableIntStateOf(0)
@@ -97,28 +106,56 @@ internal class ChatScreen private constructor(
     private fun groupPublic(rows: List<Array<String>>) =
         rows.groupBy({ it[0].toInt() }, { PublicItem(it[1], it[2]) })
 
-    private fun restoreEarlier(seq: Int, first: Int, last: Int) {
-        historyReady=false
+    // Query absolute sequence ranges. An arriving assistant reply cannot shift this cursor.
+    private var requestId=0
+    fun latest() {
+        requestId++
+        history=null
+        paging=false
+        pageError=false
+        historyReady=true
+        trimHistory(Int.MAX_VALUE,0)
+    }
+
+    private fun trimHistory(from:Int,to:Int) {
+        val liveStart=host.sessions.count()-messages.length()+1
+        media.keys.filter { it<liveStart && it !in from..to }.forEach { media.remove(it) }
+        publicRows.keys.filter { it<liveStart && it !in from..to }.forEach { publicRows.remove(it) }
+        turnActivities.keys.filter { it<liveStart && it !in from..to }.forEach { turnActivities.remove(it) }
+    }
+
+    fun loadPage(pivot:Int, initial:Boolean=false) {
+        if (trial || !current() || paging) return
         val thread=host.thread
         val db=host.versions.db
         val base=host.versions.id
+        val last=host.sessions.count()
+        val first=(pivot-48).coerceIn(1,(last-95).coerceAtLeast(1))
+        val end=minOf(last,first+95)
+        val id=++requestId
+        if (initial) historyReady=false
+        paging=true
+        pageError=false
         host.workspace.execute {
-            if (!db.isOpen) return@execute
-            val from=(seq-12).coerceAtLeast(1)
             val page=runCatching {
-                Triple(TurnStore.transcript(db,thread,from,first-1),
-                    groupPublic(TurnStore.publicPage(db,thread,from,last)),
-                    TurnStore.activityPage(db,thread,base,from,first-1))
+                val rows=TurnStore.transcript(db,thread,first,end)
+                check(rows.size==end-first+1)
+                Triple(History(first,rows) to host.attachments.refs(thread,first,end),groupPublic(TurnStore.publicPage(db,thread,first,end)),
+                    TurnStore.activityPage(db,thread,base,first,end))
             }
             host.runOnUiThread {
-                if (!current() || thread!=host.thread) return@runOnUiThread
-                page.onSuccess { (earlier,loaded,activities) ->
-                    restoredPage=earlier
+                if (!current() || thread!=host.thread || id!=requestId) return@runOnUiThread
+                page.onSuccess { (slice,loaded,activities) ->
+                    trimHistory(first,end)
+                    history=slice.first
+                    media.putAll(slice.second)
                     loaded.forEach { (seq,items) ->
                         publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
                     }
-                    activities.forEach { (seq,row) -> bindActivity(seq,row) }
+                    activities.forEach { (seq,row) -> if (activity(seq)==null) bindActivity(seq,row) }
                 }
+                pageError=page.isFailure
+                paging=false
                 historyReady=true
             }
         }
@@ -131,11 +168,18 @@ internal class ChatScreen private constructor(
         val db=host.versions.db
         host.workspace.execute {
             if(!db.isOpen)return@execute
-            val page = groupPublic(TurnStore.publicPage(db, thread, first, last))
+            val page = runCatching {
+                groupPublic(TurnStore.publicPage(db,thread,first,last)) to host.attachments.refs(thread,first,last)
+            }
+
             host.runOnUiThread {
-                if(current() && thread==host.thread) page.forEach { (seq,items) ->
-                    publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
-                }
+                if (!current() || thread!=host.thread) return@runOnUiThread
+                page.onSuccess { (rows,refs) ->
+                    media.putAll(refs)
+                    rows.forEach { (seq,items) ->
+                        publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
+                    }
+                }.onFailure { host.message(if(zh) "无法读取消息详情" else "Could not load message details") }
                 if (initial) historyReady=true
             }
         }
@@ -209,9 +253,18 @@ internal class ChatScreen private constructor(
         val last = messages.optJSONObject(messages.length()-1)
         if (role == "assistant" && last?.optString("role") == role &&
             last.optString("text") == text.take(16000)) return
+        if (!trial && role=="user") latest()
+        val selected=if (!trial && role=="user") host.attachments.sending() else emptyList()
         binding.append(role, text.take(16000))
+        if (!trial && role=="user") {
+            val seq=host.sessions.count()
+            if (selected.isNotEmpty()) media[seq]=selected
+        }
         val rows = JSONArray(List(messages.length()) { messages.get(it) }).put(JSONObject().put("role",role).put("text",text.take(16000)))
-        while(rows.length()>60 || rows.toString().length>90000) rows.remove(0)
+        var length=rows.toString().length
+        while(rows.length()>1 && (rows.length()>60 || length>90000)) {
+            length-=rows.remove(0).toString().length+1
+        }
         replace(rows)
         if (role != "notice") behavior.submit("message",role,text.take(16000))
     }
@@ -220,18 +273,11 @@ internal class ChatScreen private constructor(
     fun start() {
         if (!trial) {
             val n = host.sessions.count()
-            val restored = host.sessions.takeTurns()
-            if (restored == null) loadActivities(n - messages.length() + 1, n)
-            else {
-                val initial = host.sessions.takePublic()
-                val first = n - messages.length() + 1
-                val saved = host.sessions.reading(host.thread)?.key()?.substringBefore('/')?.toIntOrNull()
-                if (initial != null) publicRows.putAll(groupPublic(initial))
-                if (saved != null && saved in 1 until first) {
-                    restoreEarlier(saved,first,n)
-                } else if (initial == null) loadPublic(first,n,initial=true)
-                restored.forEach { (seq, row) -> bindActivity(seq, row) }
-            }
+            val first=n-messages.length()+1
+            val saved=host.sessions.reading(host.thread)?.key()?.substringBefore('/')?.toIntOrNull()
+            host.sessions.takeTurns()?.forEach { (seq,row) -> bindActivity(seq,row) }
+            if (saved!=null && saved in 1 until first) loadPage(saved,initial=true)
+            else loadPublic(first,n,initial=true)
         }
         if (visit != null) {
             visit.mount(this)
@@ -312,7 +358,7 @@ internal class ChatScreen private constructor(
                 working=true
                 append("user",text)
                 if (host.task.has("originTaskId")) {
-                    loadActivities(turnActivities.keys.minOrNull() ?: host.sessions.count(),host.sessions.count())
+                    loadActivities(host.sessions.count()-messages.length()+1,host.sessions.count())
                 }
             }
             "manual" -> { draft=""; working=true; progress=if (zh) "正在检查改动…" else "Checking the change…" }

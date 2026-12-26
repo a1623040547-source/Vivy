@@ -2,7 +2,10 @@ package app.vivy.android
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -65,29 +68,40 @@ internal fun AttachmentPreview(s: ChatScreen) {
 internal fun MessageAttachments(s: ChatScreen, seq: Int) {
     if (s.trial || !s.current() || seq <= 0) return
     val thread = s.host.thread
-    val cards by produceState<List<Attachments.Card>>(emptyList(), s, thread, seq) {
-        value = withContext(Dispatchers.IO) {
-            try { s.host.attachments.cards(thread, seq) } catch (_: Exception) { emptyList() }
-        }
-    }
+    val cards=s.media[seq].orEmpty()
     if (cards.isEmpty()) return
     val ink = Color(s.spec.ink)
     val zh = LocalConfiguration.current.locales[0].language == "zh"
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    LazyRow(Modifier.fillMaxWidth().height(if(cards.any { it.kind=="IMAGE" }) 130.dp else 56.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically) {
-        for (card in cards) CardContent(card, ink, false, zh)
+        items(cards,key={it.position}) { ref ->
+            val photo=ref.kind=="IMAGE"
+            val hasThumb=photo || ref.kind.startsWith("PDF · ")
+            var loaded by remember { mutableStateOf(!hasThumb) }
+            val bitmap by produceState<Bitmap?>(null,s,ref) {
+                if (hasThumb) value=withContext(Dispatchers.IO) {
+                    runCatching { s.host.attachments.thumbnail(thread,seq,ref) }.getOrNull()
+                }
+                loaded=true
+            }
+            CardContent(Attachments.Card(ref.name,ref.kind,bitmap),ink,false,zh,loaded)
+        }
     }
 }
 
 @Composable
-private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean) {
+private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true) {
     val shape = RoundedCornerShape(14.dp)
     val bitmap = card.thumbnail
     val file = card.kind != "IMAGE"
-    var expanded by remember(bitmap) { mutableStateOf(false) }
-    val click = if (bitmap != null) Modifier.clickable { expanded = true } else Modifier
-    if (!file && bitmap != null) {
+    var expanded by remember(card.name) { mutableStateOf(false) }
+    val click = if (loaded) Modifier.clickable { expanded = true } else Modifier
+    if (!file && bitmap == null) {
+        Box(Modifier.size(if(draft) 56.dp else 130.dp).clip(shape).background(ink.copy(alpha=.055f)).then(click),contentAlignment=Alignment.Center) {
+            if(loaded) Text(if(zh) "预览不可用" else "Preview unavailable",color=ink,fontSize=13.sp)
+        }
+    } else if (!file && bitmap != null) {
         val description = if (draft) {
             if (zh) "待发送图片" else "Image ready to send"
         } else card.name
@@ -119,6 +133,16 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
         }
     }
     if (expanded && bitmap != null) ImageDetail(bitmap, card.name) { expanded = false }
+    else if (expanded) AlertDialog(onDismissRequest={expanded=false},title={Text(card.name)},
+        text={SelectionContainer {
+            Text(when {
+                !file -> if(zh) "图片预览不可用" else "Image preview unavailable"
+                draft -> card.kind
+                zh -> card.kind + "\n会话保留了附件信息，未保存原文件。"
+                else -> card.kind + "\nThe chat retains details only. The original file was not saved."
+            })
+        }},
+        confirmButton={ TextButton(onClick={expanded=false}) { Text(if(zh) "关闭" else "Close") } })
 }
 
 @Composable
