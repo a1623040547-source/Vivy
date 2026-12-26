@@ -67,6 +67,24 @@ final class ProviderTest {
     String valid="data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n";
     try {ChatWire.validate(valid.getBytes());throw new AssertionError();}catch(ModelFailure f){check(f.code.equals("incomplete_stream"));}
     check(ChatWire.validate((valid+"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n").getBytes()).equals("ok"));
+    // Follow-up roles and tool/result pairing belong to Core's input, including
+    // after upstream context compaction. The bridge cannot invent prior turns.
+    JSONArray history=core.getJSONArray("input");
+    history.put(new JSONObject("{type:message,role:assistant,content:'first'}"))
+        .put(new JSONObject("{type:message,role:user,content:'follow up'}"));
+    JSONArray follow=codec.encode(core,"synthetic").getJSONArray("messages");
+    check(follow.length()==3 && follow.getJSONObject(1).getString("role").equals("assistant"));
+    check(follow.getJSONObject(2).getString("content").equals("follow up"));
+    history.put(new JSONObject("{type:function_call,call_id:a,name:exec_command,arguments:'{}'}"))
+        .put(new JSONObject("{type:function_call,call_id:b,name:exec_command,arguments:'{}'}"))
+        .put(new JSONObject("{type:function_call_output,call_id:b,output:'second'}"))
+        .put(new JSONObject("{type:function_call_output,call_id:a,output:'first'}"));
+    JSONArray batch=codec.encode(core,"synthetic").getJSONArray("messages");
+    check(batch.length()==6 && batch.getJSONObject(3).getJSONArray("tool_calls").length()==2);
+    check(batch.getJSONObject(4).getString("tool_call_id").equals("b") && batch.getJSONObject(4).getString("content").equals("second"));
+    check(batch.getJSONObject(5).getString("tool_call_id").equals("a") && batch.getJSONObject(5).getString("content").equals("first"));
+    core.put("input",new JSONArray().put(history.getJSONObject(2)));
+    check(codec.encode(core,"synthetic").getJSONArray("messages").length()==1);
     System.out.println("Protocol checks: "+checks);
   }
 }
