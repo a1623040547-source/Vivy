@@ -214,7 +214,7 @@ final class LocalBuild {
     a.io.execute(
         () -> {
           try {
-            if (!available(a) || file.length() < 50000 || file.length() > 120000000)
+            if (!available(a) || file.length() < 50000 || file.length() > PersonalPackage.MAX_APK_BYTES)
               throw new IOException();
             Updates.verifyFile(
                 a, file, new JSONObject().put("code", version).put("source", source));

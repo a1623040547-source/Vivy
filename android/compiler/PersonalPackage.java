@@ -18,6 +18,8 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
 public final class PersonalPackage {
+  // Bound streaming output separately from source and Maven download budgets.
+  static final int MAX_APK_BYTES = 192 * 1024 * 1024;
   private static final String NS = "http://schemas.android.com/apk/res/android";
 
   private PersonalPackage() {}

@@ -463,10 +463,14 @@ final class Engine {
       if (update) DeviceSigner.sign(context, unsigned, signed);
       else DeviceSigner.signProject(context, unsigned, signed, target);
       check();
+      if (signed.length() > PersonalPackage.MAX_APK_BYTES)
+        throw new IOException("Signed APK is " + signed.length() + " bytes; limit " + PersonalPackage.MAX_APK_BYTES);
+      if (requestFile.getUsableSpace() < signed.length() + 16L * 1024 * 1024)
+        throw new IOException("Insufficient storage for the signed APK (" + signed.length() + " bytes)");
       try (InputStream input = new FileInputStream(signed);
           OutputStream out = Files.newOutputStream(requestFile.toPath(), StandardOpenOption.WRITE,
               StandardOpenOption.TRUNCATE_EXISTING)) {
-        copy(input, out, 120000000);
+        copy(input, out, PersonalPackage.MAX_APK_BYTES);
       }
       return 0;
     } catch (Exception problem) {
