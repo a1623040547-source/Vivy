@@ -10,3 +10,5 @@ mkdir "$out/tree"
 java -cp "$1:$out" app.vivy.android.CheckoutTest "$out/tree"
 javac -cp "$1:$out" -d "$out" android/kernel/SkillScope.java android/kernel/CoreCatalog.java bench/CompositionTest.java
 java -cp "$1:$out" app.vivy.android.CompositionTest
+javac -cp "$1:$out" -d "$out" bench/DispatchTest.java
+java -cp "$1:$out" app.vivy.android.DispatchTest

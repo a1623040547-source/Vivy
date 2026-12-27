@@ -11,14 +11,15 @@ internal data class InstalledSkill(
     val resources: Map<String,String>, val actionSpecs: JSONObject, val binding: String, val extensions: List<TextAction>,
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
-    val visible:Boolean=true
+    val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
+    val entrySpecs:JSONObject=JSONObject()
 ) {
     val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
         .put("name", name).put("description", description).put("workspace",workspace)
         .put("members",JSONArray(members)).put("hostTools",JSONArray(hostTools)).put("requires",JSONArray(requires))
         .put("actions", JSONArray(actions)).put("tools", JSONArray(tools)).put("scripts", JSONArray(scripts))
-        .put("resources",JSONObject(resources)).put("agentGuide", agentGuide).put("actionSpecs", actionSpecs)
+        .put("entrySpecs",entrySpecs).put("resources",JSONObject(resources)).put("agentGuide", agentGuide).put("actionSpecs", actionSpecs)
 }
 
 internal fun interface SkillSource {
@@ -77,6 +78,17 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     require(file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
                     JSONObject(source.getString(root + file)).getString("description")
                 }
+                val entries = JSONObject()
+                for (kind in listOf("tools","scripts")) {
+                    val definitions = entry.optJSONObject(kind) ?: continue
+                    for (name in definitions.keys()) {
+                        val file = definitions.getString(name)
+                        require(file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
+                        val data = JSONObject(source.getString(root + file))
+                        entries.put(name,JSONObject().put("description",data.getString("description"))
+                            .put("inputs",data.getJSONObject("inputs")))
+                    }
+                }
                 fun namesOf(a:JSONArray?)=List(a?.length()?:0){a!!.getString(it)}
                 InstalledSkill(id, entry.getString("version"), name, label("description"),
                     entry.optString("scope") == "host", icon, active,
@@ -85,7 +97,8 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding),
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
-                    entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false)
+                    entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
+                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries)
             }.getOrNull()
         }.toList()
         cached = next
@@ -116,8 +129,8 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
             val reason = scope.reason(item.id,item.version,item.global).ifEmpty {
                 when {
                     task != null && task.optJSONObject("skillBindings")?.optString(item.id) != item.binding -> "not_in_turn"
-                    item.id == "ui_preview" && path.root.isNotEmpty() -> "project_root_required"
-                    item.id == "ui_preview" && android.os.Build.VERSION.SDK_INT < 30 -> "unsupported_device"
+                    item.rootOnly && path.root.isNotEmpty() -> "project_root_required"
+                    android.os.Build.VERSION.SDK_INT < item.minApi -> "unsupported_device"
                     else -> ""
                 }
             }

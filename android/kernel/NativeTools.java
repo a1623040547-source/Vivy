@@ -209,7 +209,7 @@ final class NativeTools {
       JSONObject state=new JSONObject(buildContext);
       request.put("instructions",request.optString("instructions")+"\nVivy Core · Android workspace build "+state.optLong("installedBuild")+
           ", edits "+state.optInt("draftChanges")+", compiler "+state.optBoolean("canCompile")+
-          ". For changes to Vivy itself verify and apply via install_update unless only a draft, check or export was requested. No shell Gradle needed. Repair failed checks. Only installed receipts prove installation.");
+          ". Before installation choose relevant project tests, agent_test or ui_preview. Inspect evidence, repair and recheck. Use install_update for requested deployment only. No shell Gradle needed. Only installed receipts prove installation.");
     }
     JSONArray offered=request.getJSONArray("tools"), scoped=new JSONArray();
     for(int i=0;i<offered.length();i++){
@@ -224,7 +224,7 @@ final class NativeTools {
         if(calls.isEmpty())continue;
         Set<String> ids=new LinkedHashSet<>();
         for(JSONObject item:calls.values())ids.add(item.optString("skill"));
-        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. "+ids);
+        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. "+new JSONObject(operations));

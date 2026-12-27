@@ -138,6 +138,8 @@ function skillPackage(source, id) {
   checkSkillContract(m,actions,root,source,asset,fail);
   if (m.icon !== undefined && !validSkillIcon(source,root,m.icon))
     fail("Use a local SVG icon with a viewBox and static shapes.");
+  if (m.projectRootOnly !== undefined && typeof m.projectRootOnly !== "boolean") fail("Invalid directory requirement.");
+  if (m.minApi !== undefined && (!Number.isInteger(m.minApi) || m.minApi < 1)) fail("Invalid Android API requirement.");
   if (m.scope !== undefined && !["host","project"].includes(m.scope)) fail("Invalid skill scope.");
   const resources = new Map();
   if (m.resources !== undefined && (m.schema !== 2 || !plain(m.resources) || Object.keys(m.resources).length > 32))

@@ -11,6 +11,8 @@
   "description": "Render trusted Compose source and Android resources without installing an app.",
   "descriptionZh": "用手机直接渲染可信的 Compose 源码和 Android 资源，无需安装应用。",
   "ui": false,
+  "projectRootOnly": true,
+  "minApi": 30,
   "actions": [
     "render"
   ],

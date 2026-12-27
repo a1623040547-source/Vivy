@@ -1,0 +1,53 @@
+// Use the shipped worker. The only synthetic boundaries are the Android transport and model decisions.
+const fs=require('node:fs'), assert=require('node:assert/strict');
+const input=JSON.parse(fs.readFileSync(0,'utf8'));
+const read=path=>fs.readFileSync('application/'+path,'utf8');
+const script=JSON.parse(read('worker.json')).map(read).join('\n;\n');
+const base='application/skills/formatter/';
+const assets={
+  [base+'skill.json']:JSON.stringify({schema:2,hostApi:1,runtime:'runtime',id:'formatter',version:'1.0.0',
+    name:'Formatter',description:'Process plain text',actions:[],tools:{count:'count.json'},scripts:{report:'report.json'}}),
+  [base+'count.json']:JSON.stringify({description:'Length',inputs:{text:'string'},
+    steps:[{op:'size',value:{$arg:'text'}}],tests:[{args:{text:'abc'},expect:3}]}),
+  [base+'report.json']:JSON.stringify({description:'Count text',inputs:{text:'string'},
+    steps:[{as:'length',tool:'count',args:{text:{$arg:'text'}}}],tests:[{args:{text:'abc'},expect:{length:3}}]})
+};
+const state={provider:{model:'fixture',family:'openai'},config:{},skills:input.entries,decisionLimit:10,fullAccess:true};
+if(input.external)state.project={id:'org.example.app',revision:'1',files:[]};
+let latest, pending='', sent;
+function prompt(frame){
+  if(/^[+=]/.test(frame)){
+    pending+=frame.slice(frame.indexOf(':')+1);
+    if(frame[0]==='+')return String(pending.length);
+    frame=pending;pending='';
+  }
+  const q=JSON.parse(frame);
+  let value;
+  switch(q.op){
+    case 'state':value=state;break;
+    case 'info':value={changes:[],id:1,code:1};break;
+    case 'list':value=[];break;
+    case 'progress':value=true;break;
+    case 'request':latest=q;value=true;break;
+    case 'skill':
+      if(q.action==='assets')value={ok:true,assets,source:{}};
+      else {sent=q;value=true;}
+      break;
+    default:throw Error('Unexpected bridge call '+q.op);
+  }
+  return JSON.stringify({value});
+}
+const receive=new Function('prompt','setTimeout',script+'\n;return receive;')(prompt,()=>{throw Error('retry')});
+receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Check the layout'});
+assert.ok(latest);
+const extensions=latest.extensions;
+for(const action of input.actions||[]){
+  receive('decision',action);
+  if(action.action==='run')assert.match(latest.observation,/"length":6/);
+  else {
+    assert.equal(sent.namespace,'ui_preview');
+    assert.deepEqual(sent.files,['android/app/Header.kt']);
+    assert.equal(sent.component,'test.Header');
+  }
+}
+process.stdout.write(JSON.stringify(extensions));

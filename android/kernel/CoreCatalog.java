@@ -19,6 +19,10 @@ final class CoreCatalog {
       if(m!=null)installed.put(m.optString("id"),m);
     }
   }
+  private static boolean offers(JSONArray definitions,String name) {
+    for(int i=0;i<definitions.length();i++)if(name.equals(definitions.optJSONObject(i).optString("name")))return true;
+    return false;
+  }
   private void visit(String key,Set<String> out) {
     JSONObject m=installed.get(key);
     if(m==null||!out.add(key))return;
@@ -42,7 +46,7 @@ final class CoreCatalog {
       if(rows.length()>=6){result.put("next",offset+rows.length());break;}
       boolean ok=!m.has("reason") && switch(id) {
         case "agent" -> connected;
-        case "build" -> !external&&!inspect&&!build.isEmpty();
+        case "build" -> !inspect && (external ? offers(definitions,"project_export") : !build.isEmpty());
         default -> true;
       };
       JSONObject row=new JSONObject().put("id",id).put("available",ok).put("name",m.optString("name"))
@@ -56,10 +60,10 @@ final class CoreCatalog {
         for(String field:new String[]{"requires","resources"})row.put(field,m.opt(field));
         if(id.equals("environment"))row.put("mode",external?"document":checkout?"checkout":"host").put("inspection",inspect);
         if(id.equals("agent"))row.put("status",status);
-        if(id.equals("build")&&ok)row.put("state",new JSONObject(build));
+        if(id.equals("build")&&ok&&!external)row.put("state",new JSONObject(build));
         if(!inspect && ok){
           row.put("authorization","Check current account, permissions and target at invocation.");
-          for(String field:new String[]{"actions","actionSpecs","scripts","tools"})row.put(field.equals("actions")?"operations":field,m.opt(field));
+          for(String field:new String[]{"actions","actionSpecs","scripts","tools","entrySpecs"})row.put(field.equals("actions")?"operations":field,m.opt(field));
         }
         JSONArray actions=new JSONArray(),refs=m.optJSONArray("hostTools");
         if(!inspect && ok && refs!=null)for(int i=0;i<definitions.length();i++){

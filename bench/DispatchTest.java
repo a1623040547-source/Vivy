@@ -1,0 +1,54 @@
+package app.vivy.android;
+
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import org.json.*;
+
+final class DispatchTest {
+  static JSONArray worker(boolean external,JSONArray entries,JSONArray actions)throws Exception {
+    Process p=new ProcessBuilder("node","bench/scoped-dispatch.cjs").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+    try(var stream=p.getOutputStream()){
+      stream.write(new JSONObject().put("external",external).put("entries",entries).put("actions",actions)
+          .toString().getBytes(StandardCharsets.UTF_8));
+    }
+    String data=new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
+    if(p.waitFor()!=0)throw new AssertionError("Worker failed");
+    return new JSONArray(data);
+  }
+  static void reject(NativeTools tools,String args)throws Exception {
+    try{tools.action("skill_call",new JSONObject(args));throw new AssertionError("Unexpected dispatch");}
+    catch(ModelFailure denied){if(!denied.code.equals("unsupported_tool"))throw denied;}
+  }
+  public static void main(String[] args)throws Exception {
+    JSONObject preview=new JSONObject(Files.readString(Path.of("application/skills/ui_preview/skill.json")));
+    JSONObject script=new JSONObject("{id:formatter,version:'1.0.0',scripts:[report],tools:[count]}");
+    String render="{namespace:ui_preview,action:render,args:{component:'test.Header',files:['android/app/Header.kt']}}";
+    String run="{namespace:formatter,action:run,args:{name:report,args:{text:'pinned'}}}";
+    for(boolean external:new boolean[]{false,true}){
+      JSONObject src=new JSONObject().put(".skill/skills.json","{formatter:'1.0.0'}")
+          .put("android/.skill/skills.json","{formatter:false}");
+      for(String root:new String[]{"","android/","other"}){
+        SkillScope scope=new SkillScope(root.equals("other")?new JSONObject():src,root);
+        JSONArray entries=new JSONArray();
+        if(!root.equals("android/"))entries.put(preview);
+        if(scope.reason("formatter","1.0.0",false).isEmpty())entries.put(script);
+        JSONArray rows=worker(external,entries,null);
+        NativeTools tools=new NativeTools(true,external,false,rows);
+        if(root.isEmpty()){
+          JSONArray calls=new JSONArray().put(tools.action("skill_call",new JSONObject(run)))
+              .put(tools.action("skill_call",new JSONObject(render)));
+          worker(external,entries,calls);
+          reject(tools,run.replace("report","unknown"));
+          reject(new NativeTools(true,external,true,rows),render);
+          tools.planning=true;
+          reject(tools,render);
+          reject(tools,run);
+        } else {
+          reject(tools,run);
+          if(root.equals("android/"))reject(tools,render);
+        }
+      }
+    }
+    System.out.println("Worker -> NativeTools -> Worker: installed script ran, preview request reached bridge, undeclared/revoked/plan denied.");
+  }
+}
