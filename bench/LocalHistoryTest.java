@@ -1,0 +1,41 @@
+package app.vivy.android;
+
+import java.io.*;
+import org.json.*;
+
+/** Run with Android app_process and the exact packaged libgit.so, using a fresh scratch root. */
+public final class LocalHistoryTest {
+  static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+  public static void main(String[] args) throws Exception {
+    File dir=new File(args[0]), git=new File(args[1]);
+    LocalHistory h=new LocalHistory(dir,git,"/vivy");
+    String key="src/Main.kt", json="{ \"ok\": 1 }\r\n";
+    JSONObject origin=new JSONObject().put(key,"one\nshared\nthree\n")
+        .put("src/file.json",json).put("image.webp","base64:AQIDAA==").put("empty","").put(".skill/skills.json","{}");
+    check(h.head("main").isEmpty());
+    String base=h.commit("main",origin,"seed");
+    check(h.commit("main",origin,"seed").equals(base));
+    check(h.read(base).getString("src/file.json").equals(json));
+    check(h.read(base).getString("image.webp").equals("base64:AQIDAA=="));
+    check(h.read(base).getString("empty").isEmpty());
+    String a=h.commit("main",origin.put(key,"ONE\nshared\nthree\n"),"A",base);
+    String b=h.commit("skills/test",origin.put(key,"one\nshared\nTHREE\n"),"B",base);
+    JSONObject merged=h.merge(base,a,b);
+    check(merged.getJSONArray("conflicts").length()==0);
+    check(merged.getJSONObject("source").getString(key).equals("ONE\nshared\nTHREE\n"));
+    String both=h.commit("main",merged.getJSONObject("source"),"both",a,b);
+    check(h.commit("main",merged.getJSONObject("source"),"both",a,b).equals(both));
+    JSONObject undo=h.merge(b,both,base);
+    check(undo.getJSONArray("conflicts").length()==0);
+    check(undo.getJSONObject("source").getString(key).equals(h.read(a).getString(key)));
+    String c=h.commit("conflict",origin.put(key,"TWO\nshared\nthree\n"),"C",base);
+    JSONObject conflict=h.merge(base,a,c);
+    check(conflict.getJSONArray("conflicts").getString(0).equals(key));
+    check(conflict.getJSONObject("source").getString(key).equals(h.read(a).getString(key)));
+    try {h.commit("main",origin,"stale",base);throw new AssertionError();} catch(IOException expected){}
+    try {h.commit("../main",origin,"unsafe");throw new AssertionError();} catch(IOException expected){}
+    check(new LocalHistory(dir,git,"/vivy").head("main").equals(both));
+    check(new LocalHistory(dir,git,"/local/other").head("main").isEmpty());
+    System.out.println("OK base="+base+" combined="+both+" undo + conflict + reopen + isolated");
+  }
+}
