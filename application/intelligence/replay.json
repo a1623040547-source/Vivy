@@ -173,5 +173,7 @@
   "conversation ends once without an execution receipt",
   "source pages preserve line boundaries and resume cursors",
   "distinct tool failures leave the next correction available",
-  "alternating reads report prior evidence and stop when nothing changes"
+  "alternating reads report prior evidence and stop when nothing changes",
+  "a saved draft or idempotent Git result alone cannot initiate installation",
+  "revalidated Git composition uses the existing draft installation route"
 ]

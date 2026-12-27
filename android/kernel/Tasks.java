@@ -432,8 +432,12 @@ final class Tasks {
             a.versions.resetDraftToLive();
           else a.versions.load();
         }
+        JSONObject gitReview=!manual && entry==null && !continuing && sameChat && project.isEmpty()
+            && WorkspacePath.HOST.equals(targetId) && !a.attachments.hasPending() && a.task.has("gitDraft")
+            ? GitDraft.carry(a.task,a.thread,a.versions.id,Distribution.revision(a)) : null;
         a.task =
             new JSONObject()
+                .put("gitReview",gitReview)
                 .put("thread", a.thread)
                 .put("base", a.versions.id)
                 .put("taskId", entry == null ? java.util.UUID.randomUUID().toString() : entry.getId())

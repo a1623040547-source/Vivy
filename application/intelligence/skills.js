@@ -121,7 +121,9 @@ function skillResult(payload) {
   session.pendingSkill = null;
   const {key,namespace,action,inspection} = pending;
   const result = skillObservation(namespace,action,payload);
-  if (result.ok && !inspection && payload.sourceEdited === true && !session.projectId) {
+  const reviewed = namespace === "git" && ["apply_change","remove_change"].includes(action) &&
+    payload.sourceRevalidated === true && result.data?.revalidated === true;
+  if (result.ok && !inspection && (payload.sourceEdited === true || reviewed) && !session.projectId) {
     session.editedRevision = session.revision = (session.revision || 0) + 1;
     session.verification = session.failure = session.hostFailure = null;
     session.work.active = true;

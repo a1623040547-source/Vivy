@@ -238,11 +238,12 @@
       ]
     },
     "apply_change": {
-      "description": "Merge a saved local version into the current draft, preserving other changes. Verify before offering installation.",
+      "description": "Merge a saved version. Only on explicit follow-up install requests use purpose=install with the previous name and version to revalidate without editing.",
       "effect": "localWrite",
       "fields": [
         "name",
-        "version"
+        "version",
+        "purpose"
       ],
       "outputs": {
         "data": "data"
@@ -252,10 +253,12 @@
       ]
     },
     "remove_change": {
-      "description": "Reverse only this local contribution, keeping unrelated edits. Verify the draft.",
+      "description": "Reverse only this contribution. Only on explicit follow-up install requests use purpose=install with the previous name and removed version to revalidate without editing.",
       "effect": "localWrite",
       "fields": [
-        "name"
+        "name",
+        "version",
+        "purpose"
       ],
       "outputs": {
         "data": "data"

@@ -15,6 +15,7 @@ final class NativeTools {
     return checkout || names.contains(name);
   }
   volatile String buildContext="";
+  volatile JSONObject gitReview;
   final JSONArray definitions=new JSONArray();
   private final Map<String,String> extensions=new LinkedHashMap<>();
   private final Map<String,JSONObject> calls=new LinkedHashMap<>();
@@ -218,6 +219,15 @@ final class NativeTools {
     if(!planning && !buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);
+      JSONObject review=gitReview;
+      if(review!=null && calls.containsKey("git."+review.optString("action")+".")) {
+        JSONObject args=new JSONObject().put("name",review.getString("name")).put("version",review.getString("version"))
+            .put("purpose","install");
+        request.put("instructions",request.optString("instructions")+
+            "\nOnly if the user now explicitly requests installing the saved Git draft: revalidate without editing via skill_call "+
+            new JSONObject().put("namespace","git").put("action",review.getString("action")).put("args",args)+
+            ". Check the result, verify the draft and use install_update. Never synthesize an edit to enable installation.");
+      }
       request.put("instructions",request.optString("instructions")+"\nVivy Core · Android workspace build "+state.optLong("installedBuild")+
           ", edits "+state.optInt("draftChanges")+", compiler "+state.optBoolean("canCompile")+
           ". Before installation choose relevant project tests, agent_test or ui_preview. Inspect evidence, repair and recheck. Use install_update for requested deployment only. No shell Gradle needed. Only installed receipts prove installation.");

@@ -1194,6 +1194,33 @@ function replayCandidate(snapshot) {
   expect(duplicatePage.unchanged && duplicatePage.previousStep===5 && answers.length===priorPause+1 &&
       answers[priorPause].checkpoint?.stop?.cause==="repeated",
     "alternating reads report prior evidence and stop when nothing changes");
+  state.skills = [{id:"git",actions:["remove_change"],actionSpecs:{remove_change:{
+    effect:"localWrite",fields:["name","version","purpose"],description:"Revalidate a removal",outputs:{data:"data"}
+  }}}];
+  state.delivery = {target,source:"current",canBuildCurrent:true};
+  state.target = {id:"/vivy",path:"/vivy",root:""};
+  state.fullAccess = true;
+  changes.push(native);
+  const priorDeliveries=deliveries.length;
+  const repeat={op:"skill",namespace:"git",action:"remove_change",name:"Layout",version:"2",purpose:"install"};
+  const install={op:"install_update",expected:{sourceOnly:true}};
+  start("Install the draft we just reviewed");
+  const offered=last().extensions.some(row=>row.skill==="git" && row.action==="remove_change");
+  choose(install);
+  const denied=deliveries.length===priorDeliveries;
+  choose(repeat);
+  emit("skill",{namespace:"git",action:"remove_change",ok:true,data:{installed:false}});
+  choose(install);
+  expect(offered && denied && deliveries.length===priorDeliveries,
+    "a saved draft or idempotent Git result alone cannot initiate installation");
+  start("Install that exact removal");
+  choose(repeat);
+  emit("skill",{namespace:"git",action:"remove_change",ok:true,sourceRevalidated:true,
+    data:{revalidated:true,installed:false}});
+  choose(install);
+  expect(skillCalls[skillCalls.length-1].purpose==="install" && deliveries.length===priorDeliveries+1 &&
+    deliveries[priorDeliveries].source==="draft" && deliveries[priorDeliveries].install,
+    "revalidated Git composition uses the existing draft installation route");
   return JSON.stringify({passed:true, cases});
 }
 

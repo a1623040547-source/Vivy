@@ -243,6 +243,17 @@ final class LocalEditions {
     String name=label(q.getString("name"));
     JSONObject line=lines.optJSONObject(name);
     String version=q.optString("version");
+    if(q.has("purpose")) {
+      JSONObject state=states.optJSONObject(digest);
+      if(!self || line==null || !line.has(version) || state==null ||
+          !GitDraft.matches(host.task.optJSONObject("gitReview"),q,thread,host.task.getString("taskId"),
+              running,digest,state.optJSONObject("members")) ||
+          !EnvironmentStore.same(tree(state.getString("head")),working) ||
+          !valid.getAsBoolean() || host.versions.live!=live || host.versions.draft!=working)
+        return failure("stale","No matching saved composition. No files were edited.");
+      return new JSONObject().put("ok",true).put("sourceRevalidated",true).put("data",
+          new JSONObject().put("revision",digest).put("revalidated",true).put("installed",false));
+    }
     if(op.equals("record_change")){
       String start=index.optString(cursor);
       if(!states.has(start))return failure("stale","Call editions before editing.");
@@ -265,6 +276,7 @@ final class LocalEditions {
       return new JSONObject().put("ok",true).put("data",result);
     }
     if(!op.equals("apply_change")&&!op.equals("remove_change"))throw new IOException();
+    String applied=op.equals("remove_change")?members(digest).optString(name):version;
     JSONObject reply=compose(name,version,op.equals("remove_change"));
     JSONObject edits=(JSONObject)reply.remove("edits");
     if(edits==null)return reply;
@@ -273,7 +285,9 @@ final class LocalEditions {
     if(self){
       host.space.checkEdits(edits);
       host.versions.apply(edits,()->valid.getAsBoolean() && host.versions.draft==working && host.versions.live==live);
-      reply.put("sourceEdited",true);
+      reply.put("sourceEdited",true).put("gitDraft",new JSONObject()
+          .put("thread",thread).put("live",running).put("revision",reply.getJSONObject("data").getString("revision"))
+          .put("name",name).put("version",applied).put("action",op));
     } else {
       JSONArray changes=new JSONArray();
       for(String path:(Iterable<String>)edits::keys){

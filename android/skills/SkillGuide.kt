@@ -66,8 +66,16 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             }
             host.runOnUiThread {
                 if(current()){
-                    if(reply.optBoolean("sourceEdited")){
-                        host.task.put("writtenRevision",Distribution.revision(host))
+                    if(reply.optBoolean("sourceEdited") || reply.optBoolean("sourceRevalidated")){
+                        val revision=Distribution.revision(host)
+                        if(!host.access.automatic() || revision!=reply.getJSONObject("data").getString("revision")){
+                            fail("stale")
+                            return@runOnUiThread
+                        }
+                        host.task.put("writtenRevision",revision)
+                        host.task.remove("gitReview")
+                        host.task.put("gitDraft",reply.remove("gitDraft"))
+                        host.task.put("gitRevalidated",reply.optBoolean("sourceRevalidated"))
                         host.verification.invalidate()
                     }
                     finish(reply)

@@ -16,6 +16,12 @@ import org.json.JSONObject
 @Composable
 internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
     fun t(en: String, cn: String) = if (zh) cn else en
+    if(target.optString("root").isNotEmpty()) {
+        SkillTitle(t("Local changes","本机改动"))
+        SkillNote(t("Open the project root in Workspace to manage versions.",
+            "请在工作空间切回工程根目录，再管理本机版本。"))
+        return
+    }
     val compose = remember(host) { host.skills.workspace.chatDraft() }
     var refresh by remember { mutableIntStateOf(0) }
     var local by remember { mutableStateOf<JSONObject?>(null) }

@@ -175,6 +175,7 @@ final class ChatRequests {
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")
             || a.task.has("projectId") && a.task.optBoolean("planMode"),extensions);
+    if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
     c.tools.planning=a.task.optBoolean("planMode");
@@ -200,6 +201,7 @@ final class ChatRequests {
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     protectTransfer();
     core.tools.buildContext=c.tools.buildContext;
+    core.tools.gitReview=c.tools.gitReview;
     core.tools.workspace=c.tools.workspace;
     core.requireWait=c.reconnecting;
     if(c.reconnecting)core.takeReply(current);

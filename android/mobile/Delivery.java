@@ -121,6 +121,8 @@ final class Delivery {
         return error("The same draft already failed verification. Repair it before submitting again.");
       String pinned = !install && task.has("exportSnapshot")
           ? task.getString("exportSnapshot") : task.optString("writtenRevision");
+      if (install && task.optBoolean("gitRevalidated") && !a.access.automatic())
+        return error("Full access changed. Review the draft again.");
       if (!revision.equals(pinned)) return error("Draft changed. Review the current revision before delivery.");
       JSONObject settings;
       try {
