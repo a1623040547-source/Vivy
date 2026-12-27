@@ -137,7 +137,17 @@ internal class WorkspacePanel(private val host: Main) {
         val tick = space.observe()
         val path = remember(tick) { WorkspacePath.resolve(space.currentProject()) }
         if (path.host() && path.root.isEmpty()) return fallback to ""
-        var label by remember(path) { mutableStateOf(initial.ifBlank { if(path.host()) path.leaf() else t("Project","项目") } to "") }
+        var label by remember(path) {
+            // The installed manifest is already in memory. Resolve just this name before
+            // the first frame without scanning the library or opening storage on the UI thread.
+            val key=path.root+"skill.json"
+            val local=if(path.host() && SkillAssembly.appId(key)!=null) runCatching {
+                val manifest=JSONObject(host.versions.live.getString(key))
+                t(manifest.getString("name"),manifest.optString("nameZh").ifBlank { manifest.getString("name") })
+            }.getOrNull() else null
+            mutableStateOf(if(local!=null) local to "Vivy" else
+                initial.ifBlank { if(path.host()) path.leaf() else t("Project","项目") } to "")
+        }
         LaunchedEffect(path,tick) {
             val resolved = withContext(dispatcher) {
                 runCatching {

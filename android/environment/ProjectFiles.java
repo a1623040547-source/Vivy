@@ -61,7 +61,7 @@ final class ProjectFiles {
   }
 
   private static String load(JSONObject files, String key) throws Exception {
-    if (!files.has(key)) throw new IOException("Project file not found.");
+    if (!files.has(key)) throw new IOException("Project file not found. Use the project-root-relative path from project_list.");
     return files.getString(key);
   }
 

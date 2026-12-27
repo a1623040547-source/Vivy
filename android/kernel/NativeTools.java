@@ -40,7 +40,7 @@ final class NativeTools {
     }
     if(external) {
       add("project_list","List the selected project and revision.","{}");
-      add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
+      add("project_read","Read a project-root-relative path from project_list, even in a subfolder. Continue at next offset.","{path:string,offset:integer}");
       add("project_search","Search project text.","{query:string}");
       if(full && !inspect)add("project_export","Compile and sign the current Android project revision on device. Automatically store the verified APK in this project without a file picker. Check the receipt for actual export, cancellation or compiler diagnostics. No shell Gradle needed. For third-party dependencies read or create application/native-libraries.json at the project root with {\"roots\":[\"group:artifact:fixed-version\"]}. Export resolves supported transitive Maven Central/Google JARs and AARs on device, caches SHA-256 pins and reports dependencyLock. Retain required roots and remove stale sha256 when changing them. No arbitrary Gradle scripts, plugins or JNI. Root verification uses the project dependency lock. A saved APK is a file, not a running app.","{}");
       if(full && !inspect)add("project_install","To deliver a standalone app for use on this phone, open Android confirmation for its last saved APK at the current revision. Does not compile. Wait for the system receipt. Never retry cancellation automatically.","{}");
