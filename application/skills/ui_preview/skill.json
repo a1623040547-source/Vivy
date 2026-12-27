@@ -8,9 +8,9 @@
   "nameZh": "开发验证",
   "version": "1.0.0",
   "icon": "icon.svg",
-  "description": "Run project logic checks or interact with a Compose screen offscreen before installation.",
-  "descriptionZh": "用项目用例检查逻辑、布局和交互，再按需安装。",
-  "ui": false,
+  "description": "Check behavior, layout and logic before installing.",
+  "descriptionZh": "安装前检查逻辑、界面与交互。",
+  "ui": { "home": "verification", "pages": ["verification"] },
   "minApi": 30,
   "actions": [
     "render",

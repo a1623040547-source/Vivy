@@ -376,11 +376,18 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
         ActionMenu(visible,{if(picking)picking=false else visible=false},Color(s.spec.paper),318) {
             val profile=remember(s){s.host.gateway.profileKey()}
             var levels by remember(profile){mutableStateOf(emptyList<String>())}
+            var effortStatus by remember(profile){mutableStateOf(if(zh)"正在读取…" else "Checking…")}
             LaunchedEffect(profile) {
                 val provider=s.host.gateway.transport()
                 val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching{provider.effortOptions().toList()}.getOrNull()
-                } ?: return@LaunchedEffect
+                } ?: run {
+                    effortStatus=if(zh)"无法读取档位" else "Couldn’t load levels"
+                    return@LaunchedEffect
+                }
+                effortStatus=if(!s.host.gateway.ready()) {
+                    if(zh)"未配置连接" else "No connection"
+                } else if(zh)"未提供可选档位" else "No levels reported"
                 levels=options
                 if(s.current() && sessions.effort().isNotEmpty() && sessions.effort() !in options)
                     sessions.selectEffort(profile,"")
@@ -411,13 +418,21 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
                         OptionSwitch("plan",planning,if(zh)"先规划，暂不执行修改" else "Plan without making changes",
                             ink,plan,!s.working){if(s.current()){sessions.setPlanning(it);if(!it)s.revisingPlan=false}}
-                        if(levels.isNotEmpty() || chosen.isNotEmpty()){
+                        if(levels.isNotEmpty()){
                             Row(Modifier.fillMaxWidth().clickable(enabled=!s.working&&levels.isNotEmpty(),role=Role.Button){picking=true}
                                 .heightIn(min=48.dp).padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
                                 Glyph("adjust",ink,Modifier.size(20.dp))
                                 Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
                                 Text(level,color=ink.copy(alpha=.75f))
                                 Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=18.dp),
+                                verticalAlignment=Alignment.CenterVertically) {
+                                Glyph("adjust",ink,Modifier.size(20.dp))
+                                Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
+                                Text(effortStatus,Modifier.widthIn(max=132.dp),style=MaterialTheme.typography.bodyMedium,
+                                    color=ink.copy(alpha=.72f),textAlign=androidx.compose.ui.text.style.TextAlign.End)
                             }
                         }
                         if(s.working) Text(if(zh)"本轮结束后可调整" else "Adjust after this turn",
