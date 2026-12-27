@@ -55,9 +55,9 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     fun confirm(title: String, detail: String, button: String, execute: () -> Unit) {
         if (!current()) return
         if(page!=null) {
-            android.app.AlertDialog.Builder(host).setTitle(title).setMessage(detail)
+            Modal(host).setTitle(title).setMessage(detail)
                 .setPositiveButton(button){_,_->if(current())execute()}
-                .setNegativeButton(android.R.string.cancel){_,_->fail("declined")}
+                .setNegativeButton(t("Cancel","取消")){_,_->fail("declined")}
                 .setOnCancelListener { fail("declined") }.show()
         } else if (host.access.automatic()) execute()
         else ask(title, detail, button) { execute() }

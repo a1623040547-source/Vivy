@@ -80,6 +80,7 @@ class WebBrowserActivity : ComponentActivity() {
     private var guided = false
     private var brief = ""
     private var origin by mutableStateOf("")
+    private var loaded by mutableStateOf(false)
     private var pageProgress by mutableIntStateOf(0)
     private var back by mutableStateOf(false)
     private var forward by mutableStateOf(false)
@@ -132,6 +133,7 @@ class WebBrowserActivity : ComponentActivity() {
             return
         }
         problem = ""
+        loaded = false
         origin = URI(url).rawAuthority
         page?.loadUrl(url)
     }
@@ -174,6 +176,7 @@ class WebBrowserActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                loaded = false
                 if (!WebBrowser.allowed(url)) { view.stopLoading(); return }
                 problem = ""
                 location(view, url)
@@ -182,7 +185,17 @@ class WebBrowserActivity : ComponentActivity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, reload: Boolean) =
                 location(view, url)
 
-            override fun onPageFinished(view: WebView, url: String?) = location(view, view.url)
+            override fun onPageFinished(view: WebView, url: String?) {
+                location(view, view.url)
+                loaded = url != null && url == view.url && WebBrowser.allowed(url) && problem.isBlank()
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) {
+                    loaded = false
+                    problem = t("Page unavailable","网页不可用") + " · HTTP " + response.statusCode
+                }
+            }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
@@ -308,7 +321,7 @@ class WebBrowserActivity : ComponentActivity() {
                         Spacer(Modifier.weight(1f))
                         if (guided) {
                             Button(onClick = { setResult(RESULT_OK); finish() },
-                                enabled = !clearing && !editing && problem.isBlank() && page != null) {
+                                enabled = loaded && !clearing && !editing && problem.isBlank() && page != null) {
                                 Text(t("Done", "已完成"))
                             }
                         } else {

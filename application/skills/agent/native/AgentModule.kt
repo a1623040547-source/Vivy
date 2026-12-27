@@ -18,7 +18,10 @@ internal class AgentModule : SkillModule, SkillPages {
         val current=host.skills.sessionInfo()
         val status=when {
             current.optBoolean("running") -> t("In progress","进行中")
-            current.optString("status") in setOf("Provider failed","Cancelled","Failed","Interrupted") -> current.optString("status")
+            current.optString("status")=="Provider failed" -> t("Request failed","请求失败")
+            current.optString("status")=="Cancelled" -> t("Stopped","已停止")
+            current.optString("status")=="Failed" -> t("Task failed","任务失败")
+            current.optString("status")=="Interrupted" -> t("Interrupted","已中断")
             current.optBoolean("reply") -> t("Answered","已回复")
             else -> current.optString("status").ifBlank { t("Idle","空闲") }
         }

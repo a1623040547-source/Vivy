@@ -25,15 +25,19 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         if(snapshot==null) { Text(t("Project unavailable","项目不可用")); return }
         SkillTitle(t("Publish to GitHub","发布到 GitHub"))
         val name=listOf(target.optString("projectName"),target.optString("distinguish")).filter { it.isNotBlank() }.joinToString(" · ")
-        var valid by remember { mutableStateOf(true) }
-        DisposableEffect(Unit) { onDispose { valid=false } }
-        var busy by remember { mutableStateOf(false) }
-        var repo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-        var branch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+        var valid by remember(snapshot,accountChange) { mutableStateOf(true) }
+        DisposableEffect(snapshot,accountChange) { onDispose { valid=false } }
+        var busy by remember(snapshot,accountChange) { mutableStateOf(false) }
+        var repo by androidx.compose.runtime.saveable.rememberSaveable(accountChange) { mutableStateOf("") }
+        var branch by androidx.compose.runtime.saveable.rememberSaveable(accountChange) { mutableStateOf("") }
         var connected by remember(accountChange) { mutableStateOf(GitHubAuth.connected(host)) }
-        var result by remember(accountChange) { mutableStateOf<JSONObject?>(null) }
+        var result by remember(snapshot,accountChange) { mutableStateOf<JSONObject?>(null) }
         fun run(action:String) {
-            if(busy || !snapshot.current())return
+            if(busy) return
+            if(!snapshot.current()) {
+                result=SkillSpace.failure("stale")
+                return
+            }
             busy=true
             val guide=SkillGuide(host,{valid && snapshot.current()}) { receipt -> if(valid) { if(snapshot.current()) result=receipt; busy=false } }
             execute(guide,JSONObject().put("action",action).put("repo",repo).put("branch",branch))
@@ -45,42 +49,49 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
                 Text(t("Connect GitHub","连接 GitHub"))
             }
         } else {
-        SkillField(t("Local project","本机项目"),name)
-        TextButton({ if(result?.has("repositories")==true) result=null else run("repositories") },
-            Modifier.fillMaxWidth(),enabled=!busy){
-            Text(t("List repositories","列出仓库"),Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurface)
-            Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp))
-        }
-        result?.optJSONArray("repositories")?.let { rows ->
-            for(i in 0 until rows.length()){
-                val name=rows.getJSONObject(i).getString("name")
-                TextButton({repo=name;branch="";result=null},Modifier.fillMaxWidth()){Text(name,Modifier.fillMaxWidth())}
+            SkillField(t("Local project","本机项目"),name)
+            TextButton({ if(result?.has("repositories")==true) result=null else run("repositories") },
+                Modifier.fillMaxWidth(),enabled=!busy){
+                Text(t("List repositories","列出仓库"),Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurface)
+                Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp))
             }
-        }
-        OutlinedTextField(repo,{repo=it;branch="";result=null},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,label={Text(t("Repository","仓库"))},placeholder={Text(t("owner/repo","所有者/仓库名"))})
-        OutlinedTextField(branch,{branch=it;result=null},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,label={Text(t("Branch","分支"))},placeholder={Text(t("Default branch","默认分支"))})
-        Button({run("preview")},Modifier.fillMaxWidth().heightIn(min=50.dp),shape=MaterialTheme.shapes.large,
-            colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.onSurface),
-            enabled=!busy&&repo.isNotBlank()){Text(if(busy)t("Working…","处理中…") else t("Compare snapshot","比较快照"))}
-        result?.let { r ->
-            if(!r.optBoolean("ok")) {
-                Text(t("Check the repository, branch and permissions.","请核对仓库、分支和访问权限。"),color=MaterialTheme.colorScheme.error)
-                Disclosure(t("Details","错误详情")) { Text(r.optString("code","error")) }
-            } else if(r.has("branch")) {
-                val targetBranch=r.optString("branch")
-                val heading=when {
-                    r.optString("status")=="unchanged" -> t("No changes","没有变更")
-                    r.optBoolean("changed") && r.optBoolean("verified") -> t("Published and verified","已发布并核验")
-                    r.has("changed") -> t("Check remote status before retrying","请先核对远端状态")
-                    else -> t("Compared with","比较结果")
+            result?.optJSONArray("repositories")?.let { rows ->
+                if(rows.length()==0) SkillNote(t("No accessible repositories","没有可访问的仓库"))
+                for(i in 0 until rows.length()){
+                    val name=rows.getJSONObject(i).getString("name")
+                    TextButton({repo=name;branch="";result=null},Modifier.fillMaxWidth()){Text(name,Modifier.fillMaxWidth())}
                 }
-                SkillField(heading,targetBranch)
-                for ((field,label) in listOf("added" to t("Added files","新增文件"), "updated" to t("Updated files","更新文件")))
-                    if(r.has(field)) SkillField(label,r.optString(field))
-                if(!r.has("changed")) OutlinedButton({run("publish")},Modifier.fillMaxWidth().heightIn(min=48.dp),
-                    shape=MaterialTheme.shapes.medium,enabled=!busy){Text(t("Review publication","核对发布"))}
             }
-        }
+            OutlinedTextField(repo,{repo=it;branch="";result=null},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,label={Text(t("Repository","仓库"))},placeholder={Text(t("owner/repo","所有者/仓库名"))})
+            OutlinedTextField(branch,{branch=it;result=null},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,label={Text(t("Branch","分支"))},placeholder={Text(t("Default branch","默认分支"))})
+            Button({run("preview")},Modifier.fillMaxWidth().heightIn(min=50.dp),shape=MaterialTheme.shapes.large,
+                colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.onSurface),
+                enabled=!busy&&repo.isNotBlank()){Text(if(busy)t("Working…","处理中…") else t("Compare snapshot","比较快照"))}
+            result?.let { r ->
+                if(!r.optBoolean("ok")) {
+                    val message = when (r.optString("code")) {
+                        "declined" -> t("Publication cancelled","已取消发布")
+                        "stale" -> t("The project or account changed. Reopen Git.","项目或账号已变更，请重新打开 Git 管理。")
+                        "unconfirmed" -> t("Check remote status before retrying","请先核对远端状态，避免重复发布。")
+                        else -> t("Check the repository, branch and permissions.","请核对仓库、分支和访问权限。")
+                    }
+                    Text(message,color=if (r.optString("code")=="declined") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                    if(r.optString("code")!="declined") Disclosure(t("Details","错误详情")) { Text(r.optString("code","error")) }
+                } else if(r.has("branch")) {
+                    val targetBranch=r.optString("branch")
+                    val heading=when {
+                        r.optString("status")=="unchanged" -> t("No changes","没有变更")
+                        r.optBoolean("changed") && r.optBoolean("verified") -> t("Published and verified","已发布并核验")
+                        r.has("changed") -> t("Check remote status before retrying","请先核对远端状态")
+                        else -> t("Compared with","比较结果")
+                    }
+                    SkillField(heading,targetBranch)
+                    for ((field,label) in listOf("added" to t("Added files","新增文件"), "updated" to t("Updated files","更新文件")))
+                        if(r.has(field)) SkillField(label,r.optString(field))
+                    if(!r.has("changed")) OutlinedButton({run("publish")},Modifier.fillMaxWidth().heightIn(min=48.dp),
+                        shape=MaterialTheme.shapes.medium,enabled=!busy){Text(t("Review publication","核对发布"))}
+                }
+            }
         }
         Disclosure(t("Project snapshot","本机项目快照")) {
             var count by remember { mutableIntStateOf(-1) }

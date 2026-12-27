@@ -9,6 +9,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -155,13 +157,11 @@ class GitHubSignInActivity : ComponentActivity() {
                     Text(t("Use the public client ID of a GitHub OAuth app with device flow enabled. You’ll approve in your browser.",
                         "填写已启用设备授权的 GitHub OAuth 应用的公开 Client ID，然后在系统浏览器中授权。"), color = muted)
                 } else {
-                    Text(t("Select only the permissions for this task. For a new repository, enable repository creation. To publish files, grant Contents write access to the target.",
-                        "创建细粒度令牌时按需授权。新建仓库需要 Repository creation 写入权限，提交文件需要目标仓库的 Contents 写入权限。"), color = muted)
-                    OutlinedButton(onClick = ::createToken, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(t("Grant only the permissions you need. Publishing requires Contents write access to the target repository.",
+                        "只授予这项工作需要的权限。发布文件需要目标仓库的内容写入权限。"), color = muted)
+                    OutlinedButton(onClick = ::createToken, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                         Text(t("Create a token on GitHub", "前往 GitHub 创建令牌"))
                     }
-                    Text(t("Copy the token, return here and paste it below. It’s encrypted on this device. Never paste it into chat.",
-                        "复制生成的令牌，回到此页粘贴。令牌在本机加密保存，请勿发到对话中。"), color = muted)
                 }
                 OutlinedTextField(value, { if (it.length <= 1024) value = it; error = "" },
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true,
@@ -170,9 +170,13 @@ class GitHubSignInActivity : ComponentActivity() {
                         keyboardType = if (device) KeyboardType.Ascii else KeyboardType.Password,
                         autoCorrectEnabled = false),
                     visualTransformation = if (device) VisualTransformation.None else PasswordVisualTransformation())
-                if (device) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(privateRepos, { privateRepos = it })
-                    Text(t("Include private repositories (repo)", "包含私有仓库（repo）"), fontSize = 14.sp)
+                if (device) Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                    .toggleable(privateRepos, role = Role.Switch) { privateRepos=it }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("Include private repositories", "包含私有仓库"), Modifier.weight(1f))
+                    Switch(privateRepos, null)
+                } else {
+                    Text(t("Encrypted on this device. Never paste the token into chat.",
+                        "令牌仅在本机加密保存。不要粘贴到会话。"), color=muted, fontSize=14.sp)
                 }
             } else {
                 if (code.isNotEmpty()) {
@@ -192,11 +196,11 @@ class GitHubSignInActivity : ComponentActivity() {
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
             if (!busy) {
                 Button(onClick = ::submit, enabled = value.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text(if (device) t("Get code", "获取设备码") else t("Connect", "连接"))
                 }
                 TextButton(onClick = { device = !device; error = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(if (device) t("Use a token", "使用访问令牌") else t("Use a device code", "使用设备码"))
+                    Text(if (device) t("Use a token", "改用访问令牌") else t("Use a device code", "改用设备授权"))
                 }
             }
         }

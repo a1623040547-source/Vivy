@@ -1,10 +1,9 @@
 package app.vivy.android
 
 import androidx.compose.ui.draw.rotate
-import org.json.JSONObject
+import androidx.compose.ui.geometry.Offset
 
 import androidx.compose.runtime.*
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
@@ -13,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -40,7 +38,13 @@ import androidx.compose.ui.semantics.stateDescription
             Row(Modifier.fillMaxWidth().semantics { stateDescription=if(shown) (if(zh)"已展开" else "Expanded") else (if(zh)"已收起" else "Collapsed") }.clickable(role=androidx.compose.ui.semantics.Role.Button){shown=!shown}
                 .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(label,Modifier.weight(1f),fontWeight=FontWeight.Medium)
-                Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp).rotate(if(shown)180f else 0f))
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                androidx.compose.foundation.Canvas(Modifier.size(20.dp).rotate(if(shown)180f else 0f)) {
+                    val unit = size.width/24
+                    val tip = Offset(12*unit, 15*unit)
+                    drawLine(color, Offset(6*unit, 9*unit), tip, 1.8f*unit)
+                    drawLine(color, tip, Offset(18*unit, 9*unit), 1.8f*unit)
+                }
             }
             AnimatedVisibility(shown) { Text(body,Modifier.padding(bottom=12.dp)) }
         }

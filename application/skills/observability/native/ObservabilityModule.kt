@@ -102,11 +102,11 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             if(requests>0) SkillField(t("Total request time","请求总耗时"),duration(m.optLong("modelMsTotal")))
             SkillField(t("Tool results (unique)","工具回执（去重）"),m.optString("toolResults"))
             if(aggregate) SkillField(t("Error events","错误事件"),errors.toString())
-        val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
-            "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",
-            "uniqueToolSuccess" to t("Distinct successes","去重成功工具"),"lookups" to t("Lookups","查找"),
-            "repeated" to t("Repeated lookups","重复查找"),"lookupBytes" to t("Loaded bytes","加载字节"),
-            "sameReadResults" to t("Repeated reads","重复读取")).filter{m.optLong(it.first)>0}
+            val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
+                "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",
+                "uniqueToolSuccess" to t("Distinct successes","去重成功工具"),"lookups" to t("Lookups","查找"),
+                "repeated" to t("Repeated lookups","重复查找"),"lookupBytes" to t("Loaded bytes","加载字节"),
+                "sameReadResults" to t("Repeated reads","重复读取")).filter{m.optLong(it.first)>0}
 
             for((key,label) in counters) SkillField(label,m.optString(key))
         }
@@ -167,15 +167,30 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                                 "feedback" -> t("Feedback","首次反馈")
                                 "usage" -> t("Usage","用量")
                                 "checkpoint" -> t("Checkpoint","进度保存")
-                                else -> row.optString("kind")
+                                "read" -> t("Read","读取")
+                                "discovery" -> t("Discovery","查找")
+                                "recovery" -> t("Recovery","恢复")
+                                "retry" -> t("Retry","重试")
+                                "export" -> t("Export","导出")
+                                "cancel" -> t("Stop","停止")
+                                "platform" -> t("System","系统")
+                                "startup" -> t("Launch","启动")
+                                "crash" -> t("Crash","异常退出")
+                                else -> t("Event","运行事件")
                             }
-                            val state = when(status) {
+                            val state = when(row.optString("code")) {
+                                "verified" -> t("Verified","已验证")
+                                "pending" -> t("Pending","待核实")
+                                "failed" -> t("Failed","失败")
+                                "completed" -> t("Completed","已完成")
+                                else -> when(status) {
                                 "error" -> t("Failed","失败")
                                 "ok" -> t("Succeeded","成功")
                                 "cancelled" -> t("Cancelled","已取消")
                                 "start" -> t("Started","开始")
                                 "waiting" -> t("Waiting","等待中")
                                 else -> t("Ended","结束")
+                                }
                             }
                             Text("$title · $state", Modifier.weight(1f),fontWeight=FontWeight.Medium)
                             Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).rotate(if(expanded)180f else 0f))
