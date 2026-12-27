@@ -6,7 +6,7 @@
   "name": "Build",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Package changes and try them on your phone",
+  "description": "Check the build target and version",
   "descriptionZh": "核对构建目标和版本",
   "agentGuide": "Use the built-in compiler for the current project. Deliver to the intended destination. To use an independent app here, project_export saves its APK and project_install requests system confirmation. For Vivy or compiled Skill changes, check the draft and use install_update for on-device use. Respect source-only, check-only, export-only and no-install requests. Report only verified outcomes and respect cancellation.",
   "hostTools": [

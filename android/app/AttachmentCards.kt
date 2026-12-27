@@ -162,8 +162,10 @@ internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
     if (!token.matches(Regex("[0-9a-f-]{36}"))) return
     var expanded by remember(token) { mutableStateOf(false) }
     val caption=if(zh) "本次界面预览" else "Rendered preview"
+    var loaded by remember(token) { mutableStateOf(false) }
     val image by produceState<Bitmap?>(null,token,expanded) {
         value=withContext(Dispatchers.IO) { renderFrame(s.host,token,expanded) }
+        loaded=true
     }
     key(token) {
         val frame=image
@@ -173,8 +175,10 @@ internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
             if(frame!=null) Image(frame.asImageBitmap(),null,Modifier.size(82.dp,114.dp)
                 .clip(RoundedCornerShape(8.dp)),contentScale=ContentScale.Fit)
-            Text(if(frame!=null) caption else if(zh)"预览图暂不可用" else "Preview unavailable",
+            if(!loaded) Spacer(Modifier.size(82.dp,114.dp))
+            Text(if(frame!=null || !loaded) caption else if(zh)"预览图暂不可用" else "Preview unavailable",
                 Modifier.weight(1f),fontWeight=FontWeight.Medium,color=Color(s.spec.ink))
+            if(frame==null && expanded) LaunchedEffect(frame) { expanded=false }
             if(frame!=null) Glyph("arrow",Color(s.spec.ink), Modifier.size(20.dp).rotate(-90f))
         }
         if (expanded && frame!=null) ImageDetail(frame,caption) { expanded=false }

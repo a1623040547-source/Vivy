@@ -626,7 +626,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                     val log = it.optJSONArray("activity")
                     val end = log?.optJSONObject(log.length()-1)
                     if (end != null && end.has("destination"))
-                        ChatDestination(s.host,end.getString("destination"),end.optString("destinationPath"),zh)
+                        ChatDestination(s.host,end.getString("destination"),zh)
                 }
                 if(handoff!=null && handoff.taskId==it.optString("taskId"))SkillPanel(s,handoff,zh)
             }

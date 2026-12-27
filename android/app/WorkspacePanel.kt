@@ -739,12 +739,17 @@ internal class WorkspacePanel(private val host: Main) {
 @Composable
 internal fun ChatOrigin(host:Main,zh:Boolean) {
     val owner=host.thread
-    val origin=remember(owner) { JSONObject(host.versions.get("workspace.link","{}")).optString("from") }
-    if(origin.isNotEmpty()) ChatDestination(host,origin,"",zh,true)
+    val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
+    val origin by produceState("",owner) {
+        value=withContext(dispatcher) {
+            if(owner==host.thread) runCatching { JSONObject(host.versions.get("workspace.link","{}")).optString("from") }.getOrDefault("") else ""
+        }
+    }
+    if(origin.isNotEmpty()) ChatDestination(host,origin,zh,true)
 }
 
 @Composable
-internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean,original:Boolean=false) {
+internal fun ChatDestination(host:Main,id:String,zh:Boolean,original:Boolean=false) {
     val revision=host.sessions.observe()
     val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
     var exists by remember(id) { mutableStateOf<Boolean?>(null) }
