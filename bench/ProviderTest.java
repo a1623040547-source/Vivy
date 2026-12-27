@@ -94,7 +94,47 @@ final class ProviderTest {
         +", truncation/refusal, HTTP classes and idle timeout OK");
   }
 
+  static void planHandoff() throws Exception {
+    String finalBody = "# Spacing\n保持标题可读";
+    String envelope = "<proposed_plan>\n" + finalBody + "\n</proposed_plan>";
+    NativeTools scoped = new NativeTools(true,false,false,null);
+    scoped.planning = true;
+    JSONObject rpc = new JSONObject("{threadId:abc,turnId:t,item:{type:plan}}");
+    JSONObject plan = rpc.getJSONObject("item").put("text",finalBody+"\n");
+    for (String sample : new String[]{envelope, envelope.replace("</proposed_plan>",""), "Here is a plan", ""}) {
+      JSONObject chat = new JSONObject("{choices:[{finish_reason:stop,message:{role:assistant}}]}");
+      chat.getJSONArray("choices").getJSONObject(0).getJSONObject("message").put("content",sample);
+      JSONObject response = new JSONObject("{id:r,status:completed,output:[{type:message,content:[{type:output_text}]}]}");
+      response.getJSONArray("output").getJSONObject(0).getJSONArray("content").getJSONObject(0).put("text",sample);
+      for (boolean chatCompletions : new boolean[]{false,true}) {
+        if (chatCompletions && sample.isEmpty()) continue;
+        byte[] stream = chatCompletions ? new ChatWire().decode(chat) : ChatWire.events(utf(response.toString()));
+        String body = PlanHandoff.closedBody(ChatWire.validate(scoped.checked(stream)));
+        check(PlanHandoff.matches(body,rpc,"abc","t")==sample.equals(envelope));
+      }
+    }
+    check(!PlanHandoff.matches(finalBody,rpc,"abc","other"));
+    check(!PlanHandoff.matches(finalBody,rpc,"child","t"));
+    check(!PlanHandoff.matches("different",rpc,"abc","t"));
+    plan.put("type","agentMessage");
+    check(!PlanHandoff.matches(finalBody,rpc,"abc","t"));
+    plan.put("type","plan").put("phase","commentary");
+    check(!PlanHandoff.matches(finalBody,rpc,"abc","t"));
+    JSONObject task = new JSONObject("{taskId:job,thread:chat,planMode:true,historyEnd:4,targetId:demo,finalPlanSeq:6}");
+    for (String state : new String[]{"Waiting","Paused","Cancelled","Provider failed","Failed","Interrupted","Running"}) {
+      check(!PlanHandoff.available(task.put("status",state),"chat","job",6));
+    }
+    task.put("status","Answered");
+    check(PlanHandoff.available(new JSONObject(task.toString()),"chat","job",6));
+    check(!PlanHandoff.available(task,"other","job",6));
+    check(!PlanHandoff.available(task,"chat","stale",6));
+    check(!PlanHandoff.available(task,"chat","job",7));
+    check(!PlanHandoff.available(task.put("userStopped",true),"chat","job",6));
+    check(!PlanHandoff.available(task.put("userStopped",false).put("planMode",false),"chat","job",6));
+  }
+
   public static void main(String[] ignored) throws Exception {
+    planHandoff();
     for(String tag:new String[]{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected","responseTooManyFailedAttempts","contextWindowExceeded","unauthorized","invalidPrompt","badRequest","other","unknown"}) {
       JSONObject failed=new JSONObject().put("status","failed").put("error",new JSONObject().put("message","not public")
           .put("codexErrorInfo",new JSONObject().put(tag,new JSONObject())));

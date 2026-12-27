@@ -19,6 +19,6 @@
 
 * 引导本轮。按脚本说明发起任务，在 WINDOW 追加指令，读回同一原生 turn 的回执与后续模型请求。先前工具 ID 唯一，新增用户意图只出现一次。让回合在操作途中结束，检查草稿不误投下一轮。
 * 消息队列。分别在运行和计划待答时排入两条，换序、撤回、切换会话并重启。对比原队列顺序、实际发出的 turn 和附件，异常终止时确认未抢发。脚本产生可预测响应，只验证接入，不能评价开放任务决策。
-* 计划与推理。相同的隔离连接运行 `python3 plan_provider.py CERT_DIR`，端口 38672。启用 High 和计划，发起提问，选择 Compact、自由回复 MyChoice，退出后重开，切回执行发 Execute。核对 effort、历史计划和实际草稿。切换至未声明档位的连接时不得沿用之前的强度。
+* 计划与推理。相同的隔离连接运行 `python3 plan_provider.py CERT_DIR`，端口 38672。启用 High 和计划，发起提问，选择 Compact、自由回复 MyChoice，退出后重开，检查最终计划下的 Revise plan 能聚焦输入框且保持计划模式。取消修改，重新打开会话，点 Start execution 后核对同一会话的新轮携带最终计划、以执行模式发送一次。中断和未闭合内容不出现执行入口。核对 effort、历史计划和实际草稿。切换至未声明档位的连接时不得沿用之前的强度。
 
 从工程根目录执行 `python3 bench/device/steer_check.py /path/to/json.jar`，使用与协议测试相同的 org.json JAR 和 JAVA_HOME。它提取当前 Java 回执处理分支并打乱确认顺序，检查消息 ID、回合和连接归属。`python3 bench/device/steer_host.py` 使用已安装的桌面 Codex、临时 HOME 和本地 Responses 服务作同回合基线，移动端结果仍从实际 APK 采集。

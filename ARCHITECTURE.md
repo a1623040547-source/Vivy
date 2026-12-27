@@ -9,7 +9,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 ## 从消息到实际操作
 
 1. [Main](android/app/Main.java) 管理 Android 生命周期，android/features 的 Compose 页面呈现会话、工具活动和输入。Sessions 切换会话，Tasks 建立任务，ChatRequests 关联任务、线程与请求，处理取消和恢复。
-2. [NativeCodex](android/kernel/NativeCodex.java) 运行随 APK 提供的 ARM64 Codex app-server，通过标准输入输出交换事件。原生 thread 维护模型历史、工具调用与回执。Gateway 连接选定的模型服务。Android 负责连接凭据、平台操作和界面反馈。会话顶栏选项按会话选择计划模式，任务启动时保存所选模式。每次 turn/start 显式传入 Codex 的 collaborationMode（plan 或 default），由核心提供模式指引、提问和计划条目。NativeTools 仅在计划回合开放只读探索与提问，并校验返回调用。切回执行后，下一条消息沿用原生线程与计划记录。
+2. [NativeCodex](android/kernel/NativeCodex.java) 运行随 APK 提供的 ARM64 Codex app-server，通过标准输入输出交换事件。原生 thread 维护模型历史、工具调用与回执。Gateway 连接选定的模型服务。Android 负责连接凭据、平台操作和界面反馈。会话顶栏选项按会话选择计划模式，任务启动时保存所选模式。每次 turn/start 显式传入 Codex 的 collaborationMode（plan 或 default），由核心提供模式指引、提问和计划条目。NativeTools 仅在计划回合开放只读探索与提问，并校验返回调用。原生同一线程、同一回合的 plan 条目与已闭合的上游内容一致，且回合成功结束，才在最新计划下显示操作。继续修改保留计划模式，开始执行核验原会话与工作目录，按消息序号取回计划并以执行模式发起新一轮。中断恢复不会自动批准计划。
 
    结构化提问由原生 request_user_input 驱动，题目和公开答复沿用回合记录。只有对应会话的活跃请求能接收答案。普通文字、工具结果和错误保留在消息流，系统文件选择和安装确认交给 Android。
 
