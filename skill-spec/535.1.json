@@ -1,0 +1,53 @@
+{
+  "version": "535.1",
+  "hostBuild": 535,
+  "sourceCommit": "726154e4286922d24b1c3e21da10896182868f02",
+  "skill": {
+    "schema": 2,
+    "hostApi": 1,
+    "manifest": "application/skills/{id}/skill.json",
+    "optionalPatch": "dist/{id}.patch.txt",
+    "projectRefs": ".skill/skills.json"
+  },
+  "resources": {
+    "guide": {
+      "path": "../ARCHITECTURE.md",
+      "sha256": "d3e5847fe93a207db7063fa39f7c280ac4b58049e3aee07ba6eaf24202c21fc0",
+      "sections": [
+        "Skill 的两个使用面",
+        "工程范围与工具",
+        "验证与应用空间",
+        "调用与恢复",
+        "目录与图标"
+      ]
+    },
+    "scope": {
+      "path": "../android/kernel/SkillScope.java",
+      "sha256": "2b74fe12feb51ab5f38e04d1157559aacf3d620a79f07d75571419899c873e3c"
+    },
+    "creator": {
+      "path": "../android/skills/SkillImport.java",
+      "sha256": "30d27867c7254c34ac5657af77dc4c80308a227c423c3e49eb171da544b06d9f"
+    },
+    "repository": {
+      "path": "../android/skills/SkillRepository.java",
+      "sha256": "43356dcbb5274665cc505bbb8882671d6899deac1c492b10ad4d2fc59309d08f"
+    },
+    "native": {
+      "path": "../android/skills/SkillModule.kt",
+      "sha256": "9f65dd3e4fb00d2e34c38ff795f57f1c7ffd64650286463f9237e77b963a00cd"
+    },
+    "assembly": {
+      "path": "../android/compiler/SkillAssembly.java",
+      "sha256": "759a0644e48860ef5a7603cc5a2962e91d9ff7415e048821cc3b3947b496b105"
+    },
+    "example": {
+      "path": "../application/skills/git/skill.json",
+      "sha256": "b0e7ae0a0dcc2d014c655a51848c99679ab573be0c919203c073b1971b62c237"
+    },
+    "contract": {
+      "path": "../application/skills/skill_creator/skill.json",
+      "sha256": "6e9c60bb0df4ec11327958e8509b9b25955882dddb1958835a4bd7cce1087253"
+    }
+  }
+}

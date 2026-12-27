@@ -1,0 +1,9 @@
+{
+  "current": "535.1",
+  "versions": {
+    "535.1": {
+      "path": "535.1.json",
+      "sha256": "8716f766cf0661e1c39bd6fa24eeeb36d7d67bf7c56d68d6963196a69b494ada"
+    }
+  }
+}
