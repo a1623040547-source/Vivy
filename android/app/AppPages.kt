@@ -1,7 +1,6 @@
 package app.vivy.android
 
 import android.view.View
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -29,7 +28,6 @@ import androidx.core.view.WindowInsetsControllerCompat
  * destinations stay mounted so navigating back preserves input and scroll. */
 internal class AppPages(private val host: Main) {
     private val stack = mutableListOf<AppPage>()
-    private var ownSecureFlag = false
     val active get() = stack.isNotEmpty()
 
     private fun clearInput() {
@@ -37,23 +35,19 @@ internal class AppPages(private val host: Main) {
         WindowInsetsControllerCompat(host.window, host.frame).hide(WindowInsetsCompat.Type.ime())
     }
 
-    fun open(title: String, secure: Boolean = false, scroll: Boolean = true,
+    fun open(title: String, scroll: Boolean = true,
              action: (@Composable (AppPage) -> Unit)? = null,
              privateInput: Boolean = false,
              content: @Composable ColumnScope.(AppPage) -> Unit) {
         if (host.isDestroyed || host.isFinishing) return
         settle()
         clearInput()
-        if (secure && host.window.attributes.flags and FLAG_SECURE == 0) {
-            host.window.addFlags(FLAG_SECURE)
-            ownSecureFlag = true
-        }
         val view = ComposeView(host)
-        if (secure || privateInput) {
+        if (privateInput) {
             view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             view.isSaveEnabled = false
         }
-        val page = AppPage(this, view, secure)
+        val page = AppPage(this, view)
         stack.lastOrNull()?.active = false
         stack.add(page)
         view.setContent {
@@ -98,16 +92,11 @@ internal class AppPages(private val host: Main) {
 
     fun current(page: AppPage) = stack.lastOrNull() === page
 
-    // Keep a departing secure window protected until its last frame is removed.
     private var departing: AppPage? = null
     private fun settle() {
         val page = departing ?: return
         departing = null
         dispose(page)
-        if (ownSecureFlag && stack.none { it.secure }) {
-            host.window.clearFlags(FLAG_SECURE)
-            ownSecureFlag = false
-        }
     }
 
     private fun dispose(page: AppPage) {
@@ -172,7 +161,7 @@ internal class AppPages(private val host: Main) {
     }
 }
 
-internal class AppPage(private val pages: AppPages, val view: ComposeView, val secure: Boolean) {
+internal class AppPage(private val pages: AppPages, val view: ComposeView) {
     var active by mutableStateOf(true)
     var onBack: (() -> Unit)? = null
     val isShowing get() = pages.current(this)

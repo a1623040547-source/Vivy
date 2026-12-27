@@ -137,7 +137,8 @@ public final class SkillImport {
       } else {
         check(current!=null);
         if(line.equals("GIT binary patch")){
-          check(image(current) && !live.has(current));
+          check(image(current));
+          if(live.has(current))throw new Conflict("existing");
           binary=true;
         } else if(binary){
           if(line.startsWith("literal ")){
