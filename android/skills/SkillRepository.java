@@ -7,23 +7,74 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.regex.*;
+import java.util.function.BooleanSupplier;
 import org.json.*;
 
-/** Anonymous public GitHub API only. Resolve a mutable name once, then read immutable Git objects. */
+/** Resolve a mutable name once, then read immutable Git objects. */
 public final class SkillRepository {
-  interface Fetch { JSONObject get(String path) throws Exception; }
+  public interface Fetch {
+    JSONObject get(String path) throws Exception;
+    default JSONObject get(String path,BooleanSupplier current)throws Exception { return get(path); }
+  }
+
+  static Fetch guarded(Fetch fetch,BooleanSupplier current) {
+    return path -> {
+      checkCurrent(current);
+      checkPath(path);
+      JSONObject result=fetch.get(path,current);
+      checkCurrent(current);
+      return result;
+    };
+  }
+
+  static void checkCurrent(BooleanSupplier current)throws SkillImport.Conflict {
+    if(Thread.currentThread().isInterrupted() || !current.getAsBoolean())throw new SkillImport.Conflict("stale");
+  }
+
+  private static final String REPO="[A-Za-z0-9_-]{1,39}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}";
+  private static final Pattern READ=Pattern.compile(REPO+
+      "/(?:commits/[A-Za-z0-9_./-]{1,120}|git/trees/[a-f0-9]{40}[?]recursive=1|git/blobs/[a-f0-9]{40})");
+
+  static void checkPath(String path)throws SkillImport.Conflict {
+    if(!READ.matcher(path).matches() || path.contains("//") || path.endsWith("/") ||
+        path.contains("/./") || path.contains("/../") || path.endsWith("/.") || path.endsWith("/.."))
+      throw new SkillImport.Conflict("address");
+  }
+
+  static JSONObject readResponse(InputStream in,BooleanSupplier current) throws IOException,JSONException {
+    try(InputStream response=new FilterInputStream(in){
+      @Override public int read(byte[] b,int offset,int n)throws IOException {
+        checkCurrent(current);
+        return super.read(b,offset,n);
+      }
+    }){
+      return new JSONObject(SkillImport.text(SkillImport.read(response,SkillImport.LIMIT*2)));
+    }
+  }
+
+  static final Fetch PUBLIC=new Fetch(){
+    public JSONObject get(String path)throws Exception { return github(path); }
+    public JSONObject get(String path,BooleanSupplier current)throws Exception { return github(path,current); }
+  };
+
   static JSONObject github(String path) throws Exception {
+    return github(path,()->true);
+  }
+
+  private static JSONObject github(String path,BooleanSupplier current) throws Exception {
+    checkCurrent(current);
+    checkPath(path);
     HttpURLConnection http=(HttpURLConnection)new URL("https://api.github.com/repos/"+path).openConnection();
     http.setInstanceFollowRedirects(false);
+    http.setUseCaches(false);
+    http.setRequestMethod("GET");
     http.setConnectTimeout(8000);
     http.setReadTimeout(12000);
     http.setRequestProperty("Accept","application/vnd.github+json");
     http.setRequestProperty("User-Agent","Vivy-Skill-Creator");
     try {
       if(http.getResponseCode()!=200)throw new SkillImport.Conflict("repository");
-      try(InputStream in=http.getInputStream()){
-        return new JSONObject(SkillImport.text(SkillImport.read(in,SkillImport.LIMIT*2)));
-      }
+      return readResponse(http.getInputStream(),current);
     }finally{http.disconnect();}
   }
 
@@ -35,11 +86,13 @@ public final class SkillRepository {
 
   SkillRepository(String address,String ref,Fetch fetch)throws Exception{
     this.fetch=fetch;
-    Matcher m=Pattern.compile("https://github[.]com/([A-Za-z0-9_-]{1,39}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99})/?").matcher(address);
+    Matcher m=Pattern.compile("https://github[.]com/("+REPO+")/?").matcher(address);
     if(!m.matches() || !ref.matches("[A-Za-z0-9_./-]{0,120}") || ref.contains("..")
         || ref.startsWith("/") || ref.endsWith("/") || ref.equals("."))throw new SkillImport.Conflict("address");
     repo=m.group(1).replaceFirst("[.]git$","");
-    JSONObject commit=fetch.get(repo+"/commits/"+(ref.isEmpty()?"HEAD":ref));
+    String revision=repo+"/commits/"+(ref.isEmpty()?"HEAD":ref);
+    checkPath(revision);
+    JSONObject commit=fetch.get(revision);
     String sha=commit.getString("sha"), tree=commit.getJSONObject("commit").getJSONObject("tree").getString("sha");
     SkillImport.check(sha.matches("[a-f0-9]{40}") && tree.matches("[a-f0-9]{40}"));
     origin=repo+" @ "+sha;

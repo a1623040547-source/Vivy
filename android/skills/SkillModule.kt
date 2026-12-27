@@ -18,6 +18,10 @@ internal interface AccountService {
     fun disconnect(host: Main) {}
 }
 
+internal interface RepositoryService {
+    fun repository(host: Main): SkillRepository.Fetch
+}
+
 internal interface BrowserService {
     fun browserIntent(host: Main, url: String, brief: String): Intent? = null
     fun browse(host: Main, url: String, brief: String, done: (Boolean) -> Unit) = false
@@ -39,6 +43,36 @@ internal class SkillSnapshot(
 }
 
 internal class SkillWorkspace(private val host: Main) {
+    // The provider is optional. Resolving it again at each read also checks
+    // scoped skill references, active-turn pins and revocation.
+    private fun readerBinding(): String {
+        if (!host.access.full() || host.isFinishing || host.isDestroyed)
+            throw SkillImport.Conflict("auth")
+        return host.skills.library.forTurn().singleOrNull {
+            it.id == "git" && "query" in it.actions && "credentials.use" in it.requires && "network.https" in it.requires
+        }?.binding ?: throw SkillImport.Conflict("auth")
+    }
+
+    fun repositoryPermission(): () -> Unit {
+        val thread = host.thread
+        val target = host.space.target().getString("id")
+        val binding = readerBinding()
+        return {
+            if (thread != host.thread || target != host.space.target().getString("id") || binding != readerBinding())
+                throw SkillImport.Conflict("stale")
+        }
+    }
+
+    fun repository(address: String, ref: String, connected: Boolean, current: () -> Boolean = { true }): SkillRepository {
+        if (!current()) throw SkillImport.Conflict("stale")
+        val fetch = if (!connected) SkillRepository.PUBLIC else {
+            readerBinding()
+            val service = host.skills.module("git") as? RepositoryService ?: throw SkillImport.Conflict("auth")
+            service.repository(host)
+        }
+        return SkillRepository(address, ref, SkillRepository.guarded(fetch) { current() })
+    }
+
     /** Capture the originating screen, not its text. A Skill can suggest an editable
      * message on a user gesture, never read the draft or submit a turn here. */
     fun chatDraft(): (String) -> Unit {

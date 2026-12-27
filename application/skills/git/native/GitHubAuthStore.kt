@@ -37,6 +37,11 @@ internal object GitHubAuthStore {
         prefs(context).edit().putString("account", ciphertext).apply()
     }
 
+    // An existing grant's public IV changes on every replacement, even for
+    // the same login. Do not cache a decrypted token in a repository object.
+    fun identity(context: Context): String? =
+        prefs(context).getString("account", null)?.substringBefore('.', "")?.takeIf { it.isNotEmpty() }
+
     fun read(context: Context, field: String): String? {
         val text = prefs(context).getString("account", null) ?: return null
         return runCatching {

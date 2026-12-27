@@ -287,10 +287,12 @@
   },
   "nativeAccess": {
     "GitHubAuth.token": [
+      "GitRepositoryRead.kt",
       "GitHubAuth.kt",
       "GitSession.kt"
     ],
     "GitHubAuthStore": [
+      "GitRepositoryRead.kt",
       "GitHubAuthStore.kt",
       "GitHubAuth.kt",
       "GitHubSignInActivity.kt"
@@ -313,6 +315,7 @@
       "GitSession.kt"
     ],
     "GitHub": [
+      "GitRepositoryRead.kt",
       "GitHub.java",
       "GitRepositories.java",
       "GitPublisher.java",

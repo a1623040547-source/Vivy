@@ -49,6 +49,43 @@ public final class SkillImportTest {
       fetched.add(path);
       return Objects.requireNonNull(api.get(path.substring("example/test/".length())));
     };
+    // A cancelled or rejected authorized request must not retry anonymously,
+    // switch to a different endpoint or continue fetching the next object.
+    SkillRepository.checkPath("example/test/commits/feature/next");
+    SkillRepository.checkPath("example/test/git/trees/"+tree+"?recursive=1");
+    SkillRepository.checkPath("example/test/git/blobs/"+hash);
+    for(String invalid:new String[]{"https://other/commits/master","owner@host/name/commits/main",
+        "example/test/commits//master","example/test/commits/f/../x","example/test/commits/x%2Fy",
+        "example/test/commits/./x","example/test/commits/x?token=1","example/test/commits/x#ref",
+        "example/test/contents/secret","example/test/git/trees/"+tree+"?recursive=2",
+        "example/test/git/blobs/"+hash+"/else","example/test/git/blobs/main"})
+      reject(()->SkillRepository.checkPath(invalid));
+    reject(()->new SkillRepository(ORIGIN,"bad//branch",fetch));
+    reject(()->new SkillRepository(ORIGIN,"main",SkillRepository.guarded(fetch,()->false)));
+    check(fetched.isEmpty());
+    boolean[] current={true};
+    reject(()->new SkillRepository(ORIGIN,"main",SkillRepository.guarded(path->{
+      current[0]=false;
+      return fetch.get(path);
+    },()->current[0])));
+    check(fetched.equals(List.of("example/test/commits/main")));
+    fetched.clear();
+    current[0]=true;
+    SkillRepository pinned=new SkillRepository(ORIGIN,"main",SkillRepository.guarded(fetch,()->current[0]));
+    current[0]=false;
+    reject(()->pinned.prepare("handoff",new JSONObject(),null,null));
+    check(fetched.size()==2);
+    fetched.clear();
+    int[] reads={0};
+    var in=new java.io.ByteArrayInputStream(("{payload:'"+"a".repeat(20000)+"'}").getBytes(UTF_8));
+    reject(()->SkillRepository.readResponse(in,()->++reads[0]<2));
+    check(in.available()>0 && reads[0]==2);
+    int[] attempts={0};
+    reject(()->new SkillRepository(ORIGIN,"main",SkillRepository.guarded(path->{
+      attempts[0]++;
+      throw new SkillImport.Conflict("auth");
+    },()->true)));
+    check(attempts[0]==1);
     SkillRepository repo=new SkillRepository(ORIGIN,"main",fetch);
     check(repo.ids.equals(List.of("handoff","skills/hand/SKILL.md")) && fetched.size()==2);
     JSONObject basis=new JSONObject().put(SkillScope.FILE,"{\"web\":false,\"another\":\"1.2.3\"}");
