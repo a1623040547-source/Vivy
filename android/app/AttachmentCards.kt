@@ -6,16 +6,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -25,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,25 +44,13 @@ internal fun AttachmentPreview(s: ChatScreen) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         for (item in items) key(item) {
-            Box {
-                Box(Modifier.padding(top = 6.dp, end = 6.dp, bottom = 6.dp)) {
-                    CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh)
-                }
-                val label = if (item.type == "IMAGE") {
-                    if (zh) "移除图片" else "Remove image"
-                } else if (zh) "移除文件 " + item.name else "Remove file " + item.name
-                Box(Modifier.align(Alignment.TopEnd).size(32.dp).clip(CircleShape)
-                    .semantics { contentDescription = label }
-                    .clickable(role = Role.Button) { if (s.current()) attachments.remove(item) },
-                    contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.size(21.dp)) {
-                        drawCircle(Color.White)
-                        drawCircle(Color(0xff232323), size.width * .43f)
-                        val a = size.width * .33f
-                        val b = size.width - a
-                        drawLine(Color.White, Offset(a, a), Offset(b, b), 1.5.dp.toPx(), StrokeCap.Round)
-                        drawLine(Color.White, Offset(b, a), Offset(a, b), 1.5.dp.toPx(), StrokeCap.Round)
-                    }
+            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(s.spec.bubble)),
+                verticalAlignment=Alignment.CenterVertically) {
+                CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh)
+                val label = if (zh) "移除附件 ${item.name}" else "Remove attachment ${item.name}"
+                IconButton({ if (s.current()) attachments.remove(item) },
+                    Modifier.semantics { contentDescription = label }) {
+                    Glyph("close",ink,Modifier.size(19.dp))
                 }
             }
         }
@@ -104,7 +90,7 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
     val bitmap = card.thumbnail
     val file = card.kind != "IMAGE"
     var expanded by remember(card.name) { mutableStateOf(false) }
-    val click = if (loaded) Modifier.clickable { expanded = true } else Modifier
+    val click = if (loaded) Modifier.clickable(role=Role.Button) { expanded = true } else Modifier
     if (!file && bitmap == null) {
         Box(Modifier.size(if(draft) 56.dp else 130.dp).clip(shape).background(ink.copy(alpha=.055f)).then(click),contentAlignment=Alignment.Center) {
             if(loaded) Text(if(zh) "预览不可用" else "Preview unavailable",color=ink,fontSize=13.sp)
@@ -119,15 +105,13 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             contentScale = ContentScale.Crop)
     } else {
         Row(Modifier.width(if (draft) 185.dp else 232.dp).height(56.dp)
-            .clip(shape).background(ink.copy(alpha = .04f))
-            .border(1.dp, ink.copy(alpha = .09f), shape).then(click)
-            .padding(start = 10.dp, end = if (draft) 24.dp else 10.dp),
+            .clip(shape).background(if(draft)Color.Transparent else Color(0xfff4f5f6)).then(click)
+            .padding(start = 10.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
-                .background(ink.copy(alpha = .075f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit)
-                else PageIcon(ink)
+                else Glyph("file",ink,Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(card.name, color = ink, fontWeight = FontWeight.Medium, fontSize = 14.sp,
@@ -155,28 +139,18 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
 
 @Composable
 private fun ImageDetail(bitmap: Bitmap, label: String, dismiss: () -> Unit) {
-    Dialog(onDismissRequest = dismiss) {
-        Image(bitmap.asImageBitmap(), contentDescription = label, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)
-                .aspectRatio(bitmap.width.toFloat() / bitmap.height)
-                .clip(RoundedCornerShape(16.dp)).clickable { dismiss() })
-    }
-}
-
-@Composable
-private fun PageIcon(color: Color) {
-    Canvas(Modifier.size(20.dp)) {
-        val u = size.width / 20f
-        fun line(x: Int, y: Int, a: Int, b: Int) = drawLine(color,
-            Offset(x*u, y*u), Offset(a*u, b*u), 1.45f*u, StrokeCap.Round)
-        line(4,2,11,2)
-        line(11,2,16,7)
-        line(16,7,16,18)
-        line(16,18,4,18)
-        line(4,18,4,2)
-        line(11,2,11,7)
-        line(11,7,16,7)
-        line(7,11,13,11)
-        line(7,14,11,14)
+    val zh=LocalConfiguration.current.locales[0].language=="zh"
+    Dialog(onDismissRequest = dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton(dismiss,Modifier.semantics { contentDescription=if(zh)"关闭" else "Close" }){
+                    Glyph("close",MaterialTheme.colorScheme.onSurface)
+                }
+                Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,maxLines=1,
+                    overflow=TextOverflow.MiddleEllipsis)
+            }
+            Image(bitmap.asImageBitmap(), contentDescription = label, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp))
+        }
     }
 }

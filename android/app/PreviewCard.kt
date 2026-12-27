@@ -1,7 +1,6 @@
 package app.vivy.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -61,7 +60,6 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
     val host = screen.host
     val focus = LocalFocusManager.current
     val ink = Color(screen.spec.ink)
-    val border = ink.copy(alpha = .13f)
     val state = card.optString("status")
     val open = card.optBoolean("preview", true) && state != "Expired" && state != "Discarded"
     val edit = card.optBoolean("continue")
@@ -73,15 +71,11 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
         focus.clearFocus()
         host.previewAction(card.getString("id"), action)
     }
-    val shape = RoundedCornerShape(20.dp)
-    val base = Modifier.fillMaxWidth().clip(shape).border(1.dp, border, shape)
-    val surface = if (open) base.clickable(
-        onClickLabel = label, role = Role.Button) { act("open") } else base
-    Column(surface.padding(start = 15.dp, end = 12.dp, top = 9.dp, bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+        HorizontalDivider()
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(33.dp).background(ink.copy(alpha = .055f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center) { Glyph("layers", ink, Modifier.size(20.dp)) }
+            Glyph("layers", ink, Modifier.size(21.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(card.optString("title").ifBlank { if (zh) "应用改动" else "App changes" },
@@ -89,13 +83,12 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
                     color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(stateLabel(state, zh), fontSize = 13.sp, lineHeight = 19.sp,
                     color = when (state) {
-                        "Ready", "Applied", "Merged" -> Color(0xff10765a)
-                        "Conflict", "Failed" -> Color(0xff9d4817)
+                        "Conflict", "Failed" -> Color(0xffaf312c)
                         else -> ink.copy(alpha = .64f)
                     })
             }
             if (apply || edit) IconButton(onClick = { act("discard") }, enabled = canChange,
-                modifier = Modifier.semantics { contentDescription = if (zh) "放弃" else "Discard" }
+                modifier = Modifier.semantics { contentDescription = if (zh) "放弃草稿" else "Discard draft" }
             ) { Glyph("delete", ink.copy(alpha = .55f), Modifier.size(18.dp)) }
         }
         val detail = card.optString("detail")
@@ -109,14 +102,14 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
                 @Composable
                 fun action(label: String, key: String, primary: Boolean = false) {
                     val interactive = key == "open" || canChange
-                    val fill = if (primary) Color(screen.spec.accent) else ink.copy(alpha = .055f)
-                    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
+                    val fill = if (!interactive) Color(0xffeff0f2) else if (primary) Color(screen.spec.accent) else Color.Transparent
+                    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(fill)
                         .clickable(role = Role.Button, enabled = interactive) { act(key) },
                         contentAlignment = Alignment.Center) {
-                        Text(label, Modifier.background(fill, CircleShape)
+                        Text(label, Modifier
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                             fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 19.sp,
-                            color = (if (primary) Color.White else ink).copy(alpha = if (interactive) 1f else .5f))
+                            color = if(!interactive)Color(0xff666b72) else if(primary)Color.White else ink)
                     }
                 }
                 if (open) action(label, "open", true)
@@ -124,6 +117,7 @@ internal fun PreviewCard(screen: ChatScreen, card: JSONObject, zh: Boolean) {
                 if (apply) action(if (zh) "应用" else "Apply", "apply", !open)
             }
         }
+        HorizontalDivider()
     }
 }
 

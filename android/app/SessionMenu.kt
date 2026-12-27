@@ -21,6 +21,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
@@ -110,11 +114,11 @@ internal fun ChatNavigation(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = (maxWidth * .87f).coerceAtMost(360.dp)
+        val width = (maxWidth * .88f).coerceAtMost(354.dp)
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = !panelOpen,
-            scrimColor = Color.Black.copy(alpha = .18f),
+            scrimColor = Color(0xff10141a).copy(alpha = .24f),
             drawerContent = {
                 ModalDrawerSheet(
                     drawerState = drawer,
@@ -146,7 +150,7 @@ private data class ChatRow(
     val title: String,
     val updated: Long,
     val status: String,
-    val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val time:String=""
+    val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val project:String=""
 ) {
     constructor(item: JSONObject) : this(
         item.getString("id"), item.getString("title"),
@@ -183,11 +187,35 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
     val dispatcher = remember(s) { s.host.workspace.asCoroutineDispatcher() }
     var rows by remember(s) { mutableStateOf<List<ChatRow>?>(emptyList()) }
     var loaded by remember(s) { mutableStateOf(false) }
-    LaunchedEffect(s, revision, refresh) {
+    LaunchedEffect(s, revision, refresh, s.host.space.observe(), zh) {
         val stored = withContext(dispatcher) {
             runCatching {
                 val all = sessions.storedRows()
-                val chats=List(all.length()) { ChatRow(all.getJSONObject(it)) }
+                val storedChats=List(all.length()) { ChatRow(all.getJSONObject(it)) }
+                // Resolve display names once per storage scope, never one lookup per row.
+                val names=mutableMapOf(WorkspacePath.HOST to s.spec.title)
+                for(local in listOf(true,false)){
+                    val prefix=if(local)"/local/" else "/shared/"
+                    if(storedChats.none{it.directory.startsWith(prefix)})continue
+                    val projects=runCatching {
+                        if(local)s.host.space.localProjects() else s.host.space.rows(null,false)
+                    }.getOrNull().orEmpty()
+                    projects.filter{it.item.startsWith("app/")}.forEach{
+                        names[prefix+it.item.removePrefix("app/")]=it.title
+                    }
+                }
+                val duplicateNames=names.values.groupingBy{it}.eachCount()
+                val multi=storedChats.map { it.directory.ifBlank { WorkspacePath.HOST } }.distinct().size>1
+                val chats=storedChats.map { chat ->
+                    val path=WorkspacePath.resolve(chat.directory)
+                    val name=names[path.mount] ?: if(zh)"工程不可用" else "Unavailable project"
+                    val context=when{
+                        path.root.isNotEmpty() -> path.leaf()
+                        (duplicateNames[name] ?: 0)>1 -> path.project.substringAfterLast('.')
+                        else -> ""
+                    }
+                    chat.copy(project=listOf(name,context).filter{it.isNotEmpty()}.joinToString(" · "))
+                }
                 val collisions = chats.groupBy { it.title.take(18) }.filterValues { it.size > 1 }
                 val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                 val hints = collisions.mapValues { (_, group) ->
@@ -195,18 +223,18 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                     prefix to group.map { it.directory.ifBlank { "/vivy" } }.distinct().size
                 }
                 chats.map { chat ->
-                    val hint = hints[chat.title.take(18)] ?: return@map chat.copy(excerpt = "")
+                    val hint = hints[chat.title.take(18)] ?: return@map chat.copy(excerpt = if(multi)chat.project else "")
                     val (prefix, folders) = hint
                     val difference = chat.excerpt.removePrefix(prefix).trim()
                     val snippet = when {
-                        folders > 1 -> chat.directory.ifBlank { "/vivy" }
+                        folders > 1 -> ""
                         difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
                         chat.count == 0 -> if (zh) "草稿" else "Draft"
                         zh -> "${chat.count} 条消息"
                         chat.count == 1 -> "1 message"
                         else -> "${chat.count} messages"
                     }
-                    chat.copy(excerpt = snippet, time = time.format(java.util.Date(chat.updated)))
+                    chat.copy(excerpt = listOf(chat.project,time.format(java.util.Date(chat.updated)),snippet).filter{it.isNotBlank()}.joinToString(" · "))
                 }
             }.getOrNull()
         }
@@ -216,8 +244,9 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
     val matches = remember(rows, query) {
         val needle = query.trim()
         if (needle.isEmpty()) rows.orEmpty()
-        else rows.orEmpty().filter { it.title.contains(needle, ignoreCase = true) || it.directory.contains(needle, ignoreCase = true) }
+        else rows.orEmpty().filter { it.title.contains(needle, ignoreCase = true) || it.directory.contains(needle, ignoreCase = true) || it.project.contains(needle,ignoreCase=true) }
     }
+    LaunchedEffect(query) { if(history.firstVisibleItemIndex>0 || history.firstVisibleItemScrollOffset>0)history.scrollToItem(0) }
     val groups = remember(matches, zh) {
         val midnight = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
@@ -252,10 +281,11 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp),
+        Row(Modifier.fillMaxWidth().padding(start=3.dp,top=10.dp,bottom=4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(s.spec.title, Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.weight(1f)) {
+                SearchBox(zh,query,ink,if(zh)"搜索会话或路径" else "Search chats or paths"){query=it}
+            }
             IconButton(onClick = { dismiss {} }, modifier = Modifier.semantics {
                 contentDescription = if (zh) "关闭侧边栏" else "Close sidebar"
             }) { Glyph("sidebar", ink) }
@@ -263,7 +293,7 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
             if (!loaded) item(key="loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if(query.isBlank()) item(key="destinations") {
-                MenuRow("layers", if (zh) "工作空间" else "Workspace", ink) {
+                MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {
                     dismiss { WorkspacePanel(s.host).show() }
                 }
                 MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
@@ -308,16 +338,20 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             }
         }
         HorizontalDivider(color = ink.copy(alpha = .08f))
-        Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SearchBox(zh,query,ink,if(zh)"搜索会话或路径" else "Search chats or paths"){query=it}
+        Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.SpaceBetween) {
+            @Composable fun destination(icon:String,label:String,click:()->Unit){
+                val concise=LocalDensity.current.fontScale>1.25f
+                Row(Modifier.clip(RoundedCornerShape(14.dp)).clickable(role=Role.Button,onClick=click)
+                    .heightIn(min=48.dp).padding(horizontal=8.dp)
+                    .semantics(mergeDescendants=true){ if(concise) contentDescription=label },
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                    Glyph(icon,ink,Modifier.size(20.dp))
+                    if(!concise)Text(label,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=ink)
+                }
             }
-            IconButton({ dismiss { update { sessions.fresh() } } },Modifier.semantics {
-                contentDescription=if(zh)"新对话" else "New chat"
-            }) { Glyph("new",ink) }
-            IconButton({ dismiss { s.click("connection") } },Modifier.semantics {
-                contentDescription=if(zh)"模型连接" else "Connection"
-            }) { Glyph("connection",ink) }
+            destination("connection",if(zh)"模型连接" else "Connection"){ dismiss { s.click("connection") } }
+            destination("new",if(zh)"新对话" else "New chat"){ dismiss { update { sessions.fresh() } } }
         }
     }
 
@@ -392,7 +426,7 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
     val muted = ink.copy(alpha = .55f)
     BasicTextField(
         value = query, onValueChange = { if (it.length <= 160) onChange(it) },
-        modifier = Modifier.fillMaxWidth().background(ink.copy(alpha = .05f), CircleShape)
+        modifier = Modifier.fillMaxWidth().background(Color(0xfff4f5f6), CircleShape)
             .semantics { contentDescription = label },
         singleLine = true, cursorBrush = SolidColor(ink), textStyle = TextStyle(color = ink, fontSize = 16.sp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -402,7 +436,7 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
                 Glyph("search", muted, Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(label, color = muted, fontSize = 16.sp, maxLines = 1)
+                    if (query.isEmpty()) Text(label, color = muted, fontSize = 14.sp, maxLines = 1,overflow=TextOverflow.Ellipsis)
                     input()
                 }
                 if (query.isNotEmpty()) IconButton({ onChange("") }, Modifier.semantics {
@@ -417,7 +451,7 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
 private fun MenuRow(icon: String, text: String, ink: Color, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 54.dp).padding(horizontal = 12.dp),
+        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Glyph(icon, ink, Modifier.size(22.dp))
         Text(text, color = ink, fontWeight = FontWeight.Medium, fontSize = 16.sp)
@@ -430,10 +464,16 @@ private fun ChatItem(
     referenceState: () -> Int, onReference: (Boolean) -> Unit,
     onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
-    val status = listOf(chat.subtitle(zh),chat.time,chat.excerpt.ifBlank { chat.directory }).filter { it.isNotEmpty() }.joinToString(" · ")
+    val status = listOf(chat.subtitle(zh),chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(CircleShape)
-        .background(if (current) ink.copy(alpha = .085f) else Color.Transparent)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+        .background(if (current) Color(0xffeceff2) else Color.Transparent)
+        .drawBehind {
+            if(current){
+                val x=if(layoutDirection==androidx.compose.ui.unit.LayoutDirection.Rtl)size.width-5.dp.toPx() else 5.dp.toPx()
+                drawLine(ink,Offset(x,center.y-8.dp.toPx()),Offset(x,center.y+8.dp.toPx()),2.dp.toPx(),StrokeCap.Round)
+            }
+        }
         .semantics {
             selected = current
             contentDescription = chat.title
@@ -446,8 +486,8 @@ private fun ChatItem(
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             if (status.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (chat.status == "Running") Box(Modifier.size(6.dp).background(Color(0xFF168367), CircleShape))
-                Text(status, color = ink.copy(alpha = .68f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                if (chat.status == "Running") Box(Modifier.size(6.dp).background(Color(0xff245db3), CircleShape))
+                Text(status, color = ink.copy(alpha = .68f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }
         Box {
@@ -456,6 +496,12 @@ private fun ChatItem(
             }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
             DropdownMenu(expanded = options, onDismissRequest = { options = false },
                 shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.widthIn(max=244.dp).padding(horizontal=16.dp,vertical=8.dp)){
+                    Text(chat.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
+                    Text(chat.excerpt.ifBlank{chat.project},maxLines=2,overflow=TextOverflow.Ellipsis,
+                        color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
+                }
+                HorizontalDivider()
                 DropdownMenuItem(text={ Text(if(chat.pinned) (if(zh)"取消置顶" else "Unpin") else (if(zh)"置顶" else "Pin")) },
                     leadingIcon={ Glyph("pin",ink,Modifier.size(20.dp)) },onClick={options=false;onPin()})
                 val reference = referenceState()
