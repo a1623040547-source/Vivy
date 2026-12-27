@@ -29,3 +29,5 @@
 * 同名会话回放。只用隔离测试镜像及合成数据。两次新建会话，均发送 `StreamKey twinsN`（N 替换为当前构建号），首段出现时停止，各留输入草稿 draftAN 和 draftBN。切到新会话后在侧栏确认两条同标题，重开第二条。用 Android SDK 将 replay 目录的 Instrumentation 独立编译，以应用同一公开开发签名在测试机运行 `am instrument -w -e version N -e owner app.vivy.android.TurnStore -e method publish local.qa.vivy.replay/.Replay`。以真实事件标识重投三次，检查两会话及草稿均保留，各有一条原始事件，重开后再检查可见内容。不向发行包编入测试入口。
 
 两个回放程序复用 `bash bench/device/build-replay.sh replay /tmp/events-qa.apk` 的构建入口，使用 Android SDK 36 的工具和测试机。将生成的独立仪测包用 `adb -s "$ANDROID_SERIAL" install -r -t /tmp/events-qa.apk` 装到同一隔离测试机。安装回执改用 [install-replay](install-replay/README.md) 的参数，核查真实系统取消、同一文件再次安装、旧回执实际投递和最终结果。
+
+同轮检查后更新。只在隔离 ARM64 镜像用受控聊天连接运行 `python3 bench/device/probe_delivery.py TEST_CERT_DIR PORT`。新建 Vivy 会话，附上经复核的 Fluorite 1.4.5 补丁，发送 “Apply the attached Fluorite patch and install the update on this phone”。夹具核对文件内容摘要，只对这一输入发出改动、检查和更新。观察第二次编译必须进入签名和 Android 确认。取消、重开原会话并继续，检查无第二次应用补丁，实装包的源码、签名和重启后验收均一致。受控调用不代表自然模型选择。
