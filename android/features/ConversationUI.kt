@@ -54,9 +54,9 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                 style=if(fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(w))
         when(name) {
             "adjust" -> {
-                line(3,7,6,7); line(12,7,21,7); line(3,17,12,17); line(18,17,21,17)
-                drawCircle(color,3*u,point(9,7),style=Stroke(w))
-                drawCircle(color,3*u,point(15,17),style=Stroke(w))
+                for ((x,y) in listOf(9 to 5,15 to 12,9 to 19)) {
+                    line(3,y,x-3,y);line(x,y-2,x,y+2);line(x+3,y,21,y)
+                }
             }
             "share" -> {
                 line(7,11,16,6);line(7,13,16,18)
@@ -94,7 +94,27 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                 line(7,4,17,4);line(9,4,8,11);line(15,4,16,11)
                 line(8,11,5,15);line(16,11,19,15);line(5,15,19,15);line(12,15,12,21)
             }
-            "sidebar" -> { line(3,8,21,8); line(3,16,15,16) }
+            "sidebar" -> { box(3,3,18,18);line(9,3,9,21) }
+            "plan" -> {
+                for (y in listOf(7,16)) {
+                    line(3,y,5,y+2);line(5,y+2,9,y-2);line(13,y,21,y)
+                }
+            }
+            "queue" -> {
+                for (y in listOf(5,12,19)) { line(9,y,21,y);drawCircle(color,1.4f*u,point(4,y)) }
+            }
+            "steer" -> { line(4,4,4,14);line(4,14,20,14);line(14,8,20,14);line(14,20,20,14) }
+            "check" -> { line(4,12,10,18);line(10,18,21,6) }
+            "folder" -> {
+                val path=Path().apply {
+                    moveTo(2*u,18*u);lineTo(2*u,6*u);quadraticTo(2*u,4*u,4*u,4*u)
+                    lineTo(9*u,4*u);lineTo(12*u,7*u);lineTo(19*u,7*u)
+                    quadraticTo(21*u,7*u,21*u,9*u);lineTo(21*u,11*u)
+                    moveTo(4*u,20*u);lineTo(7*u,11*u);lineTo(22*u,11*u)
+                    lineTo(19*u,20*u);lineTo(4*u,20*u);quadraticTo(2*u,20*u,2*u,18*u)
+                }
+                drawPath(path,color,style=Stroke(w,join=StrokeJoin.Round))
+            }
             "arrow" -> { line(6,9,12,15); line(12,15,18,9) }
             "add" -> { line(4,12,20,12); line(12,4,12,20) }
             "search" -> {
@@ -137,8 +157,12 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
             "stop" -> box(6,6,12,12,true)
             "close" -> { line(6,6,18,18); line(18,6,6,18) }
             "connection" -> {
-                line(3,8,8,8);line(14,8,21,8);line(3,16,12,16);line(18,16,21,16)
-                for(p in listOf(point(11,8),point(15,16))) drawCircle(color,3*u,p,style=Stroke(w))
+                line(8,2,8,8);line(16,2,16,8)
+                val path=Path().apply {
+                    moveTo(5*u,8*u);lineTo(19*u,8*u);lineTo(19*u,12*u)
+                    cubicTo(19*u,20*u,5*u,20*u,5*u,12*u);close()
+                }
+                drawPath(path,color,style=Stroke(w,join=StrokeJoin.Round));line(12,18,12,22)
             }
             else -> { line(5,12,19,12);line(13,6,19,12);line(13,18,19,12) }
         }
@@ -179,23 +203,12 @@ internal fun ConversationUI(s:ChatScreen) {
 private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
     val spec = s.spec
     val zh = LocalConfiguration.current.locales[0].language == "zh"
-    val focus = LocalFocusManager.current
     val hasPending = !s.trial && s.host.attachments.hasPending()
-    val skills = chatSkills(s, zh)
     val extensions = rememberTextExtensions(s, zh)
-    var add by remember(s) { mutableStateOf(false) }
-    fun choose(image: Boolean) {
-        add = false
-        focus.clearFocus()
-        if (s.interactivePreview) return s.previewRestriction()
-        if (s.trial || !s.current()) return
-        if (image) s.host.attachments.pick("attach") else s.host.attachments.pickFile()
-    }
-    if (add && !s.trial) AttachmentSheet(s, zh, extensions, { add = false }, ::choose)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 380.dp
         val strips = listOf(spec.top,spec.bottom).count { it.isNotEmpty() }
-        val extraRows = (if (skills.isEmpty()) 0 else 1) + (if (hasPending || (!s.trial && s.host.attachments.selecting())) 1 else 0) + (if (spec.composerAbove.isEmpty()) 0 else 1)
+        val extraRows = (if (hasPending || (!s.trial && s.host.attachments.selecting())) 1 else 0) + (if (spec.composerAbove.isEmpty()) 0 else 1)
         val free = (maxHeight - (if (compact) 150.dp else 228.dp)).coerceAtLeast(0.dp)
         val share = free / (strips + extraRows).coerceAtLeast(1)
         val extraLimit = share.coerceAtMost(78.dp) * extraRows
@@ -210,19 +223,12 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                         horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(18.dp)) {
                         for (id in spec.home) if(id=="welcome") {
-                            val greeting = if (zh && spec.welcome == "What’s on your mind?") "有什么可以帮你？"
+                            val greeting = if (zh && spec.welcome == "What’s on your mind?") "想聊些什么？"
                                 else spec.welcome
-                            Text(greeting, Modifier.control(s, id), fontSize=26.sp,
+                            Text(greeting, Modifier.control(s, id), fontSize=24.sp,
                                 letterSpacing=(-.6).sp, lineHeight=34.sp, textAlign=TextAlign.Center,
                                 fontWeight=FontWeight.SemiBold)
                         } else Component(s,id)
-                        // Keep an app-defined Home free of extra suggestions.
-                        AnimatedVisibility(!compact && spec.home == listOf("welcome") && !hasPending &&
-                            s.draft.isBlank() && !s.working && spec.top.isEmpty() && spec.bottom.isEmpty(),
-                            enter = fadeIn(tween(140)) + expandVertically(tween(180)),
-                            exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
-                            Shortcuts(s, zh, ::choose)
-                        }
                     }
                 } else if (s.historyReady) Thread(s, extensions)
             }
@@ -232,12 +238,8 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                 TextExtensionResult(extensions, 0, s.draft)
             }
             if (!s.trial) s.host.buildTip.Status(Color(spec.ink))
-            if(!s.trial) QueuedMessages(s,zh)
-            Composer(s,compact,extraLimit,hasPending,skills,extensions,zh) {
-                focus.clearFocus()
-                if (s.interactivePreview) s.previewRestriction()
-                if (!s.trial && s.current()) add = true
-            }
+            if(!s.trial) QueuedMessages(s,zh,(this@BoxWithConstraints.maxHeight*.38f).coerceAtLeast(52.dp))
+            Composer(s,compact,extraLimit,hasPending,extensions,zh)
         }
     }
 }
@@ -250,7 +252,6 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
     var choosing by remember(s) { mutableStateOf(false) }
     val (name, directory) = panel?.currentTitle(s.spec.title) ?: (s.spec.title to "")
     val title = if (directory.isEmpty()) name else "$name · $directory"
-    if (choosing) panel?.Choose { choosing = false }
     Row(Modifier.fillMaxWidth().heightIn(min=58.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         for (slot in s.spec.header) when (slot) {
@@ -261,6 +262,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                 }
             ) { Glyph("sidebar", ink) }
             "title" -> Box(Modifier.weight(1f)) {
+                if (choosing) panel?.Choose { choosing = false }
                 Row(Modifier.control(s,"workspace").clip(RoundedCornerShape(12.dp))
                     .semantics { contentDescription = if (zh) "切换工作空间，当前 $title" else "Switch workspace, current $title" }
                     .clickable(role=Role.Button) {
@@ -269,7 +271,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                     }.heightIn(min=48.dp).padding(horizontal=8.dp),
                     verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f,fill=false)) {
-                        Text(name, Modifier.control(s,"title"),fontSize=20.sp,lineHeight=24.sp,
+                        Text(name, Modifier.control(s,"title"),fontSize=18.sp,lineHeight=24.sp,
                             fontWeight=FontWeight.SemiBold,letterSpacing=(-.4).sp,
                             maxLines=1,overflow=TextOverflow.Ellipsis)
                         if (directory.isNotEmpty()) Text(directory, color=ink.copy(alpha=.7f),
@@ -295,138 +297,135 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Shortcuts(s: ChatScreen, zh: Boolean, choose: (Boolean) -> Unit) {
+internal fun ActionMenu(visible:Boolean,close:()->Unit,paper:Color,width:Int,
+                        content:@Composable ColumnScope.()->Unit) {
+    val available = (LocalConfiguration.current.screenWidthDp - 18).coerceAtLeast(1)
+    DropdownMenu(expanded=visible,onDismissRequest=close,modifier=Modifier.width(minOf(width,available).dp),
+        containerColor=paper,shape=RoundedCornerShape(21.dp),shadowElevation=10.dp,content=content)
+}
+
+@Composable
+private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtensions, visible:Boolean,
+                           close: () -> Unit, choose: (Boolean) -> Unit) {
     val ink = Color(s.spec.ink)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (photo in listOf(true, false)) {
-            val label = if (photo) (if (zh) "添加照片" else "Add photo")
-                else (if (zh) "添加文件" else "Add file")
-            Row(Modifier.clip(CircleShape).border(1.dp, ink.copy(alpha=.13f), CircleShape)
-                .clickable(role = Role.Button) { choose(photo) }
-                .heightIn(min=44.dp).padding(horizontal=16.dp),
-                verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Glyph(if (photo) "photo" else "file",
-                    if (photo) Color(0xFF15966D) else Color(0xFF487BD6), Modifier.size(18.dp))
-                Text(label, color=ink.copy(alpha=.79f), fontSize=14.sp, fontWeight=FontWeight.Medium)
-            }
+    val drafts=extensions.drafts.isNotEmpty() && s.draft.isNotBlank()
+    ActionMenu(visible,close,Color(s.spec.paper),if(drafts) 286 else 200) {
+        for(photo in listOf(true,false)) {
+            DropdownMenuItem(
+                text={ Text(if(photo)(if(zh)"照片" else "Photos") else (if(zh)"文件" else "Files")) },
+                leadingIcon={ Glyph(if(photo)"photo" else "file",ink,Modifier.size(21.dp)) },
+                onClick={ choose(photo) })
+        }
+        if(drafts) {
+            HorizontalDivider(Modifier.padding(horizontal=16.dp))
+            DraftTextActions(extensions,close)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensions, close: () -> Unit, choose: (Boolean) -> Unit) {
-    val ink = Color(s.spec.ink)
-    ModalBottomSheet(onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(s.spec.paper), contentColor = ink,
-        scrimColor = Color.Black.copy(alpha = .28f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=16.dp)) {
-            for(photo in listOf(true,false)) {
-                Row(Modifier.fillMaxWidth().clickable(role=Role.Button){choose(photo)}
-                    .heightIn(min=56.dp).padding(horizontal=22.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Glyph(if(photo)"photo" else "file",ink,Modifier.size(22.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Text(if(photo)(if(zh)"照片" else "Photos") else (if(zh)"文件" else "Files"))
-                }
+@Composable private fun OptionSwitch(icon:String,title:String,detail:String,ink:Color,
+                                     checked:Boolean,enabled:Boolean=true,change:(Boolean)->Unit) {
+    val tone=if(enabled)ink else ink.copy(alpha=.53f)
+    Row(Modifier.fillMaxWidth().toggleable(checked,enabled=enabled,role=Role.Switch,onValueChange=change)
+        .heightIn(min=56.dp).padding(horizontal=18.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f).padding(end=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Glyph(icon,tone,Modifier.size(20.dp))
+                Text(title,Modifier.padding(start=10.dp),fontWeight=FontWeight.SemiBold,color=tone)
             }
-            if(extensions.drafts.isNotEmpty() && s.draft.isNotBlank()) {
-                HorizontalDivider(Modifier.padding(horizontal=22.dp))
-                DraftTextActions(extensions,close)
-            }
+            Text(detail,Modifier.padding(start=30.dp),fontSize=13.sp,lineHeight=18.sp,color=ink.copy(alpha=.72f))
+        }
+        val track by animateColorAsState(if(checked)tone else Color(0xff737980),tween(130),label="switch track")
+        val offset by androidx.compose.animation.core.animateDpAsState(if(checked)15.dp else 0.dp,tween(130),label="switch thumb")
+        Box(Modifier.size(39.dp,24.dp).background(track,CircleShape).padding(3.dp)){
+            Box(Modifier.offset(x=offset).size(18.dp).background(Color.White,CircleShape))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun SessionOptions(s:ChatScreen,zh:Boolean,ink:Color) {
-    val plan=s.host.sessions.planning()
-    val chosen=s.host.sessions.effort()
+    val sessions=s.host.sessions
+    val plan=sessions.planning()
+    val chosen=sessions.effort()
     val level=effortLabel(chosen,zh)
     val name=if(zh)"会话选项" else "Chat options"
     val planning=if(zh)"计划模式" else "Plan mode"
     val reasoning=if(zh)"推理强度" else "Reasoning effort"
     val state=if(plan)(if(zh)"开启" else "on") else (if(zh)"关闭" else "off")
     var visible by remember(s){mutableStateOf(false)}
+    var picking by remember(s){mutableStateOf(false)}
     val short=LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale>1.15f
     val label=listOfNotNull(if(plan)(if(zh)"计划" else "Plan")else null,
         if(chosen.isNotEmpty() && !(short&&plan))level else null).joinToString(" · ")
-    Row(Modifier.clip(RoundedCornerShape(14.dp)).semantics(mergeDescendants=true){
-        contentDescription="$name, $planning $state, $reasoning $level"
-    }.clickable(role=Role.Button){visible=true}.sizeIn(minWidth=48.dp,minHeight=48.dp)
-        .padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
-        if(label.isBlank()) Glyph("adjust",ink,Modifier.size(21.dp))
-        else Text(label,fontSize=14.sp,fontWeight=FontWeight.Medium,color=ink,maxLines=1)
-    }
-    if(!visible)return
-    var picking by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest={visible=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        containerColor=Color(s.spec.paper),contentColor=ink,scrimColor=Color.Black.copy(alpha=.28f)) {
-        val sessions=s.host.sessions
-        val profile=remember(s){s.host.gateway.profileKey()}
-        var levels by remember(profile){mutableStateOf(emptyList<String>())}
-        LaunchedEffect(profile) {
-            val provider=s.host.gateway.transport()
-            val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching{provider.effortOptions().toList()}.getOrNull()
-            } ?: return@LaunchedEffect
-            levels=options
-            if(sessions.effort().isNotEmpty() && sessions.effort() !in options)
-                sessions.selectEffort(profile,"")
+    Box {
+        Row(Modifier.clip(RoundedCornerShape(14.dp)).semantics(mergeDescendants=true){
+            contentDescription="$name, $planning $state, $reasoning $level"
+        }.clickable(role=Role.Button){picking=false;visible=true}.sizeIn(minWidth=48.dp,minHeight=48.dp,maxWidth=if(short)88.dp else 128.dp)
+            .padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+            Glyph("adjust",ink,Modifier.size(21.dp))
+            if(label.isNotBlank())Text(label,Modifier.padding(start=4.dp),fontSize=14.sp,fontWeight=FontWeight.SemiBold,
+                color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
-        BackHandler(picking){picking=false}
-        AnimatedContent(picking,transitionSpec={
-            val dir=if(targetState)1 else -1
-            (slideInHorizontally { dir*it/5 }+fadeIn()).togetherWith(slideOutHorizontally { -dir*it/5 }+fadeOut())
-        },label="chat options") { detail ->
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp,vertical=8.dp)) {
-                if(detail){
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        IconButton({picking=false},Modifier.semantics { contentDescription=if(zh)"返回" else "Back" }) {
-                            Glyph("prev",ink)
+        ActionMenu(visible,{if(picking)picking=false else visible=false},Color(s.spec.paper),318) {
+            val profile=remember(s){s.host.gateway.profileKey()}
+            var levels by remember(profile){mutableStateOf(emptyList<String>())}
+            LaunchedEffect(profile) {
+                val provider=s.host.gateway.transport()
+                val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching{provider.effortOptions().toList()}.getOrNull()
+                } ?: return@LaunchedEffect
+                levels=options
+                if(s.current() && sessions.effort().isNotEmpty() && sessions.effort() !in options)
+                    sessions.selectEffort(profile,"")
+            }
+            AnimatedContent(picking,transitionSpec={
+                val dir=if(targetState)1 else -1
+                (slideInHorizontally(tween(150)){ dir*it/5 }+fadeIn(tween(140))).togetherWith(
+                    slideOutHorizontally(tween(150)){ -dir*it/5 }+fadeOut(tween(100)))
+            },label="chat options") { detail ->
+                Column(Modifier.fillMaxWidth()) {
+                    if(detail){
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            IconButton({picking=false},Modifier.semantics { contentDescription=if(zh)"返回" else "Back" }) {
+                                Glyph("prev",ink,Modifier.size(19.dp))
+                            }
+                            Text(reasoning,style=MaterialTheme.typography.titleMedium)
                         }
-                        Text(reasoning,style=MaterialTheme.typography.titleMedium)
-                    }
-                    for(option in listOf("")+levels) {
-                        Row(Modifier.fillMaxWidth().selectable(chosen==option,enabled=!s.working,role=Role.RadioButton,
-                            onClick={sessions.selectEffort(profile,option);visible=false}).heightIn(min=54.dp),
-                            verticalAlignment=Alignment.CenterVertically){
-                            Text(effortLabel(option,zh),Modifier.weight(1f))
-                            if(option==chosen)Text("✓",fontWeight=FontWeight.Bold)
+                        for(option in listOf("")+levels) {
+                            Row(Modifier.fillMaxWidth().selectable(chosen==option,enabled=!s.working,role=Role.RadioButton,
+                                onClick={if(s.current())sessions.selectEffort(profile,option);visible=false})
+                                .heightIn(min=48.dp).padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(effortLabel(option,zh),Modifier.weight(1f))
+                                if(option==chosen)Glyph("check",ink,Modifier.size(20.dp))
+                            }
                         }
-                    }
-                }else{
-                    Text(name,style=MaterialTheme.typography.titleLarge)
-                    Row(Modifier.fillMaxWidth().toggleable(plan,enabled=!s.working,role=Role.Switch){
-                        sessions.setPlanning(it)
-                    }.padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically){
-                        Column(Modifier.weight(1f).padding(end=12.dp)){
-                            Text(planning,fontWeight=FontWeight.Medium)
-                            Text(if(zh)"先看计划，确认后再修改" else "Review a plan before making edits.",
-                                style=MaterialTheme.typography.bodyMedium,color=ink.copy(alpha=.7f))
+                    }else{
+                        Text(if(zh)"本会话" else "This chat",Modifier.padding(horizontal=18.dp,vertical=5.dp),
+                            color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
+                        OptionSwitch("plan",planning,if(zh)"先规划，暂不执行修改" else "Plan without making changes",
+                            ink,plan,!s.working){if(s.current())sessions.setPlanning(it)}
+                        if(levels.isNotEmpty() || chosen.isNotEmpty()){
+                            Row(Modifier.fillMaxWidth().clickable(enabled=!s.working&&levels.isNotEmpty(),role=Role.Button){picking=true}
+                                .heightIn(min=48.dp).padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
+                                Glyph("adjust",ink,Modifier.size(20.dp))
+                                Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
+                                Text(level,color=ink.copy(alpha=.75f))
+                                Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
+                            }
                         }
-                        Switch(plan,null,enabled=!s.working,colors=SwitchDefaults.colors(
-                            checkedTrackColor=ink,checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xffeceeef),
-                            uncheckedThumbColor=Color(0xff737577),uncheckedBorderColor=Color.Transparent))
+                        if(s.working) Text(if(zh)"本轮结束后可调整" else "Adjust after this turn",
+                            Modifier.padding(horizontal=18.dp),style=MaterialTheme.typography.bodySmall)
+                        HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
+                        Text(if(zh)"所有会话" else "All chats",Modifier.padding(horizontal=18.dp),
+                            color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
+                        val access=s.host.access
+                        var full by remember(access){mutableStateOf(access.full())}
+                        OptionSwitch("access",if(zh)"完全访问" else "Full Access",
+                            if(full)(if(zh)"可自动执行命令与写入远端" else "Run commands and write remotely")
+                            else (if(zh)"运行命令或写入远端前询问" else "Ask before commands and remote writes"),
+                            ink,full){if(s.current()){access.setFull(it);full=access.full()}}
                     }
-                    if(levels.isNotEmpty() || chosen.isNotEmpty()){
-                        HorizontalDivider()
-                        Row(Modifier.fillMaxWidth().clickable(enabled=!s.working&&levels.isNotEmpty()){picking=true}
-                            .heightIn(min=58.dp),verticalAlignment=Alignment.CenterVertically){
-                            Text(reasoning,Modifier.weight(1f),fontWeight=FontWeight.Medium)
-                            Text(level,color=ink.copy(alpha=.7f))
-                            Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
-                        }
-                    }
-                    if(s.working) Text(if(zh)"本轮结束后可调整" else "Change these after the current turn.")
-                    HorizontalDivider()
-                    Text(if(zh)"所有会话" else "All chats",modifier=Modifier.padding(top=16.dp),style=MaterialTheme.typography.labelLarge)
-                    AgentAccessRow(s.host,zh,ink)
                 }
             }
         }
@@ -669,9 +668,10 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
 
 @Composable
 private fun Composer(
-    s:ChatScreen, compact:Boolean, extraLimit:Dp, hasPending:Boolean, skills:List<InstalledSkill>,
-    extensions:TextExtensions, zh:Boolean, onAdd:()->Unit
+    s:ChatScreen, compact:Boolean, extraLimit:Dp, hasPending:Boolean,
+    extensions:TextExtensions, zh:Boolean
 ) {
+    var add by remember(s){ mutableStateOf(false) }
     val shape=RoundedCornerShape((s.spec.radius+6).dp)
     val ink=Color(s.spec.ink)
     val selecting = !s.trial && s.host.attachments.selecting()
@@ -686,16 +686,15 @@ private fun Composer(
     val start=s.spec.composerStart.filter(::visible)
     val end=s.spec.composerEnd.filter(::visible)
     val above=s.spec.composerAbove.filter(::visible)
-    Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=12.dp)
+    Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=14.dp)
         .control(s,"@composer")
         .animateContentSize(tween(160), alignment = Alignment.BottomCenter)
         .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
-        .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
-        .padding(horizontal=4.dp,vertical=5.dp)) {
+        .background(Color(s.spec.paper),shape).border(1.dp,Color(0xffd9dde2),shape)
+        .padding(horizontal=4.dp,vertical=4.dp)) {
         if (extraLimit > 0.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max=extraLimit).verticalScroll(rememberScrollState())) {
                 if (!s.trial) {
-                    AttachedSkills(s, skills, zh)
                     AttachmentPreview(s)
                 }
                 if (above.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -710,7 +709,7 @@ private fun Composer(
             val sideWidth = ((maxWidth - 48.dp - 48.dp - 68.dp) / sides - 6.dp).coerceIn(0.dp,96.dp)
             val sideHeight = if (compact) 44.dp else 56.dp
             val left=51.dp + if(start.isEmpty()) 0.dp else sideWidth+6.dp
-            val followUp=!s.trial && s.working && !selecting && (hasPending || s.draft.isNotBlank())
+            val followUp=!s.trial && s.working && !compiling && !selecting && (hasPending || s.draft.isNotBlank())
             val right=(if(followUp)132.dp else 48.dp) + if(end.isEmpty()) 0.dp else sideWidth+6.dp
             val narrow=with(androidx.compose.ui.platform.LocalDensity.current) {
                 (maxWidth-left-right-8.dp).roundToPx().coerceAtLeast(1)
@@ -722,7 +721,14 @@ private fun Composer(
                 s.draft,style,maxLines=2,constraints=androidx.compose.ui.unit.Constraints(maxWidth=narrow)
             ).lineCount > 1
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomStart) {
-                val hint = if (zh && s.spec.placeholder == "Message Vivy") "给 Vivy 发送消息" else s.spec.placeholder
+                val pendingReply = !s.trial && s.working && s.publicRows.values.any { entries ->
+                    entries.any { "/ask:" in it.key && s.host.requests.question(it.key)!=null }
+                }
+                val hint = when {
+                    pendingReply -> if(zh)"另写消息，加入队列" else "Queue a separate message"
+                    zh && s.spec.placeholder=="Message Vivy" -> "发消息给 Vivy"
+                    else -> s.spec.placeholder
+                }
                 val inputModifier = Modifier.fillMaxWidth()
                     .padding(start=if(wide) 12.dp else left, end=if(wide) 4.dp else right,
                         bottom=if(wide) maxOf(48.dp,if(start.isNotEmpty() || end.isNotEmpty()) sideHeight else 0.dp) else 0.dp)
@@ -730,7 +736,7 @@ private fun Composer(
                     .padding(end=8.dp,top=12.dp,bottom=12.dp).semantics { contentDescription=hint }
                 val lines = if (compact) 2 else 5
                 val decorate: @Composable (@Composable () -> Unit) -> Unit = { input ->
-                    if (s.draft.isEmpty()) Text(hint,color=ink.copy(alpha=.48f),
+                    if (s.draft.isEmpty()) Text(hint,color=ink.copy(alpha=.65f),
                         fontSize=s.spec.body.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     input()
                 }
@@ -747,10 +753,21 @@ private fun Composer(
                         maxLines = lines, decorationBox = decorate)
                 }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom) {
-                    IconButton(onClick = onAdd,
-                        modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
+                    Box {
+                        IconButton(onClick = {
+                            if (s.interactivePreview) s.previewRestriction()
+                            else if (!s.trial && s.current()) add = true
+                        },modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
                             contentDescription=if(zh) "添加附件" else "Add attachments"
-                        }) { Glyph("add", ink) }
+                        }) { Glyph("add", ink,Modifier.size(20.dp)) }
+                        if (!s.trial) AttachmentMenu(s,zh,extensions,add,{add=false}) { image ->
+                            add=false
+                            focus.clearFocus()
+                            if(s.current()) {
+                                if(image)s.host.attachments.pick("attach") else s.host.attachments.pickFile()
+                            }
+                        }
+                    }
                     Spacer(Modifier.width(3.dp))
                     if (start.isNotEmpty()) {
                         ComposerSlot(s,start,"composerStart",sideWidth,sideHeight)
@@ -777,7 +794,7 @@ private fun Composer(
                         val background by animateColorAsState(if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f), tween(120), label = "send readiness")
                         Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
                             Crossfade(stopping, animationSpec = tween(120), label = "composer action") { busy ->
-                                Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                                Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.56f))
                             }
                         }
                     }

@@ -173,8 +173,10 @@ internal fun ActivityTimeline(
 ) {
     val running = turn == null || turn.optString("status") == "Running"
     val taskId = turn?.optString("taskId").orEmpty()
-    val waiting = running && !s.trial && (s.host.skills.step(s.host.thread)?.taskId == taskId ||
-        s.publicRows.values.any { items -> items.any { it.key.startsWith("$taskId/ask:") && s.host.requests.question(it.key)!=null } })
+    val asking = running && !s.trial && s.publicRows.values.any { items ->
+        items.any { it.key.startsWith("$taskId/ask:") && s.host.requests.question(it.key)!=null }
+    }
+    val waiting = asking || running && !s.trial && s.host.skills.step(s.host.thread)?.taskId == taskId
     val resume = turn?.optBoolean("resumable") == true && taskId.isNotBlank() && !running
     val log = if (turn == null) s.activityLog
         else turn.optJSONArray("activity")
@@ -192,7 +194,7 @@ internal fun ActivityTimeline(
         steps.lastOrNull()?.optString("preview")?.takeIf { it.isNotBlank() }
             ?: steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
-    if (steps.isEmpty() && !running && !resume && !diagnostic) return
+    if (steps.isEmpty() && (!running || asking) && !resume && !diagnostic) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }
     var expanded by rememberSaveable(taskId) { mutableStateOf(false) }
     var expandedCount by rememberSaveable(taskId) { mutableIntStateOf(8) }
@@ -209,9 +211,9 @@ internal fun ActivityTimeline(
         }
     }
     val title = when {
-        expanded -> if (zh) "执行记录" else "Activity"
+        expanded || asking -> if (zh) "执行记录" else "Activity"
         waiting -> if (zh) "等你操作" else "Waiting for you"
-        running -> current?.label(zh, true) ?: (if (zh) "处理中" else "Working")
+        running -> current?.label(zh, true)?.substringBefore(" · ") ?: (if (zh) "处理中" else "Working")
         else -> summary(turn?.optString("status").orEmpty(), zh)
     }
     val recent = remember(steps, current, running, zh, failure) {
@@ -237,7 +239,7 @@ internal fun ActivityTimeline(
     val open = if (zh) "展开执行记录" else "Show activity"
     val expandable = steps.isNotEmpty()
     LaunchedEffect(expanded, note, follow, diagnostic, if (running && follow && !expanded) recent.size else -1) {
-        if (reveal || ((running || diagnostic) && follow && !expanded)) {
+        if (reveal || ((running || diagnostic) && !waiting && follow && !expanded)) {
             withFrameNanos { }
             if (!reveal && !follow) return@LaunchedEffect
             requester.bringIntoView()

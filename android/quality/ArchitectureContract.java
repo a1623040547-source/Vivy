@@ -120,6 +120,7 @@ public final class ArchitectureContract {
         {"app-boundary", APPS + "demo/native/View.kt", "host.versions.live"},
         {"app-boundary", APPS + "demo/native/Access.kt", "guide.host.access.full()"},
         {"access-owner", APPS + "demo/native/Access.kt", "ctx.getSharedPreferences(\"agent_access\", 0)"},
+        {"access-owner", "android/app/WorkspacePanel.kt", "access.setFull(true)"},
         {"access-owner", "android/bridge/Bad.kt", "a.access.setFull(true)"},
         {"app-access", APPS + "demo/native/View.kt", "DemoEngine.run()"},
         {"script-network", "application/extra.js", "globalThis['fetch'](url)"},
@@ -231,7 +232,7 @@ public final class ArchitectureContract {
             issue(i, "skill-direction", "Pass values and callbacks down. Keep rendering and application services independent.");
         }
         if ((t.equals("setFull") && method && (prev.equals(".") || prev.equals("::"))
-                && at(i-2).equals("access") && !path.equals("android/app/WorkspacePanel.kt"))
+                && at(i-2).equals("access") && !path.equals("android/features/ConversationUI.kt"))
             || (t.equals("getSharedPreferences") && at(i+2).equals("'agent_access")
                 && !path.equals("android/kernel/AgentAccess.java")))
           issue(i, "access-owner", "Only the local user controls agent access. Use the host review interface.");

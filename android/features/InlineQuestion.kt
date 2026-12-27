@@ -1,6 +1,16 @@
 package app.vivy.android
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,8 +36,10 @@ import org.json.JSONObject
     val ink=Color(s.spec.ink)
     val count=questions.length()
     if(count==0)return
+    val focusManager=LocalFocusManager.current
+    val muted=ink.copy(alpha=.72f)
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        HorizontalDivider()
+        HorizontalDivider(Modifier.padding(bottom=6.dp))
         if(live==null){
             val state=when(message.optString("state")){
                 "answered" -> t("Answered","已回答")
@@ -35,13 +47,15 @@ import org.json.JSONObject
                 "cancelled" -> t("Cancelled","已取消")
                 else -> t("Request no longer active","请求已失效")
             }
-            Text(state,style=MaterialTheme.typography.labelLarge)
+            Text(state,style=MaterialTheme.typography.labelLarge,color=muted)
             repeat(count) { i ->
                 val q=questions.getJSONObject(i)
-                Text(q.optString("question"),fontWeight=FontWeight.Medium)
+                Text(q.optString("question"),color=muted)
+                if(q.optBoolean("isSecret"))return@repeat
                 message.optJSONObject("answers")?.optJSONObject(q.optString("id"))
-                    ?.optJSONArray("answers")?.optString(0)?.let { Text(it) }
+                    ?.optJSONArray("answers")?.optString(0)?.let { Text(it,fontWeight=FontWeight.SemiBold) }
             }
+            HorizontalDivider()
             return@Column
         }
         var index by remember(live){mutableIntStateOf(live.index)}
@@ -57,7 +71,7 @@ import org.json.JSONObject
             if(other) live.custom.add(id) else live.custom.remove(id)
             live.draft[id]=text
         }
-        fun page(n:Int){live.index=n;index=n}
+        fun page(n:Int){focusManager.clearFocus();live.index=n;index=n}
         fun finish(skip:Boolean){
             if(submitted || live!==s.host.requests.question(key))return
             val result=JSONObject()
@@ -66,43 +80,74 @@ import org.json.JSONObject
                 val value=live.draft[name]?.trim()?.takeIf {it.isNotEmpty()} ?: return page(i)
                 result.put(name,JSONObject().put("answers",JSONArray().put(value)))
             }
+            focusManager.clearFocus()
             submitted=live.reply.complete(result)
         }
-        Text(t("Your answer","待回答") + if(count>1)"  ·  ${index+1}/$count" else "",style=MaterialTheme.typography.labelLarge)
-        Text(q.getString("question"),style=MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text(t("Awaiting answer","待回答"),Modifier.weight(1f),color=muted,fontSize=14.sp)
+            if(count>1)Text("${index+1} / $count",color=muted,fontSize=14.sp)
+        }
+        Text(q.getString("question"),fontWeight=FontWeight.SemiBold,fontSize=18.sp,lineHeight=26.sp)
         if(!q.optBoolean("isSecret")) for(i in 0 until choices.length()){
             val choice=choices.getJSONObject(i)
             val label=choice.getString("label")
             val selected=!custom&&answer==label
-            Row(Modifier.fillMaxWidth().selectable(selected,enabled=!submitted,role=Role.RadioButton){
-                select(label,false)
-            }.heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically){
-                Column(Modifier.weight(1f).padding(end=12.dp)){
-                    Text(label,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium)
+            val shape=RoundedCornerShape(16.dp)
+            val tint by animateColorAsState(if(selected)Color(s.spec.bubble) else Color.Transparent,
+                tween(120),label="answer selection")
+            Row(Modifier.fillMaxWidth().clip(shape).background(tint)
+                .border(1.dp,if(selected)ink else Color(0xffd9dde2),shape)
+                .selectable(selected,enabled=!submitted,role=Role.RadioButton){
+                    focusManager.clearFocus()
+                    select(label,false)
+                }.heightIn(min=52.dp).padding(horizontal=14.dp,vertical=12.dp),
+                verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f).padding(end=12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                    Text(label,fontWeight=FontWeight.SemiBold)
                     val detail=choice.optString("description")
-                    if(detail.isNotBlank())Text(detail,style=MaterialTheme.typography.bodyMedium,color=ink.copy(alpha=.72f))
+                    if(detail.isNotBlank())Text(detail,fontSize=14.sp,lineHeight=21.sp,color=muted)
                 }
-                RadioButton(selected,null,colors=RadioButtonDefaults.colors(selectedColor=ink))
+                RadioButton(selected,null,colors=RadioButtonDefaults.colors(selectedColor=ink,
+                    unselectedColor=Color(0xff737980)))
             }
         }
         if(custom||q.optBoolean("isSecret")){
             val focus=remember { FocusRequester() }
             OutlinedTextField(answer,{select(it,true)},modifier=Modifier.fillMaxWidth().focusRequester(focus),
-                enabled=!submitted,label={ Text(t("Your reply","自己回答")) },maxLines=5,
+                enabled=!submitted,label={ Text(t("Your reply","自己回答")) },maxLines=5,shape=RoundedCornerShape(14.dp),
+                keyboardOptions=if(q.optBoolean("isSecret"))KeyboardOptions(keyboardType=KeyboardType.Password)
+                    else KeyboardOptions.Default,
                 visualTransformation=if(q.optBoolean("isSecret")) PasswordVisualTransformation() else VisualTransformation.None)
             LaunchedEffect(id){if(choices.length()>0&&!q.optBoolean("isSecret"))focus.requestFocus()}
         } else if(q.optBoolean("isOther",true)){
-            TextButton({select("",true)},enabled=!submitted){Text(t("Write my own answer","自己回答"),color=ink)}
-        }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            TextButton({if(index>0)page(index-1)else finish(true)},enabled=!submitted){
-                Text(if(index>0)t("Previous","上一题") else t("Skip","跳过"),color=ink)
+            TextButton({select("",true)},enabled=!submitted){
+                Glyph("edit",ink,Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(t("Write my own answer","自己回答"),color=ink)
             }
-            Spacer(Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            TextButton({if(index>0)page(index-1)else finish(true)},enabled=!submitted,
+                modifier=Modifier.weight(1f,fill=false),contentPadding=PaddingValues(horizontal=4.dp)){
+                if(index>0)Glyph("prev",ink,Modifier.size(17.dp))
+                Text(when{
+                    index>0->t("Previous","上一题")
+                    count>1->t("Skip all","跳过本组")
+                    else->t("Skip","跳过")
+                },color=ink)
+            }
             Button({if(index<count-1)page(index+1)else finish(false)}, enabled=!submitted && answer.isNotBlank(),
-                colors=ButtonDefaults.buttonColors(containerColor=ink)){
-                Text(if(index<count-1)t("Next","下一题")else t("Submit answer","提交回答"))
+                modifier=Modifier.heightIn(min=48.dp).widthIn(max=190.dp),
+                contentPadding=PaddingValues(horizontal=15.dp,vertical=8.dp),
+                colors=ButtonDefaults.buttonColors(containerColor=ink,disabledContainerColor=Color(0xffeff0f2),
+                    disabledContentColor=Color(0xff666b72))){
+                Text(when{
+                    index<count-1->t("Next","下一题")
+                    count>1->t("Submit $count answers","提交 ${count} 项回答")
+                    else->t("Submit answer","提交回答")
+                })
             }
         }
+        HorizontalDivider(Modifier.padding(top=4.dp))
     }
 }
