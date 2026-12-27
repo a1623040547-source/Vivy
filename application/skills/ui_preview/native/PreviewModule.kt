@@ -12,6 +12,7 @@ internal class PreviewModule: SkillModule {
         guide.confirm(guide.t("Run project code?","执行工程代码？"),guide.t("Use only trusted source. The page runs with Vivy permissions.","仅运行可信源码。页面拥有 Vivy 的应用权限。")+hint,guide.t("Preview","预览")){
             run.start(guide,request,guide::current){ result->
                 val image=run.image
+                run.image=null
                 if(observe && result.optBoolean("ok") && image!=null) guide.offerFrame(image){attached->
                     result.getJSONObject("data").put("attached",attached)
                     guide.finish(result)
@@ -19,5 +20,4 @@ internal class PreviewModule: SkillModule {
             }
         }
     }
-    override fun onResult(host:Main,code:Int,result:Int)=run.returned(host,code,result)
 }

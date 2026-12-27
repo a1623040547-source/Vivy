@@ -18,7 +18,7 @@
   ],
   "actionSpecs": {
     "render": {
-      "description": "Run trusted local Compose under the app UID. Supply files (Kotlin and Java paths), component (qualified top-level @Composable), optional data (JSONObject parameter), width, height (dp), font (scale). Returns screenshot, layout and stage timings.",
+      "description": "Render trusted Compose under app UID. Supply files, component, optional data, width/height (dp), font scale. Optional steps (max 16) use action tap, input (text), or scroll (dy in dp) with a unique visible tag or label. Returns final offscreen image, accepted semantic actions, layout and timings.",
       "effect": "read",
       "fields": [
         "component",
@@ -27,10 +27,12 @@
         "width",
         "height",
         "font",
+        "steps",
         "observe"
       ],
       "format": {
         "files": "json",
+        "steps": "json",
         "data": "json"
       },
       "required": [

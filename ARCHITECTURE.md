@@ -72,7 +72,7 @@ Tasks 固定工作目录与可用包的摘要。Worker 只注册这一范围的�
 
 [界面预览](application/skills/ui_preview/skill.json) 是 Core 的编译型验证工具。Android 11 及以上的 ARM64 设备可在项目根目录通过 `skill_call` 调用 `render`。传入顶层 Compose 函数的限定名、源文件和必要的 Kotlin/Java 依赖路径。无参组件可直接渲染，带状态的组件通过单个 JSONObject 参数接收数据。页面宽高使用 dp，字体使用系统缩放倍数，数值以字符串传入。当前使用内置 Compose 依赖和项目 Android 资源，不自动推导完整 Gradle 依赖图。
 
-预览读取会话当前草稿或独立工程，复用 Engine 的编译工具。AAPT2 单独链接资源。资源符号、源码和编译环境决定是否重建 DEX，字符串只改值时可复用字节码。私有预览 Activity 使用独立进程加载只读 DEX 和资源表。它与 Vivy 共享 UID，只适合可信源码。回执包含缓存图片路径、语义节点像素边界、输入摘要和阶段耗时。图像是临时文件，可被系统回收。需要模型看图且当前连接支持视觉时可传 `observe: "true"`，由宿主将画面交给下一次模型请求。生产页面仍通过完整构建、安装和交互复核。
+预览读取会话当前草稿或独立工程，复用 Engine 的编译工具。AAPT2 单独链接资源。资源符号、源码和编译环境决定是否重建 DEX，字符串只改值时可复用字节码。私有绑定服务在独立进程中加载只读 DEX 和资源表，使用私有 VirtualDisplay 和不可聚焦的 Presentation 测量 Compose。只绘制预览自身的视图，不采集主屏。可用 steps 按唯一标签或 testTag 执行语义操作，返回操作回执和末帧。它与 Vivy 共享 UID，只适合可信源码。回执包含缓存图片路径、语义节点像素边界、输入摘要和阶段耗时。图像是临时文件，可被系统回收。需要模型看图且当前连接支持视觉时可传 `observe: "true"`，由宿主将画面交给下一次模型请求。生产页面仍通过完整构建、安装和交互复核。
 
 技能空间默认展示根节点。搜索可直达可见成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
 
@@ -89,7 +89,7 @@ Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当
 - `runtime` 取 `runtime` 时可以只提供 `agentGuide`。按需声明 `requires`、`tools`、`scripts`、`rules` 和 `sources`。注入仅修改候选版本。依赖声明用于描述需要的服务，不能授予 Android 权限。
 - `extensions` 描述人可以在哪些对象上做什么。首批通用入口支持 `target=text`，`on` 可组合 `selection`、`message` 和 `draft`。每项指定唯一 `id`、`label`、`service=model.text` 和包内 `prompt` 路径，文件提供 `instruction` 和可选的 `instructionZh`。在 `requires` 声明同一服务。没有声明时保持系统原有交互。
 - `runtime` 取 `compiled` 时，`nativeEntry` 指向包内 `native/` 下实现 [SkillModule](android/skills/SkillModule.kt) 的同名类。`actions` 与 `actionSpecs` 一一对应，描述字段、读写影响、回执和证据。只暴露清单与实现共同支持的动作。应用可另外实现账号或浏览器服务。宿主通过接口发现服务，不导入应用类。
-- Gradle 和手机端 [Engine](android/compiler/Engine.java) 共用 [SkillAssembly](android/compiler/SkillAssembly.java)，按清单生成注册表，合并包内 Kotlin、Java 和仅包含私有 Activity 的清单片段。原生代码和入口变更需要重编译。运行时改动先在候选中验证，生效后才进入当前目录。
+- Gradle 和手机端 [Engine](android/compiler/Engine.java) 共用 [SkillAssembly](android/compiler/SkillAssembly.java)，按清单生成注册表，合并包内 Kotlin、Java 和仅包含私有 Activity 或 Service 的清单片段。原生代码和入口变更需要重编译。运行时改动先在候选中验证，生效后才进入当前目录。
 
 ## 调用与恢复
 

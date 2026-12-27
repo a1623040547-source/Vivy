@@ -89,15 +89,16 @@ public final class SkillAssembly {
         if (!uri.isEmpty()) throw new SAXException("Invalid component namespace");
         if (depth==1 && name.equals("manifest") && a.getLength()==0) return;
         if (depth==2 && name.equals("application") && a.getLength()==0 && ++applications==1) return;
-        if (depth!=3 || !name.equals("activity") || !"false".equals(a.getValue(ANDROID, "exported")))
-          throw new SAXException("Only private skill activities may be declared");
+        boolean service = name.equals("service");
+        if (depth!=3 || !(service || name.equals("activity")) || !"false".equals(a.getValue(ANDROID, "exported")))
+          throw new SAXException("Only private skill activities and services may be declared");
         String type = a.getValue(ANDROID,"name");
         if (type==null || !type.matches("[.][a-zA-Z_][a-zA-Z0-9_]{0,63}") || !seen.add(type))
-          throw new SAXException("Invalid or duplicate skill activity");
-        out.append("\n        <activity");
+          throw new SAXException("Invalid or duplicate skill component");
+        out.append("\n        <").append(name);
         for (int i=0; i<a.getLength(); i++) {
           String key = a.getLocalName(i), value = a.getValue(i);
-          if (!ANDROID.equals(a.getURI(i)) || !key.matches("name|exported|process|configChanges|windowSoftInputMode|theme")
+          if (!ANDROID.equals(a.getURI(i)) || !key.matches(service ? "name|exported|process" : "name|exported|process|configChanges|windowSoftInputMode|theme")
               || !value.matches("[a-zA-Z0-9_@.:/|]+")
               || (key.equals("process") && !value.matches(":[a-z][a-z0-9_]{0,31}")))
             throw new SAXException("Unsupported skill component attribute " + key);

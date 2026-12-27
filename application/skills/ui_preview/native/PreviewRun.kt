@@ -1,7 +1,7 @@
 package app.vivy.android
 
-import android.app.Activity
-import android.content.Intent
+import android.content.*
+import android.os.*
 import android.graphics.BitmapFactory
 import android.os.SystemClock.elapsedRealtime
 import org.json.*
@@ -10,19 +10,11 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 internal class PreviewRun {
-    private val requestCode=29401
-    private var completion:((Int)->Unit)?=null
+    private var busy=false
     var image:android.graphics.Bitmap?=null
-    fun returned(host:Main,code:Int,result:Int):Boolean{
-        if(code!=requestCode)return false
-        val end=completion
-        completion=null
-        end?.invoke(result)
-        return true
-    }
     fun start(guide:SkillGuide,q:JSONObject,current:()->Boolean,done:(JSONObject)->Unit){
         val host=guide.host
-        if(completion!=null){done(SkillSpace.failure("busy"));return}
+        if(busy){done(SkillSpace.failure("busy"));return}
         if(android.os.Build.VERSION.SDK_INT<30){done(SkillSpace.failure("unsupported"));return}
         val start=elapsedRealtime()
         val owner=host.thread
@@ -32,9 +24,10 @@ internal class PreviewRun {
         val dir=File(root,token)
         image=null
         fun fail(t:Exception){
-            host.runOnUiThread { completion=null;if(current())done(SkillSpace.failure("invalid").put("data",JSONObject().put("diagnostic",t.toString().take(800)).put("stale",true))) }
+            dir.deleteRecursively()
+            host.runOnUiThread { busy=false;if(current())done(SkillSpace.failure("invalid").put("data",JSONObject().put("diagnostic",t.toString().take(800)).put("stale",true))) }
         }
-        completion={}
+        busy=true
         host.workspace.execute {
             try{
                 val target=host.skills.target()
@@ -43,6 +36,7 @@ internal class PreviewRun {
                 val snapshot=host.skills.workspace.workingSource()
                 val selected=JSONObject()
                 val paths=q.getJSONArray("files")
+                if(q.has("steps")) require(q.getJSONArray("steps").length()<=16) { "Expected up to 16 steps" }
                 for(key in listOf("width","height","font"))
                     require(!q.has(key) || q.getString(key).toDoubleOrNull()?.isFinite()==true){"Invalid $key"}
                 require(paths.length()>0)
@@ -60,12 +54,21 @@ internal class PreviewRun {
                 check(dir.mkdirs())
                 File(dir,"input").writeText(input.toString())
                 host.runOnUiThread {
-                    if(!current() || host.thread!=owner){completion=null;return@runOnUiThread}
-                    completion={ result->
+                    if(!current() || host.thread!=owner){
+                        busy=false
+                        thread(name="preview-discard") { dir.deleteRecursively() }
+                        return@runOnUiThread
+                    }
+                    bind(host,token,current) { result->
+                        if (!current() || host.workspace.isShutdown) {
+                            busy=false
+                            thread(name="preview-discard") { dir.deleteRecursively() }
+                            return@bind
+                        }
                         host.workspace.execute {
                             try {
-                                val answer=if(result==Activity.RESULT_OK) JSONObject(File(dir,"result").readText())
-                                    else SkillSpace.failure("cancelled")
+                                val answer=if(result) JSONObject(File(dir,"result").readText())
+                                    else SkillSpace.failure("render_failed").put("data",JSONObject().put("stale",true))
                                 File(dir,"input").delete()
                                 val png=File(dir,"frame.png")
                                 if(answer.optBoolean("ok")){
@@ -76,8 +79,14 @@ internal class PreviewRun {
                                     image=checkNotNull(BitmapFactory.decodeFile(png.path))
                                     answer.getJSONObject("data").put("file",png.path).put("total_ms",elapsedRealtime()-start)
                                 }
+                                if(!answer.optBoolean("ok")) dir.deleteRecursively()
                                 host.runOnUiThread receipt@{
-                                    if (!current()) return@receipt
+                                    busy=false
+                                    if (!current()) {
+                                        image=null
+                                        thread(name="preview-discard") { dir.deleteRecursively() }
+                                        return@receipt
+                                    }
                                     // Only the latest observed render belongs to the turn. Never log full paths or pixels.
                                     if (answer.optBoolean("ok") && q.optString("observe")=="true") {
                                         guide.presentRender(token)
@@ -87,10 +96,47 @@ internal class PreviewRun {
                             }catch(t:Exception){fail(t)}
                         }
                     }
-                    try {host.startActivityForResult(Intent(host,PreviewActivity::class.java).putExtra("request",token),requestCode)}
-                    catch(t:Exception){fail(t)}
                 }
             }catch(t:Exception){fail(t)}
         }
+    }
+
+    private fun bind(host: Main, token: String, current: ()->Boolean, result: (Boolean)->Unit) {
+        val context = host.applicationContext
+        val handler = Handler(Looper.getMainLooper())
+        val expires = elapsedRealtime()+120000
+        var remote: Messenger? = null
+        var ended = false
+        lateinit var connection: ServiceConnection
+        fun finish(success: Boolean) {
+            if (ended) return
+            ended = true
+            handler.removeCallbacksAndMessages(null)
+            if (!success) runCatching { remote?.send(Message.obtain()) }
+            runCatching { context.unbindService(connection) }
+            result(success)
+        }
+        connection = object: ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (!ended) remote=Messenger(binder)
+            }
+            override fun onNullBinding(name: ComponentName) = finish(false)
+            override fun onBindingDied(name: ComponentName) = finish(false)
+            override fun onServiceDisconnected(name: ComponentName) = finish(false)
+        }
+        val response = object: ResultReceiver(handler) {
+            override fun onReceiveResult(code: Int, data: Bundle?) = finish(code==1)
+        }
+        val intent = Intent(context,PreviewService::class.java).setAction(token).putExtra("response",response)
+        try {
+            if (!context.bindService(intent,connection,Context.BIND_AUTO_CREATE)) return finish(false)
+            handler.post(object: Runnable {
+                override fun run() {
+                    if (ended) return
+                    if (!current() || elapsedRealtime()>=expires) finish(false)
+                    else handler.postDelayed(this,200)
+                }
+            })
+        } catch (_: Exception) { finish(false) }
     }
 }
