@@ -520,7 +520,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 add(part)
                 if (part.role != "user" || s.trial) continue
                 val seq = part.seq
-                for (entry in s.publicRows[seq].orEmpty()) row(seq,"public","public/"+entry.key,entry.body)
+                for (entry in s.publicRows[seq].orEmpty()) row(seq,if("/ask:" in entry.key)"question" else "public","public/"+entry.key,entry.body)
                 row(seq,"activity","activity")
             }
             if (atLive && unbound) row(total,"unbound","pending")
@@ -606,6 +606,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
           when (part.role) {
+            "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body,zh)
             "public" -> Text(part.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
                 modifier=Modifier.fillMaxWidth().semantics { testTag="publicCommentary" })
             "live" -> LiveText(s, streaming)

@@ -173,7 +173,8 @@ internal fun ActivityTimeline(
 ) {
     val running = turn == null || turn.optString("status") == "Running"
     val taskId = turn?.optString("taskId").orEmpty()
-    val waiting = running && !s.trial && s.host.skills.step(s.host.thread)?.taskId == taskId
+    val waiting = running && !s.trial && (s.host.skills.step(s.host.thread)?.taskId == taskId ||
+        s.publicRows.values.any { items -> items.any { it.key.startsWith("$taskId/ask:") && s.host.requests.question(it.key)!=null } })
     val resume = turn?.optBoolean("resumable") == true && taskId.isNotBlank() && !running
     val log = if (turn == null) s.activityLog
         else turn.optJSONArray("activity")

@@ -101,7 +101,8 @@ internal class ChatScreen private constructor(
     }
     fun publicItem(seq:Int,key:String,text:String) {
         val prior=publicRows[seq].orEmpty()
-        if(prior.none { it.key==key }) publicRows[seq]=prior+PublicItem(key,text)
+        val item=PublicItem(key,text)
+        publicRows[seq]=if(prior.none { it.key==key }) prior+item else prior.map { if(it.key==key)item else it }
     }
     private fun groupPublic(rows: List<Array<String>>) =
         rows.groupBy({ it[0].toInt() }, { PublicItem(it[1], it[2]) })
@@ -150,7 +151,7 @@ internal class ChatScreen private constructor(
                     history=slice.first
                     media.putAll(slice.second)
                     loaded.forEach { (seq,items) ->
-                        publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
+                        publicRows[seq]=(publicRows[seq].orEmpty()+items).distinctBy { it.key }
                     }
                     activities.forEach { (seq,row) -> if (activity(seq)==null) bindActivity(seq,row) }
                 }
@@ -177,7 +178,7 @@ internal class ChatScreen private constructor(
                 page.onSuccess { (rows,refs) ->
                     media.putAll(refs)
                     rows.forEach { (seq,items) ->
-                        publicRows[seq]=(items+publicRows[seq].orEmpty()).distinctBy { it.key }
+                        publicRows[seq]=(publicRows[seq].orEmpty()+items).distinctBy { it.key }
                     }
                 }.onFailure { host.message(if(zh) "无法读取消息详情" else "Could not load message details") }
                 if (initial) historyReady=true

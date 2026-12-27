@@ -254,6 +254,7 @@ final class NativeCodex {
   synchronized void close() {
     if(closed)return;
     closed = true;
+    if (question!=null) question.reply.complete(null);
     notifyAll();
     if(proxyThread!=null) proxyThread.interrupt();
     interruptRequest("");
@@ -527,39 +528,42 @@ final class NativeCodex {
       out.flush();
   }
 
-  private JSONObject questions(JSONArray questions) throws Exception {
-    JSONObject answers=new JSONObject();
-    for(int i=0;i<questions.length();i++) {
-      JSONObject q=questions.getJSONObject(i);
-      JSONArray options=q.optJSONArray("options");
-      String[] labels=new String[options==null?0:options.length()];
-      for(int j=0;j<labels.length;j++) {
-        JSONObject option=options.getJSONObject(j);
-        labels[j]=option.getString("label")+"\n"+option.optString("description");
-      }
-      CompletableFuture<String> reply=new CompletableFuture<>();
-      host.runOnUiThread(() -> {
-        if(closed || !chat.equals(host.thread) || host.isDestroyed() || host.isFinishing()){
-          reply.complete("");return;
-        }
-        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(host)
-            .setTitle(q.optString("question")).setNegativeButton(android.R.string.cancel,null);
-        if(labels.length>0)dialog.setItems(labels,(d,index)->reply.complete(options.optJSONObject(index).optString("label")));
-        if(labels.length==0 || q.optBoolean("isOther",true)) {
-          android.widget.EditText text=new android.widget.EditText(host);
-          dialog.setView(text).setPositiveButton(android.R.string.ok,(d,index)->reply.complete(text.getText().toString()));
-        }
-        android.app.AlertDialog shown=dialog.setOnDismissListener(d->reply.complete("")).show();
-        reply.thenRun(()->host.runOnUiThread(shown::dismiss));
-      });
-      try {
-        while(!reply.isDone() && !closed && chat.equals(host.thread))Thread.sleep(100);
-        String answer=reply.getNow("");
-        if(!answer.isEmpty())answers.put(q.getString("id"),new JSONObject().put("answers",new JSONArray().put(answer)));
-      } finally { reply.complete(""); }
-    }
-    return new JSONObject().put("answers",answers);
+  static final class Question {
+    final String item = "ask:"+UUID.randomUUID();
+    final CompletableFuture<JSONObject> reply = new CompletableFuture<>();
+    final Map<String,String> draft = new HashMap<>();
+    int index;
+    String custom = "";
   }
+  volatile Question question;
+
+  private JSONObject questions(JSONArray questions) throws Exception {
+    Question pending = new Question();
+    synchronized(this) {
+      if (closed) throw new IOException("Closed");
+      question = pending;
+    }
+    JSONObject display = new JSONObject().put("questions",questions).put("state","pending");
+    try {
+      TurnStore.publish(host,chat,userSeq,task,pending.item,display.toString());
+      host.runOnUiThread(host.sessions::changed);
+      JSONObject answers = pending.reply.get();
+      if (answers==null || closed) throw new IOException("Stopped");
+      JSONObject visible = new JSONObject(answers.toString());
+      for(int i=0;i<questions.length();i++) {
+        JSONObject q=questions.getJSONObject(i);
+        if(q.optBoolean("isSecret"))visible.remove(q.getString("id"));
+      }
+      display.put("state",answers.length()==0?"skipped":"answered").put("answers",visible);
+      return new JSONObject().put("answers",answers);
+    } finally {
+      question=null;
+      if ("pending".equals(display.optString("state"))) display.put("state","cancelled");
+      TurnStore.publish(host,chat,userSeq,task,pending.item,display.toString());
+      host.runOnUiThread(host.sessions::changed);
+    }
+  }
+
 
   private void send(JSONObject message) throws IOException {
     writer.println(message);

@@ -12,18 +12,25 @@ import org.json.*;
 // may change ownership or publish a result.
 final class ChatRequests {
   private final Main a;
+  NativeCodex.Question question(String key) {
+    NativeCodex core=engines.get(a.thread);
+    NativeCodex.Question q=core==null?null:core.question;
+    return q!=null && (core.task+"/"+q.item).equals(key) && !q.reply.isDone()?q:null;
+  }
+
   private final Map<String,NativeCodex> engines = new HashMap<>();
 
   void stopEngine(String thread) {
     NativeCodex core = engines.remove(thread);
     if (core != null) core.close();
   }
-  private final ExecutorService pool = Executors.newFixedThreadPool(2, r -> new Thread(() -> {
+  private static final int MAX_PARKED = 4;
+  private final ExecutorService pool = Executors.newFixedThreadPool(MAX_PARKED+1, r -> new Thread(() -> {
     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
     r.run();
   }, "VivyModel"));
   private final Map<String, Call> calls = new HashMap<>();
-  private static final int MAX_PARKED = 4;
+
 
   ChatRequests(Main host) {
     a = host;
@@ -226,7 +233,8 @@ final class ChatRequests {
 
   String state(String thread) {
     Call c = calls.get(thread);
-    return c == null ? null : c.waitingForUser ? "Waiting" : c.ready ? "Ready" : "Running";
+    NativeCodex core=engines.get(thread);
+    return c == null ? null : c.waitingForUser || (core!=null && core.question!=null) ? "Waiting" : c.ready ? "Ready" : "Running";
   }
 
   AgentWorker rejoin() throws Exception {

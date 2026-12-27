@@ -38,6 +38,11 @@ final class TurnStore {
     SQLiteDatabase db=a.versions.db;
     a.workspace.execute(()->{
       if(!db.isOpen())return;
+      if (item.startsWith("ask:")) {
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put("body",body);
+        db.update("turn_public",values,"thread=? AND job=? AND item=?",new String[]{thread,job,item});
+      }
       db.execSQL("INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='user')",
           new Object[]{thread,seq,job,item,body,thread,seq});
       a.runOnUiThread(()->{
