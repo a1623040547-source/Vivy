@@ -156,6 +156,7 @@ final class LocalBuild {
     int owner = generation;
     JSONObject source = draft;
     boolean unsigned = a.task.optBoolean("compileOnly");
+    boolean signingRequired = !unsigned && a.task.optBoolean("distribute");
     TaskActivity.mark(a, "build");
     a.live.event("building", true);
     a.workspace.execute(() -> {
@@ -163,7 +164,7 @@ final class LocalBuild {
       try {
         if (owner != a.generation) return;
         Status state = status();
-        if (!canCompile(state)) {
+        if (!canCompile(state) || (signingRequired && state != Status.READY)) {
           a.runOnUiThread(() -> {
             if (current() && owner == generation) a.builder.pause(state.code + " · " + state.describe(zh()));
           });

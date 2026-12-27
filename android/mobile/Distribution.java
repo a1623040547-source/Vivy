@@ -54,7 +54,8 @@ final class Distribution {
     a.task.put("distributionPin", pin).put("distributionTarget", id);
     BuildClient.Capabilities build = a.builder.capabilities();
     boolean check = command.equalsIgnoreCase("/build check");
-    if (check) a.task.put("compileOnly", true);
+    // A previous check_build belongs to that probe, never to this delivery.
+    a.task.put("compileOnly", check);
     if (check ? !LocalBuild.canCompile(build.local) : !build.localReady()) {
       stop(a, build.detail);
       return;
@@ -131,6 +132,11 @@ final class Distribution {
   static boolean tested(Main a) throws Exception {
     if (!a.task.optBoolean("distribute")) return false;
     if (a.task.optBoolean("compileOnly")) {
+      if (!a.task.optBoolean("manual") || !"/build check".equalsIgnoreCase(
+          a.task.optString("requirement").trim().replaceAll("\\s+", " "))) {
+        stop(a, a.outcomes.chinese() ? "未完成签名，草稿已保留。" : "Unsigned. Draft saved.");
+        return true;
+      }
       boolean compiled = a.task.getJSONObject("verification").has("compilation");
       finish(a, compiled ? (a.outcomes.chinese() ? "编译通过，未签名，未安装。" : "Compiled, unsigned, not installed.")
           : a.evidence, compiled ? "Answered" : "Failed");
