@@ -41,7 +41,30 @@ class Api(BaseHTTPRequestHandler):
         try:self.wfile.write(body)
         except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass
     def do_POST(self):
-        result,pause=decide(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+        data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        users=[m.get("content") for m in data["messages"] if m["role"]=="user"]
+        if users and "StreamKey" in str(users[-1]):
+            # Keep the first reply visible long enough to stop it, then resume
+            # it after another turn has filled the original answer slot.
+            second="followup" in str(users[-1])
+            self.send_response(200)
+            self.send_header("Content-Type","text/event-stream")
+            self.send_header("Connection","close")
+            self.end_headers()
+            def emit(delta,end=None):
+                event=dict(choices=[dict(index=0,delta=delta,finish_reason=end)])
+                self.wfile.write(("data: "+json.dumps(event)+"\n\n").encode())
+                self.wfile.flush()
+            try:
+                emit(dict(role="assistant"))
+                emit(dict(content="Later answer" if second else "First result"))
+                if not second:time.sleep(self.server.pause)
+                emit(dict(content=" complete."))
+                emit({},"stop")
+                self.wfile.write(b"data: [DONE]\n\n")
+            except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass
+            return
+        result,pause=decide(data)
         if pause:
             print('WINDOW: send correction now',flush=True)
             time.sleep(self.server.pause)

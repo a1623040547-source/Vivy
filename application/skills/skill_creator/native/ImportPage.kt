@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -77,8 +79,10 @@ import kotlinx.coroutines.*
         if (!document) SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
             "安装后的代码拥有 Vivy 的权限。仅继续处理可信来源。安装前还需在 Android 中确认。"))
         var trusted by remember(item) { mutableStateOf(false) }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(trusted, { trusted = it })
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                .toggleable(trusted, role=Role.Checkbox) { trusted=it },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(trusted, onCheckedChange=null, modifier=Modifier.padding(12.dp))
             Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主界面")
                  else t("I trust this source", "我信任此来源"))
         }

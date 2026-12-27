@@ -517,7 +517,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val streaming = s.streamingSeq
     // The row keys used to resolve the first layout are the very same ones LazyColumn
     // measures. Content and activity retain their order through the live/final handoff.
-    val rows = remember(parts, s.publicRows.toMap(), streaming, unbound) {
+    val rows = remember(parts, s.publicRows.toMap(), streaming, unbound, atLive, total, s.working) {
         buildList {
             fun row(seq:Int, role:String, key:String, body:String="") {
                 add(MessagePart(seq,role,body,body,0,true,"$seq/$key"))
@@ -535,7 +535,10 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 row(seq,"activity","activity")
             }
             if (atLive && unbound) row(total,"unbound","pending")
-            if (atLive && streaming != 0) row(streaming+1,"live","message/0")
+            // streaming identifies the originating user turn. On Resume it may be
+            // far behind the tail. The reply always commits in the next free slot.
+            if (atLive && streaming > 0 && s.working)
+                add(MessagePart(total+1,"live","","",0,true))
         }
     }
     val state = remember(s) {

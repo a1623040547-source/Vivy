@@ -107,6 +107,7 @@ internal class ChatScreen private constructor(
     var streamingSeq by mutableIntStateOf(0)
     var streamingText by mutableStateOf("")
     fun streaming(seq:Int,text:String) {
+        if (text.isNotEmpty() && (!current() || !working || seq<=0)) return
         streamingText=text
         streamingSeq=if(text.isEmpty()) 0 else seq
     }
@@ -360,7 +361,7 @@ internal class ChatScreen private constructor(
     }
 
     fun event(name:String,payload:Any?) {
-        if(name in setOf("begin","cancel","failed","answer","discarded")) streaming(0,"")
+        if(name in setOf("begin","manual","resumed","cancel","failed","status","answer","discarded")) streaming(0,"")
         val text=payload.toString()
         when(name) {
             "begin" -> {

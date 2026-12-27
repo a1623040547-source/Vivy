@@ -22,3 +22,5 @@
 * 计划与推理。相同的隔离连接运行 `python3 plan_provider.py CERT_DIR`，端口 38672。启用 High 和计划，发起提问，选择 Compact、自由回复 MyChoice，退出后重开，检查最终计划下的 Revise plan 能聚焦输入框且保持计划模式。取消修改，重新打开会话，点 Start execution 后核对同一会话的新轮携带最终计划、以执行模式发送一次。中断和未闭合内容不出现执行入口。核对 effort、历史计划和实际草稿。切换至未声明档位的连接时不得沿用之前的强度。
 
 从工程根目录执行 `python3 bench/device/steer_check.py /path/to/json.jar`，使用与协议测试相同的 org.json JAR 和 JAVA_HOME。它提取当前 Java 回执处理分支并打乱确认顺序，检查消息 ID、回合和连接归属。`python3 bench/device/steer_host.py` 使用已安装的桌面 Codex、临时 HOME 和本地 Responses 服务作同回合基线，移动端结果仍从实际 APK 采集。
+
+* 旧任务续答。用独立 HTTPS 夹具 `steer_provider.py CERT_DIR 38673 10`。新会话发送 `StreamKey first`，首段出现后停止。发送 `StreamKey followup`，等第二条完整回答，点击第一条的 Resume。检查流式内容及最终回复追加到会话末尾，第二条回答不消失、不重复。切换会话再返回，重启后复查顺序。记录进程和 crash 缓冲区。511 会复现重复键 2/message/0。另验仅一问的正常续答、取消后再次续答、长历史翻页时恢复。
