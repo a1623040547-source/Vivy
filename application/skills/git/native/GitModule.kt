@@ -5,7 +5,6 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 
 internal class GitModule : SkillModule, AccountService, SkillPages {
@@ -13,6 +12,15 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
     @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en
         val target=skillTarget(host) ?: return
+        if (target.optBoolean("unavailable")) {
+            SkillNote(t("Project unavailable","项目不可用"))
+            return
+        }
+        key(target) {
+            LocalChanges(host, target, zh)
+        }
+        HorizontalDivider()
+        SkillTitle(t("Publish to GitHub","发布到 GitHub"))
         var sourceReady by remember(target) { mutableStateOf(false) }
         val source by produceState<SkillSnapshot?>(null,target) {
             value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -23,8 +31,6 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         if(!sourceReady){ LinearProgressIndicator(Modifier.fillMaxWidth()); return }
         val snapshot=source
         if(snapshot==null) { Text(t("Project unavailable","项目不可用")); return }
-        SkillTitle(t("Publish to GitHub","发布到 GitHub"))
-        val name=listOf(target.optString("projectName"),target.optString("distinguish")).filter { it.isNotBlank() }.joinToString(" · ")
         var valid by remember(snapshot,accountChange) { mutableStateOf(true) }
         DisposableEffect(snapshot,accountChange) { onDispose { valid=false } }
         var busy by remember(snapshot,accountChange) { mutableStateOf(false) }
@@ -45,11 +51,10 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         if (busy) LinearProgressIndicator()
         if(!connected) {
             SkillNote(t("Compare the project and target branch before publishing.","先比较项目和目标分支，再核对发布。"))
-            Button({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp),shape=MaterialTheme.shapes.large,colors=ButtonDefaults.buttonColors(containerColor=Color(0xff17191c))) {
-                Text(t("Connect GitHub","连接 GitHub"))
+            OutlinedButton({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp),shape=MaterialTheme.shapes.large) {
+                Text(t("Connect GitHub","连接 GitHub"),color=MaterialTheme.colorScheme.onSurface)
             }
         } else {
-            SkillField(t("Local project","本机项目"),name)
             TextButton({ if(result?.has("repositories")==true) result=null else run("repositories") },
                 Modifier.fillMaxWidth(),enabled=!busy){
                 Text(t("List repositories","列出仓库"),Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurface)

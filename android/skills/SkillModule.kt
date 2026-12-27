@@ -39,6 +39,33 @@ internal class SkillSnapshot(
 }
 
 internal class SkillWorkspace(private val host: Main) {
+    /** Capture the originating screen, not its text. A Skill can suggest an editable
+     * message on a user gesture, never read the draft or submit a turn here. */
+    fun chatDraft(): (String) -> Unit {
+        val screen = host.live
+        val thread = host.thread
+        val scope = host.space.observe()
+        return append@{ request ->
+            val zh = host.resources.configuration.locales[0].language == "zh"
+            if (screen == null || !screen.current() || screen.trial || host.thread != thread ||
+                host.space.observe() != scope || !host.pages.active || host.isDestroyed || host.isFinishing) {
+                host.message(if (zh) "请在当前会话重新打开技能。" else "Reopen the skill in the current chat.")
+                return@append
+            }
+            if (request.isBlank()) return@append
+            val before = screen.draft
+            val next = if (before.isEmpty()) request else before + "\n\n" + request
+            if (next.length > 4000) {
+                host.message(if (zh) "输入框最多 4000 字，原文已保留。请先缩短草稿。"
+                    else "Your draft is unchanged. Shorten it to fit the 4,000 character limit.")
+                return@append
+            }
+            screen.draft = next
+            host.sessions.queueInput()
+            host.pages.clear()
+        }
+    }
+
     fun workingSource(): JSONObject {
         val target = WorkspacePath.resolve(host.space.target().getString("path"))
         return if (target.host()) target.snapshot(host.versions.draft) else host.space.snapshot()
