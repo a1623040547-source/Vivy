@@ -19,8 +19,6 @@
   "name": "Web browser",
   "nameZh": "网页访问",
   "icon": "icon.svg",
-  "starter": "Help me open a site and continue after I sign in. The address is ",
-  "starterZh": "帮我打开网站，我登录后再继续。网址是",
   "description": "Browse websites and return to the conversation after a sign-in or verification step.",
   "descriptionZh": "打开网页，在网站完成登录或验证后回到对话继续。",
   "actions": [
@@ -88,5 +86,6 @@
       },
       "evidence": "userReported"
     }
-  }
+  },
+  "scope": "host"
 }

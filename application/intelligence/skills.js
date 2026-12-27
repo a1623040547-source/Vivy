@@ -1,7 +1,7 @@
 // Only the active host catalog grants dispatch. Avoid serializing app guides,
 // validation details and rendering assets in every model state update.
 function skillState(state) {
-  if (!state || !("skills" in state || "attachedSkills" in state)) return state;
+  if (!state || !("skills" in state)) return state;
   const list = values => Array.isArray(values) ? [...new Set(values.filter(skillName))] : [];
   const active = new Map();
   for (const row of Array.isArray(state.skills) ? state.skills : []) {
@@ -23,20 +23,7 @@ function skillState(state) {
       Object.entries(row.resources).filter(([key,desc]) => skillName(key) && skillText(desc)).slice(0,32));
     active.set(id,item);
   }
-  const attachedSkills = list(state.attachedSkills).filter(id => active.has(id));
-  return {...state,skills:[...active.values()],attachedSkills};
-}
-
-// Send complete public notes only. No catalog, assets or action grants.
-function skillGuides(state) {
-  const notes = [];
-  for (const id of state.attachedSkills || []) {
-    const guide = state.skills?.find(app => app.id === id)?.guide;
-    if (!guide) continue;
-    const note = {id,guide};
-    if (JSON.stringify([...notes,note]).length <= 2400) notes.push(note);
-  }
-  return notes;
+  return {...state,skills:[...active.values()]};
 }
 
 function skillSpec(state,namespace,action) {
@@ -220,8 +207,7 @@ function skillAction(a) {
       return {scope:"draft",skills:skillCatalog(call("snapshot").source)};
     }
     return {scope:"active",skills:active.map(({id,name,version,actions,tools,scripts,resources}) =>
-      ({id,name,version,actions,tools,scripts,resources:resources && Object.keys(resources)})),
-      attachedSkills:s.state.attachedSkills || []};
+      ({id,name,version,actions,tools,scripts,resources:resources && Object.keys(resources)}))};
   }
   const installed = active.find(item => item.id === namespace);
   if (action === "resource") return skillResource(a,installed);

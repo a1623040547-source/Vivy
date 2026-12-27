@@ -391,7 +391,6 @@ final class Tasks {
                 .put("effortProfile",a.gateway.profileKey())
                 .put("planMode", !manual && (entry == null ? a.sessions.planning() : entry.getPlan()))
                 .put("historyEnd", a.sessions.count())
-                .put("attachedSkills", a.skills.getLibrary().attached())
                 .put("targetId",targetId)
                 .put("skillBindings", a.skills.getLibrary().bindings())
                 .put("deliveryUnattempted", true)
@@ -430,13 +429,7 @@ final class Tasks {
       if(!afterInstall)a.task.remove("reviewInstalled");
       else {
         // Rebind discovery to this installation. Do not inherit grants for changed apps.
-        JSONObject before=a.task.optJSONObject("skillBindings"), now=a.skills.getLibrary().bindings();
-        JSONArray old=a.task.optJSONArray("attachedSkills"), kept=new JSONArray();
-        for(int i=0;before!=null&&old!=null&&i<old.length();i++){
-          String id=old.getString(i);
-          if(now.has(id)&&now.getString(id).equals(before.optString(id)))kept.put(id);
-        }
-        a.task.put("attachedSkills",kept).put("skillBindings",now);
+        a.task.put("skillBindings",a.skills.getLibrary().bindings());
       }
       boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);

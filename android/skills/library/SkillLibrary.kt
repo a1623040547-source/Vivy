@@ -1,15 +1,12 @@
 package app.vivy.android
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
 internal data class InstalledSkill(
     val id: String, val version: String, val name: String, val description: String,
-    val starter: String, val icon: String?, val actions: List<String>,
+    val global: Boolean, val icon: String?, val actions: List<String>,
     val tools: List<String>, val scripts: List<String>, val agentGuide: String,
     val resources: Map<String,String>, val actionSpecs: JSONObject, val binding: String, val extensions: List<TextAction>,
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
@@ -82,7 +79,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                 }
                 fun namesOf(a:JSONArray?)=List(a?.length()?:0){a!!.getString(it)}
                 InstalledSkill(id, entry.getString("version"), name, label("description"),
-                    label("starter"), icon, active,
+                    entry.optString("scope") == "host", icon, active,
                     entry.optJSONObject("tools")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
                     entry.optJSONObject("scripts")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
                     label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding),
@@ -99,47 +96,48 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
 }
 
 internal class SkillLibrary(private val host: Main, private val source: SkillSource = LiveSkillSource(host)) {
-    var revision by mutableIntStateOf(0)
-        private set
-
     fun installed() = source.installed()
+
+    // The host version owns code. The active directory can reference or narrow it, never supply code.
+    private fun resolve(directory: JSONArray? = null, pin: Boolean = true): List<InstalledSkill> {
+        val target = host.space.target()
+        val task = if (pin && host.running) host.task else null
+        if (target.optBoolean("unavailable") || (task != null && target.getString("id") != task.optString("targetId")))
+            return emptyList()
+        val path = WorkspacePath.resolve(target.getString("path"))
+        val source = if (path.host()) host.versions.live else {
+            val names = host.space.projectInfo().getJSONArray("files")
+            if ((0 until names.length()).any { names.getString(it).endsWith(SkillScope.FILE) })
+                host.space.projectSnapshot() else JSONObject()
+        }
+        val scope = SkillScope(source,path.root)
+        val entries = installed()
+        val active = entries.filter { item ->
+            val reason = scope.reason(item.id,item.version,item.global).ifEmpty {
+                when {
+                    task != null && task.optJSONObject("skillBindings")?.optString(item.id) != item.binding -> "not_in_turn"
+                    item.id == "ui_preview" && path.root.isNotEmpty() -> "project_root_required"
+                    item.id == "ui_preview" && android.os.Build.VERSION.SDK_INT < 30 -> "unsupported_device"
+                    else -> ""
+                }
+            }
+            if (directory != null && reason != "outside_project") {
+                directory.put(if (reason.isEmpty()) item.manifest() else
+                    JSONObject().put("id",item.id).put("name",item.name).put("version",item.version).put("reason",reason))
+            }
+            reason.isEmpty()
+        }
+        if (directory != null) for (id in scope.requested()) {
+            if (entries.none { it.id == id }) directory.put(JSONObject().put("id",id).put("reason","not_installed"))
+        }
+        return active
+    }
+
     fun bindings(): JSONObject = JSONObject().apply {
-        for (entry in installed()) put(entry.id, entry.binding)
+        for (entry in resolve(pin=false)) put(entry.id, entry.binding)
     }
 
-    fun forTurn(): List<InstalledSkill> {
-        val pinned = if (host.running) host.task.optJSONObject("skillBindings") else null
-        return installed().filter { pinned == null || it.binding == pinned.optString(it.id) }
-    }
-
-    fun directory():JSONArray {
-        val chosen=if(host.running)host.task.optJSONArray("attachedSkills") else attached()
-        val ids=List(chosen?.length()?:0){chosen!!.optString(it)}.toSet()
-        return JSONArray(forTurn().map { it.manifest().put("selected",it.id in ids) })
-    }
+    fun forTurn() = resolve()
+    fun directory() = JSONArray().also { resolve(it) }
     fun catalog() = JSONArray(forTurn().map { it.manifest() })
-    private var selection: Set<String> = emptySet()
-
-    fun restoreSelection(text: String) {
-        val saved = runCatching { JSONArray(text) }
-            .getOrElse { JSONArray() }
-        selection = List(saved.length()) { saved.optString(it) }.toSet()
-    }
-
-    fun selected(entries: List<InstalledSkill>): Set<String> {
-        return entries.filter { it.visible }.map { it.id }.filterTo(linkedSetOf(), selection::contains)
-    }
-
-    fun attached() = JSONArray(selected(installed()))
-
-    fun setAttached(id: String, enabled: Boolean) {
-        val all = installed()
-        require(all.any { it.id == id })
-        val before = selected(all)
-        val after = if (enabled) before + id else before - id
-        if (before == after) return
-        host.versions.put("skills.attached", JSONArray(after).toString())
-        selection = after
-        revision++
-    }
 }

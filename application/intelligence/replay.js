@@ -139,7 +139,7 @@ function replayCandidate(snapshot) {
   const observation = () => JSON.parse(last().observation);
   const receipt = () => JSON.stringify(last().checkpoint) + last().observation;
   const current = () => worker.state();
-  const attached = () => current().attachedSkills || [];
+  const registered = (id,entry) => latestRequest.extensions?.some(row => row.skill===id && (!entry || row.entry===entry));
   expect(last()?.checkpoint?.work?.active === false, "natural language does not start an edit");
   choose({op:"plan",steps:["Trace", "Implement"],acceptance:["Incremental result"],targets:[native]});
   choose({op:"capabilities",paths:[native]});
@@ -831,39 +831,35 @@ function replayCandidate(snapshot) {
   const demoGuide = "Use report to count the selected text.";
   state.skills.push({id:"demo",version:"1.0.0",actions:["publish"],tools:["count"],scripts:["report"],agentGuide:demoGuide,
     icon:previewIcon,source:"private-source-marker",starter:"private-starter-marker"});
-  state.attachedSkills = ["demo","deleted","git","../web","demo"];
   const priorEffects = skillCalls.length;
-  start("Which skills have I chosen?");
-  expect(attached().join()==="demo,git" &&
+  start("Which skills are available?");
+  expect(registered("demo","report") && registered("demo","count") && !registered("deleted") &&
 
     !receipt().includes("private-source-marker") && !receipt().includes("private-starter-marker") &&
     !receipt().includes("<svg") && skillCalls.length === priorEffects,
-    "only attached active skills are preferred without sending an action");
-  expect(JSON.stringify(latestRequest.extensions).includes(demoGuide) && !JSON.stringify(latestRequest.extensions).includes("private-source-marker"), "selected skill guidance excludes private assets");
+    "project entries are registered without dispatch or private assets");
+  expect(!JSON.stringify(latestRequest.extensions).includes(demoGuide) && !JSON.stringify(latestRequest.extensions).includes("private-source-marker"), "public guides are loaded only on demand");
 
   choose({...demo,action:"publish"});
   choose({...demo,action:"run",name:"report",args:{text:"demo"},scope:"draft"});
   expect(skillCalls.length === priorEffects && receipt().includes('"counted":4'),
-    "attachment preserves package scripts without granting native access");
-  const selectedCheckpoint = last().checkpoint;
-  state.attachedSkills = ["web"];
-  restart("Which skills have I chosen?",selectedCheckpoint);
-  expect(attached().join()==="web","resumption uses the current chat selection, never old grants");
+    "package scripts cannot grant native access");
+  const scopeCheckpoint = last().checkpoint;
+  restart("Which skills are available?",scopeCheckpoint);
+  expect(current().skills.some(x=>x.id==="web"),"resume reloads the current catalog");
 
   state.skills = state.skills.filter(item => item.id !== "web");
   choose({op:"state"});
-  expect(!attached().length && !current().skills.some(x=>x.id==="web"),"removed skills do not retain grants");
+  expect(!current().skills.some(x=>x.id==="web"),"removed skills do not retain grants");
 
   state.project = {id:"counter",type:"android",revision:"saved",files:[path]};
-  state.attachedSkills = ["git"];
   start("Which skill is available here?");
-  expect(attached().join()==="git" && skillCalls.length===priorEffects,
-    "project chats honor selected skills without running them");
+  expect(registered("git") && skillCalls.length===priorEffects,
+    "project chats register scoped actions without running them");
   delete state.project;
-  delete state.attachedSkills;
   start("Hello");
-  expect(!attached().length && !latestRequest.extensions?.some(row=>row.guides) && skillCalls.length===priorEffects,
-    "a fresh conversation does not inherit another chat's selected skills");
+  expect(!registered("web") && !latestRequest.extensions?.some(row=>row.guides) && skillCalls.length===priorEffects,
+    "fresh chats do not inherit withdrawn actions or inline guides");
   const tiny = {id:"mini",name:"Transform",description:"Text helper",schema:2,hostApi:1,
     version:"1.0.0",runtime:"runtime",requires:["model.text"]};
   const mini = "application/skills/mini/";
@@ -875,14 +871,9 @@ function replayCandidate(snapshot) {
   const textApp = worker.skillCatalog({...pack(plugin),...promptFile})[0];
   const notes = [1,2,3,4].map(n => ({...tiny,id:"notes"+n,agentGuide:"App "+n+".".repeat(850)+" End "+n}));
   state.skills = notes;
-  state.attachedSkills = notes.map(app => app.id);
   start("Which notes apply?");
-  const sentGuides = latestRequest.extensions.find(row => row.guides)?.guides;
-  const whole = sentGuides?.length === 2 && sentGuides[0].guide === notes[0].agentGuide &&
-    sentGuides[1].guide === notes[1].agentGuide && !latestRequest.extensions.some(row=>row.skill);
-
+  const whole = !latestRequest.extensions.some(row => row.guides || row.skill);
   choose({op:"skill",action:"describe",namespace:notes[3].id});
-  delete state.attachedSkills;
   expect(whole && receipt().includes(notes[3].agentGuide) && skillCalls.length === priorEffects &&
     !worker.skillCatalog(pack({...tiny,agentGuide:notes[0].agentGuide}))[0].entries.length && !textApp.actions.length &&
     textApp.extensions[0].on.length === 3 && !JSON.stringify(textApp).includes("Secret prompt"),
@@ -1087,7 +1078,6 @@ function replayCandidate(snapshot) {
     "recovery pins directory while accepting newer revisions");
   state.fullAccess = true;
   state.delivery = {target,source:"current",canBuildCurrent:true};
-  state.attachedSkills = ["archive"];
   start("Read public pages " + "x".repeat(1000));
   let liveMode = true;
   for (const mode of [false,true,false,true]) {

@@ -199,7 +199,7 @@ final class NativeCodex {
     installedReceipt=a.task.optString("installedReceipt","");
     installedCode=a.versions.code;
     catalog=new CoreCatalog(a.skills.getLibrary().directory(),installedCode,a.gateway.ready(),a.task.optString("status"),
-        a.task.has("projectId"),a.task.optBoolean("readOnly")||a.task.optBoolean("draftQuestion"),tools.checkout);
+        a.task.has("projectId"),tools.planning||a.task.optBoolean("readOnly")||a.task.optBoolean("draftQuestion"),tools.checkout);
     this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
@@ -931,8 +931,8 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|session_log|check_build|export_apk|install_update|selected_app|app_operation")?tool:"dynamic";
-          if(tool.equals("selected_app"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|session_log|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
+          if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");
           if(creating||tool.equals("workspace_list")||tool.equals("workspace_open")) {

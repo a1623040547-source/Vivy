@@ -10,9 +10,19 @@
   "nativeEntry": "CreatorModule",
   "description": "Design, reuse, compose, implement and test reusable Skills",
   "descriptionZh": "复用、组合、创建与验证可持续使用的技能",
-  "ui": {"home": "workshop", "pages": ["overview", "workshop"]},
-  "starter": "I want a reusable capability that ",
-  "starterZh": "我想长期使用一项能力，用来",
+  "ui": {
+    "home": "workshop",
+    "pages": [
+      "overview",
+      "workshop"
+    ]
+  },
   "agentGuide": "For new and existing Skills identify the intended outcome. Inspect installed capabilities and application/skills before choosing reuse, composition via members, or a new implementation. Find the owning workspace and version via core_info. Inspect existing code and dependencies. Maintain one source of truth with specifications, resources, tests and revision history. Return there for feedback.  Follow ARCHITECTURE.md and the current schema 2 skill.json examples. Implement the actual behavior, human surface and agent guide with scoped actions or resources. Use Environment for source and tests, Build for on-device verification and installation where needed. Repair diagnostics. After installation check discovery and invoke the real capability with representative input, inspect the output and use Observability for evidence. Distinguish draft, installed, and demonstrated behavior.",
-  "hostTools": ["core_info", "check_build", "install_update", "session_log"]
+  "hostTools": [
+    "core_info",
+    "check_build",
+    "install_update",
+    "session_log"
+  ],
+  "scope": "host"
 }

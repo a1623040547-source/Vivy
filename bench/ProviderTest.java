@@ -225,14 +225,16 @@ final class ProviderTest {
         try { scope.action(name,new JSONObject());throw new AssertionError(); }
         catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
     }
+    check(full.action("agent_test",new JSONObject()).getString("op").equals("agent_test"));
+    check(full.action("verify_live",new JSONObject("{checks:[],liveChecks:[]}")).getBoolean("run"));
     JSONArray extension = new JSONArray("[{skill:'ui_preview',action:'render'}]");
     for(boolean external:new boolean[]{false,true}) {
       NativeTools scoped=new NativeTools(true,external,false,extension);
       JSONObject preview=new JSONObject("{namespace:'ui_preview',action:'render',args:{component:'demo.Card',files:['Card.kt']}}");
-      JSONObject op=scoped.action("selected_app",preview);
+      JSONObject op=scoped.action("skill_call",preview);
       check("skill".equals(op.getString("op")) && "Card.kt".equals(op.getJSONArray("files").getString(0)));
       for(NativeTools other:new NativeTools[]{new NativeTools(true,external,true,extension),new NativeTools(true,external,false,null)}) {
-        try { other.action("selected_app",new JSONObject("{namespace:'ui_preview',action:'render',args:{}}")); throw new AssertionError(); }
+        try { other.action("skill_call",new JSONObject("{namespace:'ui_preview',action:'render',args:{}}")); throw new AssertionError(); }
         catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
       }
     }
@@ -309,11 +311,11 @@ final class ProviderTest {
     NativeTools enabled=new NativeTools(true,false,false,new JSONArray(
         "[{skill:git,action:status,help:read},{skill:web,action:open,help:open},{operation:'model.info',help:info}]"));
     JSONObject selection=new JSONObject("{namespace:git,action:status,args:{}}");
-    check(enabled.action("selected_app",selection).getString("op").equals("skill"));
+    check(enabled.action("skill_call",selection).getString("op").equals("skill"));
     check(enabled.action("app_operation",new JSONObject("{name:'model.info',args:{}}")).getString("op").equals("invoke"));
-    try {full.action("selected_app",new JSONObject("{namespace:git,action:status,args:{}}"));throw new AssertionError();}
+    try {full.action("skill_call",new JSONObject("{namespace:git,action:status,args:{}}"));throw new AssertionError();}
     catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
-    try {enabled.action("selected_app",new JSONObject("{namespace:web,action:open,args:{workspaceEdits:{}}}"));throw new AssertionError();}
+    try {enabled.action("skill_call",new JSONObject("{namespace:web,action:open,args:{workspaceEdits:{}}}"));throw new AssertionError();}
     catch(JSONException rejected){check(true);}
     StringBuilder visibleText=new StringBuilder();
     String data=event(new JSONObject("{content:visible,reasoning_content:private}"),null)+event(new JSONObject(),"stop")+done;
@@ -327,20 +329,18 @@ final class ProviderTest {
     try {ChatWire.receive(new ByteArrayInputStream(valid.getBytes()),null);throw new AssertionError();}
     catch(ModelFailure stopped){check(stopped.code.equals("incomplete_stream"));}
     for (boolean projectMode : new boolean[]{false,true}) {
-      JSONArray guides=new JSONArray("[{guides:[{id:notes,guide:'Quartz marker'}]}]");
-      NativeTools reference=new NativeTools(true,projectMode,false,guides);
+      NativeTools scopedTools=new NativeTools(true,projectMode,false,new JSONArray("[{skill:notes,action:run,entry:report}]"));
       NativeTools detached=new NativeTools(true,projectMode,false,null);
-      check(reference.definitions.toString().equals(detached.definitions.toString()));
-      for(NativeTools scope:new NativeTools[]{reference,detached}) {
-        JSONObject request=new JSONObject("{instructions:'core',tools:[{type:function,name:selected_app}],input:[{type:message,role:user,content:question}]}");
+      check(scopedTools.definitions.toString().equals(detached.definitions.toString()));
+      for(NativeTools scope:new NativeTools[]{scopedTools,detached}) {
+        JSONObject request=new JSONObject("{instructions:'core',tools:[{type:function,name:skill_call,parameters:{type:object}}],input:[{type:message,role:user,content:question}]}");
         scope.scope(request);
-        check(request.getJSONArray("tools").length()==0);
-        check(request.getString("instructions").contains("Quartz marker")== (scope==reference));
+        check(request.getJSONArray("tools").length()==(scope==scopedTools?1:0));
         check(request.getString("instructions").startsWith("core") && request.getJSONArray("input").length()==1);
         JSONObject wireBody=new ChatWire().encode(request,"test");
-        check(wireBody.toString().contains("Quartz marker")== (scope==reference));
+        check(!wireBody.toString().contains("Quartz marker"));
         check(wireBody.getJSONArray("messages").length()==2);
-        try {scope.action("selected_app",new JSONObject("{namespace:notes,action:status,args:{}}")); throw new AssertionError();}
+        try {scope.action("skill_call",new JSONObject("{namespace:notes,action:status,args:{}}")); throw new AssertionError();}
         catch(ModelFailure rejected){check(true);}
       }
     }
@@ -350,7 +350,7 @@ final class ProviderTest {
       JSONObject planning=new JSONObject("{tools:[{type:function,name:request_user_input},{type:function,name:core_info},{type:custom,name:apply_patch},{type:function,name:exec_command},{type:function,name:project_edit}]}");
       plan.scope(planning);
       check(planning.getJSONArray("tools").length()==2 && plan.permits("core_info") && plan.permits("request_user_input"));
-      for(String blocked:new String[]{"apply_patch","exec_command","selected_app","project_edit","write","install_update","workspace_open","app_operation","project_install"}) {
+      for(String blocked:new String[]{"apply_patch","exec_command","agent_test","verify_live","skill_call","project_edit","write","install_update","workspace_open","app_operation","project_install"}) {
         item.put("name",blocked);
         try {plan.checked(ChatWire.events(nativeResponse.toString().getBytes()));throw new AssertionError();}
         catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}

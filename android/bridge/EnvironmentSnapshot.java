@@ -89,14 +89,11 @@ final class EnvironmentSnapshot {
 
   private static JSONObject current(Main a, Stored data) throws Exception {
     JSONObject selected = a.space.projectInfo();
-    JSONArray attached = a.running ? a.task.optJSONArray("attachedSkills") : null;
-    if (attached == null) attached = a.skills.getLibrary().attached();
     if (selected.length() != 0) {
       return new JSONObject()
           .put("config", data.settings().getJSONObject("config"))
           .put("fullAccess", a.access.full()).put("target", a.space.target())
           .put("skills", SkillSpace.catalog(a))
-          .put("attachedSkills", attached)
           .put("activity", TaskActivity.summary(a.task))
           .put("provider", a.providers.inspect())
           .put("project", selected)
@@ -110,7 +107,6 @@ final class EnvironmentSnapshot {
     return data.settings()
         .put("fullAccess", a.access.full()).put("target", a.space.target())
         .put("skills", SkillSpace.catalog(a))
-        .put("attachedSkills", attached)
         .put("activity", TaskActivity.summary(a.task))
         .put("provider", a.providers.inspect())
         .put("build", a.versions.code)

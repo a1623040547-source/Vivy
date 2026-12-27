@@ -1,7 +1,13 @@
 {
   "schema": 2,
   "hostApi": 1,
-  "ui": {"home": "repository", "pages": ["overview", "repository"]},
+  "ui": {
+    "home": "repository",
+    "pages": [
+      "overview",
+      "repository"
+    ]
+  },
   "runtime": "compiled",
   "nativeEntry": "GitModule",
   "requires": [
@@ -15,8 +21,6 @@
   "name": "Git",
   "nameZh": "Git 管理",
   "icon": "icon.svg",
-  "starter": "Check the current project and help me publish it to GitHub.",
-  "starterZh": "检查当前项目，帮我把它发布到 GitHub。",
   "description": "Explore and update GitHub resources, compare project snapshots and publish to a branch.",
   "descriptionZh": "查询和修改 GitHub 资源，对比项目快照并提交到目标分支。",
   "actions": [
@@ -249,5 +253,6 @@
       "GitRest.java",
       "GitSession.kt"
     ]
-  }
+  },
+  "scope": "host"
 }

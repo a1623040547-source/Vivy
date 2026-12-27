@@ -115,6 +115,7 @@ android {
 }
 // Keep the Android project in the same snapshot as the live UI and agent.
 def sources = fileTree('.') {
+    include '.skill/skills.json', 'android/**/.skill/skills.json', 'application/**/.skill/skills.json'
     include 'AGENTS.md', 'android/**/AGENTS.md', 'application/**/AGENTS.md'
     include 'README.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'services/verification/agent.cjs',
         'services/verification/SelfUpdateTest.java'

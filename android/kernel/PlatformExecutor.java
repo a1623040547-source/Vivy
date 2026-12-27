@@ -60,11 +60,6 @@ final class PlatformExecutor {
     return name;
   }
 
-  private static boolean attached(JSONArray names,String skill) {
-    if(names!=null) for(int i=0;i<names.length();i++) if(skill.equals(names.optString(i))) return true;
-    return false;
-  }
-
   void manual(String command) {
     String[] args=command.trim().split("\\s+",5);
     submit(false,args.length>1?args[1]:"",args.length>2?args[2]:"",args.length>3?args[3]:"",args.length>4?args[4]:"");
@@ -151,8 +146,8 @@ final class PlatformExecutor {
         throw new SecurityException();
       ExecutionStore store=new ExecutionStore(host.getNoBackupFilesDir(),skill,pin,t.thread);
       if(agent) {
-        if(!ToolPolicy.canAsk(op,host.authorized,attached(host.task.optJSONArray("attachedSkills"),skill),
-            attached(host.skills.getLibrary().attached(),skill),store.ask()))
+        if(!ToolPolicy.canAsk(op,host.authorized,host.skills.getLibrary().forTurn().stream().anyMatch(item -> item.getId().equals(skill)),
+            !host.task.optBoolean("planMode") && !host.task.optBoolean("readOnly"),store.ask()))
           throw new SecurityException();
         key(arg);
         host.dialog("Share one result with the model?",

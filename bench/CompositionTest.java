@@ -20,7 +20,7 @@ public final class CompositionTest {
       }
     }
     SkillAssembly.checkMembers(graph);
-    check(graph.get("vivy_core").equals(List.of("agent","environment","build","observability","mobile_design")));
+    check(graph.get("vivy_core").equals(List.of("agent","environment","build","observability","mobile_design","ui_preview")));
     graph.put("build",List.of("environment"));SkillAssembly.checkMembers(graph);
     for(List<String> broken:List.of(List.of("missing"),List.of("build"),List.of("environment","environment"),List.of("vivy_core"))){
       graph.put("build",broken);
@@ -56,12 +56,22 @@ public final class CompositionTest {
     check(catalog.query(member.put("refresh",true),tools.definitions,"{}").has("members"));
     JSONObject lookup=new JSONObject("{member:image_studio}");
     JSONObject image=catalog.query(lookup,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
-    check(!image.getBoolean("selected") && image.getJSONObject("actionSpecs").has("generate") &&
+    check(!image.has("selected") && image.getJSONObject("actionSpecs").has("generate") &&
         image.getJSONObject("actionSpecs").has("inspect") && !image.has("resources"));
     CoreCatalog readOnly=new CoreCatalog(apps,412,true,"Running",false,true,false);
     check(!readOnly.query(lookup,tools.definitions,"{}").toString().contains("actionSpecs"));
     JSONObject git=catalog.query(new JSONObject("{member:git}"),tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
-    check(!git.has("resources")&&!git.has("actions")&&!git.has("actionSpecs"));
+    check(git.has("actionSpecs") && git.getJSONArray("operations").length()>0);
+    JSONObject preview=catalog.query(new JSONObject("{member:ui_preview}"),tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
+    check(preview.getJSONObject("actionSpecs").has("render"));
+    JSONObject src=new JSONObject().put(".skill/skills.json","{editor:'1',web:false}")
+        .put("android/.skill/skills.json","{editor:'2',web:'1',local:'1'}");
+    SkillScope root=new SkillScope(src,""), nested=new SkillScope(src,"android/app/");
+    check(root.reason("editor","1",false).isEmpty() && root.reason("local","1",false).equals("outside_project"));
+    check(!nested.reason("editor","2",true).isEmpty() && !nested.reason("web","1",true).isEmpty());
+    check(nested.reason("local","1",false).isEmpty() && nested.reason("local","2",false).equals("version_mismatch"));
+    check(!new SkillScope(new JSONObject(),"").reason("editor","1",false).isEmpty());
+    check(!new SkillScope(src.put(".skill/skills.json","bad"),"").reason("web","1",true).isEmpty());
     check(catalog.query(new JSONObject("{member:skill_creator}"),tools.definitions,"{}").toString().contains("workspace"));
     System.out.println(count+" reachable, index page="+bytes+" search+detail="+(size(action)+size(found))+
         " repeated="+size(repeated)+" all manifests="+size(apps)+" UTF8 bytes");

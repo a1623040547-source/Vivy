@@ -108,7 +108,6 @@ final class TurnStore {
           "thread",
           "taskId",
           "installedReceipt",
-          "attachedSkills",
           "targetId",
           "planMode",
           "effort",
@@ -290,7 +289,7 @@ final class TurnStore {
               || !c.isNull(3) && !v.store.ref(c.getLong(2)).equals(c.getString(3))) continue;
           JSONObject cp=t.optJSONObject("checkpoint");
           if (cp!=null && (cp.optInt("changed")!=0 || cp.optInt("revision")!=0)) continue;
-          for(String k:new String[]{"verification","checks","selectors","requestLiveChecks","turnProposal","offeredDraft","contracts","skillBindings","attachedSkills","deliveryUnattempted"}) t.remove(k);
+          for(String k:new String[]{"verification","checks","selectors","requestLiveChecks","turnProposal","offeredDraft","contracts","skillBindings","deliveryUnattempted"}) t.remove(k);
           JSONObject fresh=new JSONObject().put("goal",t.getString("requirement"));
           if(cp!=null && cp.has("turn")) fresh.put("turn",cp.getJSONObject("turn"));
           t.put("base",v.id).put("checkpoint",fresh);

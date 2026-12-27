@@ -23,8 +23,8 @@ if (task==='trace' || task==='resume') {
   let selected=false, revoked=false;
   for (const {messages,tools} of rows) {
     const current=new Set(tools.map(t=>t.function.name));
-    if (selected && !current.has('selected_app')) revoked=true;
-    selected ||= current.has('selected_app');
+    if (selected && !current.has('skill_call')) revoked=true;
+    selected ||= current.has('skill_call');
     for (const m of messages) {
       for(const t of m.tool_calls??[]) {
         assert(t.id && t.function.name);
@@ -39,6 +39,6 @@ if (task==='trace' || task==='resume') {
     }
   }
   assert(actions.size && receipts.size===actions.size);
-  if(option('skills')==='required') assert(selected && revoked && names.has('selected_app'));
+  if(option('skills')==='required') assert(selected && revoked && names.has('skill_call'));
   console.log(JSON.stringify({task,mode:'captured',requests:rows.length,calls:actions.size,receipts:receipts.size,revoked,passed:true}));
 } else throw Error('Expected trace, resume or device');

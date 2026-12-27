@@ -11,7 +11,7 @@ import org.json.*;
 // Only the selected chat's work is mounted in the existing worker/installer keyspace.
 final class Sessions {
   private static final String LOCAL =
-      "('task','draft','unfinished','journal','dialogue','last.activation','composer','skills.attached','editing','goal.open','workspace.link','plan.mode','effort')";
+      "('task','draft','unfinished','journal','dialogue','last.activation','composer','editing','goal.open','workspace.link','plan.mode','effort')";
   private final Main a;
   private SQLiteDatabase db;
   private int size;
@@ -117,7 +117,6 @@ final class Sessions {
     effort.setValue(v.get("effort",""));
     plan.setValue(Boolean.parseBoolean(v.get("plan.mode","false")));
     composer = v.get("composer", "");
-    a.skills.getLibrary().restoreSelection(v.get("skills.attached","[]"));
     int first = size - a.conversation.length() + 1;
     initialTurns = TurnStore.page(a, first, size);
   }
@@ -343,16 +342,13 @@ final class Sessions {
   private void saveInput(String thread, int size, String draft, boolean pending) {
     if (size == 0) {
       String input = draft.trim();
-      boolean skills = !"[]".equals(a.versions.get("skills.attached", "[]"));
-      if (input.isEmpty() && !pending && !skills) {
+      if (input.isEmpty() && !pending) {
         db.delete("chats", "id=? AND n=0", new String[] {thread});
         db.execSQL("DELETE FROM kv WHERE k='composer'");
         return;
       }
       boolean zh = a.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
-      String fallback = pending
-          ? (zh ? "附件草稿" : "Attachment draft")
-          : (zh ? "已选择技能" : "Skills selected");
+      String fallback = zh ? "附件草稿" : "Attachment draft";
       db.execSQL(
           "INSERT OR IGNORE INTO chats(id,title,updated,n) VALUES(?,?,?,0)",
           new Object[] {

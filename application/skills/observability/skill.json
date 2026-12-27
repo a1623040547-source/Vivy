@@ -7,7 +7,7 @@
   "version": "1.0.0",
   "runtime": "compiled",
   "description": "Trace issues with logs and metrics",
-  "descriptionZh": "从日志和指标里定位问题",
+  "descriptionZh": "查看请求耗时与错误",
   "agentGuide": "Inspect scoped session events by seq and subtree. Retained metrics and task acceptance are different.",
   "hostTools": [
     "session_log"
@@ -20,5 +20,6 @@
     ]
   },
   "nativeEntry": "ObservabilityModule",
-  "nameZh": "任务观测"
+  "nameZh": "任务观测",
+  "scope": "host"
 }

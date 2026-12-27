@@ -138,8 +138,7 @@ function skillPackage(source, id) {
   checkSkillContract(m,actions,root,source,asset,fail);
   if (m.icon !== undefined && !validSkillIcon(source,root,m.icon))
     fail("Use a local SVG icon with a viewBox and static shapes.");
-  for (const field of ["starter","starterZh"])
-    if (m[field] !== undefined && !short(m[field])) fail("Use a short editable suggestion for " + field);
+  if (m.scope !== undefined && !["host","project"].includes(m.scope)) fail("Invalid skill scope.");
   const resources = new Map();
   if (m.resources !== undefined && (m.schema !== 2 || !plain(m.resources) || Object.keys(m.resources).length > 32))
     fail("Expected a map of resource names to package files.");

@@ -7,10 +7,13 @@
   "version": "1.0.0",
   "runtime": "compiled",
   "description": "Make an app on your phone",
-  "descriptionZh": "在手机上做自己的应用",
-  "agentGuide": "Discover a member with core_info before requesting its details.",
+  "descriptionZh": "在手机上开发和更新应用",
+  "agentGuide": "Use core_info for applicable tools. For development follow project instructions, add or run relevant logic and state tests, inspect results, fix and retest. Use ui_preview for trusted Compose states before installing. A frame cannot prove interaction or installation. Only install when needed and requested. Report evidence and remaining uncertainty in chat.",
   "hostTools": [
-    "core_info"
+    "core_info",
+    "agent_test",
+    "verify_live",
+    "check_build"
   ],
   "ui": {
     "home": "overview",
@@ -23,8 +26,10 @@
     "environment",
     "build",
     "observability",
-    "mobile_design"
+    "mobile_design",
+    "ui_preview"
   ],
   "nativeEntry": "CoreModule",
-  "nameZh": "Vivy Core"
+  "nameZh": "Vivy Core",
+  "scope": "host"
 }

@@ -32,17 +32,15 @@ final class CoreCatalog {
     JSONObject result=new JSONObject().put("catalog",ID).put("build",version);
     JSONArray rows=new JSONArray();
     Set<String> reachable=new LinkedHashSet<>();
-    for(JSONObject m:installed.values())if(m.optBoolean("selected"))visit(m.optString("id"),reachable);
     visit(ID,reachable);
-    Set<String> scoped=new HashSet<>(reachable);
     reachable.addAll(installed.keySet());
     for(String id:reachable) {
       JSONObject m=installed.get(id);
       if(!key.isEmpty()&&!key.equals(id))continue;
-      if(!q.isEmpty()&&!(id+" "+m.optString("name")+" "+m.optString("description")+" "+m.optString("hostTools")+(scoped.contains(id)?" "+m.optString("resources"):"")).toLowerCase(Locale.ROOT).contains(q))continue;
+      if(!q.isEmpty()&&!(id+" "+m.optString("name")+" "+m.optString("description")+" "+m.optString("hostTools")+" "+m.optString("resources")).toLowerCase(Locale.ROOT).contains(q))continue;
       if(matched++<offset)continue;
       if(rows.length()>=6){result.put("next",offset+rows.length());break;}
-      boolean ok=switch(id) {
+      boolean ok=!m.has("reason") && switch(id) {
         case "agent" -> connected;
         case "build" -> !external&&!inspect&&!build.isEmpty();
         default -> true;
@@ -50,32 +48,21 @@ final class CoreCatalog {
       JSONObject row=new JSONObject().put("id",id).put("available",ok).put("name",m.optString("name"))
           .put("version",m.optString("version")).put("summary",m.optString("description"))
           .put("guideBytes",m.optString("agentGuide").getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+      if(m.has("reason")) { rows.put(row.put("reason",m.getString("reason")));continue; }
       if(!ok)row.put("reason",id.equals("agent")?"connection_required":external?"external_project":inspect?"inspection":"unavailable");
       if(!key.isEmpty()) {
         row.put("workspace",m.opt("workspace"));
         row.put("agentGuide",m.opt("agentGuide")).put("members",m.opt("members"));
-        if(!scoped.contains(id)){
-          if(!inspect && (checkout || external)) {
-            JSONObject specs=m.optJSONObject("actionSpecs"), visible=new JSONObject();
-            if(specs!=null) for(Iterator<String> it=specs.keys();it.hasNext();){
-              String name=it.next();
-              if(specs.getJSONObject(name).optBoolean("discoverable"))visible.put(name,specs.get(name));
-            }
-            if(visible.length()>0)row.put("actionSpecs",visible).put("operations",visible.names());
-          }
-          rows.put(row.put("selected",false));
-          continue;
-        }
         for(String field:new String[]{"requires","resources"})row.put(field,m.opt(field));
         if(id.equals("environment"))row.put("mode",external?"document":checkout?"checkout":"host").put("inspection",inspect);
         if(id.equals("agent"))row.put("status",status);
         if(id.equals("build")&&ok)row.put("state",new JSONObject(build));
-        if(m.optBoolean("selected")){
-          row.put("selected",true);
+        if(!inspect && ok){
+          row.put("authorization","Check current account, permissions and target at invocation.");
           for(String field:new String[]{"actions","actionSpecs","scripts","tools"})row.put(field.equals("actions")?"operations":field,m.opt(field));
         }
         JSONArray actions=new JSONArray(),refs=m.optJSONArray("hostTools");
-        if(refs!=null)for(int i=0;i<definitions.length();i++){
+        if(!inspect && ok && refs!=null)for(int i=0;i<definitions.length();i++){
           JSONObject action=definitions.getJSONObject(i);
           for(int j=0;j<refs.length();j++)if(refs.optString(j).equals(action.optString("name")))actions.put(action);
         }
