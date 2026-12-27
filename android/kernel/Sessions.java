@@ -299,19 +299,23 @@ final class Sessions {
     try {
       insert(size + 1, role, text);
       if ("user".equals(role)) {
-        a.attachments.record(size + 1);
+        if (a.tasks.queue.sending()) a.tasks.queue.claim(size + 1);
+        else a.attachments.record(size + 1);
         if (a.running && a.thread.equals(a.task.optString("thread")) &&
             TurnStore.seq(a.task)==size+1 && text.equals(a.task.optString("requirement"))) {
           TurnStore.start(a);
           a.versions.put("task",a.task.toString());
         }
       }
-      if ("user".equals(role)) db.execSQL("DELETE FROM kv WHERE k='composer'");
+      if ("user".equals(role) && !a.tasks.queue.sending()) db.execSQL("DELETE FROM kv WHERE k='composer'");
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
     }
-    if ("user".equals(role)) a.attachments.committed();
+    if ("user".equals(role)) {
+      a.tasks.queue.committed();
+      a.attachments.committed();
+    }
     size++;
     changed();
   }
@@ -406,6 +410,7 @@ final class Sessions {
   private void erase(String id) {
     ExportedBuild.forget(a,id);
     rememberReading(id,null,0);
+    a.tasks.queue.erase(id);
     a.attachments.erase(id);
     ConversationHistory.forget(db, id);
     AcceptanceLedger.erase(db, id);

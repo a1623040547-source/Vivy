@@ -13,9 +13,11 @@ import org.json.*;
 final class Tasks {
   final Main a;
   PromptCache cache;
+  final TaskQueue queue;
 
   Tasks(Main a) {
     this.a = a;
+    this.queue = new TaskQueue(a);
   }
 
   void finishTask(String result) {
@@ -46,6 +48,12 @@ final class Tasks {
         a.live.loadActivities(seq,seq);
       a.sessions.changed();
       TaskHistory.record(a.versions.db, a.thread, a.task);
+      if (!queue.entries().isEmpty()) {
+        String owner = a.thread;
+        a.frame.post(() -> {
+          if (owner.equals(a.thread) && !a.isDestroyed() && !a.isFinishing()) queue.ready();
+        });
+      }
       // Bounded process history, independent of prompts and document contents.
       JSONArray journal = new JSONArray(a.versions.get("journal", "[]"));
       JSONArray actions = a.task.optJSONArray("actions");
@@ -162,6 +170,7 @@ final class Tasks {
       begin(text);
       return;
     }
+    queue.ready();
 
   }
 
@@ -316,12 +325,21 @@ final class Tasks {
     launch(requirement, resume, false);
   }
 
+  void launchQueued(TaskQueue.Entry row) {
+    a.authorized = true;
+    launch(row.getText(), false, false, row);
+  }
+
   private void launch(String requirement, boolean resume, boolean repair) {
+    launch(requirement, resume, repair, null);
+  }
+
+  private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry) {
     if (a.busy || a.running || a.hasCandidate()) return;
     try {
       String project = selectedProject();
       if (project == null) return;
-      boolean delivery = project.isEmpty() && !resume && !a.attachments.hasPending()
+      boolean delivery = entry == null && project.isEmpty() && !resume && !a.attachments.hasPending()
           && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement));
       boolean manual = requirement.startsWith("/local ") || delivery;
       String targetId = a.space.target().getString("id");
@@ -367,11 +385,11 @@ final class Tasks {
             new JSONObject()
                 .put("thread", a.thread)
                 .put("base", a.versions.id)
-                .put("taskId", java.util.UUID.randomUUID().toString())
+                .put("taskId", entry == null ? java.util.UUID.randomUUID().toString() : entry.getId())
                 .put("requirement", requirement)
-                .put("effort",a.sessions.effort())
+                .put("effort",entry == null ? a.sessions.effort() : entry.getEffort())
                 .put("effortProfile",a.gateway.profileKey())
-                .put("planMode", !manual && a.sessions.planning())
+                .put("planMode", !manual && (entry == null ? a.sessions.planning() : entry.getPlan()))
                 .put("historyEnd", a.sessions.count())
                 .put("attachedSkills", a.skills.getLibrary().attached())
                 .put("targetId",targetId)
@@ -519,7 +537,7 @@ final class Tasks {
             .put("checkpoint", a.task.getJSONObject("checkpoint"))
             .put("continuation", true)
             .put("previousChecks", previous.optJSONObject("previousChecks"));
-      else if (!manual && project.isEmpty() && !a.attachments.hasPending()) {
+      else if (!manual && project.isEmpty() && (entry == null ? !a.attachments.hasPending() : entry.getFiles().isEmpty())) {
         JSONObject ref = a.scheduler.reference();
         if (ref != null) {
           a.task.put("offeredDraft",ref.optString("taskId"));

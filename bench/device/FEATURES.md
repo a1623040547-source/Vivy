@@ -14,3 +14,9 @@
 
 英文夹具：IndependentQA 模拟器，独立测试连接，已发起一次消息且 High 可选，计划关闭，Git 未连接。python3 surface_collect.py emulator-PORT NEW_DIR 后 python3 surface_probe.py NEW_DIR APK。仅限隔离数据，原图和树留在本地。旧版菜单不同，按同名状态取证。462 在附件、计划+高、网格、Core、Git 五处均触发反例。新版通过仅表示这些已知反例消失。
 参考 [Lauren Tan](https://ai.engineer/code/2026/talks/lauren-tan)、[pstack](https://github.com/cursor/plugins/tree/main/pstack/skills/principle-test-behavior-not-implementation)、[Maestro](https://github.com/mobile-dev-inc/maestro)、[Now in Android](https://github.com/android/nowinandroid)、[Android 截图比较](https://developer.android.com/training/testing/ui-tests/screenshot)。按语义动作推动设备，在真实边界读回，平台和配置不同的截图不直接逐像素判错。
+
+运行时补充与后续任务使用两种不同的证据。在隔离模拟器的测试连接下，以受信的本地测试证书目录运行 `python3 steer_provider.py CERT_DIR 38673 45`，测试连接使用 Iris，HTTPS 仅通过模拟器反向端口访问。不得向夹具提供个人数据或正式凭据。
+
+* 引导本轮。按脚本说明发起任务，在 WINDOW 追加指令，读回同一原生 turn 的回执与后续模型请求。先前工具 ID 唯一，新增用户意图只出现一次。让回合在操作途中结束，检查草稿不误投下一轮。
+* 消息队列。分别在运行和计划待答时排入两条，换序、撤回、切换会话并重启。对比原队列顺序、实际发出的 turn 和附件，异常终止时确认未抢发。脚本产生可预测响应，只验证接入，不能评价开放任务决策。
+* 计划与推理。相同的隔离连接运行 `python3 plan_provider.py CERT_DIR`，端口 38672。启用 High 和计划，发起提问，选择 Compact、自由回复 MyChoice，退出后重开，切回执行发 Execute。核对 effort、历史计划和实际草稿。切换至未声明档位的连接时不得沿用之前的强度。

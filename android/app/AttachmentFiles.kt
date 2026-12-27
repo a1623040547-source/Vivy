@@ -68,7 +68,7 @@ internal class AttachmentFiles(private val host:Main) {
     }
     fun reclaim(thread:String,pending:Set<String>) {
         val keep=pending.toMutableSet()
-        db.rawQuery("SELECT DISTINCT sha FROM imports WHERE thread=?",arrayOf(thread)).use{
+        db.rawQuery("SELECT sha FROM imports WHERE thread=? UNION SELECT sha FROM queue_files WHERE thread=?",arrayOf(thread,thread)).use{
             while(it.moveToNext())keep.add(it.getString(0))
         }
         collect(root(thread),keep)
@@ -76,7 +76,7 @@ internal class AttachmentFiles(private val host:Main) {
     fun sweep(){
         val codex=File(host.noBackupFilesDir.canonicalFile,"codex")
         val keep=mutableMapOf<String,MutableSet<String>>()
-        db.rawQuery("SELECT DISTINCT thread,sha FROM imports",null).use{
+        db.rawQuery("SELECT thread,sha FROM imports UNION SELECT thread,sha FROM queue_files",null).use{
             while(it.moveToNext())keep.getOrPut(NativeCodex.chatDirectory(host,it.getString(0)).name){mutableSetOf()}.add(it.getString(1))
         }
         for(session in codex.listFiles().orEmpty())collect(File(session,"imports"),keep[session.name].orEmpty())

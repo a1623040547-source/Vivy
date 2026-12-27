@@ -39,6 +39,7 @@ internal class Attachments(private val host: Main) {
     private val db get() = host.versions.db
 
     fun open() {
+        host.tasks.queue.open()
         db.execSQL("CREATE TABLE IF NOT EXISTS imports(thread TEXT,seq INTEGER,position INTEGER,sha TEXT,info TEXT,PRIMARY KEY(thread,seq,position))")
         db.execSQL("CREATE INDEX IF NOT EXISTS imports_lookup ON imports(thread,sha)")
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_attachments(" +
@@ -62,12 +63,24 @@ internal class Attachments(private val host: Main) {
         if (owner !== token) return false
         progress=""
         owner = null
+        if(!host.isDestroyed && !host.isFinishing) host.frame.post {
+            if(!host.isDestroyed && !host.isFinishing) host.tasks.queue.ready()
+        }
         return true
     }
 
     // Queue cleanup behind any in-flight copy, before another picker can publish.
-    private fun reclaim(thread:String) {
-        val keep=pending[thread].orEmpty().map{it.sha}.toSet()
+    private val savingFiles = mutableMapOf<String,List<AttachmentFiles.Item>>()
+    fun takeQueued() {
+        val thread=host.thread
+        pending.remove(thread)?.let { savingFiles[thread]=it }
+    }
+    fun queueSaved(thread:String, success:Boolean) {
+        val files=savingFiles.remove(thread) ?: return
+        if(!success) pending[thread]=files + pending[thread].orEmpty()
+    }
+    fun reclaim(thread:String) {
+        val keep=(pending[thread].orEmpty()+savingFiles[thread].orEmpty()).map{it.sha}.toSet()
         copies.execute{runCatching{AttachmentFiles(host).reclaim(thread,keep)}}
     }
 
@@ -94,6 +107,7 @@ internal class Attachments(private val host: Main) {
     }
 
     fun erase(id: String) {
+        savingFiles.remove(id)
         pending.remove(id)
         trim()
         db.delete("imports","thread=?",arrayOf(id))

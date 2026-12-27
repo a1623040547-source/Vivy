@@ -232,6 +232,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                 TextExtensionResult(extensions, 0, s.draft)
             }
             if (!s.trial) s.host.buildTip.Status(Color(spec.ink))
+            if(!s.trial) QueuedMessages(s,zh)
             Composer(s,compact,extraLimit,hasPending,skills,extensions,zh) {
                 focus.clearFocus()
                 if (s.interactivePreview) s.previewRestriction()
@@ -520,7 +521,11 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 add(part)
                 if (part.role != "user" || s.trial) continue
                 val seq = part.seq
-                for (entry in s.publicRows[seq].orEmpty()) row(seq,if("/ask:" in entry.key)"question" else "public","public/"+entry.key,entry.body)
+                for (entry in s.publicRows[seq].orEmpty()) row(seq,when {
+                    "/ask:" in entry.key -> "question"
+                    "/steer:" in entry.key -> "steer"
+                    else -> "public"
+                },"public/"+entry.key,entry.body)
                 row(seq,"activity","activity")
             }
             if (atLive && unbound) row(total,"unbound","pending")
@@ -606,6 +611,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
           when (part.role) {
+            "steer" -> SteeringReceipt(part.body,zh,Color(spec.ink))
             "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body,zh)
             "public" -> Text(part.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
                 modifier=Modifier.fillMaxWidth().semantics { testTag="publicCommentary" })
@@ -704,14 +710,15 @@ private fun Composer(
             val sideWidth = ((maxWidth - 48.dp - 48.dp - 68.dp) / sides - 6.dp).coerceIn(0.dp,96.dp)
             val sideHeight = if (compact) 44.dp else 56.dp
             val left=51.dp + if(start.isEmpty()) 0.dp else sideWidth+6.dp
-            val right=48.dp + if(end.isEmpty()) 0.dp else sideWidth+6.dp
+            val followUp=!s.trial && s.working && !selecting && (hasPending || s.draft.isNotBlank())
+            val right=(if(followUp)132.dp else 48.dp) + if(end.isEmpty()) 0.dp else sideWidth+6.dp
             val narrow=with(androidx.compose.ui.platform.LocalDensity.current) {
                 (maxWidth-left-right-8.dp).roundToPx().coerceAtLeast(1)
             }
             val measure=androidx.compose.ui.text.rememberTextMeasurer()
             val style = TextStyle(color=ink,fontSize=s.spec.body.sp,lineHeight=24.sp)
             // Always test the single-row width. Measuring the expanded field would oscillate.
-            val wide = !compact && s.draft.isNotEmpty() && measure.measure(
+            val wide = (!compact || followUp) && s.draft.isNotEmpty() && measure.measure(
                 s.draft,style,maxLines=2,constraints=androidx.compose.ui.unit.Constraints(maxWidth=narrow)
             ).lineCount > 1
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomStart) {
@@ -739,41 +746,42 @@ private fun Composer(
                     }, inputModifier, textStyle = style, cursorBrush = SolidColor(ink),
                         maxLines = lines, decorationBox = decorate)
                 }
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom) {
-                IconButton(onClick = onAdd,
-                    modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
-                        contentDescription=if(zh) "添加附件" else "Add attachments"
-                    }) { Glyph("add", ink) }
-                Spacer(Modifier.width(3.dp))
-                if (start.isNotEmpty()) {
-                    ComposerSlot(s,start,"composerStart",sideWidth,sideHeight)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                if (end.isNotEmpty()) {
-                    ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
-                    .semantics { contentDescription=if (stopping) (if (zh) "停止" else "Stop") else if (zh) "发送" else s.label("run") }
-                    .clickable(enabled=ready,role=Role.Button) {
-                        if (compiling) s.host.buildTip.stop()
-                        else if (!s.trial && !s.working && s.host.tasks.busyForMessage()) {
-                            s.host.message(if (zh) "请先完成当前操作，草稿已保留。" else "Finish the current operation first. Draft preserved.")
-                        } else {
-                            focus.clearFocus()
-                            s.click("run")
-                        }
-                    },
-                    contentAlignment=Alignment.Center) {
-                    val background by animateColorAsState(if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f), tween(120), label = "send readiness")
-                    Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
-                        Crossfade(stopping, animationSpec = tween(120), label = "composer action") { busy ->
-                            Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom) {
+                    IconButton(onClick = onAdd,
+                        modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
+                            contentDescription=if(zh) "添加附件" else "Add attachments"
+                        }) { Glyph("add", ink) }
+                    Spacer(Modifier.width(3.dp))
+                    if (start.isNotEmpty()) {
+                        ComposerSlot(s,start,"composerStart",sideWidth,sideHeight)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (end.isNotEmpty()) {
+                        ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if(followUp) RunningSend(s,zh,hasPending)
+                    Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
+                        .semantics { contentDescription=if (stopping) (if (zh) "停止" else "Stop") else if (zh) "发送" else s.label("run") }
+                        .clickable(enabled=ready,role=Role.Button) {
+                            if (compiling) s.host.buildTip.stop()
+                            else if (!s.trial && !s.working && s.host.tasks.busyForMessage()) {
+                                s.host.message(if (zh) "请先完成当前操作，草稿已保留。" else "Finish the current operation first. Draft preserved.")
+                            } else {
+                                focus.clearFocus()
+                                s.click("run")
+                            }
+                        },
+                        contentAlignment=Alignment.Center) {
+                        val background by animateColorAsState(if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f), tween(120), label = "send readiness")
+                        Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
+                            Crossfade(stopping, animationSpec = tween(120), label = "composer action") { busy ->
+                                Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.36f))
+                            }
                         }
                     }
                 }
-            }
             }
         }
     }

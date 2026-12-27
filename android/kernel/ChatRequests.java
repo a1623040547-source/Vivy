@@ -20,6 +20,21 @@ final class ChatRequests {
 
   private final Map<String,NativeCodex> engines = new HashMap<>();
 
+  boolean canSteer() {
+    NativeCodex core=engines.get(a.thread);
+    Call c=calls.get(a.thread);
+    return a.running && core!=null && core.task.equals(a.task.optString("taskId"))
+        && (c==null || c.owns() && !c.cancelled && !c.waitingForUser) && core.canSteer();
+  }
+
+  String steerTarget() {
+    return canSteer() ? engines.get(a.thread).steerTarget() : "";
+  }
+
+  boolean steer(String messageId,String text,java.util.function.Consumer<String> done) {
+    return canSteer() && engines.get(a.thread).steer(messageId,text,done);
+  }
+
   void stopEngine(String thread) {
     NativeCodex core = engines.remove(thread);
     if (core != null) core.close();

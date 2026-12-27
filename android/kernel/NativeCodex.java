@@ -254,6 +254,8 @@ final class NativeCodex {
   synchronized void close() {
     if(closed)return;
     closed = true;
+    Steer last = steering.get();
+    if (last != null) finishSteer(last, "uncertain");
     if (question!=null) question.reply.complete(null);
     notifyAll();
     if(proxyThread!=null) proxyThread.interrupt();
@@ -533,7 +535,7 @@ final class NativeCodex {
     final CompletableFuture<JSONObject> reply = new CompletableFuture<>();
     final Map<String,String> draft = new HashMap<>();
     int index;
-    String custom = "";
+    final Set<String> custom = new HashSet<>();
   }
   volatile Question question;
 
@@ -565,9 +567,67 @@ final class NativeCodex {
   }
 
 
+  // The turn reader owns stdout. A concurrent steer only writes to stdin, and
+  // is acknowledged by that same reader alongside tool and progress events.
+  private record Steer(String id, String turn, String text, java.util.function.Consumer<String> done) {}
+  private final java.util.concurrent.atomic.AtomicReference<Steer> steering =
+      new java.util.concurrent.atomic.AtomicReference<>();
+  private final Set<String> submitted = new HashSet<>(); // Main thread, one engine per turn.
+
+  String steerTarget() {
+    String id=turnId;
+    return id==null ? "" : id;
+  }
+
+  boolean canSteer() {
+    return !closed && turnId!=null && question==null && steering.get()==null;
+  }
+
+  boolean steer(String id,String text,java.util.function.Consumer<String> done) {
+    String turn=turnId;
+    if(turn==null || !canSteer() || text.isBlank() || !submitted.add(id))return false;
+    Steer input=new Steer(id,turn,text,done);
+    if(!steering.compareAndSet(null,input))return false;
+    if(closed || !turn.equals(turnId)){
+      finishSteer(input,"rejected");
+      return true;
+    }
+    // An in-flight provider call and its subagents may occupy all model workers.
+    new Thread(()->{
+        try {
+          JSONObject params=new JSONObject().put("threadId",threadId).put("expectedTurnId",turn)
+              .put("clientUserMessageId",id).put("input",new JSONArray().put(
+                  new JSONObject().put("type","text").put("text",text)));
+          if(closed || !turn.equals(turnId) || question!=null){
+            finishSteer(input,"rejected");
+            return;
+          }
+          send(new JSONObject().put("method","turn/steer").put("id",id).put("params",params));
+        } catch(IOException lost) { finishSteer(input,"uncertain"); }
+        catch(JSONException invalid) { finishSteer(input,"rejected"); }
+    },"Vivy-steer").start();
+    return true;
+  }
+
+  private void finishSteer(Steer input,String status) {
+    if(!steering.compareAndSet(input,null))return;
+    try {
+      String body=new JSONObject().put("text",input.text()).put("status",status).toString();
+      TurnStore.publish(host,chat,userSeq,task,"steer:"+input.id(),body);
+    } catch(JSONException impossible) { throw new AssertionError(impossible); }
+    host.runOnUiThread(()->{
+      if(!host.isDestroyed()){
+        input.done().accept(status);
+        host.sessions.changed();
+      }
+    });
+  }
+
   private void send(JSONObject message) throws IOException {
-    writer.println(message);
-    if (writer.checkError()) throw new EOFException();
+    synchronized(writer) {
+      writer.println(message);
+      if (writer.checkError()) throw new EOFException();
+    }
   }
 
   private JSONObject request(int id, String method, JSONObject args) throws Exception {
@@ -708,6 +768,7 @@ final class NativeCodex {
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
+    host.runOnUiThread(host.sessions::changed);
   }
 
   private void attachChanges(JSONObject action) throws Exception {
@@ -791,7 +852,15 @@ final class NativeCodex {
       while (!closed) {
         JSONObject m=event(), p=m.optJSONObject("params");
         String op=m.optString("method");
-        if (p==null) continue;
+        if (p==null) {
+          Steer steer=steering.get();
+          if(steer!=null && !m.has("method") && steer.id().equals(m.optString("id"))) {
+            JSONObject result=m.optJSONObject("result");
+            finishSteer(steer,m.has("error") ? "rejected" :
+                result!=null && steer.turn().equals(result.optString("turnId")) ? "accepted" : "uncertain");
+          }
+          continue;
+        }
         String origin=p.optString("threadId",threadId);
         boolean worker=!threadId.equals(origin);
         if(worker && !m.has("id") && !(op.equals("item/started") || op.equals("item/completed")))continue;
@@ -800,6 +869,20 @@ final class NativeCodex {
           String type=item.getString("type");
           if(worker && !type.matches("fileChange|commandExecution"))continue;
           android.util.Log.i("VivyCore",(worker?"worker ":"")+op+" "+type+" "+item.optString("status"));
+          if(type.equals("userMessage")){
+            // Core may surface the item before the RPC response. Both prove
+            // acceptance only for the original turn and client message id.
+            if(!item.isNull("clientId") && turnId.equals(p.optString("turnId")) &&
+                threadId.equals(p.optString("threadId"))){
+              Steer input=steering.get();
+              if(input!=null && input.id().equals(item.optString("clientId")))finishSteer(input,"accepted");
+              if(op.equals("item/started")) {
+                answer=null;
+                preview.accept("");
+              }
+            }
+            continue;
+          }
           if(type.equals("subAgentActivity") && op.equals("item/completed")) {
             String id=item.getString("agentThreadId"), path=item.getString("agentPath"), kind=item.getString("kind");
             if(kind.equals("started"))agents.put(id,path);

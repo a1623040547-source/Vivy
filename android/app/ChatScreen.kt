@@ -255,7 +255,7 @@ internal class ChatScreen private constructor(
         if (role == "assistant" && last?.optString("role") == role &&
             last.optString("text") == text.take(16000)) return
         if (!trial && role=="user") latest()
-        val selected=if (!trial && role=="user") host.attachments.sending() else emptyList()
+        val selected=if (!trial && role=="user") host.tasks.queue.refs() ?: host.attachments.sending() else emptyList()
         binding.append(role, text.take(16000))
         if (!trial && role=="user") {
             val seq=host.sessions.count()
@@ -354,7 +354,7 @@ internal class ChatScreen private constructor(
         when(name) {
             "begin" -> {
                 activityLog=JSONArray()
-                draft=""
+                if (trial || !host.tasks.queue.sending()) draft=""
                 progress=if (zh) "思考中…" else "Thinking…"
                 working=true
                 append("user",text)

@@ -49,12 +49,12 @@ import org.json.JSONObject
         val q=questions.getJSONObject(index)
         val id=q.getString("id")
         val choices=q.optJSONArray("options")?:JSONArray()
-        var custom by remember(live,id){mutableStateOf(choices.length()==0 || live.custom==id)}
+        var custom by remember(live,id){mutableStateOf(choices.length()==0 || id in live.custom)}
         var answer by remember(live,id){mutableStateOf(live.draft[id].orEmpty())}
         fun select(text:String,other:Boolean){
             answer=text
             custom=other
-            live.custom=if(other)id else ""
+            if(other) live.custom.add(id) else live.custom.remove(id)
             live.draft[id]=text
         }
         fun page(n:Int){live.index=n;index=n}
