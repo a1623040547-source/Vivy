@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 internal class WorkspacePanel(private val host: Main) {
     private val space = host.space
@@ -138,10 +141,11 @@ internal class WorkspacePanel(private val host: Main) {
         val path = remember(tick) { WorkspacePath.resolve(space.currentProject()) }
         if (path.host() && path.root.isEmpty()) return fallback to ""
         var label by remember(path) { mutableStateOf(path.leaf() to "") }
-        LaunchedEffect(path) {
+        LaunchedEffect(path,tick) {
             val resolved = withContext(dispatcher) {
                 runCatching {
                     val target = space.target()
+                    if (target.optBoolean("deleted")) return@runCatching t("Project deleted","原项目已删除") to path.path
                     if (target.optBoolean("unavailable")) return@runCatching null
                     val name = target.getString("name")
                     if (path.root.isNotEmpty() || (space.localProjects()+space.rows(null,false))
@@ -159,6 +163,7 @@ internal class WorkspacePanel(private val host: Main) {
     fun Choose(dismiss: () -> Unit) {
         val tick = space.observe()
         val current = WorkspacePath.resolve(space.currentProject()).path
+        var detached by remember(tick) { mutableStateOf(false) }
         val sessions = host.sessions
         var choices by remember(tick) { mutableStateOf<List<Choice>?>(null) }
         var origin by remember { mutableStateOf("") }
@@ -179,6 +184,7 @@ internal class WorkspacePanel(private val host: Main) {
                 }.distinctBy { it.path }
                 Triple(rows,link,link.isNotEmpty() && !sessions.exists(link))
             }
+            detached=withContext(dispatcher) { runCatching { space.target().optBoolean("unavailable") }.getOrDefault(true) }
             choices=data.first; origin=data.second; missing=data.third
         }
         ModalBottomSheet(onDismissRequest=dismiss, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
@@ -193,7 +199,7 @@ internal class WorkspacePanel(private val host: Main) {
                         if (host.thread == thread) sessions.follow(origin)
                     }
                 }
-                items(choices.orEmpty().filter { it.path != current },key={it.path}) { item ->
+                items(choices.orEmpty().filter { detached || it.path != current },key={it.path}) { item ->
                     val action = if(item.chat.isEmpty()) t("New chat","新建会话") else t("Continue latest chat","继续最近会话")
                     Line(item.title,"$action · ${item.path}","folder") {
                         runAction {
@@ -214,70 +220,178 @@ internal class WorkspacePanel(private val host: Main) {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     fun show() {
         if (host.thread != thread) return
         if (space.connected() && !space.syncing) space.sync(false)
-        host.pages.open(t("Workspace", "工作空间")) { screen ->
+        host.pages.open(t("Workspace","工作空间"), action = {
+            IconButton({ create(true) },Modifier.semantics { contentDescription=t("New Android project","新建 Android 项目") }) {
+                Glyph("add",MaterialTheme.colorScheme.onSurface)
+            }
+        }) { screen ->
             WatchChat(screen)
             val tick = space.observe()
-            val target = remember(tick) { runCatching { space.target() }.getOrNull() }
-            val current = target?.optString("path").orEmpty()
-            val unavailable = target?.optBoolean("unavailable") == true
-            val local = remember(tick) { space.localProjects() }
+            var projects by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
+            var active by remember { mutableStateOf("") }
+            var expanded by remember { mutableStateOf("") }
+            var menu by remember { mutableStateOf<SpaceHistory.Entry?>(null) }
+            var vivy by remember { mutableStateOf(false) }
             var limit by remember { mutableIntStateOf(6) }
-            if (current.isNotBlank()) {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .045f))
-                    .clickable(enabled = !unavailable, role = Role.Button) { folders(current) }
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Note(if (unavailable) t("Current folder unavailable", "当前目录不可用")
-                            else t("Current folder", "当前会话目录"))
-                        Text(if (current == WorkspacePath.HOST) t("Vivy source", "Vivy 源码")
-                            else target?.optString("name").orEmpty().ifBlank { current.substringAfterLast('/') },
-                            fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Note(current)
-                    }
-                    if (!unavailable) Chevron()
+            var projectCount by remember { mutableIntStateOf(0) }
+            val scope = rememberCoroutineScope()
+            LaunchedEffect(tick) {
+                val data = withContext(dispatcher) {
+                    val mount = runCatching { space.target().takeUnless { it.optBoolean("unavailable") }
+                        ?.let { WorkspacePath.resolve(it.getString("path")).mount } }.getOrNull().orEmpty()
+                    mount to space.localProjects().sortedByDescending { mount=="/local/"+it.item.substringAfter('/') }
                 }
+                active=data.first
+                projects=data.second
             }
-            Section(t("Agent permissions", "Agent 权限")) {
-                AgentAccessRow(host, zh, MaterialTheme.colorScheme.onSurface)
-            }
-            Section(t("On this device", "本机项目")) {
-                Line(t("New Android project", "新建 Android 项目"), icon = "add", navigate = true) { create(true) }
-                if (current != WorkspacePath.HOST || unavailable) {
-                    Line(t("Vivy source", "Vivy 源码"), WorkspacePath.HOST, "folder", navigate = true) {
-                        folders(WorkspacePath.HOST)
+            Section(t("On this device","本机项目")) {
+                if (active.isEmpty() && space.currentProject().isNotEmpty())
+                    Note(t("Current chat folder unavailable","当前会话目录不可用"))
+                val rows = projects.take(limit).map<SpaceHistory.Entry,SpaceHistory.Entry?> { it }.toMutableList()
+                rows.add(if (active==WorkspacePath.HOST || rows.isEmpty() || !active.startsWith("/local/")) 0 else 1,null)
+                for (entry in rows) {
+                    val mount=if(entry==null) WorkspacePath.HOST else "/local/"+entry.item.substringAfter('/')
+                    val title=entry?.title ?: t("Vivy source","Vivy 源码")
+                    val duplicate=entry!=null && projects.count { it.title==title }>1
+                    val hint=listOfNotNull(if(active==mount)t("✓ Current","✓ 当前") else null,
+                        if(duplicate)mount.substringAfterLast('/') else null).joinToString(" · ")
+                    key(mount) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                Line(title,hint,"folder") { expanded=if(expanded==mount)"" else mount }
+                            }
+                            IconButton({
+                                if (entry==null) vivy=true else scope.launch {
+                                    projectCount=withContext(dispatcher){space.projectChats(mount).size}
+                                    menu=entry
+                                }
+                            },Modifier.semantics{contentDescription=t("Options for ","管理项目 ")+title}) {
+                                Glyph("options",MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        AnimatedVisibility(expanded==mount) { ProjectChats(mount) }
                     }
                 }
-                local.take(limit).forEach { ProjectRow(it, true) { screen.dismiss() } }
-                if (local.size > limit) TextButton({ limit += 8 }) { Text(t("Show more", "显示更多")) }
+                if (projects.size>limit) Line(t("Show more","显示更多"),icon="layers"){limit+=8}
+                if (projects.isEmpty()) Line(t("New Android project","新建 Android 项目"),icon="add"){create(true)}
             }
             HorizontalDivider()
-            Column {
-                Line(t("Shared workspace", "共享空间"), if (space.connected()) space.name else
-                    t("Connect a folder", "连接共享目录"), "layers", navigate = true) { shared { screen.dismiss() } }
-                if (space.currentProject().isEmpty()) Line(t("Acceptance records", "验收记录"),
-                    icon = "file", navigate = true) {
-                    runAction { acceptanceRecords(space.localAcceptance()) }
+            Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
+                t("Connect a folder","连接共享目录"),"layers",navigate=true){shared{screen.dismiss()}}
+            if (vivy) ModalBottomSheet(onDismissRequest={vivy=false},containerColor=MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(horizontal=24.dp)) {
+                    Text(t("Vivy source","Vivy 源码"),style=MaterialTheme.typography.titleLarge)
+                    Line(t("Acceptance records","验收记录"),icon="file",navigate=true) {
+                        vivy=false
+                        scope.launch {
+                            val records=withContext(dispatcher) { runCatching {space.localAcceptance()} }
+                            runAction { acceptanceRecords(records.getOrThrow()) }
+                        }
+                    }
                 }
+            }
+            menu?.let { entry -> LocalActions(entry,projectCount,{menu=null}) { screen.dismiss() } }
+        }
+    }
+
+    @Composable private fun ProjectChats(mount:String) {
+        var chats by remember(mount) { mutableStateOf<List<SharedSpace.ProjectChat>?>(null) }
+        var limit by remember { mutableIntStateOf(4) }
+        LaunchedEffect(mount) { chats=withContext(dispatcher) { space.projectChats(mount) } }
+        Column(Modifier.padding(start=18.dp)) {
+            Line(t("New chat","新建会话"),icon="add") { runAction { host.sessions.fresh(mount) } }
+            Line(t("Choose subfolder","选择子目录"),icon="folder",navigate=true) { folders(mount) }
+            chats?.let { list ->
+                if(list.isEmpty()) Note(t("No chats yet","尚无会话"))
+                for(chat in list.take(limit)) Line(chat.title().ifBlank { t("Untitled chat","未命名会话") },
+                    chat.folder(),icon="file") { runAction {host.sessions.follow(chat.id())} }
+                if(list.size>limit) Line(t("More chats","更多会话")){limit+=6}
             }
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable private fun LocalActions(entry:SpaceHistory.Entry, count:Int, close:()->Unit, exit:()->Unit) {
+        var action by remember {mutableStateOf("")}
+        var value by remember {mutableStateOf(entry.title)}
+        var error by remember {mutableStateOf("")}
+        var saving by remember {mutableStateOf(false)}
+        val pkg=entry.item.substringAfter('/')
+        val scope=rememberCoroutineScope()
+        fun save() {
+            val next=if(action=="delete") null else value.trim()
+            if(saving || next!=null && next.isEmpty())return
+            saving=true
+            scope.launch {
+                val result=withContext(dispatcher) { runCatching {space.editLocal(entry,next,count)} }
+                saving=false
+                if(result.isSuccess)close()
+                else error=if(result.exceptionOrNull() is IllegalStateException)
+                    t("Finish the active task or export first.","请先结束此项目正在进行的任务或导出。")
+                else t("Project changed. Reopen its menu.","项目已变化，请重新打开项目菜单。")
+            }
+        }
+        if(action.isEmpty()) {
+            ModalBottomSheet(onDismissRequest=close,containerColor=MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(horizontal=24.dp)) {
+                    Text(entry.title,style=MaterialTheme.typography.titleLarge)
+                    Note(pkg)
+                    Line(t("Rename project","重命名项目"),icon="edit"){action="rename"}
+                    Line(t("Build APK","构建 APK"),icon="send"){runAction{
+                        if(host.running||host.busy||host.hasCandidate())host.message(t("Finish the current task first.","请先结束当前任务。"))
+                        else {space.buildLocal(entry);close();exit()}
+                    }}
+                    Line(t("Export source ZIP","导出源码 ZIP"),icon="file"){runAction{space.exportLocal(entry);close()}}
+                    HorizontalDivider()
+                    TextButton({action="delete"},Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+                        Text(t("Delete local project","删除本机项目"),Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        } else {
+            val deleting=action=="delete"
+            AlertDialog(onDismissRequest={if(!saving)close()},containerColor=MaterialTheme.colorScheme.surface,
+                title={Text(if(deleting)t("Delete this project?","删除这个项目？") else t("Rename project","重命名项目"))},
+                text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    if(deleting){
+                        Text(entry.title,fontWeight=FontWeight.SemiBold)
+                        Text("/local/$pkg")
+                        Text(t("All local source revisions will be deleted permanently. $count chats keep their messages but lose this folder. Installed apps, exported files and signing keys stay.",
+                            "永久删除本机源码和全部修订。保留 $count 个会话的消息，但无法再使用此目录。已安装应用、已导出文件与签名密钥不受影响。"))
+                        OutlinedButton({runAction{space.exportLocal(entry);close()}},Modifier.fillMaxWidth(),enabled=!saving){
+                            Text(t("Export ZIP first","先导出源码 ZIP"))
+                        }
+                    } else {
+                        OutlinedTextField(value,{if(it.length<=48)value=it},singleLine=true,enabled=!saving,
+                            label={Text(t("Project name","项目名称"))},keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+                            keyboardActions=KeyboardActions(onDone={save()}))
+                        Text(t("Only the workspace name changes. The package ID, folder and app label stay the same.",
+                            "只修改工作空间里的项目名，包名、目录和应用名称保持不变。"))
+                    }
+                    if(error.isNotEmpty()) Text(error,color=MaterialTheme.colorScheme.error)
+                }},
+                dismissButton={TextButton(close,enabled=!saving){Text(t("Cancel","取消"))}},
+                confirmButton={TextButton(::save,enabled=!saving&&(deleting||value.isNotBlank())){
+                    if(deleting)Text(t("Delete","删除"),color=MaterialTheme.colorScheme.error)
+                    else Text(t("Save","保存"))
+                }})
+        }
+    }
+
     @Composable
-    private fun ProjectRow(entry: SpaceHistory.Entry, local: Boolean, exit: () -> Unit) {
-        val path = (if (local) "/local/" else "/shared/") + entry.item.substringAfter('/')
-        val hint = entry.item.substringAfter('/') + if (local || entry.sent) "" else t(" · Local", " · 仅本机")
+    private fun ProjectRow(entry: SpaceHistory.Entry, exit: () -> Unit) {
+        val path = "/shared/" + entry.item.substringAfter('/')
+        val hint = entry.item.substringAfter('/') + if (entry.sent) "" else t(" · Local", " · 仅本机")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 Line(entry.title, hint, "folder") { folders(path) }
             }
             val label = t("Project details", "项目详情") + " · " + entry.title
-            IconButton({ details(entry, false, local, exit) }, Modifier.semantics { contentDescription = label }) {
+            IconButton({ details(entry, false, exit) }, Modifier.semantics { contentDescription = label }) {
                 Glyph("options", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp))
             }
         }
@@ -396,7 +510,7 @@ internal class WorkspacePanel(private val host: Main) {
                             conflict -> t("Conflict","存在冲突") + " · " + entry.rev.take(7)
                             else -> stamp(entry)
                         }
-                        if (app && !conflict) ProjectRow(entry, false) { screen.dismiss(); exit() }
+                        if (app && !conflict) ProjectRow(entry) { screen.dismiss(); exit() }
                         else Line(entry.title, hint, if (app) "layers" else if (page == 1) "new" else "file") {
                             when (page) {
                                 0 -> details(entry, conflict) { screen.dismiss(); exit() }
@@ -432,14 +546,12 @@ internal class WorkspacePanel(private val host: Main) {
                 space.rows(null, false).filter { it.item.startsWith(SpaceAcceptance.PREFIX) }.distinctBy { it.item }
             }
             var limit by remember { mutableIntStateOf(8) }
-            Section(t("Agent permissions", "Agent 权限")) {
-                AgentAccessRow(host, zh, MaterialTheme.colorScheme.onSurface)
-            }
             Section(t("On this device", "本机记录")) {
                 if (local.isEmpty()) Note(t("No recorded builds yet.", "暂无验收记录。"))
                 local.forEach { row ->
-                    Line(row.optString("goal").ifBlank { t("Untitled task", "未命名任务") },
-                        stageLabel(row) + " · " + buildLabel(row), "file", navigate = true) {
+                    val at=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("recordedAt")))
+                    Line(buildLabel(row)+" · "+at,
+                        listOf(stageLabel(row),row.optString("conversation")).filter{it.isNotBlank()}.joinToString(" · "), "file", navigate = true) {
                         acceptanceDetails(row, true)
                     }
                 }
@@ -458,7 +570,7 @@ internal class WorkspacePanel(private val host: Main) {
 
     private fun buildLabel(row: JSONObject): String {
         val name = AppIdentity.LABEL
-        return "$name · Build " + row.optInt("build") + " · " + row.optString("source").take(10)
+        return "$name · Build " + row.optInt("build")
     }
 
     private fun stageLabel(row: JSONObject): String = when (row.optString("stage")) {
@@ -469,11 +581,25 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun acceptanceDetails(row: JSONObject, local: Boolean) {
-        host.pages.open(buildLabel(row)) { screen ->
+        host.pages.open(buildLabel(row), action={ screen ->
+            if(local && row.optString("workspace").isNotEmpty()) {
+                space.observe()
+                IconButton({
+                confirm(t("Share this record?", "分享这份验收记录？"),
+                    t("Anyone with folder access can read the goal, criteria, checks and version identifiers. The shared copy stays in the folder.",
+                        "持有目录权限的人都能看到任务目标、验收标准、检查摘要和版本标识。发布后副本会保留在目录中。")) {
+                    space.shareAcceptance(row)
+                    screen.dismiss()
+                }
+                },Modifier.semantics{contentDescription=t("Share acceptance snapshot to shared folder","分享本次验收快照到共享目录")},enabled=!space.syncing){
+                    Glyph("share",MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }) { screen ->
             WatchChat(screen)
             if (!local) Note(t("Shared copy. This device has not verified its contents.", "共享副本，内容未经本机验证。"))
             Note(stageLabel(row))
-            Text(row.optString("goal"))
+            Text(row.optString("conversation"),style=MaterialTheme.typography.titleMedium)
             val items = row.getJSONArray("items")
             repeat(items.length()) { i ->
                 val item = items.getJSONObject(i)
@@ -495,25 +621,10 @@ internal class WorkspacePanel(private val host: Main) {
                     }
                 }
             }
-            listOf("pending", "unobserved").forEach { key ->
-                val remaining = row.getJSONArray(key)
-                if (remaining.length() > 0) {
-                    Note(if (key == "pending") t("Awaiting action", "等待实际操作") else t("Unobserved", "缺少观测结果"))
-                    repeat(remaining.length()) { n -> Note(remaining.getString(n)) }
-                }
+            Disclosure(t("Technical details","技术详情")) {
+                Text(row.optString("goal"))
+                for(key in listOf("source","job","id","parent")) if(row.optString(key).isNotBlank()) Note("$key · "+row.optString(key))
             }
-            Note(t("Task ", "任务 ") + row.optString("job").take(10) +
-                t(" · Run ", " · 记录 ") + row.optString("id").take(10))
-            if (row.optString("parent").isNotEmpty())
-                Note(t("Parent run ", "上次记录 ") + row.optString("parent").take(10))
-            if (local && row.optString("workspace").isNotEmpty()) Button(onClick = {
-                confirm(t("Share this record?", "分享这份验收记录？"),
-                    t("Anyone with folder access can read the goal, criteria, checks and version identifiers. The shared copy stays in the folder.",
-                        "持有目录权限的人都能看到任务目标、验收标准、检查摘要和版本标识。发布后副本会保留在目录中。")) {
-                    space.shareAcceptance(row)
-                    screen.dismiss()
-                }
-            }, enabled = !space.syncing) { Text(t("Share snapshot", "分享快照")) }
         }
     }
 
@@ -565,10 +676,10 @@ internal class WorkspacePanel(private val host: Main) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { idField.requestFocus() }))
             OutlinedTextField(id, { id = it.trim(); idError = null },
-                label = { Text(t("Package ID", "应用包名")) }, placeholder = { Text("com.example.counter") },
+                label = { Text(t("Package ID", "应用包名")) }, placeholder = { Text("com.example.app") },
                 modifier = Modifier.fillMaxWidth().focusRequester(idField).testTag("projectPackage"),
                 singleLine = true, shape = RoundedCornerShape(16.dp), isError = idError != null,
-                supportingText = if (idError != null) { { Text(idError.orEmpty()) } } else null,
+                supportingText = { Text(idError ?: t("The package ID is permanent.","创建后包名固定。")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                     autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { createProject() }))
@@ -579,7 +690,7 @@ internal class WorkspacePanel(private val host: Main) {
         }
     }
 
-    private fun details(entry: SpaceHistory.Entry, conflict: Boolean, local: Boolean = false, exit: () -> Unit) {
+    private fun details(entry: SpaceHistory.Entry, conflict: Boolean, exit: () -> Unit) {
         val app = entry.item.startsWith("app/")
         host.pages.open(entry.title) { screen ->
             WatchChat(screen)
@@ -599,7 +710,7 @@ internal class WorkspacePanel(private val host: Main) {
                             if (host.running || host.busy || host.hasCandidate()) {
                                 host.message(t("Build after the current task finishes.", "当前任务结束后即可构建。"))
                             } else {
-                                if (local) space.buildLocal(entry) else space.build(entry)
+                                space.build(entry)
                                 screen.dismiss()
                                 exit()
                             }
@@ -607,9 +718,9 @@ internal class WorkspacePanel(private val host: Main) {
                     }
                 }
                 Line(t("Export source ZIP", "导出源码 ZIP"), icon = "file") {
-                    runAction { if (local) space.exportLocal(entry) else space.export(entry) }
+                    runAction { space.export(entry) }
                 }
-                if (!local) Line(t("History", "版本历史"), icon = "layers") { history = !history }
+                Line(t("History", "版本历史"), icon = "layers") { history = !history }
                 if (history) {
                     space.rows(entry.item,true).take(40).forEach { v ->
                         Line(stamp(v),v.rev.take(12), "file") {
@@ -626,7 +737,7 @@ internal class WorkspacePanel(private val host: Main) {
 }
 
 @Composable
-private fun AgentAccessRow(host: Main, zh: Boolean, ink: Color) {
+internal fun AgentAccessRow(host: Main, zh: Boolean, ink: Color) {
     val access = host.access
     var enabled by remember(access) { mutableStateOf(access.full()) }
     Row(

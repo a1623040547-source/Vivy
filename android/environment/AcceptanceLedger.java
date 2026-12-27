@@ -51,11 +51,12 @@ final class AcceptanceLedger {
   private static JSONArray recent(Main a, int limit, boolean chat) throws Exception {
     JSONArray page = new JSONArray();
     int n = Math.min(32,Math.max(1,limit));
-    try (Cursor c = a.versions.db.rawQuery("SELECT body FROM acceptance_runs "
+    try (Cursor c = a.versions.db.rawQuery("SELECT body,updated,(SELECT title FROM chats WHERE chats.id=acceptance_runs.thread) FROM acceptance_runs "
             + (chat ? "WHERE thread=? " : "") + "ORDER BY updated DESC,rowid DESC",
             chat ? new String[]{a.thread} : null)) {
       while (page.length() < n && c.moveToNext()) {
         JSONObject record = new JSONObject(c.getString(0));
+        if (!chat) record.put("recordedAt",c.getLong(1)).put("conversation",c.getString(2));
         if (AppIdentity.VIVY.equals(record.optString("package"))) page.put(record);
       }
     }

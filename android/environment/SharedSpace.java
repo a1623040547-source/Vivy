@@ -179,7 +179,7 @@ final class SharedSpace {
         .put("id",repo + (path.root.isEmpty() ? "" : "/" + path.root.substring(0,path.root.length()-1)))
         .put("projectName",label).put("name",path.root.isEmpty() ? label : path.leaf())
         .put("revision",path.host() ? Long.toString(a.versions.id) : app.optString("revision"));
-    if (app.optBoolean("unavailable")) return target.put("unavailable",true);
+    if (app.optBoolean("unavailable")) return target.put("unavailable",true).put("deleted",app.optBoolean("deleted"));
     if (!path.root.isEmpty()) {
       boolean found = false;
       if (path.host()) {
@@ -224,7 +224,8 @@ final class SharedSpace {
         cachedInfo = ProjectFiles.info(pkg, entry, h.data(entry)).put("id", id);
       return new JSONObject(cachedInfo.toString());
     } catch (Exception detached) {
-      return new JSONObject().put("id", id).put("packageId", pkg).put("unavailable", true);
+      return new JSONObject().put("id", id).put("packageId", pkg).put("unavailable", true)
+          .put("deleted",scope.startsWith("deleted:"));
     }
   }
 
@@ -483,6 +484,58 @@ final class SharedSpace {
 
   List<SpaceHistory.Entry> localProjects() { return local().list(null,false); }
 
+  record ProjectChat(String id, String title, String folder) {}
+
+  // A folder can be the project root or any descendant. Match literal paths, not SQL LIKE.
+  List<ProjectChat> projectChats(String mount) {
+    List<ProjectChat> rows = new ArrayList<>();
+    String scope = mount.equals(WorkspacePath.HOST) ? WorkspacePath.HOST : WorkspacePath.DEVICE;
+    try (Cursor c = db.rawQuery("SELECT c.id,c.title,coalesce(s.project,'') FROM chats c "
+        + "LEFT JOIN space_context s ON s.thread=c.id WHERE coalesce(s.scope,?)=? "
+        + "ORDER BY c.updated DESC,c.rowid DESC",new String[]{WorkspacePath.HOST,scope})) {
+      while (c.moveToNext()) {
+        String path = c.getString(2);
+        if (path.isEmpty()) path = WorkspacePath.HOST;
+        if (path.equals(mount) || path.startsWith(mount+"/"))
+          rows.add(new ProjectChat(c.getString(0),c.getString(1),
+              path.equals(mount) ? "" : path.substring(mount.length()+1)));
+      }
+    }
+    return rows;
+  }
+
+  void editLocal(SpaceHistory.Entry expected, String name, int expectedChats) throws Exception {
+    if (!expected.item.startsWith("app/")) throw new IOException();
+    String pkg = expected.item.substring(4), mount = "/local/" + pkg;
+    if (!ProjectBuild.validId(pkg) || name != null && (name.trim().isEmpty() || name.length()>48))
+      throw new IOException();
+    SpaceHistory h = local();
+    db.beginTransaction();
+    try {
+      SpaceHistory.Entry head = h.one(expected.item);
+      if (!head.rev.equals(expected.rev)) throw new IOException();
+      List<ProjectChat> chats = projectChats(mount);
+      if (name == null && chats.size()!=expectedChats) throw new IOException();
+      if (a.projectBuild.using(pkg) || output!=null && expected.rev.equals(output.rev)
+          || chats.stream().anyMatch(chat -> a.requests.state(chat.id())!=null ||
+              chat.id().equals(a.thread) && (a.running || a.busy || a.pending!=null || a.attachments.hasPending())))
+        throw new IllegalStateException();
+      if (name!=null) {
+        h.save(head.item,name.trim(),h.data(head),head.rev,"");
+      } else {
+        // Keep transcripts, but retire the mount generation even if this package is created again.
+        db.execSQL("UPDATE space_context SET scope=? WHERE scope=? AND "
+            + "(project=? OR instr(project,?)=1)",new Object[]{"deleted:"+head.rev,h.scope,mount,mount+"/"});
+        db.delete("space_nodes","scope=? AND item=?",new String[]{h.scope,head.item});
+      }
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
+    if (name==null) a.projectBuild.forgetLocalExport(pkg);
+    a.runOnUiThread(this::changed);
+  }
+
   void deliverCurrent(JSONObject target, boolean install, java.util.function.Consumer<JSONObject> done) throws Exception {
     WorkspacePath path=cwd();
     if(path.host() || !path.path.equals(target.getString("path")) || !a.access.automatic())
@@ -555,12 +608,13 @@ final class SharedSpace {
   }
 
   List<JSONObject> localAcceptance() throws Exception {
-    if (!currentProject().isEmpty()) throw new IOException("Not a Vivy workspace");
     String scope = connected() && granted(uri) ? history.scope : "";
     JSONArray local = AcceptanceLedger.list(a, 20);
     List<JSONObject> summaries = new ArrayList<>();
     for (int i = 0; i < local.length(); i++)
-      summaries.add(SpaceAcceptance.snapshot(local.getJSONObject(i)).put("workspace", scope));
+      summaries.add(SpaceAcceptance.snapshot(local.getJSONObject(i)).put("workspace", scope)
+          .put("recordedAt",local.getJSONObject(i).optLong("recordedAt"))
+          .put("conversation",local.getJSONObject(i).optString("conversation")));
     return summaries;
   }
 
@@ -580,7 +634,6 @@ final class SharedSpace {
   }
 
   JSONObject sharedAcceptance(SpaceHistory.Entry entry) throws Exception {
-    if (!currentProject().isEmpty()) throw new IOException("Not a Vivy workspace");
     return SpaceAcceptance.read(active(), entry);
   }
 

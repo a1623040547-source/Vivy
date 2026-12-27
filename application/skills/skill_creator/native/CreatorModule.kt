@@ -25,10 +25,10 @@ internal class CreatorModule : SkillModule, SkillPages {
             "说说你每次怎么做，最后想得到什么。让助手把这些步骤做成可复用的工具。"))
         ChatAction(zh,hasDraft,t("Describe my workflow","描述我的做法"),Color(0xff17191c),startChat)
         HorizontalDivider()
-        Text(t("Inside Android UI Preview","以界面预览为例"),style=MaterialTheme.typography.titleLarge)
+        Text(t("From routine to tool","从重复操作到工具"),style=MaterialTheme.typography.titleLarge)
         SkillIllustration(host.skills.artwork(id,"proof"))
         Text(t("Type scale study","字号变化示意"),style=MaterialTheme.typography.labelMedium)
-        Text(t("Check how a screen wraps at larger text sizes without rebuilding the entire app.",
-            "每次发版前，都想看看大字号会不会挤掉文字。界面预览把这一步做成了可反复调用的工具，不必重编整个应用。"))
+        Text(t("Checking line breaks used to mean rebuilding the app and changing phone settings. Now Android UI Preview lets you choose the text size and render just the screen.",
+            "每次改版都要重新安装、调大字号看换行。把这一步做成界面预览后，选好字号就能单独渲染这一页。"))
     }
 }

@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -50,6 +53,17 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
             drawRoundRect(color,point(x,y),Size(width*u,height*u),CornerRadius(3*u),
                 style=if(fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(w))
         when(name) {
+            "adjust" -> {
+                line(3,7,6,7); line(12,7,21,7); line(3,17,12,17); line(18,17,21,17)
+                drawCircle(color,3*u,point(9,7),style=Stroke(w))
+                drawCircle(color,3*u,point(15,17),style=Stroke(w))
+            }
+            "share" -> {
+                line(7,11,16,6);line(7,13,16,18)
+                for (p in listOf(point(5,12),point(18,5),point(18,19))) drawCircle(color,3*u,p)
+            }
+            "edit" -> {line(4,16,16,4);line(16,4,20,8);line(20,8,8,20);line(8,20,3,21);line(3,21,4,16)}
+            "prev" -> {line(14,5,7,12);line(7,12,14,19)}
             "access" -> {
                 val shield = Path().apply {
                     moveTo(12*u,2*u)
@@ -264,7 +278,9 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                     Glyph("arrow", ink.copy(alpha=.55f), Modifier.size(17.dp))
                 }
             }
-            "new" -> IconButton(
+            "new" -> {
+                if (!s.trial) SessionOptions(s,zh,ink)
+                IconButton(
                 onClick = {
                     focus.clearFocus()
                     s.click("new")
@@ -273,6 +289,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                     contentDescription = if (zh) "新对话" else "New chat"
                 }
             ) { Glyph("new", ink, Modifier.size(23.dp)) }
+            }
         }
     }
 }
@@ -308,6 +325,47 @@ private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensio
         containerColor = Color(s.spec.paper), contentColor = ink,
         scrimColor = Color.Black.copy(alpha = .28f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=16.dp)) {
+            for(photo in listOf(true,false)) {
+                Row(Modifier.fillMaxWidth().clickable(role=Role.Button){choose(photo)}
+                    .heightIn(min=56.dp).padding(horizontal=22.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Glyph(if(photo)"photo" else "file",ink,Modifier.size(22.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(if(photo)(if(zh)"照片" else "Photos") else (if(zh)"文件" else "Files"))
+                }
+            }
+            if(extensions.drafts.isNotEmpty() && s.draft.isNotBlank()) {
+                HorizontalDivider(Modifier.padding(horizontal=22.dp))
+                DraftTextActions(extensions,close)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun SessionOptions(s:ChatScreen,zh:Boolean,ink:Color) {
+    val plan=s.host.sessions.planning()
+    val chosen=s.host.sessions.effort()
+    val level=effortLabel(chosen,zh)
+    val name=if(zh)"会话选项" else "Chat options"
+    val planning=if(zh)"计划模式" else "Plan mode"
+    val reasoning=if(zh)"推理强度" else "Reasoning effort"
+    val state=if(plan)(if(zh)"开启" else "on") else (if(zh)"关闭" else "off")
+    var visible by remember(s){mutableStateOf(false)}
+    val short=LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale>1.15f
+    val label=listOfNotNull(if(plan)(if(zh)"计划" else "Plan")else null,
+        if(chosen.isNotEmpty() && !(short&&plan))level else null).joinToString(" · ")
+    Row(Modifier.clip(RoundedCornerShape(14.dp)).semantics(mergeDescendants=true){
+        contentDescription="$name, $planning $state, $reasoning $level"
+    }.clickable(role=Role.Button){visible=true}.sizeIn(minWidth=48.dp,minHeight=48.dp)
+        .padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+        if(label.isBlank()) Glyph("adjust",ink,Modifier.size(21.dp))
+        else Text(label,fontSize=14.sp,fontWeight=FontWeight.Medium,color=ink,maxLines=1)
+    }
+    if(!visible)return
+    var picking by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest={visible=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        containerColor=Color(s.spec.paper),contentColor=ink,scrimColor=Color.Black.copy(alpha=.28f)) {
         val sessions=s.host.sessions
         val profile=remember(s){s.host.gateway.profileKey()}
         var levels by remember(profile){mutableStateOf(emptyList<String>())}
@@ -320,46 +378,54 @@ private fun AttachmentSheet(s: ChatScreen, zh: Boolean, extensions: TextExtensio
             if(sessions.effort().isNotEmpty() && sessions.effort() !in options)
                 sessions.selectEffort(profile,"")
         }
-        val chosen=sessions.effort()
-        if(levels.isNotEmpty() || chosen.isNotEmpty()) {
-            Text(if(zh) "推理强度" else "Reasoning effort",Modifier.padding(horizontal=22.dp),fontWeight=FontWeight.Medium)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=20.dp),
-                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                for (level in listOf("")+levels) {
-                    FilterChip(selected=chosen==level,enabled=!s.working,
-                        onClick={sessions.selectEffort(profile,level);close()},
-                        label={Text(effortLabel(level,zh))})
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().clickable(enabled=!s.working) {
-            s.host.sessions.setPlanning(!s.host.sessions.planning())
-            close()
-        }.padding(horizontal=22.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (zh) "计划模式" else "Plan mode",fontWeight=FontWeight.Medium)
-                Text(if (zh) "只读探索，审阅计划后再执行" else "Explore without edits and review the plan first",
-                    fontSize=14.sp,color=ink.copy(alpha=.7f))
-            }
-            Switch(checked=s.host.sessions.planning(),onCheckedChange=null,enabled=!s.working)
-        }
-        if (extensions.drafts.isNotEmpty() && s.draft.isNotBlank()) {
-            Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
-                DraftTextActions(extensions, close)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (photo in listOf(true, false)) {
-                val label = if (photo) (if (zh) "照片" else "Photos")
-                    else (if (zh) "文件" else "Files")
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                    .background(ink.copy(alpha=.05f))
-                    .clickable(role=Role.Button) { choose(photo) }
-                    .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Glyph(if (photo) "photo" else "file", ink)
-                    Text(label, fontSize=16.sp, fontWeight=FontWeight.Medium)
+        BackHandler(picking){picking=false}
+        AnimatedContent(picking,transitionSpec={
+            val dir=if(targetState)1 else -1
+            (slideInHorizontally { dir*it/5 }+fadeIn()).togetherWith(slideOutHorizontally { -dir*it/5 }+fadeOut())
+        },label="chat options") { detail ->
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp,vertical=8.dp)) {
+                if(detail){
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        IconButton({picking=false},Modifier.semantics { contentDescription=if(zh)"返回" else "Back" }) {
+                            Glyph("prev",ink)
+                        }
+                        Text(reasoning,style=MaterialTheme.typography.titleMedium)
+                    }
+                    for(option in listOf("")+levels) {
+                        Row(Modifier.fillMaxWidth().selectable(chosen==option,enabled=!s.working,role=Role.RadioButton,
+                            onClick={sessions.selectEffort(profile,option);visible=false}).heightIn(min=54.dp),
+                            verticalAlignment=Alignment.CenterVertically){
+                            Text(effortLabel(option,zh),Modifier.weight(1f))
+                            if(option==chosen)Text("✓",fontWeight=FontWeight.Bold)
+                        }
+                    }
+                }else{
+                    Text(name,style=MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth().toggleable(plan,enabled=!s.working,role=Role.Switch){
+                        sessions.setPlanning(it)
+                    }.padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f).padding(end=12.dp)){
+                            Text(planning,fontWeight=FontWeight.Medium)
+                            Text(if(zh)"先看计划，确认后再修改" else "Review a plan before making edits.",
+                                style=MaterialTheme.typography.bodyMedium,color=ink.copy(alpha=.7f))
+                        }
+                        Switch(plan,null,enabled=!s.working,colors=SwitchDefaults.colors(
+                            checkedTrackColor=ink,checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xffeceeef),
+                            uncheckedThumbColor=Color(0xff737577),uncheckedBorderColor=Color.Transparent))
+                    }
+                    if(levels.isNotEmpty() || chosen.isNotEmpty()){
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth().clickable(enabled=!s.working&&levels.isNotEmpty()){picking=true}
+                            .heightIn(min=58.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(reasoning,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                            Text(level,color=ink.copy(alpha=.7f))
+                            Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
+                        }
+                    }
+                    if(s.working) Text(if(zh)"本轮结束后可调整" else "Change these after the current turn.")
+                    HorizontalDivider()
+                    Text(if(zh)"所有会话" else "All chats",modifier=Modifier.padding(top=16.dp),style=MaterialTheme.typography.labelLarge)
+                    AgentAccessRow(s.host,zh,ink)
                 }
             }
         }
@@ -619,18 +685,6 @@ private fun Composer(
         .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
         .background(Color(s.spec.paper),shape).border(1.dp,ink.copy(alpha=.11f),shape)
         .padding(horizontal=4.dp,vertical=5.dp)) {
-        if (!s.trial && s.host.sessions.effort().isNotEmpty()) {
-            Text((if(zh)"推理强度 · " else "Reasoning · ")+effortLabel(s.host.sessions.effort(),zh),
-                Modifier.padding(start=16.dp,top=6.dp),color=ink,fontSize=14.sp)
-        }
-        if (!s.trial && s.host.sessions.planning()) {
-            Row(Modifier.fillMaxWidth().padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(if(zh) "计划模式" else "Plan mode",Modifier.weight(1f),color=ink)
-                TextButton(enabled=!stopping,onClick={s.host.sessions.setPlanning(false)}) {
-                    Text(if(zh) "切换到执行" else "Switch to execution",color=ink)
-                }
-            }
-        }
         if (extraLimit > 0.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max=extraLimit).verticalScroll(rememberScrollState())) {
                 if (!s.trial) {
@@ -648,7 +702,7 @@ private fun Composer(
             val sides = listOf(start,end).count { it.isNotEmpty() }.coerceAtLeast(1)
             val sideWidth = ((maxWidth - 48.dp - 48.dp - 68.dp) / sides - 6.dp).coerceIn(0.dp,96.dp)
             val sideHeight = if (compact) 44.dp else 56.dp
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom) {
                 IconButton(onClick = onAdd,
                     modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
                         contentDescription=if(zh) "添加附件" else "Add attachments"
@@ -660,7 +714,7 @@ private fun Composer(
                 }
                 val hint = if (zh && s.spec.placeholder == "Message Vivy") "给 Vivy 发送消息" else s.spec.placeholder
                 val inputModifier = Modifier.weight(1f).control(s,"requirement")
-                    .padding(end=8.dp,top=6.dp,bottom=6.dp).semantics { contentDescription=hint }
+                    .padding(end=8.dp,top=12.dp,bottom=12.dp).semantics { contentDescription=hint }
                 val style = TextStyle(color=ink,fontSize=s.spec.body.sp,lineHeight=24.sp)
                 val lines = if (compact) 1 else 5
                 val decorate: @Composable (@Composable () -> Unit) -> Unit = { input ->

@@ -43,9 +43,10 @@ internal class PreviewModule: SkillModule,SkillPages {
         Text(t("Render a Compose component from this project. Only run trusted code. It shares Vivy’s permissions.","直接渲染工程中的 Compose 组件。仅运行可信源码，预览拥有 Vivy 的权限。"))
         var large by remember { mutableStateOf(false) }
         if(path=="/vivy" && host.skills.fullAccess) {
+            val colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xff17191c),selectedLabelColor=Color.White)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilterChip(!large,{large=false},{Text(t("System text","系统字号"))},enabled=!loading)
-                FilterChip(large,{large=true},{Text(t("Large text · 140%","大字号 · 140%"))},enabled=!loading)
+                FilterChip(!large,{large=false},{Text(t("System text","系统字号"))},enabled=!loading,colors=colors)
+                FilterChip(large,{large=true},{Text(t("Large text · 140%","大字号 · 140%"))},enabled=!loading,colors=colors)
             }
         }
         LaunchedEffect(large){screen=null;info=""}

@@ -142,7 +142,17 @@ final class ProjectBuild {
   }
   private final Main a;
   private File job;
-  private String target;
+  private volatile String target;
+
+  boolean using(String pkg) { return pkg.equals(target); }
+
+  void forgetLocalExport(String pkg) {
+    SharedPreferences prefs = signing();
+    if (!WorkspacePath.DEVICE.equals(prefs.getString("owner:"+pkg,""))) return;
+    prefs.edit().remove("export:"+pkg).remove("rev:"+pkg).remove("saved:"+pkg)
+        .remove("install:"+pkg).apply();
+    saved(pkg).delete();
+  }
   private int version;
 
   ProjectBuild(Main host) {
