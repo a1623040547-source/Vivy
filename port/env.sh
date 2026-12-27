@@ -2,7 +2,7 @@
 umask 077
 export L="$PWD" CARGO_HOME="$PWD/cargo" RUSTUP_HOME="$PWD/rust" TMPDIR="$PWD"
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-export ANDROID_HOME="${ANDROID_HOME:-/Volumes/MacExtraSSD/Library/Andriod/sdk}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export PATH="$L/cargo/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_AVD_HOME="$L/avd" ANDROID_SERIAL=emulator-5584
 export N="$L/android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin"
