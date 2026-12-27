@@ -7,7 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 
-internal class GitModule : SkillModule, AccountService, SkillPages {
+internal class GitModule : SkillModule, AccountService, SkillPages, RepositoryService {
+    override fun repository(host: Main): SkillRepository.Fetch = GitRepositoryRead.open(host)
     override val routes = setOf("repository")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en

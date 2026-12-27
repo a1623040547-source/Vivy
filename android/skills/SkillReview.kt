@@ -71,9 +71,10 @@ internal class SkillReview(private val host: Main) {
                 val discover=op=="discover"
                 val ref=if(discover) q.optString("ref") else q.getString("commit")
                 if(!discover && !ref.matches(Regex("[0-9a-f]{40}"))) return@thread fail("invalid")
-                val repo=SkillRepository(q.getString("url"),ref) { path ->
-                    check(current() && draft===host.versions.draft)
-                    SkillRepository.github(path)
+                val account=q.optString("connection")
+                if(account.isNotEmpty() && account!="github") return@thread fail("invalid")
+                val repo=host.skills.workspace.repository(q.getString("url"),ref,account=="github") {
+                    current() && draft===host.versions.draft
                 }
                 val commit=repo.origin.substringAfterLast(" @ ")
                 val result=JSONObject().put("commit",commit)
@@ -117,7 +118,14 @@ internal class SkillReview(private val host: Main) {
                         }
                     } catch(_:Exception) { fail("conflict") }
                 }
-            } catch(_:SkillImport.Conflict) { fail("conflict") }
+            } catch(e:SkillImport.Conflict) {
+                fail(when(e.message){
+                    "auth" -> "auth"
+                    "stale" -> "stale"
+                    "repository","empty" -> "not_found"
+                    else -> "conflict"
+                })
+            }
               catch(_:Exception) { fail("unavailable") }
         }
     }
