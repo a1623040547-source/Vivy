@@ -1,5 +1,6 @@
 package app.vivy.android
 
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 
@@ -90,8 +91,14 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             SkillNote(t("Incomplete log · retained records only","日志不完整，仅统计保留部分。"))
         val errors=m.optInt("errorEvents")
         if(!aggregate) {
-            Detail(host,"list-filter",t("Diagnostic events","诊断事件"),
-                if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else "") { Diagnostics(log,zh) }
+            val diagnostics=t("Diagnostic events","诊断事件")
+            Detail(host,"list-filter",diagnostics,
+                if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else "",
+                navigate = {
+                    host.pages.open(diagnostics,scroll=false) {
+                        PageTabs(listOf(t("All","全部"),t("Errors only","仅错误"))) { Diagnostics(log,zh,it==1) }
+                    }
+                }) {}
             if(sample>0) Disclosure(t("Task evaluations ($sample)","任务评价（$sample 项）")) { Evidence(evaluation,zh) }
         }
         if(m.optInt("firstPublicSamples")>0) {
@@ -137,10 +144,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         if (slow) SkillNote(if(zh)"正在读取记录…" else "Reading records…")
     }
 
-    @Composable private fun Diagnostics(log:SessionLog,zh:Boolean) {
+    @Composable private fun Diagnostics(log:SessionLog,zh:Boolean,errors:Boolean) {
         fun t(en:String,cn:String)=if(zh)cn else en
         var cursor by remember { mutableLongStateOf(0L) }
-        var errors by remember { mutableStateOf(false) }
         var response by remember(cursor,errors) { mutableStateOf<JSONObject?>(null) }
         LaunchedEffect(log,cursor,errors) {
             response=null
@@ -151,7 +157,6 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     .getOrNull() ?: JSONObject().put("error",true)
             }
         }
-        Tabs(t("All","全部"),t("Errors only","仅错误"),errors){cursor=0;errors=it}
         val data=response
         if (data==null) { Reading(zh);return }
         if (data.has("error")) { Text(t("Records unavailable","记录不可用"));return }
@@ -238,10 +243,10 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             else "Latest evaluation per task. Active and cancelled tasks are excluded.")
     }
 
-    @Composable private fun Detail(host:Main, icon:String, label:String, summary:String, body:@Composable ()->Unit) {
+    @Composable private fun Detail(host:Main, icon:String, label:String, summary:String, navigate:(()->Unit)?=null, body:@Composable ()->Unit) {
         var expanded by remember { mutableStateOf(false) }
         Column {
-            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){expanded=!expanded}.heightIn(min=56.dp)
+            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){if(navigate!=null)navigate() else expanded=!expanded}.heightIn(min=56.dp)
                 .padding(vertical=10.dp), verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 SkillIcon(host.skills.artwork(id,icon),label,Modifier.size(20.dp))
@@ -249,7 +254,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     Text(label,fontWeight=FontWeight.Medium)
                     if(summary.isNotBlank()) SkillNote(summary)
                 }
-                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(expanded))
+                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).then(if(navigate!=null) Modifier.rotate(-90f) else Modifier.disclosureRotation(expanded)))
             }
             CollapseBody(expanded) { Column { body() } }
             HorizontalDivider()
