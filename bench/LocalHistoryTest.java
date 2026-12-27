@@ -49,6 +49,20 @@ public final class LocalHistoryTest {
     try {h.commit("file",h.read(file).put("icon/main","data"),"bad");throw new AssertionError();}
     catch(IOException expected){}
     check(h.head("file").equals(file));
+    String binding=".skill/skills.json";
+    JSONObject blank=new JSONObject(), docs=new JSONObject().put(binding,"{\"doc\":false}\n");
+    JSONObject theme=new JSONObject().put(binding,"{\"theme\":\"1.5.0\"}\n");
+    JSONObject together=h.merge(blank,docs,theme);
+    check(together.getJSONArray("conflicts").length()==0);
+    JSONObject combined=together.getJSONObject("source");
+    check(combined.getString(binding).equals("{\"doc\":false,\"theme\":\"1.5.0\"}\n"));
+    check(h.merge(theme,combined,blank).getJSONObject("source").getString(binding).equals(docs.getString(binding)));
+    check(h.merge(docs,combined,blank).getJSONObject("source").getString(binding).equals(theme.getString(binding)));
+    JSONObject fork=new JSONObject().put(binding,"{\"theme\":\"fork\"}");
+    JSONObject collision=h.merge(blank,theme,fork);
+    check(collision.getJSONArray("conflicts").getString(0).equals(binding));
+    check(collision.getJSONObject("source").getString(binding).equals(theme.getString(binding)));
+    check(h.merge(theme,fork,blank).getJSONArray("conflicts").getString(0).equals(binding));
     if (args.length>2) {
       JSONObject source=new JSONObject(new String(java.nio.file.Files.readAllBytes(new File(args[2]).toPath()),"UTF-8"));
       String id=h.commit("corpus",source,"original");

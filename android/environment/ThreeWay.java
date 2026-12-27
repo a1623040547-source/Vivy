@@ -14,7 +14,21 @@ final class ThreeWay {
     for (String path : keys(base, current, branch)) {
       Object b = base.opt(path), l = current.opt(path), r = branch.opt(path);
       Object value = choose(b, l, r);
-      if (value == CONFLICT
+      if (value == CONFLICT && (path.equals(".skill/skills.json") || path.endsWith("/.skill/skills.json"))) {
+        // A missing binding file has no local pins. Independent Skill additions
+        // and withdrawals operate on IDs, including explicit false (disabled).
+        try {
+          JSONObject before=bindings(b), ours=bindings(l), theirs=bindings(r);
+          Object result=merge(before,ours,theirs,0);
+          if (result instanceof JSONObject) {
+            JSONObject pins=(JSONObject)result;
+            if (pins.length()==0 && (l==null || r==null)) value=null;
+            else if (pins.length()<=128) value=pins.toString()+"\n";
+          }
+        } catch (JSONException invalid) {
+          // Never infer intent from malformed bindings.
+        }
+      } else if (value == CONFLICT
           && !path.startsWith("files/")
           && path.endsWith(".json")
           && b != null
@@ -38,6 +52,18 @@ final class ThreeWay {
       }
       if (value != null) source.put(path, value);
     }
+  }
+
+  private static JSONObject bindings(Object source) throws JSONException {
+    JSONObject pins=source==null ? new JSONObject() : new JSONObject((String) source);
+    for (Iterator<String> keys=pins.keys();keys.hasNext();) {
+      String id=keys.next();
+      Object pin=pins.get(id);
+      if (!id.matches("[a-z][a-z0-9_]{0,30}") || !(Boolean.FALSE.equals(pin)
+          || pin instanceof String && !((String)pin).isEmpty() && ((String)pin).length()<=64))
+        throw new JSONException("Invalid Skill binding");
+    }
+    return pins;
   }
 
   private static Set<String> keys(JSONObject... documents) {
