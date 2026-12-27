@@ -1,0 +1,113 @@
+package app.vivy.android
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+@Composable internal fun ImportPage(host: Main, zh: Boolean) {
+    fun t(en: String, cn: String) = if (zh) cn else en
+    val review = remember(host.thread) { SkillReview(host) }
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var ref by remember { mutableStateOf("") }
+    var repository by remember { mutableStateOf<SkillRepository?>(null) }
+    var selected by remember { mutableStateOf<SkillImport?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    fun report(e: Exception) {
+        error = when ((e as? SkillImport.Conflict)?.message) {
+            "address" -> t("Enter a public https://github.com/owner/repo URL.", "请输入公开的 https://github.com/作者/仓库 地址。")
+            "repository" -> t("Check public access, revision or GitHub rate limits.", "请检查公开访问权限、版本或 GitHub 请求限额。")
+            "empty" -> t("No application/skills packages found.", "未发现 application/skills 下的技能。")
+            "patch" -> t("Patch does not apply to this version. Use a matching release.", "此补丁无法应用到当前版本。请选择匹配的发行件。")
+            "existing" -> t("Already present. Open its workspace to maintain it.", "已有同名技能。请进入其源码工作区维护，未覆盖。")
+            "binding" -> t("Review existing project pins or exclusions first.", "请先检查工程已有的版本引用或禁用项。")
+            "root" -> t("Open the Vivy root with full access first.", "请在完全访问的 Vivy 根目录中导入。")
+            "busy" -> t("Use an idle Vivy chat in execution mode without a draft or attachments.", "请在执行模式下使用空闲的 Vivy 会话，先处理草稿及附件。")
+            "stale" -> t("The project changed. Review the source again.", "工程已变化，请重新检查来源。")
+            else -> t("Couldn’t read this source. Check the network, package format and project scope.",
+                "无法读取来源，请检查网络、包格式和项目范围。")
+        }
+    }
+    fun load(block: suspend () -> Unit) {
+        if (loading) return
+        loading = true
+        error = ""
+        scope.launch {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { report(e) }
+            finally { loading = false }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) load { selected = review.fromFile(uri) }
+    }
+    val item = selected
+    val repo = repository
+    if (item != null) {
+        SkillTitle(item.name)
+        Text(item.id + " · " + item.version)
+        SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
+        SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
+        if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
+            "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
+        Text(t("Review source", "核对源码"), style = MaterialTheme.typography.titleMedium)
+        for ((path, content) in item.files) key(path) {
+            Disclosure(path) {
+                SelectionContainer {
+                    Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
+            "安装后的代码拥有 Vivy 的权限。仅继续处理可信来源。安装前还需在 Android 中确认。"))
+        var trusted by remember(item) { mutableStateOf(false) }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(trusted, { trusted = it })
+            Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主界面")
+                 else t("I trust this source", "我信任此来源"))
+        }
+        Button(onClick = { try { review.install(item) } catch (e: Exception) { report(e) } },
+            enabled = trusted, modifier = Modifier.fillMaxWidth()) {
+            Text(t("Verify and build update", "验证并构建更新"))
+        }
+        TextButton({ selected = null; error = "" }) { Text(t("Cancel import", "取消导入")) }
+    } else if (repo != null) {
+        SkillTitle(t("Choose one skill", "选择一个技能"))
+        SkillNote(repo.origin)
+        for (id in repo.ids) OutlinedButton({ load { selected = review.fromRepo(repo, id) } },
+            enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(id) }
+        TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
+    } else {
+        SkillTitle(t("Import a skill", "导入技能"))
+        SkillNote(t("Discover application/skills packages in a public GitHub repository. No sign-in required.",
+            "查找 GitHub 公开仓库中 application/skills 下的技能，无需登录。"))
+        OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
+            placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
+            singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+        Button(onClick = { load {
+            repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
+        } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text(t("Find skills", "查找技能"))
+        }
+        HorizontalDivider()
+        SkillNote(t("Or select a Git text patch or self-contained skill.json for the Vivy project.",
+            "也可以选择 Vivy 工程的 Git 文本补丁或独立的 skill.json。"))
+        OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
+            enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
+    }
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+}

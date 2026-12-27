@@ -334,7 +334,25 @@ final class Tasks {
     launch(requirement, resume, repair, null);
   }
 
+  // Only a user-reviewed local source import may enter this path. Chat text cannot supply edits.
+  void installSkill(SkillImport reviewed) throws Exception {
+    if (!a.access.full() || !WorkspacePath.HOST.equals(a.space.target().getString("path")))
+      throw new SkillImport.Conflict("root");
+    if (busyForMessage() || !queue.entries().isEmpty() || a.attachments.hasPending()
+        || a.live == null || !a.live.getDraft().trim().isEmpty() || !a.sessions.available()
+        || !a.agent.fault().isEmpty() || a.workspaces.editing() != null
+        || a.versions.changes().length() != 0 || a.sessions.planning())
+      throw new SkillImport.Conflict("busy");
+    a.pages.clear();
+    launch("/build", false, false, null, reviewed);
+  }
+
   private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry) {
+    launch(requirement, resume, repair, entry, null);
+  }
+
+  private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry,
+                      SkillImport reviewed) {
     if (a.busy || a.running || a.hasCandidate()) return;
     try {
       String project = selectedProject();
@@ -478,7 +496,8 @@ final class Tasks {
         return;
       }
       if (delivery) {
-        a.live.event("begin", requirement);
+        a.live.event("begin", reviewed == null ? requirement :
+            (a.outcomes.chinese() ? "导入技能 " : "Import Skill ") + reviewed.id + " · " + reviewed.version);
         try {
           if (PlatformExecutor.requested(requirement)) {
             a.task.put("checkpoint", new JSONObject().put("goal", "Skill execution"));
@@ -488,7 +507,7 @@ final class Tasks {
           }
           a.task.put("distributionTarget", AppIdentity.VIVY);
           if (!AppIdentity.diagnostic(requirement)) TaskGoals.bind(a, "Build " + AppIdentity.LABEL, "delivery", "");
-          Distribution.begin(a);
+          Distribution.begin(a, reviewed);
         } catch (Exception error) {
           Distribution.stop(a, a.outcomes.chinese() ? "无法完成本次构建，已保留当前版本。" :
               "The build could not proceed. Current version retained.");
