@@ -728,7 +728,7 @@ private fun Composer(
                         bottom=if(wide) maxOf(48.dp,if(start.isNotEmpty() || end.isNotEmpty()) sideHeight else 0.dp) else 0.dp)
                     .control(s,"requirement")
                     .padding(end=8.dp,top=12.dp,bottom=12.dp).semantics { contentDescription=hint }
-                val lines = if (compact) 1 else 5
+                val lines = if (compact) 2 else 5
                 val decorate: @Composable (@Composable () -> Unit) -> Unit = { input ->
                     if (s.draft.isEmpty()) Text(hint,color=ink.copy(alpha=.48f),
                         fontSize=s.spec.body.sp,maxLines=1,overflow=TextOverflow.Ellipsis)

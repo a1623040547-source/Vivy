@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
@@ -100,40 +101,50 @@ import java.util.UUID
     }
     if(!open)return
     DisposableEffect(s){ q.reviewing(true); onDispose { q.reviewing(false) } }
-    ModalBottomSheet({open=false},containerColor=Color(s.spec.paper)){
+    var editor by remember(s){mutableStateOf<String?>(null)}
+    val edit=entries.firstOrNull{ it.id==editor }
+    ModalBottomSheet({open=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        containerColor=Color(s.spec.paper)){
+        if(edit!=null){
+            var text by remember(edit.id){mutableStateOf(edit.text)}
+            val focus=remember(edit.id){androidx.compose.ui.focus.FocusRequester()}
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+                TextButton({editor=null}) { Text(t("Cancel","取消"),color=ink) }
+                Spacer(Modifier.weight(1f))
+                TextButton({if(q.edit(edit.id,text.trim()))editor=null},enabled=!q.saving&&text.isNotBlank()) {
+                    Text(t("Save","保存"),color=ink)
+                }
+            }
+            OutlinedTextField(text,{if(it.length<=4000)text=it},maxLines=5,
+                modifier=Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,bottom=12.dp)
+                    .heightIn(max=172.dp).focusRequester(focus))
+            LaunchedEffect(edit.id){focus.requestFocus()}
+            return@ModalBottomSheet
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){
             Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
             if(!s.working)TextButton({q.start();open=false},enabled=!q.saving){
                 Text(t("Continue queue","继续队列"),color=ink)
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().imePadding(),contentPadding=PaddingValues(20.dp)){
+        LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(20.dp)){
             itemsIndexed(entries,key={_,item->item.id}) { i,item->
                 var menu by remember{ mutableStateOf(false) }
-                var editing by remember{mutableStateOf(false)}
-                var text by remember(item.text){mutableStateOf(item.text)}
                 Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                     Text((i+1).toString(),Modifier.width(30.dp),color=ink.copy(alpha=.6f))
                     Column(Modifier.weight(1f)){
-                        if(editing){
-                            OutlinedTextField(text,{if(it.length<=4000)text=it},maxLines=6)
-                            Row {
-                                TextButton({text=item.text;editing=false}) {Text(t("Cancel","取消"),color=ink)}
-                                TextButton({if(q.edit(item.id,text.trim()))editing=false},
-                                    enabled=!q.saving&&(text.isNotBlank()||item.files.isNotEmpty())) {Text(t("Save","保存"),color=ink)}
-                            }
-                        } else Text(item.text,color=ink)
+                        Text(item.text,color=ink)
                         if(item.plan || item.effort.isNotBlank())Text(
                             listOfNotNull(if(item.plan)t("Plan","计划") else null,item.effort.takeIf{it.isNotBlank()}).joinToString(" · "),
                             style=MaterialTheme.typography.labelMedium,color=ink.copy(alpha=.7f))
                         for(file in item.files)Text(file,style=MaterialTheme.typography.bodySmall)
                     }
-                    if(!editing) Box {
+                    Box {
                         IconButton({menu=true},enabled=!q.saving,modifier=Modifier.semantics{
                             contentDescription=t("Manage queued message ","管理队列消息 ")+(i+1)
                         }) {Text("•••",color=ink)}
                         DropdownMenu(menu,{menu=false},containerColor=Color(s.spec.paper)){
-                            DropdownMenuItem({Text(t("Edit","编辑"))},{menu=false;editing=true})
+                            DropdownMenuItem({Text(t("Edit","编辑"))},{menu=false;editor=item.id})
                             if(i>0)DropdownMenuItem({Text(t("Move up","上移"))},{menu=false;q.move(item.id,-1)})
                             if(i<entries.lastIndex)DropdownMenuItem({Text(t("Move down","下移"))},{menu=false;q.move(item.id,1)})
                             DropdownMenuItem({Text(t("Remove","撤回"))},{menu=false;q.remove(item.id)})
