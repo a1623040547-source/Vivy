@@ -24,3 +24,6 @@
 从工程根目录执行 `python3 bench/device/steer_check.py /path/to/json.jar`，使用与协议测试相同的 org.json JAR 和 JAVA_HOME。它提取当前 Java 回执处理分支并打乱确认顺序，检查消息 ID、回合和连接归属。`python3 bench/device/steer_host.py` 使用已安装的桌面 Codex、临时 HOME 和本地 Responses 服务作同回合基线，移动端结果仍从实际 APK 采集。
 
 * 旧任务续答。用独立 HTTPS 夹具 `steer_provider.py CERT_DIR 38673 10`。新会话发送 `StreamKey first`，首段出现后停止。发送 `StreamKey followup`，等第二条完整回答，点击第一条的 Resume。检查流式内容及最终回复追加到会话末尾，第二条回答不消失、不重复。切换会话再返回，重启后复查顺序。记录进程和 crash 缓冲区。511 会复现重复键 2/message/0。另验仅一问的正常续答、取消后再次续答、长历史翻页时恢复。
+
+* 不同任务同文。上例第二问改发 `StreamKey followup identical`，两条完整回复都应是 First result complete.，停止时保留的部分回复另计。确认强停重启后的次序和数量。
+* 同名会话回放。只用隔离测试镜像及合成数据。两次新建会话，均发送 `StreamKey twinsN`（N 替换为当前构建号），首段出现时停止，各留输入草稿 draftAN 和 draftBN。切到新会话后在侧栏确认两条同标题，重开第二条。用 Android SDK 将 replay 目录的 Instrumentation 独立编译，以应用同一公开开发签名在测试机运行 `am instrument -w -e version N -e owner app.vivy.android.TurnStore -e method publish local.qa.vivy.replay/.Replay`。以真实事件标识重投三次，检查两会话及草稿均保留，各有一条原始事件，重开后再检查可见内容。不向发行包编入测试入口。

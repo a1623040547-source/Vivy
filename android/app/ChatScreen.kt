@@ -263,9 +263,8 @@ internal class ChatScreen private constructor(
     }
     private fun append(role: String, text: String) {
         if (!current()) return
-        val last = messages.optJSONObject(messages.length()-1)
-        if (role == "assistant" && last?.optString("role") == role &&
-            last.optString("text") == text.take(16000)) return
+        // Commands owns completion by active task. Separate turns may produce
+        // identical answers, including adjacent results after resuming an older turn.
         if (!trial && role=="user") latest()
         val selected=if (!trial && role=="user") host.tasks.queue.refs() ?: host.attachments.sending() else emptyList()
         binding.append(role, text.take(16000))

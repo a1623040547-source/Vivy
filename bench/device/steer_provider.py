@@ -57,7 +57,7 @@ class Api(BaseHTTPRequestHandler):
                 self.wfile.flush()
             try:
                 emit(dict(role="assistant"))
-                emit(dict(content="Later answer" if second else "First result"))
+                emit(dict(content="Later answer" if second and "identical" not in str(users[-1]) else "First result"))
                 if not second:time.sleep(self.server.pause)
                 emit(dict(content=" complete."))
                 emit({},"stop")
