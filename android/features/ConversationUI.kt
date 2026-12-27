@@ -896,6 +896,12 @@ private fun LiveText(s: ChatScreen, seq: Int) {
         }
     }
     Box(Modifier.fillMaxWidth().semantics { testTag="streamingText" }) {
-        AssistantMessage(shown, s.spec)
+        // Match committed lazy rows while the user is reading above the live edge.
+        // Reusing the same split points keeps earlier paragraph baselines fixed.
+        Column(verticalArrangement=Arrangement.spacedBy(s.spec.spacing.dp)) {
+            for (piece in remember(shown) { splitAnswer(shown) }) {
+                if(piece.isNotBlank()) AssistantMessage(piece, s.spec)
+            }
+        }
     }
 }

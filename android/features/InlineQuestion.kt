@@ -114,7 +114,11 @@ import org.json.JSONObject
         if(custom||q.optBoolean("isSecret")){
             val focus=remember { FocusRequester() }
             OutlinedTextField(answer,{select(it,true)},modifier=Modifier.fillMaxWidth().focusRequester(focus),
-                enabled=!submitted,label={ Text(t("Your reply","自己回答")) },maxLines=5,shape=RoundedCornerShape(14.dp),
+                enabled=!submitted,label={
+                    val subject=q.optString("header").trim()
+                    Text(listOf(subject,t("Your reply","自己回答")).filter { it.isNotBlank() }.joinToString(" · "),
+                        maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                },maxLines=5,shape=RoundedCornerShape(14.dp),
                 keyboardOptions=if(q.optBoolean("isSecret"))KeyboardOptions(keyboardType=KeyboardType.Password)
                     else KeyboardOptions.Default,
                 visualTransformation=if(q.optBoolean("isSecret")) PasswordVisualTransformation() else VisualTransformation.None)
