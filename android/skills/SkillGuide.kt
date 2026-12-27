@@ -50,6 +50,32 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         TaskActivity.mark(host,tag)
     }
 
+    fun localVersion(request:JSONObject) {
+        val epoch=host.generation
+        val draft=host.versions.draft
+        val owner=host.thread
+        val change=request.optString("action") in setOf("record_change","apply_change","remove_change")
+        if(change && (!host.access.full() || host.task.optBoolean("readOnly") || host.task.optBoolean("planMode") ||
+                host.workspaces.editing()!=null || host.hasCandidate())) { fail("denied");return }
+        host.workspace.execute {
+            val reply=try {
+                LocalEditions.execute(host,request) { host.generation==epoch && owner==host.thread && host.running &&
+                    (!change || host.access.full()) && draft===host.versions.draft }
+            } catch(e:Exception) {
+                SkillSpace.failure("unavailable").put("data",JSONObject().put("reason",e.javaClass.simpleName))
+            }
+            host.runOnUiThread {
+                if(current()){
+                    if(reply.optBoolean("sourceEdited")){
+                        host.task.put("writtenRevision",Distribution.revision(host))
+                        host.verification.invalidate()
+                    }
+                    finish(reply)
+                }
+            }
+        }
+    }
+
     fun finish(value: JSONObject) {
         if (!current()) return
         done = true

@@ -121,6 +121,11 @@ function skillResult(payload) {
   session.pendingSkill = null;
   const {key,namespace,action,inspection} = pending;
   const result = skillObservation(namespace,action,payload);
+  if (result.ok && !inspection && payload.sourceEdited === true && !session.projectId) {
+    session.editedRevision = session.revision = (session.revision || 0) + 1;
+    session.verification = session.failure = session.hostFailure = null;
+    session.work.active = true;
+  }
   if (result.truncated === true)
     workNote(localText("The result was truncated. Checking how to retrieve the missing data.",
       "工具返回的内容被截断，正在检查怎样获取缺失部分。"));

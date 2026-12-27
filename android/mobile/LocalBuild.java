@@ -157,6 +157,7 @@ final class LocalBuild {
     JSONObject source = draft;
     boolean unsigned = a.task.optBoolean("compileOnly");
     boolean signingRequired = !unsigned && a.task.optBoolean("distribute");
+    JSONObject review=a.task.optJSONObject("skillImport");
     TaskActivity.mark(a, "build");
     a.live.event("building", true);
     a.workspace.execute(() -> {
@@ -172,6 +173,10 @@ final class LocalBuild {
         }
         boolean only = unsigned || state != Status.READY;
         long version = nextCode(a);
+        if(signingRequired && a.versions.draft==source) {
+          try { LocalEditions.capture(a,source,review); }
+          catch(Exception unavailable) { android.util.Log.w("Vivy","Local version could not be indexed"); }
+        }
         String digest = only ? "" : UpgradeJournal.digest(source);
         job = CompileActivity.createJob(a);
         JSONObject request = new JSONObject().put("source",source).put("code",version).put("compileOnly",only);

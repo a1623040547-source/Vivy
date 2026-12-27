@@ -1,0 +1,290 @@
+package app.vivy.android;
+
+import org.json.*;
+import java.util.*;
+import java.io.IOException;
+
+/** Names refer to real changes. Running state is derived from the actual source,
+ * never advanced by a build, an installer callback or a switch of conversation. */
+final class LocalEditions {
+  private static final String INDEX="state/catalog", FILE="editions.json";
+  private final Main host;
+  private final LocalHistory repo;
+  private final JSONObject index, lines, states, target, live, working;
+  private final boolean self;
+  private final String digest, running, thread;
+  private final Map<String,JSONObject> trees=new HashMap<>();
+
+  private LocalEditions(Main a, JSONObject source) throws Exception {
+    host=a;
+    thread=a.thread;
+    target=a.space.target();
+    if(target.optBoolean("unavailable") || !target.getString("root").isEmpty())
+      throw new IOException("Open the project root");
+    self=WorkspacePath.HOST.equals(target.getString("path"));
+    repo=new LocalHistory(a,target.getString("id"));
+    live=self?a.versions.live:a.space.projectSnapshot();
+    working=self?(source==null?a.versions.draft:source):live;
+    digest=UpgradeJournal.digest(working);
+    running=working==live?digest:UpgradeJournal.digest(live);
+    String ref=repo.head(INDEX);
+    index=ref.isEmpty()?new JSONObject().put("lines",new JSONObject()).put("states",new JSONObject())
+        :new JSONObject(repo.read(ref).getString(FILE));
+    lines=index.getJSONObject("lines");
+    states=index.getJSONObject("states");
+  }
+
+  private void store() throws Exception {
+    repo.commit(INDEX,new JSONObject().put(FILE,index.toString()),"Record local composition");
+  }
+
+  private JSONObject tree(String ref) throws Exception {
+    if(!trees.containsKey(ref))trees.put(ref,repo.read(ref));
+    return trees.get(ref);
+  }
+
+  private JSONObject members(String key) throws Exception {
+    JSONObject record=states.optJSONObject(key);
+    if(record!=null)return new JSONObject(record.getJSONObject("members").toString());
+    JSONObject src=key.equals(digest)?working:key.equals(running)?live:null;
+    JSONObject found=new JSONObject();
+    if(src==null)return found;
+    // After an upstream upgrade, count a contribution only when merging it
+    // into the actual tree would leave that tree byte-for-byte unchanged.
+    for(String name:(Iterable<String>)lines::keys){
+      JSONObject line=lines.getJSONObject(name);
+      JSONArray tags=line.names();
+      for(int i=line.length()-1;i>=0;i--){
+        String tag=tags.getString(i);
+        JSONObject pair=line.getJSONObject(tag);
+        JSONObject result=repo.merge(tree(pair.getString("before")),src,tree(pair.getString("after")));
+        if(result.getJSONArray("conflicts").length()==0 &&
+            EnvironmentStore.same(result.getJSONObject("source"),src)){
+          found.put(name,tag);
+          break;
+        }
+      }
+    }
+    return found;
+  }
+
+  private JSONObject describe() throws Exception {
+    JSONObject active=members(running), draft=members(digest);
+    JSONArray rows=new JSONArray();
+    for(String name:(Iterable<String>)lines::keys){
+      JSONObject line=lines.getJSONObject(name);
+      JSONArray versions=new JSONArray();
+      line.keys().forEachRemaining(versions::put);
+      rows.put(new JSONObject().put("name",name).put("version",versions.getString(versions.length()-1))
+          .put("active",active.has(name)).put("working",draft.has(name))
+          .put("activeVersion",active.optString(name)).put("workingVersion",draft.optString(name))
+          .put("history",versions.length()).put("versions",versions));
+    }
+    JSONObject out=new JSONObject().put("project",target.getString("projectName"))
+        .put("draft",!running.equals(digest)).put("items",rows);
+    if(self)out.put("build",host.versions.code);
+    return out;
+  }
+
+  private String remember(JSONObject src,JSONObject selection,String message) throws Exception {
+    String key=UpgradeJournal.digest(src);
+    if(states.has(key))return states.getJSONObject(key).getString("head");
+    String head=repo.commit("state/combinations",src,message);
+    states.put(key,new JSONObject().put("head",head).put("members",new JSONObject(selection.toString())));
+    return head;
+  }
+
+  private static String label(String raw) throws IOException {
+    String value=raw.trim();
+    if(!value.matches("[\\p{L}\\p{N}][\\p{L}\\p{N} ._+()-]{0,59}"))throw new IOException("Invalid name");
+    return value;
+  }
+  private static JSONObject failure(String code,String hint) throws Exception {
+    return new JSONObject().put("ok",false).put("code",code).put("data",new JSONObject().put("hint",hint));
+  }
+
+  private JSONObject save(String name,String version,String start,String origin) throws Exception {
+    JSONObject line=lines.optJSONObject(name);
+    if(line==null)line=new JSONObject();
+    if(line.has(version)) {
+      if(digest.equals(line.getJSONObject(version).optString("digest")))return ok();
+      return failure("conflict","Version already exists. Use another version for changed source.");
+    }
+    JSONObject prior=states.optJSONObject(start);
+    if(prior==null || digest.equals(start))return failure("stale","Read editions before editing. Save only changed source.");
+    String base=prior.getString("head");
+    JSONObject set=members(start);
+    // A new version includes the earlier contribution, but not unrelated later edits.
+    if(set.has(name)){
+      JSONObject old=line.getJSONObject(set.getString(name));
+      JSONObject inverse=repo.merge(old.getString("after"),base,old.getString("before"));
+      if(inverse.getJSONArray("conflicts").length()>0)return conflict(inverse,old);
+      base=repo.commit("state/bases",inverse.getJSONObject("source"),"Isolate "+name);
+    }
+    String branch="changes/"+EnvironmentStore.hash(name);
+    String previous=repo.head(branch);
+    String after=repo.commit(branch,working,name+" "+version,
+        previous.isEmpty()||previous.equals(base)?new String[]{base}:new String[]{previous,base});
+    line.put(version,new JSONObject().put("before",base).put("after",after)
+        .put("digest",digest).put("origin",origin));
+    lines.put(name,line);
+    set.put(name,version);
+    remember(working,set,"Save "+name);
+    states.getJSONObject(digest).put("members",set);
+    index.put("base_"+EnvironmentStore.hash(thread),digest);
+    store();
+    return ok();
+  }
+
+  private JSONObject ok() throws Exception {
+    return new JSONObject().put("ok",true).put("data",describe());
+  }
+
+  private JSONObject conflict(JSONObject result,JSONObject change) throws Exception {
+    JSONArray paths=result.getJSONArray("conflicts");
+    return failure("conflict","Working files unchanged. Inspect affected paths with versions_diff. Preserve both intents or ask which behavior to keep.")
+        .put("data",new JSONObject().put("conflicts",paths).put("unchanged",true)
+            .put("before",change.getString("before")).put("after",change.getString("after")));
+  }
+
+  private JSONObject compose(String name,String version,boolean remove) throws Exception {
+    JSONObject line=lines.optJSONObject(name);
+    if(line==null || !remove&&!line.has(version))return failure("not_found","Read editions for available versions.");
+    JSONObject set=members(digest);
+    if(remove && !set.has(name) && !states.has(digest))
+      return failure("stale","Contribution not verified in this tree. Inspect versions_diff before adapting.");
+    if(remove&&!set.has(name) || !remove&&version.equals(set.optString(name)))return ok();
+    String ours=remember(working,set,"Keep current edits");
+    JSONObject next=working;
+    if(set.has(name)){
+      JSONObject old=line.getJSONObject(set.getString(name));
+      JSONObject result=repo.merge(old.getString("after"),ours,old.getString("before"));
+      if(result.getJSONArray("conflicts").length()>0)return conflict(result,old);
+      next=result.getJSONObject("source");
+      set.remove(name);
+      if(!remove)ours=repo.commit("state/bases",next,"Before "+name);
+    }
+    if(!remove){
+      JSONObject add=line.getJSONObject(version);
+      JSONObject result=repo.merge(add.getString("before"),ours,add.getString("after"));
+      if(result.getJSONArray("conflicts").length()>0)return conflict(result,add);
+      next=result.getJSONObject("source");
+      set.put(name,version);
+    }
+    JSONObject edits=new JSONObject();
+    Set<String> keys=new TreeSet<>();
+    working.keys().forEachRemaining(keys::add);
+    next.keys().forEachRemaining(keys::add);
+    for(String path:keys)if(!Objects.equals(working.opt(path),next.opt(path)))
+      edits.put(path,next.has(path)?next.get(path):JSONObject.NULL);
+    if(edits.length()==0)return ok();
+    remember(next,set,(remove?"Remove ":"Apply ")+name);
+    String resultId=UpgradeJournal.digest(next);
+    store();
+    return new JSONObject().put("ok",true).put("edits",edits).put("data",new JSONObject()
+        .put("paths",edits.names()).put("staged",true).put("installed",false).put("revision",resultId));
+  }
+
+  static synchronized JSONObject list(Main host) throws Exception {
+    return new LocalEditions(host,null).describe();
+  }
+
+  // Store the original pair while the exact pre-update tree is still available.
+  // A rejected install only creates history. Only the source loaded on restart
+  // determines which features are actually running.
+  static synchronized void capture(Main host,JSONObject src,JSONObject review) throws Exception {
+    LocalEditions e=new LocalEditions(host,src);
+    if(!e.self || e.running.equals(e.digest)||e.states.has(e.digest))return;
+    JSONObject baseline=e.live;
+    String after=host.versions.get("binding.after","");
+    if(!after.isEmpty() && host.versions.get("draft","").equals(EnvironmentStore.PREFIX+after)){
+      baseline=host.versions.store.read(host.versions.get("binding.before",""));
+    }
+    String start=UpgradeJournal.digest(baseline);
+    JSONObject current=e.members(e.running);
+    if(!e.states.has(start)){
+      if(baseline!=e.live)current=new LocalEditions(host,baseline).members(start);
+      e.remember(baseline,current,"Before update");
+    }
+    String found="";
+    JSONObject refs=new JSONObject(src.optString(SkillScope.FILE,"{}"));
+    JSONObject old=new JSONObject(baseline.optString(SkillScope.FILE,"{}"));
+    for(String id:(Iterable<String>)refs::keys){
+      if(refs.opt(id) instanceof String && !refs.optString(id).equals(old.optString(id))){
+        if(!found.isEmpty())return;
+        found=id;
+      }
+    }
+    if(found.isEmpty())return;
+    JSONObject spec=new JSONObject(src.getString("application/skills/"+found+"/skill.json"));
+    if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return;
+    String name=label(spec.getString("name"));
+    String origin=review!=null?review.optString("sha256"):e.digest;
+    if(old.has(found) && !e.members(start).has(name))return;
+    e.save(name,label(spec.getString("version")),start,origin);
+  }
+
+  static synchronized JSONObject execute(Main host,JSONObject q,java.util.function.BooleanSupplier valid) throws Exception {
+    LocalEditions e=new LocalEditions(host,null);
+    if(!valid.getAsBoolean())throw new IOException();
+    return e.run(q,valid);
+  }
+
+  private JSONObject run(JSONObject q,java.util.function.BooleanSupplier valid) throws Exception {
+    String op=q.getString("action");
+    String cursor="base_"+EnvironmentStore.hash(thread);
+    if(op.equals("editions")){
+      remember(live,members(running),"Project baseline");
+      if(!states.has(digest))remember(working,members(digest),"Working source");
+      index.put(cursor,digest);
+      store();
+      return ok();
+    }
+    String name=label(q.getString("name"));
+    JSONObject line=lines.optJSONObject(name);
+    String version=q.optString("version");
+    if(op.equals("record_change")){
+      String start=index.optString(cursor);
+      if(!states.has(start))return failure("stale","Call editions before editing.");
+      return save(name,label(version),start,"local");
+    }
+    if(line==null)return failure("not_found","Call editions in this project first.");
+    if(version.isEmpty())version=line.names().getString(line.length()-1);
+    if(!line.has(version))return failure("not_found","Unknown version.");
+    if(op.equals("versions_diff")){
+      JSONObject pair=line.getJSONObject(version);
+      String path=q.getString("path");
+      int offset=Math.max(0,q.optInt("offset",0));
+      JSONObject result=new JSONObject();
+      for(String part:new String[]{"before","after"}){
+        JSONObject files=tree(pair.getString(part));
+        String text=files.optString(path);
+        result.put(part,!files.has(path)?JSONObject.NULL:text.startsWith("base64:")?"Binary resource":
+            text.substring(Math.min(offset,text.length()),(int)Math.min((long)offset+2000,text.length())));
+      }
+      return new JSONObject().put("ok",true).put("data",result);
+    }
+    if(!op.equals("apply_change")&&!op.equals("remove_change"))throw new IOException();
+    JSONObject reply=compose(name,version,op.equals("remove_change"));
+    JSONObject edits=(JSONObject)reply.remove("edits");
+    if(edits==null)return reply;
+    if(!valid.getAsBoolean() || !thread.equals(host.thread) ||
+        !target.getString("id").equals(host.space.target().getString("id")))throw new IOException();
+    if(self){
+      host.space.checkEdits(edits);
+      host.versions.apply(edits,()->valid.getAsBoolean() && host.versions.draft==working && host.versions.live==live);
+      reply.put("sourceEdited",true);
+    } else {
+      JSONArray changes=new JSONArray();
+      for(String path:(Iterable<String>)edits::keys){
+        JSONObject edit=new JSONObject().put("path",path);
+        if(edits.isNull(path))edit.put("op","remove");
+        else edit.put("op","write").put("body",edits.getString(path));
+        changes.put(edit);
+      }
+      host.space.projectTool(new JSONObject().put("action","edit").put("revision",target.getString("revision"))
+          .put("changes",changes));
+    }
+    return reply;
+  }
+}

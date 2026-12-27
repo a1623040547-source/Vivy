@@ -338,7 +338,14 @@ final class Versions {
     try {
       if (!current.getAsBoolean()) throw new IOException("Cancelled edit");
       String base = store.ref(id);
-      String revision = EnvironmentStore.same(next,live) ? base : store.commit(next,base,"");
+      String prior = get("draft", "");
+      String parent = prior.startsWith(EnvironmentStore.PREFIX)
+          ? prior.substring(EnvironmentStore.PREFIX.length()) : store.commit(draft,base,"");
+      String revision = EnvironmentStore.same(next,live) ? base : store.commit(next,parent,"");
+      if (!Objects.equals(next.opt(SkillScope.FILE), draft.opt(SkillScope.FILE))) {
+        put("binding.before",parent);
+        put("binding.after",revision);
+      }
       put("draft",EnvironmentStore.PREFIX + revision);
       if (!current.getAsBoolean()) throw new IOException("Cancelled edit");
       db.setTransactionSuccessful();

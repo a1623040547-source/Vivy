@@ -113,7 +113,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         }
     }
     override val id = "git"
-    override val actions = setOf("status", "connect", "query", "request", "repositories", "preview", "publish")
+    override val actions = setOf("editions","record_change","apply_change","remove_change","versions_diff","status", "connect", "query", "request", "repositories", "preview", "publish")
 
     override fun status(host: Main): JSONObject {
         val source = runCatching { if (host.skills.workspace.pin().project) "workspace" else "live" }
@@ -123,7 +123,10 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
     }
 
     override fun execute(guide: SkillGuide, request: JSONObject) {
-        GitSession(guide, request).start()
+        when(request.optString("action")){
+            "editions","record_change","apply_change","remove_change","versions_diff" -> guide.localVersion(request)
+            else -> GitSession(guide, request).start()
+        }
     }
 
     override fun onResult(host: Main, code: Int, result: Int) = GitHubAuth.result(host, code, result)
