@@ -39,7 +39,7 @@ internal class PreviewModule: SkillModule,SkillPages {
         var loading by remember(path){mutableStateOf(false)}
         var mounted by remember {mutableStateOf(true)}
         DisposableEffect(Unit){onDispose{mounted=false}}
-        SkillTitle(t("See the next frame before installing.","安装之前，先看下一帧。"))
+        SkillTitle(t("Preview before installing.","安装前，先看界面。"))
         Text(t("Render a Compose component from this project. Only run trusted code. It shares Vivy’s permissions.","直接渲染工程中的 Compose 组件。仅运行可信源码，预览拥有 Vivy 的权限。"))
         var large by remember { mutableStateOf(false) }
         if(path=="/vivy" && host.skills.fullAccess) {
@@ -67,10 +67,13 @@ internal class PreviewModule: SkillModule,SkillPages {
                     info=if(r.optBoolean("ok")) "${d.optInt("width")} × ${d.optInt("height")} px  ·  ${d.optLong("total_ms")} ms"
                         else d.optString("diagnostic",r.optString("code"))
                 })
-            },enabled=!loading,modifier=Modifier.fillMaxWidth()){
+            },enabled=!loading,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff17191c))){
                 Text(t("Preview Mobile Design","预览移动设计组件"))
             }
+            TextButton(startChat,Modifier.fillMaxWidth()) { Text(t("Choose a component in chat","在聊天中指定组件")) }
+        } else {
+            Text(t("The built-in example needs Vivy source and full access.", "内置示例需要在 Vivy 源码目录下以完全访问运行。"))
+            ChatAction(zh,hasDraft,t("Choose a component in chat","在聊天中指定组件"),Color(0xff17191c),startChat)
         }
-        ChatAction(zh,hasDraft,t("Choose a component in chat","在聊天中指定组件"),Color(0xff244bb0),startChat)
     }
 }

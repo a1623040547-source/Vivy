@@ -20,22 +20,15 @@ internal class CreatorModule : SkillModule, SkillPages {
     override val routes = setOf("workshop")
     @Composable override fun Page(host: Main, route: String, zh: Boolean, hasDraft: Boolean, startChat: () -> Unit, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
-        SkillTitle(t("Turn a routine into a skill.", "常做的事，\n做成一个技能。"))
-        Text(t("Describe the input and the result. Plan reusable steps together.", "说清输入和想要的结果，让助手帮你设计可复用的步骤。"))
-        val rust=Color(0xff893e15)
-        ChatAction(zh,hasDraft,t("Describe my skill","开始描述我的技能"),rust,startChat)
-        Column(Modifier.fillMaxWidth().background(Color(0xfffff4e3),MaterialTheme.shapes.large).padding(18.dp),
-            verticalArrangement=Arrangement.spacedBy(14.dp)) {
-            Text(t("Example  /  Weekly reading digest","示例  ·  每周阅读摘录"),color=rust,style=MaterialTheme.typography.labelLarge)
-            Text(t("“Group these passages by day. Keep the sources.”","“按天整理这些段落，保留原文出处。”"),style=MaterialTheme.typography.titleLarge)
-            Column(Modifier.fillMaxWidth().background(Color.White,MaterialTheme.shapes.medium).padding(14.dp),
-                verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(t("Tue   /   City walk","周二   /   城市散步"),color=rust)
-                Text(t("Along the river…","沿着老城的河道走……"))
-                Text(t("Thu   /   Field notes","周四   /   林间笔记"),color=rust)
-                Text(t("The first light…","今天看到了第一朵花……"))
-            }
-            Text(t("Passages → Dated journal with sources","零散摘录 → 按日期收好的周记与出处"))
-        }
+        SkillTitle(t("Turn a workflow into a skill.", "把常用的做法，变成下次能调用的技能。"))
+        Text(t("Describe what you do by hand and what you want to keep. Your agent can build it into a reusable tool.",
+            "说说你每次怎么做，最后想得到什么。让助手把这些步骤做成可复用的工具。"))
+        ChatAction(zh,hasDraft,t("Describe my workflow","描述我的做法"),Color(0xff17191c),startChat)
+        HorizontalDivider()
+        Text(t("Inside Android UI Preview","以界面预览为例"),style=MaterialTheme.typography.titleLarge)
+        SkillIllustration(host.skills.artwork(id,"proof"))
+        Text(t("Type scale study","字号变化示意"),style=MaterialTheme.typography.labelMedium)
+        Text(t("Check how a screen wraps at larger text sizes without rebuilding the entire app.",
+            "每次发版前，都想看看大字号会不会挤掉文字。界面预览把这一步做成了可反复调用的工具，不必重编整个应用。"))
     }
 }

@@ -33,7 +33,6 @@ internal class EnvironmentModule : SkillModule, SkillPages {
         Text(t("Project in this chat","这次改动的项目"))
         SkillTitle(target.optString("projectName"))
         if(target.has("distinguish")) Text(target.getString("distinguish"))
-        SkillIllustration(host.skills.artwork(id,"illustration"))
         Text(t("Check the scope before editing.", "动手前，先看清范围。"),style=MaterialTheme.typography.titleMedium)
         Text(t("Switch projects using the title in chat.","要改其他项目？点会话顶部的项目名切换。"))
         Column {
@@ -45,7 +44,7 @@ internal class EnvironmentModule : SkillModule, SkillPages {
             if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))
             SkillField(t("Chat access","会话权限"),if(host.skills.fullAccess)t("Full access","完全访问") else t("Limited","受限"))
         }
-        ChatAction(zh,hasDraft,t("Use in chat","在会话里使用"),Color(0xff2456ad),startChat)
+        ChatAction(zh,hasDraft,t("Use in chat","在会话里使用"),Color(0xff17191c),startChat)
         Disclosure(t("Directory and revision","查看目录与修订")) {
             androidx.compose.foundation.text.selection.SelectionContainer {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {

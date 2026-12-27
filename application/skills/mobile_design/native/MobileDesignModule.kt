@@ -26,12 +26,12 @@ internal class MobileDesignModule : SkillModule, SkillPages {
 
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft:Boolean,startChat:()->Unit,open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
-        SkillTitle(t("Does the text jump when you expand it?", "展开详情，\n文字会跳吗？"))
-        val blue=androidx.compose.ui.graphics.Color(0xff18549e)
+        SkillTitle(t("Keep your place as details open.", "展开详情，留住阅读位置。"))
+        Text(t("Tap the question below. The answer opens beneath it while the heading stays in place.", "点一下问题。答案在下方展开，标题留在原位。"))
         DesignExample()
         Text(t("Ask for a UI review","让助手帮你检查界面"),style=MaterialTheme.typography.titleMedium)
         Text(t("Describe the step where you lost your place.","告诉助手，哪一步让你丢了阅读位置。"))
-        ChatAction(zh,hasDraft,t("Describe the issue","在对话里描述问题"),blue,startChat)
+        ChatAction(zh,hasDraft,t("Describe the issue","在对话里描述问题"),Color(0xff17191c),startChat)
     }
 
 }

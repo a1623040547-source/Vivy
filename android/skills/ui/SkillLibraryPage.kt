@@ -182,24 +182,20 @@ private fun SkillGrid(
 @Composable
 private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boolean, open: () -> Unit) {
     val name = item.name
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+    Column(Modifier.fillMaxWidth().heightIn(min=100.dp).clip(RoundedCornerShape(20.dp))
         .semantics { if (active) stateDescription = if (zh) "已接入" else "In this chat" }
         .clickable(role = Role.Button, onClick = open).padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        val shape = RoundedCornerShape(18.dp)
         Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.size(54.dp).background(ink.copy(alpha = .04f), shape)
-                .border(1.dp, ink.copy(alpha = .055f), shape), contentAlignment = Alignment.Center) {
-                SkillIcon(item.icon, name, Modifier.size(30.dp))
-            }
-            if (active) Canvas(Modifier.align(Alignment.BottomEnd).size(22.dp)
+            SkillIcon(item.icon, name, Modifier.size(36.dp))
+            if (active) Canvas(Modifier.align(Alignment.BottomEnd).offset(12.dp, 4.dp).size(20.dp)
                 .background(ink, CircleShape).border(2.dp, Color.White, CircleShape)) {
                 val u = size.width / 22
                 drawLine(Color.White, Offset(6*u,11*u), Offset(10*u,15*u), 2*u, StrokeCap.Round)
                 drawLine(Color.White, Offset(10*u,15*u), Offset(16*u,8*u), 2*u, StrokeCap.Round)
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         val style = LocalTextStyle.current.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium,
             lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         BoxWithConstraints(contentAlignment = Alignment.TopCenter) {

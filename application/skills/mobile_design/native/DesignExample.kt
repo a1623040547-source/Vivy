@@ -27,10 +27,9 @@ import androidx.compose.ui.semantics.stateDescription
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(androidx.compose.ui.res.stringResource(R.string.design_example),color=blue,style=MaterialTheme.typography.labelLarge)
                 Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White,MaterialTheme.shapes.medium).padding(14.dp)) {
-                    Text(t("Watch the blue line. Open and close the details.","看蓝线，点开再收起。"),style=MaterialTheme.typography.titleMedium)
-                    Text(t("Start here","从这里开始"),Modifier.padding(vertical=14.dp),color=blue)
-                    HorizontalDivider(color=blue)
-                    Disclosure(zh,t("Details","详情"),t("More context appears here, below the original sentence.","新内容在这里出现，原先的文字留在上方。"))
+                    Text(t("Build and install","构建与安装"),style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(bottom=14.dp))
+                    HorizontalDivider()
+                    Disclosure(zh,t("Before installing","安装前要确认什么？"),t("Export saves the APK. To install it, confirm the system prompt.","导出只保存安装包。安装时，仍需在系统提示中确认。"))
                 }
             }
 }

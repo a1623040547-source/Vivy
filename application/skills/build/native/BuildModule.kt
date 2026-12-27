@@ -37,7 +37,6 @@ internal class BuildModule : SkillModule, SkillPages {
         SkillTitle(t("Try your changes on Android.", "把改动装进手机。"))
         Text(if(external)t("Package $name as a standalone Android app.", "将「$name」打包为独立的 Android 应用。")
             else t("Update Vivy on this device.","在本机更新 Vivy。"))
-        SkillIllustration(host.skills.artwork(id,"illustration"))
         if (!external) {
             Text(t("Installed → Next build","已安装 → 下一版"),style=MaterialTheme.typography.labelLarge)
             Text(info.optString("installedBuild")+" → "+info.optString("nextBuild"), style=MaterialTheme.typography.headlineMedium)
@@ -45,7 +44,7 @@ internal class BuildModule : SkillModule, SkillPages {
         SkillField(t("Built-in compiler","内置编译器"),available(info.optBoolean(if(external)"standalone" else "canCompile")))
         Text(if(external)t("Choose where to save the APK. Android asks before installing it.","构建后选择保存位置。安装时由你确认。")
             else t("Confirm the update in Android after signing.","签名后，在 Android 中确认更新。"))
-        ChatAction(zh,hasDraft,t("Request a build in chat","去对话里请求构建"),Color(0xff4934a9),startChat)
+        ChatAction(zh,hasDraft,t("Request a build in chat","去对话里请求构建"),Color(0xff17191c),startChat)
         Disclosure(t("Build details","检查构建目标")) {
             if(!external) {
                 SkillField(t("Update signing", "更新签名"), available(info.optBoolean("canSignUpdate")))

@@ -25,8 +25,8 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         if(!sourceReady)return
         val snapshot=source
         if(snapshot==null) { Text(t("Project unavailable","项目不可用")); return }
-        SkillTitle(t("Compare before you publish.","发布前，\n先对比改动。"))
-        Text(t("Compare this project with a GitHub branch.","把本机项目和 GitHub 分支放在一起比较。"))
+        SkillTitle(t("Publish to GitHub","把改动发到 GitHub"))
+        Text(t("Compare your project with a branch and review changes before publishing.","先比较本机项目与目标分支，核对完改动再发布。"))
         val name=listOf(target.optString("projectName"),target.optString("distinguish")).filter { it.isNotBlank() }.joinToString(" · ")
         var valid by remember { mutableStateOf(true) }
         DisposableEffect(Unit) { onDispose { valid=false } }
@@ -43,29 +43,26 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         }
         if (busy) LinearProgressIndicator()
         if(!connected) {
-            SkillIllustration(host.skills.artwork(id,"illustration"))
-            Text(t("GitHub   /   Not connected","GitHub   /   尚未连接"),color=Color(0xffa43715))
-            Button({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp)) {
+            Button({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff17191c))) {
                 Text(t("Connect GitHub","连接 GitHub"))
             }
-            Text(t("Choose a repository and branch to see added and edited files. Review before publishing.","连接后选择仓库和分支，查看新增、修改的文件数。发布前还会请你核对。"))
         } else {
         Text(t("Current project · $name","当前项目 · $name"))
-        TextButton({run("repositories")},enabled=!busy){Text(t("List repositories","列出仓库"))}
+        TextButton({run("repositories")},Modifier.fillMaxWidth(),enabled=!busy){Text(t("List repositories","列出仓库"))}
         result?.optJSONArray("repositories")?.let { rows ->
             for(i in 0 until rows.length()){
                 val name=rows.getJSONObject(i).getString("name")
-                TextButton({repo=name;branch="";result=null}){Text(name)}
+                TextButton({repo=name;branch="";result=null},Modifier.fillMaxWidth()){Text(name,Modifier.fillMaxWidth())}
             }
         }
-        OutlinedTextField(repo,{repo=it;branch="";result=null},enabled=!busy,label={Text("owner/repo")})
-        OutlinedTextField(branch,{branch=it;result=null},enabled=!busy,label={Text(t("Branch","分支"))})
-        Button({run("preview")},enabled=!busy&&repo.isNotBlank()){Text(t("Compare","比较快照"))}
+        OutlinedTextField(repo,{repo=it;branch="";result=null},modifier=Modifier.fillMaxWidth(),enabled=!busy,label={Text("owner/repo")})
+        OutlinedTextField(branch,{branch=it;result=null},modifier=Modifier.fillMaxWidth(),enabled=!busy,label={Text(t("Branch","分支"))})
+        OutlinedButton({run("preview")},Modifier.fillMaxWidth(),enabled=!busy&&repo.isNotBlank()){Text(t("Compare","比较快照"))}
         result?.let { r ->
             if(!r.optBoolean("ok")) Text(r.optString("code","error"))
             else if(r.has("branch")) {
                 Text(listOf("repository","branch","added","updated","head","status","verified").filter { r.has(it) }.joinToString("\n"){it+" · "+r.optString(it)})
-                if(!r.has("changed"))Button({run("publish")},enabled=!busy){Text(t("Review publication","核对发布"))}
+                if(!r.has("changed"))Button({run("publish")},Modifier.fillMaxWidth(),enabled=!busy){Text(t("Review publication","核对发布"))}
             }
         }
         }

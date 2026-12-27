@@ -23,24 +23,11 @@ internal class CoreModule : SkillModule, SkillPages {
     override val routes = emptySet<String>()
     @Composable override fun Home(host: Main, item: InstalledSkill, zh: Boolean, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
-        var count by remember { mutableIntStateOf(0) }
-        SkillTitle(t("Make an app on your phone.", "在手机上，\n做自己的应用。"))
-        Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(Color(0xff202045),Color(0xff292856),Color(0xff524ac2))),MaterialTheme.shapes.extraLarge)
-            .padding(horizontal=20.dp,vertical=12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(t("Counter demo","计数器示例"),Modifier.weight(1f),color=Color(0xffd6d6ef))
-                TextButton({count=0}) { Text(t("Reset","重置"),color=Color.White) }
-            }
-            Text(t("“Add five per tap.”","“每点一次，加五。”"),color=Color.White,fontWeight=FontWeight.SemiBold)
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(count.toString(),Modifier.weight(1f),style=MaterialTheme.typography.displayLarge,color=Color.White)
-                Button({count+=5},Modifier.heightIn(min=56.dp), colors=ButtonDefaults.buttonColors(
-                    containerColor=Color(0xffdeff75),contentColor=Color(0xff212143))) {
-                    Text("+5",style=MaterialTheme.typography.headlineMedium)
-                }
-            }
+        SkillTitle(t("Build apps on the phone you use.", "在手机上，开发自己的应用。"))
+        Box(Modifier.fillMaxWidth(), contentAlignment=Alignment.Center) {
+            Box(Modifier.widthIn(max=266.dp)) { SkillIllustration(host.skills.artwork(id,"workbench")) }
         }
-        Text(t("What would you like to do?","你想做什么？"),style=MaterialTheme.typography.titleLarge)
+        Text(t("Describe a change, edit the source with your agent, then build and install it here. You can change Vivy itself.",
+            "在对话里说明改动，和助手一起改源码、构建，再装回这台手机。Vivy 自己也能改。"))
     }
 }
