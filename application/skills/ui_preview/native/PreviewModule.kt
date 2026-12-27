@@ -4,12 +4,13 @@ import org.json.JSONObject
 
 internal class PreviewModule: SkillModule {
     override val id="ui_preview"
-    override val actions=setOf("render")
+    override val actions=setOf("render","check")
     private val run=PreviewRun()
     override fun execute(guide:SkillGuide,request:JSONObject){
-        val observe=request.optString("observe")=="true"
+        val logic=request.has("function")
+        val observe=!logic && request.optString("observe")=="true"
         val hint=if(observe) guide.t(" The frame will go to the current model once."," 将向当前模型发送一次预览图。") else ""
-        guide.confirm(guide.t("Run project code?","执行工程代码？"),guide.t("Use only trusted source. The page runs with Vivy permissions.","仅运行可信源码。页面拥有 Vivy 的应用权限。")+hint,guide.t("Preview","预览")){
+        guide.confirm(guide.t("Run project code?","执行工程代码？"),guide.t("Use only trusted source. The code runs with Vivy permissions.","仅运行可信源码。代码拥有 Vivy 的应用权限。")+hint,if(logic) guide.t("Run check","运行检查") else guide.t("Preview","预览")){
             run.start(guide,request,guide::current){ result->
                 val image=run.image
                 run.image=null

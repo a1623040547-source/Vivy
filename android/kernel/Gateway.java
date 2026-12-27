@@ -391,6 +391,8 @@ final class Gateway {
     try {
       if (cancelled) throw new InterruptedIOException();
       configureTransport(h,cfg,obj,gemini);
+      // A reasoning request can wait minutes before its first event. Metadata probes remain short.
+      if (obj != null) h.setReadTimeout(300000);
       if (obj != null)
         try (OutputStream out = h.getOutputStream()) {
           if (cancelled) throw new InterruptedIOException();

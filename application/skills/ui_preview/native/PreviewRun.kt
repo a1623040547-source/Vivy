@@ -32,7 +32,7 @@ internal class PreviewRun {
             try{
                 val target=host.skills.target()
                 val path=WorkspacePath.resolve(target.getString("path"))
-                require(path.root.isEmpty()){"Open the project root to include android/app/res"}
+                val logic=q.has("function")
                 val snapshot=host.skills.workspace.workingSource()
                 val selected=JSONObject()
                 val paths=q.getJSONArray("files")
@@ -48,6 +48,7 @@ internal class PreviewRun {
                 for(item in snapshot.keys())if((path.root+item).startsWith("android/app/res/"))selected.put(path.root+item,snapshot.getString(item))
                 val input=JSONObject(q.toString()).put("ink",if(path.host())style.ink else android.graphics.Color.BLACK).put("namespace",if(path.host())AppIdentity.NAMESPACE else path.project)
                     .put("takes_data",q.has("data")).put("source",selected)
+                if(logic) input.put("component",q.getString("function"))
                 input.remove("hostPalette")
                 if(path.host()) input.put("hostPalette",JSONObject().put("surface",style.surface).put("accent",style.accent))
                 root.listFiles()?.filter { it.name.length==36 }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.deleteRecursively() }
@@ -74,12 +75,15 @@ internal class PreviewRun {
                                 if(answer.optBoolean("ok")){
                                     check(owner==host.thread && path.path==host.skills.target().getString("path"))
                                     val now=host.skills.workspace.workingSource()
-                                    check(now.keys().asSequence().none { it.startsWith("android/app/res/") && !selected.has(it) }){"Resources changed"}
+                                    check(now.keys().asSequence().none { (path.root+it).startsWith("android/app/res/") && !selected.has(path.root+it) }){"Resources changed"}
                                     for(name in selected.keys())check(now.optString(name.removePrefix(path.root))==selected.getString(name)){"Stale preview"}
-                                    image=checkNotNull(BitmapFactory.decodeFile(png.path))
-                                    answer.getJSONObject("data").put("file",png.path).put("total_ms",elapsedRealtime()-start)
+                                    val data=answer.getJSONObject("data").put("total_ms",elapsedRealtime()-start)
+                                    if(!logic){
+                                        image=checkNotNull(BitmapFactory.decodeFile(png.path))
+                                        data.put("file",png.path)
+                                    }
                                 }
-                                if(!answer.optBoolean("ok")) dir.deleteRecursively()
+                                if(logic || !answer.optBoolean("ok")) dir.deleteRecursively()
                                 host.runOnUiThread receipt@{
                                     busy=false
                                     if (!current()) {

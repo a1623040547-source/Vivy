@@ -70,7 +70,9 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
         }
         val linkedAt=elapsedRealtime()
         val input=if(request.optBoolean("takes_data")) "org.json.JSONObject(payload)" else ""
-        val wrapper="""package app.vivy.preview
+        val wrapper=if(request.has("function")) """package app.vivy.preview
+class Entry { fun runCase(payload:String): Boolean = $component($input) }
+""" else """package app.vivy.preview
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.material3.*
 import androidx.compose.runtime.CompositionLocalProvider

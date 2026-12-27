@@ -66,6 +66,15 @@ class PreviewService : Service() {
         val started=elapsedRealtime()
         val loader=DelegateLastClassLoader(File(dir,"preview.dex").path,classLoader)
         val entry=loader.loadClass("app.vivy.preview.Entry").getConstructor().newInstance()
+        if(input.has("function")) {
+            val payload=input.optJSONObject("data")?.toString() ?: "{}"
+            val passed=entry.javaClass.getMethod("runCase",String::class.java).invoke(entry,payload)==true
+            meta.put("passed",passed).put("function",input.getString("function")).put("run_ms",elapsedRealtime()-started)
+            complete(JSONObject().put("ok",passed).put("data",meta).also {
+                if(!passed) it.put("code","check_failed").put("error","check_failed")
+            })
+            return
+        }
         val config=Configuration(resources.configuration).apply {
             fontScale=input.optDouble("font",fontScale.toDouble()).toFloat()
             screenWidthDp=input.optInt("width",screenWidthDp)
