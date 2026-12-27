@@ -46,6 +46,12 @@ public final class CompositionTest {
     JSONObject q=new JSONObject().put("query","metrics");
     JSONObject found=catalog.query(q,tools.definitions,"{}");
     check(found.toString().contains("observability"));
+    check(catalog.index().contains("git") && catalog.index().length()<270 && !catalog.index().contains("DO_NOT_INLINE"));
+    JSONObject terms=new JSONObject().put("query","github file compare");
+    JSONObject best=catalog.query(terms,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
+    check(best.getString("id").equals("git") && !best.has("actionSpecs"));
+    JSONObject wrong=catalog.query(terms.put("member","skill"),tools.definitions,"{}");
+    check(wrong.has("error") && wrong.getJSONArray("suggestedIds").getString(0).equals("git") && !wrong.has("members"));
     JSONObject design=catalog.query(new JSONObject("{member:mobile_design}"),tools.definitions,"{}");
     check(design.toString().contains("session_log") && design.toString().contains("patterns"));
     JSONObject member=new JSONObject().put("member","observability");

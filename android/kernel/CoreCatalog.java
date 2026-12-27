@@ -29,8 +29,27 @@ final class CoreCatalog {
     JSONArray children=m.optJSONArray("members");
     if(children!=null)for(int i=0;i<children.length();i++)visit(children.optString(i),out);
   }
+  // Only identifiers from the turn's scoped directory. Never put manifest prose into instructions.
+  String index() {
+    StringJoiner ids=new StringJoiner(", ");
+    for(String id:installed.keySet()) {
+      if(!id.matches("[A-Za-z0-9_.-]{1,80}"))continue;
+      if(ids.length()+id.length()>240)return ids+" (more via core_info)";
+      ids.add(id);
+    }
+    return ids.toString();
+  }
+  private static int score(String q,String id,JSONObject m) {
+    if(q.isEmpty())return 1;
+    String text=(id+" "+m.optString("name")+" "+m.optString("description")+" "+
+        m.optString("hostTools")+" "+m.optString("resources")).toLowerCase(Locale.ROOT);
+    if(text.contains(q))return 100;
+    int hits=0;
+    for(String word:q.split("[^\\p{L}\\p{N}]+",16))if(word.length()>=3 && text.contains(word))hits++;
+    return hits;
+  }
   JSONObject query(JSONObject request,JSONArray definitions,String build)throws JSONException {
-    String key=request.optString("member");
+    String key=request.optString("member").trim();
     String q=request.optString("query").trim().toLowerCase(Locale.ROOT);
     int offset=Math.max(0,request.optInt("offset")),matched=0;
     JSONObject result=new JSONObject().put("catalog",ID).put("build",version);
@@ -38,10 +57,14 @@ final class CoreCatalog {
     Set<String> reachable=new LinkedHashSet<>();
     visit(ID,reachable);
     reachable.addAll(installed.keySet());
-    for(String id:reachable) {
+    Map<String,Integer> scores=new HashMap<>();
+    for(String id:reachable)scores.put(id,score(q,id,installed.get(id)));
+    List<String> ordered=new ArrayList<>(reachable);
+    if(!q.isEmpty())ordered.sort(Comparator.comparingInt((String id)->scores.get(id)).reversed());
+    for(String id:ordered) {
       JSONObject m=installed.get(id);
       if(!key.isEmpty()&&!key.equals(id))continue;
-      if(!q.isEmpty()&&!(id+" "+m.optString("name")+" "+m.optString("description")+" "+m.optString("hostTools")+" "+m.optString("resources")).toLowerCase(Locale.ROOT).contains(q))continue;
+      if(scores.get(id)==0)continue;
       if(matched++<offset)continue;
       if(rows.length()>=6){result.put("next",offset+rows.length());break;}
       boolean ok=!m.has("reason") && switch(id) {
@@ -75,7 +98,12 @@ final class CoreCatalog {
       }
       rows.put(row);
     }
-    if(rows.length()==0)return result.put("error","no_matching_member");
+    if(rows.length()==0) {
+      JSONArray suggestions=new JSONArray();
+      for(String id:ordered)if(scores.get(id)>0 && suggestions.length()<6)suggestions.put(id);
+      return result.put("error","no_matching_member").put("suggestedIds",suggestions)
+          .put("retry","Use an exact member id alone, or omit member and search by one keyword. Use {} to list.");
+    }
     result.put("members",rows);
     if(!seen.add(UUID.nameUUIDFromBytes(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString()) && !request.optBoolean("refresh"))return new JSONObject().put("unchanged",true)
         .put("member",key).put("version",version).put("matched",rows.length());

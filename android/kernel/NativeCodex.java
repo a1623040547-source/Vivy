@@ -200,6 +200,7 @@ final class NativeCodex {
     installedCode=a.versions.code;
     catalog=new CoreCatalog(a.skills.getLibrary().directory(),installedCode,a.gateway.ready(),a.task.optString("status"),
         a.task.has("projectId"),tools.planning||a.task.optBoolean("readOnly")||a.task.optBoolean("draftQuestion"),tools.checkout);
+    tools.skillIndex=catalog.index();
     this.tools=tools;
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
