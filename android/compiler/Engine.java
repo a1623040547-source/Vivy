@@ -291,6 +291,28 @@ final class Engine {
     return kit;
   }
 
+  // Exports and trusted preview slices use identical graph validation, pins, and AAR extraction.
+  AndroidLibraries libraries(JSONObject source,String target,boolean update) throws Exception {
+    projectLock=null;
+    try {
+      MavenGraph graph=null;
+      if(source.has(MavenGraph.PATH)) {
+        File store=context.getNoBackupFilesDir();
+        String body=source.getString(MavenGraph.PATH);
+        if(!update) {
+          progress.show(2,"Resolving project libraries","解析工程依赖");
+          body=ProjectLibraries.lock(store,target,body);
+          projectLock=body;
+          check();
+        }
+        graph=MavenGraph.load(store,body);
+      }
+      return new AndroidLibraries(job,kit,graph,target);
+    } catch(Exception dependency) {
+      throw new IOException(MavenGraph.PATH+": "+dependency.getMessage(),dependency);
+    }
+  }
+
   File compile(File src, File r, String cp, String sdk, List<String> extra) throws Exception {
       File classes = directory(new File(job, "classes"));
       List<String> kt =
@@ -419,24 +441,7 @@ final class Engine {
       unpack();
       progress.show(2, "Linking resources", "编译 Android 资源");
       File manifest = new File(job, "AndroidManifest.xml");
-      AndroidLibraries libraries;
-      try {
-        MavenGraph graph=null;
-        if(source.has(MavenGraph.PATH)) {
-          File store=context.getNoBackupFilesDir();
-          String body=source.getString(MavenGraph.PATH);
-          if(!update) {
-            progress.show(2,"Resolving project libraries","解析工程依赖");
-            body=ProjectLibraries.lock(store,target,body);
-            projectLock=body;
-            check();
-          }
-          graph=MavenGraph.load(store,body);
-        }
-        libraries=new AndroidLibraries(job,kit,graph,target);
-      } catch(Exception dependency) {
-        throw new IOException(MavenGraph.PATH+": "+dependency.getMessage(),dependency);
-      }
+      AndroidLibraries libraries=libraries(source,target,update);
       PersonalPackage.manifest(
           new File(src, "android/app/AndroidManifest.xml"), manifest, version, target, libraries);
       File r = directory(new File(job, "generated"));

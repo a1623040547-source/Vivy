@@ -18,6 +18,7 @@ internal class PreviewRun {
         if(android.os.Build.VERSION.SDK_INT<30){done(SkillSpace.failure("unsupported"));return}
         val start=elapsedRealtime()
         val owner=host.thread
+        if(!current())return
         val style=DialogStyle.current(host)
         val token=UUID.randomUUID().toString()
         val root=File(host.cacheDir,"ui-preview")
@@ -31,10 +32,21 @@ internal class PreviewRun {
         host.workspace.execute {
             try{
                 val target=host.skills.target()
+                check(!target.optBoolean("unavailable") && host.thread==owner) { "Project changed" }
                 val path=WorkspacePath.resolve(target.getString("path"))
                 val logic=q.has("function")
                 val snapshot=host.skills.workspace.workingSource()
+                fun sameTarget():Boolean {
+                    if(owner!=host.thread)return false
+                    val now=host.skills.target()
+                    return !now.optBoolean("unavailable") && listOf("id","revision","path").all { now.getString(it)==target.getString(it) }
+                }
+                check(sameTarget()) { "Project changed" }
                 val selected=JSONObject()
+                // The tool cannot supply a lock, a repository, or a parent folder. Only
+                // the dependency declaration visible in this exact root is eligible.
+                if(path.root.isEmpty() && snapshot.has(MavenGraph.PATH))
+                    selected.put(MavenGraph.PATH,snapshot.getString(MavenGraph.PATH))
                 val paths=q.getJSONArray("files")
                 if(q.has("steps")) require(q.getJSONArray("steps").length()<=16) { "Expected up to 16 steps" }
                 for(key in listOf("width","height","font"))
@@ -47,7 +59,7 @@ internal class PreviewRun {
                 }
                 for(item in snapshot.keys())if((path.root+item).startsWith("android/app/res/"))selected.put(path.root+item,snapshot.getString(item))
                 val input=JSONObject(q.toString()).put("ink",if(path.host())style.ink else android.graphics.Color.BLACK).put("namespace",if(path.host())AppIdentity.NAMESPACE else path.project)
-                    .put("takes_data",q.has("data")).put("source",selected)
+                    .put("folderOnly",path.root.isNotEmpty()).put("takes_data",q.has("data")).put("source",selected)
                 if(logic) input.put("component",q.getString("function"))
                 input.remove("hostPalette")
                 if(path.host()) input.put("hostPalette",JSONObject().put("surface",style.surface).put("accent",style.accent))
@@ -73,10 +85,11 @@ internal class PreviewRun {
                                 File(dir,"input").delete()
                                 val png=File(dir,"frame.png")
                                 if(answer.optBoolean("ok")){
-                                    check(owner==host.thread && path.path==host.skills.target().getString("path"))
+                                    check(sameTarget()) { "Project changed" }
                                     val now=host.skills.workspace.workingSource()
+                                    if(path.root.isEmpty())check(now.has(MavenGraph.PATH)==selected.has(MavenGraph.PATH)) { "Libraries changed" }
                                     check(now.keys().asSequence().none { (path.root+it).startsWith("android/app/res/") && !selected.has(path.root+it) }){"Resources changed"}
-                                    for(name in selected.keys())check(now.optString(name.removePrefix(path.root))==selected.getString(name)){"Stale preview"}
+                                    for(name in selected.keys())check(now.getString(name.removePrefix(path.root))==selected.getString(name)){"Stale preview"}
                                     val data=answer.getJSONObject("data").put("total_ms",elapsedRealtime()-start)
                                     if(!logic){
                                         image=checkNotNull(BitmapFactory.decodeFile(png.path))

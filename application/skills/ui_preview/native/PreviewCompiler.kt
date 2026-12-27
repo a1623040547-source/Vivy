@@ -28,7 +28,7 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
         val src=File(job,"src").apply { mkdir() }
         val generated=File(dir,"generated")
         val linked=File(dir,"resources.apk")
-        val keys=sources.keys().asSequence().sorted().toList()
+        val keys=sources.keys().asSequence().filter { it!=MavenGraph.PATH }.sorted().toList()
         val bytes=keys.associateWith { name ->
             require(Engine.sourcePath(name) || SkillAssembly.nativePath(name))
             val value=sources.getString(name)
@@ -48,7 +48,13 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
         }
         val ns=request.getString("namespace")
         require(ns.matches(Regex("[a-zA-Z_]\\w*(\\.[A-Za-z_]\\w*)+")))
-        val resourceId=key(bytes.filterKeys { it.startsWith("android/app/res/") }, ns)
+        val host=ns==AppIdentity.NAMESPACE
+        val libraries=engine.libraries(sources,if(host) AppIdentity.VIVY else ns,host)
+        // The resolved graph, including transitive artifacts, changes both generated
+        // R classes and DEX even when the selected source text is byte-identical.
+        val lock=engine.projectLock ?: sources.optString(MavenGraph.PATH)
+        val dependencies=key(mapOf(MavenGraph.PATH to lock),ns)
+        val resourceId=key(bytes.filterKeys { it.startsWith("android/app/res/") }, dependencies)
         val stamp=File(dir,"resource.key")
         val link=!(stamp.exists() && stamp.readText()==resourceId && linked.isFile && File(dir,"symbols").isFile && generated.isDirectory)
         val ready=elapsedRealtime()
@@ -59,8 +65,21 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
             File(job,"AndroidManifest.xml").writeText("""<manifest package="$ns"><application/></manifest>""")
             val args=mutableListOf(aapt,"link","--manifest","AndroidManifest.xml","-I",sdk,
                 "--package-id","0x80","--java",generated.path,"--output-text-symbols","symbols.txt","-o","resources.apk")
+            if(libraries.packages.isNotEmpty()) {
+                // Validate the restricted merger just like export. Never start or
+                // register library components in the preview process.
+                val root=MavenGraph.xml("""<manifest package="$ns"><application/></manifest>""")
+                libraries.merge(root,MavenGraph.children(root,"application").single())
+                args.addAll(listOf("--auto-add-overlay","--extra-packages",libraries.packages.joinToString(":"),"$kit/libs.zip"))
+                for(folder in libraries.resources) {
+                    val flat=File(folder.parentFile,"compiled.zip").path
+                    engine.run(listOf(aapt,"compile","--dir",folder.path,"-o",flat))
+                    args.addAll(listOf("-R",flat))
+                }
+            }
             if(res.listFiles()!!.isNotEmpty()){
                 engine.run(listOf(aapt,"compile","--dir","res","-o","flat.zip"))
+                if(libraries.packages.isNotEmpty())args.add("-R")
                 args.add("flat.zip")
             }
             engine.run(args)
@@ -86,13 +105,14 @@ class Entry {
 }"""
         File(src,"Entry.kt").writeText(wrapper)
         val codeId=key(bytes.filterKeys { !it.startsWith("android/app/res/") },
-            ns+installed+File(dir,"symbols").readText()+wrapper)
+            dependencies+installed+File(dir,"symbols").readText()+wrapper)
         val last=File(dir,"code.key")
         val dex=File(dir,"preview.dex")
         val compile=!(dex.isFile && last.exists() && last.readText()==codeId)
         if(compile) {
             last.delete()
-            val output=engine.compile(src,generated,sdk+":"+Engine.jars(File(kit,"api")),sdk,emptyList())
+            val classpath=(listOf(sdk,Engine.jars(File(kit,"api")))+libraries.jars).joinToString(":")
+            val output=engine.compile(src,generated,classpath,sdk,libraries.jars)
             require(!File(output,"classes2.dex").exists()){"Reduce the preview dependency slice"}
             dex.delete()
             dex.outputStream().use { sink ->
@@ -103,6 +123,8 @@ class Entry {
         }
         job.deleteRecursively()
         return JSONObject().put("code",codeId).put("resources",resourceId)
+            .put("dependencyScope",if(request.optBoolean("folderOnly")) "folder_only" else "project")
+            .put("dependencies",dependencies).put("libraryJars",libraries.jars.size)
             .put("prepare_ms",ready-start).put("link_ms",linkedAt-ready)
             .put("compile_ms",elapsedRealtime()-linkedAt).put("compiled",compile).put("linked",link)
             .put("dex_bytes",dex.length()).put("resource_bytes",linked.length())
