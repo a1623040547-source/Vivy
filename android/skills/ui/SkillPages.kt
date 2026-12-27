@@ -1,12 +1,12 @@
 package app.vivy.android
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -37,14 +37,22 @@ internal interface SkillPages {
 
 @Composable internal fun Disclosure(label:String, content:@Composable ()->Unit) {
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    HorizontalDivider()
-    Row(Modifier.fillMaxWidth().toggleable(expanded, role = Role.Button) { expanded = it }.heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp).rotate(if (expanded) 180f else 0f))
-    }
-    AnimatedVisibility(expanded) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    val zh = LocalConfiguration.current.locales[0].language == "zh"
+    // AppPages spaces its children. The divider, trigger and body are one layout item.
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().semantics {
+            stateDescription = if (expanded) (if (zh) "已展开" else "Expanded")
+                else (if (zh) "已收起" else "Collapsed")
+        }.toggleable(expanded, role = Role.Button) { expanded = it }.heightIn(min = 52.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant,
+                Modifier.size(20.dp).disclosureRotation(expanded))
+        }
+        CollapseBody(expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        }
     }
 }
 

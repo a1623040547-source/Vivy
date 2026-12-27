@@ -1,11 +1,9 @@
 package app.vivy.android
 
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.runtime.*
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -204,7 +202,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                                 }
                             }
                             Text("$title · $state", Modifier.weight(1f),fontWeight=FontWeight.Medium)
-                            Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).rotate(if(expanded)180f else 0f))
+                            Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(expanded))
                         }
                         val code=row.optString("code")
                         val http=row.optInt("http")
@@ -213,7 +211,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                             SkillNote(listOf(reason,if(http>0)"HTTP $http" else "").filter{it.isNotBlank()}.joinToString(" · ")
                                 .ifEmpty { t("See event details","展开查看事件详情") })
                         }
-                        AnimatedVisibility(expanded) {
+                        CollapseBody(expanded) {
                             Column {
                                 Text("#$seq · "+row.optString("kind")+" "+code)
                                 if(http>0) Text("HTTP $http")
@@ -251,9 +249,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     Text(label,fontWeight=FontWeight.Medium)
                     if(summary.isNotBlank()) SkillNote(summary)
                 }
-                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).rotate(if(expanded)180f else 0f))
+                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(expanded))
             }
-            AnimatedVisibility(expanded) { Column { body() } }
+            CollapseBody(expanded) { Column { body() } }
             HorizontalDivider()
         }
     }

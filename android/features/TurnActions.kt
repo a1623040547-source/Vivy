@@ -7,7 +7,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -129,7 +128,7 @@ import java.util.UUID
                 horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Glyph("queue",ink,Modifier.size(20.dp))
                 Text(title,Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.Medium,color=ink)
-                Glyph("arrow",ink,Modifier.size(18.dp).rotate(if(open)0f else 180f))
+                Glyph("arrow",ink,Modifier.size(18.dp).disclosureRotation(!open))
             }
         }
         if(open){

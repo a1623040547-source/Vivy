@@ -186,9 +186,7 @@ internal class WorkspacePanel(private val host: Main) {
             choices=data
         }
         val active = currentTitle("Vivy")
-        DropdownMenu(expanded = true, onDismissRequest = dismiss,
-            modifier = Modifier.width(304.dp).heightIn(max=456.dp),shape=RoundedCornerShape(20.dp),
-            containerColor=MaterialTheme.colorScheme.surface) {
+        AnchoredMenu(true, dismiss, Modifier.width(304.dp).heightIn(max=456.dp)) {
             Column(Modifier.padding(horizontal=16.dp)){
                 Text(t("Switch workspace","切换工作空间"),fontSize=14.sp,modifier=Modifier.padding(vertical=8.dp),
                     color=MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
@@ -272,8 +270,7 @@ internal class WorkspacePanel(private val host: Main) {
                             },Modifier.semantics{contentDescription=t("Options for ","管理项目 ")+title}) {
                                 Glyph("options",MaterialTheme.colorScheme.onSurface)
                             }
-                            if (entry==null) DropdownMenu(vivy,{vivy=false},shape=RoundedCornerShape(18.dp),
-                                containerColor=MaterialTheme.colorScheme.surface) {
+                            if (entry==null) AnchoredMenu(vivy,{vivy=false}) {
                                 DropdownMenuItem(text={Text(t("Acceptance records","验收记录"))},leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
                                     vivy=false
                                     scope.launch {
@@ -284,7 +281,7 @@ internal class WorkspacePanel(private val host: Main) {
                             } else if(menu?.item==entry.item) LocalActions(entry,projectCount,{menu=null}) { screen.dismiss() }
                             }
                         }
-                        AnimatedVisibility(expanded==mount) { ProjectChats(mount) }
+                        CollapseBody(expanded==mount) { ProjectChats(mount) }
                     }
                 }
                 if (projects.size>limit) Line(t("Show more","显示更多"),icon="layers"){limit+=8}
@@ -343,7 +340,7 @@ internal class WorkspacePanel(private val host: Main) {
             }
         }
         if(action.isEmpty()) {
-            DropdownMenu(true,close,shape=RoundedCornerShape(18.dp),containerColor=MaterialTheme.colorScheme.surface) {
+            AnchoredMenu(true,close) {
                 Column(Modifier.width(254.dp).padding(horizontal=16.dp)) {
                     Line(t("Rename project","重命名项目"),icon="edit"){action="rename"}
                     Line(t("Build APK","构建 APK"),icon="send"){runAction{

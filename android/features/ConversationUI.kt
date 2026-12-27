@@ -301,8 +301,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
 internal fun ActionMenu(visible:Boolean,close:()->Unit,paper:Color,width:Int,
                         content:@Composable ColumnScope.()->Unit) {
     val available = (LocalConfiguration.current.screenWidthDp - 18).coerceAtLeast(1)
-    DropdownMenu(expanded=visible,onDismissRequest=close,modifier=Modifier.width(minOf(width,available).dp),
-        containerColor=paper,shape=RoundedCornerShape(21.dp),shadowElevation=10.dp,content=content)
+    AnchoredMenu(visible, close, Modifier.width(minOf(width,available).dp), paper, content)
 }
 
 @Composable
@@ -691,9 +690,9 @@ private fun Composer(
     val above=s.spec.composerAbove.filter(::visible)
     Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=14.dp)
         .control(s,"@composer")
-        .animateContentSize(tween(160), alignment = Alignment.BottomCenter)
-        .shadow(3.dp,shape,ambientColor=Color.Black.copy(alpha=.15f),spotColor=Color.Black.copy(alpha=.12f))
+        .softEdge((s.spec.radius+6).dp)
         .background(Color(s.spec.paper),shape).border(1.dp,Color(0xffd9dde2),shape)
+        .clip(shape).animateContentSize(tween(160), alignment = Alignment.BottomCenter)
         .padding(horizontal=4.dp,vertical=4.dp)) {
         if (extraLimit > 0.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max=extraLimit).verticalScroll(rememberScrollState())) {
