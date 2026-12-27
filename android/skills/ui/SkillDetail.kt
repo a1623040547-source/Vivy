@@ -23,8 +23,7 @@ internal fun SkillOptions(host: Main, item: InstalledSkill, zh: Boolean, develop
                 for (x in listOf(.2f,.5f,.8f)) drawCircle(ink, size.width / 14, center.copy(x = x * size.width))
             }
         }
-        DropdownMenu(expanded, { expanded = false }, containerColor = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large) {
+        AnchoredMenu(expanded, { expanded = false }) {
             DropdownMenuItem(text = {
                 Column {
                     Text(t("Develop this skill","开发此技能"), fontWeight = FontWeight.Medium)

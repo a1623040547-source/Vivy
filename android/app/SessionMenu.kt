@@ -494,8 +494,7 @@ private fun ChatItem(
             IconButton({ options = true }, Modifier.semantics {
                 contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
             }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
-            DropdownMenu(expanded = options, onDismissRequest = { options = false },
-                shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.surface) {
+            AnchoredMenu(options, { options = false }) {
                 Column(Modifier.widthIn(max=244.dp).padding(horizontal=16.dp,vertical=8.dp)){
                     Text(chat.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
                     Text(chat.excerpt.ifBlank{chat.project},maxLines=2,overflow=TextOverflow.Ellipsis,
