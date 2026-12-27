@@ -93,6 +93,8 @@ final class Sessions {
             + " NULL,PRIMARY KEY(thread,seq))");
     db.execSQL(
         "CREATE TABLE IF NOT EXISTS chat_state(thread TEXT,k TEXT,v TEXT,PRIMARY KEY(thread,k))");
+    db.execSQL("CREATE TABLE IF NOT EXISTS workspace_creations(thread TEXT,task TEXT,receipt TEXT NOT NULL,"
+        +"PRIMARY KEY(thread,task))");
     db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
@@ -299,6 +301,18 @@ final class Sessions {
     }
   }
 
+  // Called inside the first user-turn transaction. Restarts see either a pending
+  // request or a recipient bound to that exact task, never an unclaimed replay.
+  private void claimTransfer(String text) {
+    try {
+      JSONObject link=new JSONObject(a.versions.get("workspace.link","{}"));
+      if(!link.has("request") || !text.equals(link.getString("request")))return;
+      link.remove("request");
+      if(link.has("progress"))link.put("recipient",a.task.getString("taskId"));
+      a.versions.put("workspace.link",link.toString());
+    } catch(JSONException invalid){throw new IllegalStateException(invalid);}
+  }
+
   void append(String role, String text) {
     db.beginTransaction();
     try {
@@ -308,6 +322,7 @@ final class Sessions {
         else a.attachments.record(size + 1);
         if (a.running && a.thread.equals(a.task.optString("thread")) &&
             TurnStore.seq(a.task)==size+1 && text.equals(a.task.optString("requirement"))) {
+          if(size==0)claimTransfer(text);
           TurnStore.start(a);
           a.versions.put("task",a.task.toString());
         }
@@ -416,6 +431,7 @@ final class Sessions {
     a.attachments.erase(id);
     ConversationHistory.forget(db, id);
     AcceptanceLedger.erase(db, id);
+    db.delete("workspace_creations","thread=?",new String[]{id});
     db.delete("space_context", "thread=?", new String[] {id});
     db.delete("space_chats", "thread=?", new String[] {id});
     db.delete("previews", "thread=?", new String[] {id});
@@ -426,11 +442,16 @@ final class Sessions {
   }
 
   private void switchTo(String id, boolean eraseCurrent) throws Exception {
+    switchTo(id,eraseCurrent,null);
+  }
+
+  private void switchTo(String id, boolean eraseCurrent,JSONObject move) throws Exception {
     Versions v = a.versions;
     navigation++;
     String prior = a.thread;
     db.beginTransaction();
     try {
+      if(move!=null)commitTransfer(move);
       if (eraseCurrent) {
         erase(a.thread);
         JSONObject handoff = new JSONObject(v.get("upgrade", "{}"));
@@ -493,26 +514,73 @@ final class Sessions {
     JSONObject result=a.space.target().put("session",a.thread);
     if(link.has("from"))result.put("from",link.getString("from")).put("fromPath",link.getString("path"))
         .put("originTask",link.getString("task"));
+    result.put("progress",WorkspaceTransfer.active(link,a.thread,a.task.optString("taskId"),result.getString("path")));
     return result;
   }
 
+  JSONObject creation(String thread,String task) throws Exception {
+    try(Cursor row=db.rawQuery("SELECT receipt FROM workspace_creations WHERE thread=? AND task=?",
+        new String[]{thread,task})){
+      return row.moveToFirst()?new JSONObject(row.getString(0)):null;
+    }
+  }
+
+  // The app snapshot and the durable destination share the same SQLite write lock.
+  // Retrying a lost reply cannot choose a second package or a new destination.
+  JSONObject createAndroid(String thread,String task,JSONObject args) throws Exception {
+    db.beginTransactionNonExclusive();
+    try {
+      JSONObject saved=new JSONObject(a.versions.get("task","{}"));
+      if(!thread.equals(a.versions.get("context.id","initial")) || !thread.equals(saved.optString("thread"))
+          || !task.equals(saved.getString("taskId")) || !"Running".equals(saved.optString("status"))
+          || !a.running || !a.access.automatic() || !thread.equals(a.thread) || !task.equals(a.task.optString("taskId")))
+        throw new IllegalStateException();
+      JSONObject move=creation(thread,task);
+      if(move==null) {
+        JSONObject progress=WorkspaceTransfer.active(new JSONObject(a.versions.get("workspace.link","{}")),
+            thread,task,a.space.target().getString("path"));
+        move=WorkspaceTransfer.creation(thread,task,args,progress);
+        a.space.createLocal(args.getString("name"),args.getString("packageId"));
+        db.execSQL("INSERT INTO workspace_creations VALUES(?,?,?)",new Object[]{thread,task,move.toString()});
+      }
+      db.setTransactionSuccessful();
+      return move;
+    } finally { db.endTransaction(); }
+  }
+
   void handoff(JSONObject move) throws Exception {
-    String path=move.getString("path"),id=move.getString("session");
-    boolean create="create".equals(move.getString("mode"));
-    if(!a.thread.equals(move.getString("from")) || !a.access.automatic() || a.hasCandidate()
+    String id=move.getString("session");
+    if(!a.thread.equals(move.getString("from")) || !a.running || !a.access.automatic() || a.hasCandidate()
+        || !a.task.getString("taskId").equals(move.getString("sourceTask"))
         || a.attachments.hasPending() || a.pending!=null || a.requests.state(id)!=null)throw new IllegalStateException();
-    if(create) {
+    switchTo(id,false,move);
+    a.restart();
+    if("create".equals(move.getString("mode")))a.live.created();
+  }
+
+  // Bind, record the terminal source turn, and mount the target as a single transaction.
+  private void commitTransfer(JSONObject move) throws Exception {
+    String path=move.getString("path"),id=move.getString("session"),task=a.task.getString("taskId");
+    JSONObject pending=creation(a.thread,task);
+    if(pending!=null) {
+      if(!id.equals(pending.getString("session")) || !path.equals(pending.getString("path")))throw new IllegalStateException();
+      move=pending;
+    } else if(move.has("created"))throw new IllegalStateException();
+    if("create".equals(move.getString("mode"))) {
       if(exists(id))throw new IllegalStateException();
+      JSONObject here=context();
+      String source=here.getString("path");
+      JSONObject progress=WorkspaceTransfer.advance(here.optJSONObject("progress"),task,source,move);
       a.space.bind(id,path);
-      JSONObject link=new JSONObject().put("from",a.thread).put("path",a.space.target().getString("path"))
-          .put("task",a.task.getString("taskId")).put("request",a.task.getString("requirement"));
+      JSONObject link=new JSONObject().put("from",a.thread).put("path",source).put("progress",progress)
+          .put("task",task).put("request",a.task.getString("requirement"));
       db.execSQL("INSERT INTO chat_state VALUES(?,'workspace.link',?)",new Object[]{id,link.toString()});
     } else if(!exists(id)||!WorkspacePath.resolve(a.space.project(id)).path.equals(path))throw new IllegalStateException();
     a.task.put("destination",id).put("destinationPath",path);
     a.tasks.finishTask("Transferred");
-    switchTo(id,false);
-    a.restart();
-    if(create)a.live.created();
+    JSONObject saved=new JSONObject(a.versions.get("task","{}"));
+    if(!task.equals(saved.optString("taskId")) || !id.equals(saved.optString("destination"))
+        || !"Transferred".equals(saved.optString("status")))throw new IllegalStateException();
   }
 
   void develop(String path) {

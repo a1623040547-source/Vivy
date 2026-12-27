@@ -28,7 +28,7 @@ final class NativeTools {
     add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Filter by build number or skill ID. Use next as after. Up to 32 rows. metrics:true summarizes matching retained events without rows.","{metrics:boolean,status:string,build:integer,skill:string,kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
     if(full && !inspect) {
       add("workspace_list","List project mounts and child folders. Use path empty for current folder or an absolute virtual path. No changes.","{path:string}");
-      add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. For an existing app open its workspace instead.","{name:string,packageId:string}");
+      add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string}");
       add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
     }
     if(!inspect) {
@@ -90,7 +90,7 @@ final class NativeTools {
       if(name.equals("core_info") && key.equals("query"))spec.put("description","Search keyword. Omit for exact id lookup.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
       properties.put(key,spec);
-      if(!name.matches("session_log|core_info") && !key.matches("start|end|offset|stdin_path"))required.put(key);
+      if(!name.matches("session_log|core_info") && !key.matches("start|end|offset|stdin_path|additional"))required.put(key);
     }
     definitions.put(new JSONObject().put("name",name).put("type","function").put("description",description)
         .put("inputSchema",new JSONObject().put("type","object").put("properties",properties)
@@ -203,10 +203,12 @@ final class NativeTools {
         ". Paths for file tools are relative to the checkout root.");
     if(!planning && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
-          ? "This is an independent Android project. Use project_edit for source changes. When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
+          ? "This is an independent Android project. Use project_edit for source changes and project_export to save an APK. When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
           : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
-          " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives the original request automatically.");
+          (workspace!=null && workspace.has("progress")
+              ? " This is a continuation of the original request. The opened paths and created Android projects in progress are already complete. Use the actual current path and package. Continue remaining work here. Do not recreate or reopen a completed target, even under another package. Use workspace_create_android only for a distinct requested deliverable."
+              : " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives this request and completed creation receipt."));
     }
     if(!planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
       request.put("instructions", request.optString("instructions")+

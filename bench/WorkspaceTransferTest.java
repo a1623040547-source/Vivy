@@ -1,0 +1,53 @@
+package app.vivy.android;
+
+import java.io.IOException;
+import org.json.*;
+
+final class WorkspaceTransferTest {
+  interface Attempt { void run() throws Exception; }
+  static void rejected(Attempt action)throws Exception {
+    try { action.run(); throw new AssertionError("unexpected handoff"); }
+    catch(IOException expected) {}
+  }
+  static void check(boolean ok){if(!ok)throw new AssertionError();}
+  static JSONObject project(String pkg)throws Exception{
+    return new JSONObject().put("name","Notebook").put("packageId",pkg);
+  }
+  public static void main(String[] args)throws Exception {
+    JSONObject first=WorkspaceTransfer.creation("A","request",project("org.example.notes"),null);
+    JSONObject moved=WorkspaceTransfer.advance(null,"request","/vivy",first);
+    String path=first.getString("path"),chat=first.getString("session");
+    JSONObject link=new JSONObject().put("recipient","child").put("progress",moved);
+    JSONObject active=WorkspaceTransfer.active(new JSONObject(link.toString()),chat,"child",path);
+    check("request".equals(active.getString("rootTask")));
+    check("org.example.notes".equals(WorkspaceTransfer.completed(active,"").getString("packageId")));
+    rejected(()->WorkspaceTransfer.creation(chat,"child",project("org.example.changed"),active));
+    rejected(()->WorkspaceTransfer.advance(null,"foreign","/vivy",first));
+    rejected(()->WorkspaceTransfer.active(link,"foreign","child",path));
+    rejected(()->WorkspaceTransfer.active(link,chat,"child","/local/org.changed"));
+    rejected(()->WorkspaceTransfer.advance(active,"child",path,new JSONObject(first.toString()).put("sourceTask","child")));
+    // A user can request a fresh chat at the same path, but replay cannot open a third.
+    JSONObject open=new JSONObject().put("path",path).put("session","second").put("sourceTask","new");
+    JSONObject samePath=WorkspaceTransfer.advance(null,"new",path,open);
+    rejected(()->WorkspaceTransfer.advance(samePath,"new",path,open));
+    // Same display name and chat, genuinely new request.
+    JSONObject fresh=WorkspaceTransfer.active(link,chat,"next",path);
+    check(fresh==null);
+    check(WorkspaceTransfer.creation(chat,"next",project("org.example.other"),fresh).has("created"));
+    // Opening a subfolder inherits the receipt. Another requested deliverable can be created there.
+    JSONObject hop=new JSONObject().put("sourceTask","child").put("path",path+"/src").put("session","C");
+    JSONObject nested=WorkspaceTransfer.advance(active,"child",path,hop);
+    check(WorkspaceTransfer.completed(nested,"")!=null);
+    JSONObject next=WorkspaceTransfer.creation("C","nested",project("org.example.reader").put("additional","reader"),nested);
+    JSONObject both=WorkspaceTransfer.advance(nested,"nested",path+"/src",next);
+    check(both.getJSONArray("created").length()==2 && active.getJSONArray("created").length()==1);
+    rejected(()->WorkspaceTransfer.creation("D","child2",project("org.example.reader2").put("additional","reader"),both));
+    NativeTools tools=new NativeTools(true,true,false,new JSONArray());
+    tools.workspace=new JSONObject().put("path",path).put("progress",active);
+    JSONObject request=new JSONObject().put("tools",new JSONArray(tools.definitions.toString()));
+    tools.scope(request);
+    String notes=request.getString("instructions");
+    check(notes.contains("org.example.notes") && notes.contains("remaining work") && !notes.contains("For a new independent app"));
+    System.out.println("Workspace creation receipts, replay, stale ownership, nested and fresh tasks passed");
+  }
+}

@@ -143,10 +143,6 @@ final class Tasks {
           String request=link.getString("request");
           if(a.space.target().optBoolean("unavailable"))throw new IOException();
           begin(request);
-          if(a.task.has("taskId")) {
-            link.remove("request");
-            a.versions.put("workspace.link",link.toString());
-          }
           return;
         }
       } catch(Exception invalid){a.message("Workspace unavailable");return;}

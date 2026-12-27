@@ -25,7 +25,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 在完全访问的开发会话中，workspace_list 返回项目和子目录。workspace_open 的 create 在指定目录建立新会话，关联来源会话与任务，继续处理原需求。switch 打开该目录已有的最近会话，return 按来源 ID 返回。这两种切换不代发消息。当前回合尚有未提交编辑时，先结束这一轮。人从目录选择器、技能开发页进入同一套会话和目录绑定。
 
-Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。签名校验后在应用私有目录按包名、版本及 SHA-256 保存，临时文件同步并复核后原子发布。回执带 storage=managed、sha256、实际字节数、包名、版本和源码修订。旧安装的缓存回执仍可复核。project_install 仅在完全访问的独立工程中可用。它核对工作空间、修订、包名、签名与产物摘要，复用 Updates 的 PackageInstaller 提交和确认回调，独立安装不进入宿主升级事务。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
+Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。创建与回执按源会话、任务 ID 同事务保存。中断续跑复用已有工程和目标会话。切换时同步写入源任务终态与目标链接，目标首条消息和接收任务 ID 一同提交。仅接收任务继承原请求的已开路径、已建工程和实际包名。重放已完成的创建只返回回执。若同一请求明确需要另一独立工程，以 additional 指明其稳定用途。新用户任务可另建同名工程。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。签名校验后在应用私有目录按包名、版本及 SHA-256 保存，临时文件同步并复核后原子发布。回执带 storage=managed、sha256、实际字节数、包名、版本和源码修订。旧安装的缓存回执仍可复核。project_install 仅在完全访问的独立工程中可用。它核对工作空间、修订、包名、签名与产物摘要，复用 Updates 的 PackageInstaller 提交和确认回调，独立安装不进入宿主升级事务。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
 
 [SourceTree](android/kernel/SourceTree.java) 比较检出树和原快照，回传工程源码差异。Git 可观察临时生成物，常规编译中间文件留在工作区。Versions 管理生效版本和草稿。浏览技能不改变工作路径，切换目录也不会自动授予技能权限。
 

@@ -105,6 +105,14 @@ final class ChatRequests {
   void start(Images.Attachment media, String observation, JSONArray extensions, boolean inspect) throws Exception {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
+    JSONObject pending=a.sessions.creation(a.thread,a.task.getString("taskId"));
+    if(pending!=null) {
+      if(inspect || a.task.optBoolean("planMode") || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"))
+        throw new IOException("Workspace transfer requires the original access");
+      a.busy=false;
+      a.sessions.handoff(pending);
+      return;
+    }
     Call c = new Call(media,observation);
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);

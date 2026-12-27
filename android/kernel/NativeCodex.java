@@ -948,30 +948,37 @@ final class NativeCodex {
                 problem="The active chat must have Full access and no pending Vivy edits.";
                 if(closed||!chat.equals(host.thread)||!host.running||!host.access.automatic()||host.hasCandidate()||
                     tools.checkout && delta().length()>0)throw new IOException();
-                problem="Use a new, valid Android packageId and a display name of 1–48 characters. Check workspace_list for existing projects.";
-                String pkg=args.getString("packageId");
-                host.space.createLocal(args.getString("name"),pkg);
-                args.put("mode","create").put("path","/local/"+pkg);
-                problem="Project saved at /local/"+pkg+". Open this path to continue.";
-              }
-              String requested=args.getString("path");
-              if(!host.access.full() || moving && requested.isEmpty())throw new IOException();
-              result=host.space.directory(requested.isEmpty()?here.getString("path"):requested);
-              String scope=result.getString("scope"),path=result.getString("path");
-              result.remove("scope");
-              if(moving){
-                String mode=args.getString("mode");
-                problem="Use mode create, switch or return.";
-                if(!mode.matches("create|switch|return"))throw new IOException();
-                problem="Current turn has uncommitted edits. Finish this turn before switching.";
-                if(tools.checkout && delta().length()>0)throw new IOException();
-                problem="No matching destination chat. Check the session path and origin.";
-                String id=mode.equals("create")?UUID.randomUUID().toString():
-                    mode.equals("return")?(path.equals(here.optString("fromPath"))?here.optString("from"):""):
-                    host.sessions.latest(path,scope);
-                if(id.isEmpty()||chat.equals(id))throw new IOException();
-                result=new JSONObject().put("op","workspace_open").put("mode",mode).put("session",id)
-                    .put("from",chat).put("path",path);
+                problem="Use a new valid Android packageId and name. Omit additional on the first creation.";
+                JSONObject existing=WorkspaceTransfer.completed(here.optJSONObject("progress"),args.optString("additional").trim());
+                if(existing!=null){
+                  moving=false;
+                  result=new JSONObject().put("alreadyCreated",existing).put("currentPath",here.getString("path"))
+                      .put("next","Creation complete. Continue the remaining work without creating or transferring again.");
+                } else result=host.sessions.createAndroid(chat,task,args);
+              } else {
+                String requested=args.getString("path");
+                if(!host.access.full() || moving && requested.isEmpty())throw new IOException();
+                result=host.space.directory(requested.isEmpty()?here.getString("path"):requested);
+                String scope=result.getString("scope"),path=result.getString("path");
+                result.remove("scope");
+                if(moving){
+                  String mode=args.getString("mode");
+                  problem="Use mode create, switch or return.";
+                  if(!mode.matches("create|switch|return"))throw new IOException();
+                  problem="Current turn has uncommitted edits. Finish this turn before switching.";
+                  if(tools.checkout && delta().length()>0)throw new IOException();
+                  problem="No matching destination chat. Check the session path and origin.";
+                  if(mode.equals("create") && WorkspaceTransfer.opened(here.optJSONObject("progress"),path)) {
+                    problem="Already opened in this task. Continue here or switch to an existing chat.";
+                    throw new IOException();
+                  }
+                  String id=mode.equals("create")?UUID.randomUUID().toString():
+                      mode.equals("return")?(path.equals(here.optString("fromPath"))?here.optString("from"):""):
+                      host.sessions.latest(path,scope);
+                  if(id.isEmpty()||chat.equals(id))throw new IOException();
+                  result=new JSONObject().put("op","workspace_open").put("mode",mode).put("session",id)
+                      .put("from",chat).put("path",path).put("sourceTask",task);
+                }
               }
             }catch(Exception unavailable){
               result=new JSONObject().put("error",problem+" No navigation occurred.");
