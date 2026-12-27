@@ -44,9 +44,9 @@ internal class PreviewModule: SkillModule,SkillPages {
         var large by remember { mutableStateOf(false) }
         if(path=="/vivy" && host.skills.fullAccess) {
             val colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Color(0xff17191c),selectedLabelColor=Color.White)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilterChip(!large,{large=false},{Text(t("System text","系统字号"))},enabled=!loading,colors=colors)
-                FilterChip(large,{large=true},{Text(t("Large text · 140%","大字号 · 140%"))},enabled=!loading,colors=colors)
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilterChip(!large,{large=false},{Text(t("System text","系统字号"))},modifier=Modifier.weight(1f).fillMaxHeight(),enabled=!loading,colors=colors)
+                FilterChip(large,{large=true},{Text(t("Large text · 140%","大字号 · 140%"))},modifier=Modifier.weight(1f).fillMaxHeight(),enabled=!loading,colors=colors)
             }
         }
         LaunchedEffect(large){screen=null;info=""}

@@ -15,7 +15,8 @@ def decide(data):
     tools=[t['function']['name'] for t in data.get('tools',[])]
     ids=[m['tool_call_id'] for m in msgs[start:] if m['role']=='tool']
     hits=[sum(t.count(tag) for t in users) for tag in ['BirchTrial','CedarRule','WillowTrial']]
-    print(round(time.monotonic(),3),'user markers',hits,'receipts',len(ids),'unique',len(set(ids)),flush=True)
+    effort=data.get('reasoning_effort','default')
+    print(round(time.monotonic(),3),'effort',effort if effort in ['default','low','high'] else 'other','user markers',hits,'receipts',len(ids),'unique',len(set(ids)),flush=True)
     if any(n>1 for n in hits) or len(ids)!=len(set(ids)):
         return 'Duplicate marker or receipt',0
     if start is None: return 'Independent chat',0

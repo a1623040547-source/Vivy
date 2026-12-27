@@ -189,8 +189,9 @@ final class NativeCodex {
     waitToken=token;
     host = a;
     task = id;
-    effort=a.gateway.profileKey().equals(a.task.optString("effortProfile")) &&
-        a.sessions.effort().equals(a.task.optString("effort")) ? a.sessions.effort() : "";
+    // Queue entries capture their own effort. Later chat preferences apply to new work.
+    effort=a.gateway.profileKey().equals(a.task.optString("effortProfile"))
+        ? a.task.optString("effort") : "";
     chat=a.thread;
     log=SessionLog.of(a);
     userSeq=TurnStore.seq(a.task);

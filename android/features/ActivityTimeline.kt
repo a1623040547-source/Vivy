@@ -313,7 +313,7 @@ internal fun ActivityTimeline(
             for (step in steps.takeLast(expandedCount))
                 ActivityStep(step, step === current, step === steps.last(), now, zh, ink)
         } else {
-            if (running && note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            if (running && !waiting && note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
                     testTag = "turnSummary"
