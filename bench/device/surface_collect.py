@@ -51,6 +51,7 @@ def collect(serial, folder):
         adb("shell","input","keyevent","BACK")
         time.sleep(.55)
 
+    snap("chat")
     tap("Add attachments")
     snap("attachments")
     back()
@@ -67,9 +68,12 @@ def collect(serial, folder):
     snap("sidebar")
     tap("Skills")
     snap("grid")
-    for title in ["Vivy Core","Git","Skill Creator","Android UI Preview","Web browser"]:
+    for title in ["Vivy Core","Git","Skill Creator","Web browser"]:
         tap(title)
         snap(title)
+        tap("Skill options")
+        snap(title+" menu")
+        back()
         back()
     if identity()!=digest:
         raise RuntimeError("package changed during capture")
