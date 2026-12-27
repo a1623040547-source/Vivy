@@ -27,7 +27,7 @@ import kotlinx.coroutines.*
         error = when ((e as? SkillImport.Conflict)?.message) {
             "address" -> t("Enter a public https://github.com/owner/repo URL.", "请输入公开的 https://github.com/作者/仓库 地址。")
             "repository" -> t("Check public access, revision or GitHub rate limits.", "请检查公开访问权限、版本或 GitHub 请求限额。")
-            "empty" -> t("No application/skills packages found.", "未发现 application/skills 下的技能。")
+            "empty" -> t("No Vivy packages or SKILL.md files found.", "未发现 Vivy 技能包或 SKILL.md。")
             "patch" -> t("Patch does not apply to this version. Use a matching release.", "此补丁无法应用到当前版本。请选择匹配的发行件。")
             "existing" -> t("Already present. Open its workspace to maintain it.", "已有同名技能。请进入其源码工作区维护，未覆盖。")
             "binding" -> t("Review existing project pins or exclusions first.", "请先检查工程已有的版本引用或禁用项。")
@@ -59,6 +59,9 @@ import kotlinx.coroutines.*
         Text(item.id + " · " + item.version)
         SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
         SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
+        val document = item.source.endsWith("SKILL.md")
+        if (document) SkillNote(t("Reference only. The agent can read this document on demand. No scripts, linked files or app page.",
+            "仅导入说明，助手可按需查阅。不导入脚本、链接文件或应用页面。"))
         if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
             "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
         Text(t("Review source", "核对源码"), style = MaterialTheme.typography.titleMedium)
@@ -70,7 +73,7 @@ import kotlinx.coroutines.*
                 }
             }
         }
-        SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
+        if (!document) SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
             "安装后的代码拥有 Vivy 的权限。仅继续处理可信来源。安装前还需在 Android 中确认。"))
         var trusted by remember(item) { mutableStateOf(false) }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -91,8 +94,8 @@ import kotlinx.coroutines.*
         TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
     } else {
         SkillTitle(t("Import a skill", "导入技能"))
-        SkillNote(t("Discover application/skills packages in a public GitHub repository. No sign-in required.",
-            "查找 GitHub 公开仓库中 application/skills 下的技能，无需登录。"))
+        SkillNote(t("Find Vivy packages or SKILL.md in a public GitHub repository. No sign-in required.",
+            "查找 GitHub 公开仓库中的 Vivy 技能包或 SKILL.md，无需登录。"))
         OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
             placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
@@ -103,8 +106,8 @@ import kotlinx.coroutines.*
             Text(t("Find skills", "查找技能"))
         }
         HorizontalDivider()
-        SkillNote(t("Or select a Git text patch or self-contained skill.json for the Vivy project.",
-            "也可以选择 Vivy 工程的 Git 文本补丁或独立的 skill.json。"))
+        SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
+            "也可以选择 Git 补丁、独立的 skill.json 或说明文档 SKILL.md。"))
         OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
             enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
     }
