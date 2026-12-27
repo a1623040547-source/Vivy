@@ -16,8 +16,16 @@ public final class SkillImportTest {
   static final String MANIFEST="application/skills/handoff/skill.json";
   static final String TEXT="{\"id\":\"handoff\",\"name\":\"Handoff\",\"version\":\"1.0.0\",\"description\":\"Handoff notes\",\"schema\":2,\"hostApi\":1,\"runtime\":\"runtime\"}\n";
   static final String PATCH="diff --git a/"+MANIFEST+" b/"+MANIFEST+"\nnew file mode 100644\n--- /dev/null\n+++ b/"+MANIFEST+"\n@@ -0,0 +1 @@\n+"+TEXT;
-  static final String DOC="---\nname: handoff\ndescription: >\n  Garden notes\n  for a new season\n---\n# private_instruction\n"+"x".repeat(5300);
+  static final String DOC="---\nname: handoff\ndescription: >\n  Garden notes 花园\n  for a new season\n---\n# private_instruction\n"+"x".repeat(5300);
 
+  // Use Git itself for the expected object ID, including non-ASCII data.
+  static String oid(String content)throws Exception{
+    Process git=new ProcessBuilder("git","hash-object","--stdin").start();
+    try(var input=git.getOutputStream()){input.write(content.getBytes(UTF_8));}
+    String hash=new String(git.getInputStream().readAllBytes(),UTF_8).trim();
+    check(git.waitFor()==0 && hash.matches("[a-f0-9]{40}"));
+    return hash;
+  }
   static JSONObject blob(String hash,String content)throws Exception{
     byte[] data=content.getBytes(UTF_8);
     return new JSONObject().put("sha",hash).put("size",data.length).put("encoding","base64")
@@ -27,7 +35,7 @@ public final class SkillImportTest {
     return new JSONObject().put("type","blob").put("mode","100644").put("sha",hash).put("path",name);
   }
   public static void main(String[] args)throws Exception{
-    String rev="1".repeat(40),tree="2".repeat(40),hash="3".repeat(40),doc="4".repeat(40),patch="5".repeat(40);
+    String rev="1".repeat(40),tree="2".repeat(40),hash=oid(TEXT),doc=oid(DOC),patch=oid(PATCH);
     JSONArray rows=new JSONArray().put(entry(MANIFEST,hash)).put(entry("skills/hand/SKILL.md",doc))
         .put(entry("skills/hand/scripts/do.sh","6".repeat(40)));
     List<String> fetched=new ArrayList<>();
@@ -60,6 +68,13 @@ public final class SkillImportTest {
     check(catalog.query(new JSONObject().put("query","garden"),new JSONArray(),"").getJSONArray("members").length()==1);
     JSONObject details=catalog.query(new JSONObject().put("member",note.id),new JSONArray(),"");
     check(details.toString().contains("part_02") && !details.toString().contains("private_instruction"));
+    // The declared ID and length alone must not authorize different bytes.
+    String changed=TEXT.replace("notes","other");
+    api.put("git/blobs/"+hash,blob(hash,changed));
+    reject(()->repo.prepare("handoff",basis,null,null));
+    api.put("git/blobs/"+hash,blob(oid(changed),TEXT));
+    reject(()->repo.prepare("handoff",basis,null,null));
+    api.put("git/blobs/"+hash,blob(hash,TEXT));
     reject(()->SkillDocument.prepare(basis,"file",new byte[65537]));
     reject(()->new SkillRepository("http://github.com/example/test","main",fetch));
     reject(()->new SkillRepository("https://github.com@example.test/x","main",fetch));
@@ -71,8 +86,15 @@ public final class SkillImportTest {
     rows.put(entry("dist/handoff.patch.txt",patch));
     SkillRepository release=new SkillRepository(ORIGIN,"main",fetch);
     check(release.prepare("handoff",basis,temp,"git").files.equals(item.files));
-    api.put("git/blobs/"+hash,blob(hash,TEXT.replace("notes","other")));
+    api.put("git/blobs/"+patch,blob(patch,PATCH.replace("notes","other")));
     reject(()->release.prepare("handoff",basis,temp,"git"));
+    api.put("git/blobs/"+patch,blob(patch,PATCH));
+    // Two valid Git blobs can still disagree on the bundled Skill.
+    String other=oid(changed);
+    rows.put(0,entry(MANIFEST,other));
+    api.put("git/blobs/"+other,blob(other,changed));
+    SkillRepository mixed=new SkillRepository(ORIGIN,"main",fetch);
+    reject(()->mixed.prepare("handoff",basis,temp,"git"));
     reject(()->SkillImport.patch(basis,"test",PATCH.replace(MANIFEST,"../skill.json").getBytes(UTF_8),temp,"git"));
     reject(()->SkillImport.patch(basis,"test",PATCH.replace("100644","120000").getBytes(UTF_8),temp,"git"));
     reject(()->SkillImport.patch(basis,"test",(PATCH+PATCH).getBytes(UTF_8),temp,"git"));

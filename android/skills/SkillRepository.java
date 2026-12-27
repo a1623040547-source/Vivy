@@ -4,6 +4,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.regex.*;
 import org.json.*;
@@ -66,6 +67,12 @@ public final class SkillRepository {
     SkillImport.check(hash.equals(body.getString("sha")) && "base64".equals(body.getString("encoding")));
     byte[] bytes=Base64.getDecoder().decode(body.getString("content").replace("\n",""));
     SkillImport.check(bytes.length==body.getInt("size"));
+    // GitHub's 40-hex tree entries identify Git objects, not bare file bytes.
+    MessageDigest object=MessageDigest.getInstance("SHA-1");
+    object.update(("blob "+bytes.length+"\0").getBytes(StandardCharsets.US_ASCII));
+    byte[] digest=object.digest(bytes);
+    for(int i=0;i<digest.length;i++)
+      SkillImport.check((digest[i]&255)==Integer.parseInt(hash.substring(2*i,2*i+2),16));
     return bytes;
   }
 
