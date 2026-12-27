@@ -16,12 +16,46 @@ final class SourceTree {
   static void write(Path path,String key,String value) throws IOException {
     Files.createDirectories(path.getParent());
     if (image(key) && !value.startsWith("base64:")) throw new IOException("Invalid image "+key);
-    Files.write(path,image(key) ? Base64.getDecoder().decode(value.substring(7))
-                               : value.getBytes(StandardCharsets.UTF_8));
+    byte[] bytes=image(key) ? Base64.getDecoder().decode(value.substring(7))
+                             : value.getBytes(StandardCharsets.UTF_8);
+    // Never truncate an existing inode: the checkout may contain hard links.
+    if(!Files.exists(path,LinkOption.NOFOLLOW_LINKS)) {
+      Files.write(path,bytes,StandardOpenOption.CREATE_NEW);
+      return;
+    }
+    Path tmp=Files.createTempFile(path.getParent(),".sync-",null);
+    try {
+      Files.write(tmp,bytes);
+      Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+    } finally { Files.deleteIfExists(tmp); }
   }
 
   static JSONObject diff(Path base,JSONObject source,int limit,java.util.function.Consumer<String> note)
       throws Exception {
+    return diff(base,source,limit,note,SourceTree::editable);
+  }
+
+  static JSONArray projectChanges(JSONObject edits,String directory,JSONArray concurrent) throws Exception {
+    if(edits.length()==0 || edits.length()>32)throw new IOException("Invalid project change count");
+    if(concurrent!=null)for(int i=0;i<concurrent.length();i++)
+      if(edits.has(concurrent.getJSONObject(i).getString("path")))
+        throw new IOException("Overlapping project edits");
+    JSONArray changes=new JSONArray();
+    for(Iterator<String> it=edits.keys();it.hasNext();) {
+      String key=it.next();
+      if(!key.startsWith(directory) || key.startsWith("/") || key.contains("\\")
+          || !Paths.get(key).normalize().toString().equals(key) || key.startsWith("../"))
+        throw new IOException("Outside project directory");
+      JSONObject change=new JSONObject().put("path",key);
+      if(edits.isNull(key))change.put("op","remove");
+      else change.put("op","write").put("body",edits.getString(key));
+      changes.put(change);
+    }
+    return changes;
+  }
+
+  static JSONObject diff(Path base,JSONObject source,int limit,java.util.function.Consumer<String> note,
+                         java.util.function.Predicate<String> allowed) throws Exception {
     JSONObject edits=new JSONObject();
     try (java.util.stream.Stream<Path> walk=Files.walk(base)) {
       Iterator<Path> it=walk.iterator();
@@ -31,7 +65,7 @@ final class SourceTree {
         String key=base.relativize(path).toString();
         if(Files.isSymbolicLink(path)) throw new IOException("Symbolic link in checkout: "+key);
         if(Files.isDirectory(path)) continue;
-        if(!source.has(key) && !editable(key)) {
+        if(!source.has(key) && !allowed.test(key)) {
           if(key.matches(".*[.](kt|java|js|xml|compose)")) note.accept("Workspace only: "+key);
           continue;
         }

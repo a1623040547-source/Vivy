@@ -173,11 +173,13 @@ final class ChatRequests {
     }
     Call c = new Call(media,observation,requestGoal());
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
-        inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
+        inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")
+            || a.task.has("projectId") && a.task.optBoolean("planMode"),extensions);
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
     c.tools.planning=a.task.optBoolean("planMode");
     c.tools.workspace=a.sessions.context();
+    if(c.tools.external)c.tools.directory=c.tools.workspace.getString("root");
     String target=a.task.optString("targetId");
     if(target.startsWith(WorkspacePath.HOST+"/"))c.tools.directory=target.substring(WorkspacePath.HOST.length()+1);
     calls.put(c.thread, c);
@@ -192,7 +194,9 @@ final class ChatRequests {
     else c.detachedAttempt = SystemClock.elapsedRealtime();
     String goal = c.goal;
     NativeCodex current = engines.get(c.thread);
-    if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
+    if (current != null && (!current.task.equals(c.taskId) || !current.active()
+        || current.tools.checkout!=c.tools.checkout || current.tools.external!=c.tools.external
+        || current.tools.planning!=c.tools.planning || !current.tools.directory.equals(c.tools.directory))) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     protectTransfer();
     core.tools.buildContext=c.tools.buildContext;
@@ -401,6 +405,29 @@ final class ChatRequests {
     a.task.put("callReport", report);
   }
 
+  // Run only in the foreground, after checkpointing. Use the same scoped,
+  // revision-checked project transaction as an explicit project_edit.
+  private void syncProject(Call c, JSONObject decision) throws Exception {
+    JSONObject target=c.tools.workspace, current=a.space.target();
+    if(!a.access.automatic() || c.tools.planning || c.cancelled || a.task.optBoolean("userStopped")
+        || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion") || a.task.optBoolean("planMode")
+        || !c.thread.equals(target.getString("session")) || current.optBoolean("unavailable")
+        || !target.getString("id").equals(a.task.getString("targetId"))
+        || !target.getString("id").equals(current.getString("id"))
+        || !target.getString("path").equals(current.getString("path"))
+        || !target.getString("revision").equals(current.getString("revision"))) throw new IOException();
+    if(!decision.has("workspaceEdits"))return;
+    boolean editing="project".equals(decision.optString("op")) && "edit".equals(decision.optString("action"));
+    JSONArray changes=SourceTree.projectChanges(decision.getJSONObject("workspaceEdits"),
+        c.tools.directory,editing ? decision.getJSONArray("changes") : null);
+    JSONObject result=(JSONObject)a.bridge.call(false,new JSONObject().put("op","project")
+        .put("action","edit").put("revision",target.getString("revision")).put("changes",changes));
+    if(!result.optBoolean("saved"))throw new IOException();
+    target.put("revision",result.getString("revision"));
+    decision.remove("workspaceEdits");
+    decision.put("checkoutRevision",result.getString("revision"));
+  }
+
   private void deliver(Call c) {
     if (!c.owns() || !a.running || calls.get(c.thread) != c) return;
     if (!c.revision.equals(c.transport.modelRevision()) || c.base != a.versions.id)
@@ -477,7 +504,19 @@ final class ChatRequests {
       TaskActivity.operation(a, operation.startsWith("skill.")
           ? operation : op, c.result.usage, decision);
       a.tasks.checkpoint(() -> {
+        if(!c.owns() || !a.running || a.isDestroyed())return;
         a.busy = false;
+        if(c.tools.external && c.tools.checkout) {
+          try { syncProject(c,decision); }
+          catch(Exception invalid) {
+            stopEngine(c.thread);
+            a.tasks.finishTask("Interrupted");
+            boolean zh=a.task.optString("requirement").matches("(?s).*[\\u3400-\\u9fff].*");
+            a.live.event("failed",zh ? "无法同步工作副本。请检查工程版本、文件范围和访问权限。"
+                : "Could not sync the checkout. Check the revision, file scope and access.");
+            return;
+          }
+        }
         if(op.equals("project") && decision.optString("action").matches("export|install")) {
           a.busy=true;
           java.util.function.Consumer<JSONObject> done=receipt->{

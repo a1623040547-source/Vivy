@@ -14,6 +14,7 @@
   "project inspection stays read only",
   "project scope excludes host",
   "stale project edit rejected",
+  "stale checkout receipt rejected",
   "project revision readback",
   "acknowledgement is not an edit",
   "prior proposal remains context only",

@@ -99,7 +99,7 @@ final class NativeCodex {
       if("user".equals(row.optString("role"))) facts.put(row.get("content"));
     }
     check(facts.length()>1);
-    if(tools.workspace!=null && !tools.checkout)facts.put(tools.workspace.optString("id"))
+    if(tools.workspace!=null && (tools.external || !tools.checkout))facts.put(tools.workspace.optString("id"))
         .put(tools.workspace.optString("revision"));
     return Gateway.hash(facts.toString().getBytes("UTF-8"));
   }
@@ -120,6 +120,8 @@ final class NativeCodex {
     JSONObject changes=delta();
     JSONObject state=new JSONObject().put("base",baseHash).put("item",id).put("task",task)
         .put("version",installedCode).put("changes",changes);
+    if(tools.external)state.put("project",tools.workspace.getString("id"))
+        .put("revision",tools.workspace.getString("revision"));
     java.nio.file.Path tmp=Files.createTempFile(store.toPath(),"receipt",".tmp");
     Files.write(tmp,state.toString().getBytes("UTF-8"));
     Files.move(tmp,new File(store,"completed.json").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
@@ -133,6 +135,10 @@ final class NativeCodex {
     check(!Files.isSymbolicLink(root.toPath()) && file.length()<=Versions.MAX_BYTES*6L);
     JSONObject saved=new JSONObject(new String(Files.readAllBytes(file.toPath()),"UTF-8"));
     if(saved.getLong("version")!=installedCode) return false;
+    if(tools.external && (!task.equals(saved.optString("task")) ||
+        !tools.workspace.getString("id").equals(saved.optString("project")) ||
+        !tools.workspace.getString("revision").equals(saved.optString("revision")) ||
+        !baseHash.equals(saved.optString("base"))))return false;
     JSONObject pending=saved.getJSONObject("changes");
     if(!baseHash.equals(saved.getString("base"))) return delta().length()==0;
     JSONObject actual=delta();
@@ -409,7 +415,7 @@ final class NativeCodex {
       // Core's local tool profile and the selected provider can have different
       // defaults and ranges. Only an explicit provider choice crosses the wire.
       ChatWire.applyEffort(source,effort);
-      if(!tools.checkout && host.access.full()){
+      if((tools.external || !tools.checkout) && host.access.full()){
         JSONObject previousInstall=ProjectBuild.last(host,chat,tools.workspace);
         if(previousInstall!=null)source.put("instructions",source.optString("instructions")+
             "\nLast standalone installation for this chat and revision (data): "+previousInstall);
@@ -715,6 +721,8 @@ final class NativeCodex {
       check(root.mkdir());
     }
     if(tools.checkout && !reuse) {
+      restoreSource();
+      check(!closed && host.access.full());
       for (Iterator<String> it=baseline.keys();it.hasNext();) {
         String name=it.next();
         java.nio.file.Path path=root.toPath().resolve(name).normalize();
@@ -812,15 +820,38 @@ final class NativeCodex {
     host.runOnUiThread(host.sessions::changed);
   }
 
+  // Only materialize a matching tracked tree. Never clone the bare repo,
+  // link its objects or pass its refs, metadata or location to Core.
+  private void restoreSource() {
+    try {
+      String id=tools.workspace.getString("id"), folder=tools.workspace.getString("root");
+      // Workspace IDs append "/sub/path" while root is "sub/path/".
+      String repo=id.substring(0,id.length()-folder.length());
+      JSONObject tracked=host.workspace.submit(() -> {
+        LocalHistory history=new LocalHistory(host,repo);
+        String head=history.head("state/combinations");
+        return head.isEmpty()?null:history.read(head);
+      }).get(10,TimeUnit.SECONDS);
+      if(tracked!=null && baseHash.equals(digest(tracked)))baseline=tracked;
+    } catch(InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    } catch(Exception unavailable) {
+      // An untracked or offline project still has an authoritative snapshot.
+    }
+  }
+
+  private JSONObject pendingCheckout;
   private void attachChanges(JSONObject action) throws Exception {
     if (!tools.checkout) return;
     JSONObject edits = delta();
+    if(tools.external)pendingCheckout=edits;
     if (edits.length() > 0) action.put("workspaceEdits", edits);
   }
 
   private JSONObject delta() throws Exception {
     return SourceTree.diff(root.toPath(),baseline,Versions.MAX_BYTES,
-        message -> { if (reported.add(message)) updates.accept(message); });
+        message -> { if (reported.add(message)) updates.accept(message); },
+        tools.external ? ProjectFiles::editable : SourceTree::editable);
   }
   private final Set<String> reported=new HashSet<>();
 
@@ -828,6 +859,7 @@ final class NativeCodex {
     File f=new File(raw);
     if (!f.isAbsolute()) f=new File(root,raw);
     java.nio.file.Path base=root.getCanonicalFile().toPath(), file=f.getCanonicalFile().toPath();
+    if(tools.external && !file.startsWith(base.resolve(tools.directory)))return false;
     return file.startsWith(base) && !file.equals(base) && !file.startsWith(base.resolve(".git"));
   }
 
@@ -849,10 +881,25 @@ final class NativeCodex {
       updates=progress;
       preview=live;
       media=attachment;
+      if(tools.external && tools.checkout) {
+        check(!tools.planning && host.access.full() && chat.equals(tools.workspace.getString("session")));
+        snapshot=host.space.documents(tools.workspace);
+        ProjectFiles.validate(snapshot);
+      }
       if (child==null) { baseline=snapshot; start(goal,transport,revision); }
       else {
         check(pending!=null && receipt!=null);
         if(tools.checkout) {
+          // A still-running shell must not lose later writes to a Worker receipt.
+          if(tools.external) {
+            JSONObject current=delta();
+            check(pendingCheckout!=null && current.length()==pendingCheckout.length());
+            for(Iterator<String> it=current.keys();it.hasNext();) {
+              String name=it.next();
+              check(Objects.equals(current.get(name),pendingCheckout.get(name)));
+            }
+            pendingCheckout=null;
+          }
           JSONObject next=snapshot;
           // Worker transactions can update the draft. Reconcile only the
           // difference against the live checkout, preserving the Git index.
@@ -861,6 +908,8 @@ final class NativeCodex {
           JSONObject diff=delta();
           for(Iterator<String> it=diff.keys();it.hasNext();) {
             String name=it.next();
+            if(tools.external && !name.startsWith(tools.directory))
+              throw new IOException("Project changed outside the selected folder");
             check(inside(name));
             java.nio.file.Path path=root.toPath().resolve(name);
             if(!next.has(name))Files.delete(path);

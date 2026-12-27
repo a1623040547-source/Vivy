@@ -176,7 +176,11 @@ function replayCandidate(snapshot) {
   expect(projectEdits === 1 && counter === "val count = 0" && receipt().includes("Stale project revision"),
     "stale project edit rejected");
   choose({op:"read",path});
-  choose(edit);
+  state.project.revision = "checkout";
+  choose({...edit, checkoutRevision:"concurrent"});
+  expect(projectEdits === 1 && receipt().includes("checkout changed"), "stale checkout receipt rejected");
+  state.project.revision = "checkout-next";
+  choose({...edit, checkoutRevision:"checkout-next"});
   const review = receipt();
   choose({op:"answer", text:"Updated"});
   expect(projectEdits === 2 && counter === "val count = 1" && review.includes("readback") &&

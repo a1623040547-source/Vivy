@@ -81,7 +81,7 @@ final class CoreCatalog {
         row.put("workspace",m.opt("workspace"));
         row.put("agentGuide",m.opt("agentGuide")).put("members",m.opt("members"));
         for(String field:new String[]{"requires","resources"})row.put(field,m.opt(field));
-        if(id.equals("environment"))row.put("mode",external?"document":checkout?"checkout":"host").put("inspection",inspect);
+        if(id.equals("environment"))row.put("mode",checkout?"checkout":external?"document":"host").put("inspection",inspect);
         if(id.equals("agent"))row.put("status",status);
         if(id.equals("build")&&ok&&!external)row.put("state",new JSONObject(build));
         if(!inspect && ok){

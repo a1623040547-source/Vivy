@@ -26,6 +26,11 @@ final class ProjectFiles {
           "Use a project Java, Kotlin or XML path under android/, application/native-libraries.json, a note under files/, .skill/skills.json, or AGENTS.md at the root or in a source folder.");
   }
 
+  static boolean editable(String key) {
+    try { path(key); return true; }
+    catch (IOException unsupported) { return false; }
+  }
+
   static void validate(JSONObject source) throws Exception {
     if (source.length() > 240 || !source.has(MANIFEST))
       throw new IOException("Project requires an Android manifest and at most 240 files.");

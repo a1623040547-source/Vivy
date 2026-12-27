@@ -279,6 +279,20 @@ function decision(action) {
     if (action.op === "chat") action.op = "answer";
     if (session.declined.has(action.op))
       throw Error("The user declined this operation. Do not retry it.");
+    if (action.checkoutRevision) {
+      const current = call("state").project;
+      if (!session.projectId || session.readOnly || session.draftQuestion ||
+          current?.id !== session.projectId || current.revision !== action.checkoutRevision)
+        throw Error("The checkout changed. Inspect the current project again.");
+      session.state.project = current;
+      session.observedRevision = current.revision;
+      session.seen.clear();
+      session.offsets = session.failure = null;
+      session.lastSaved = [];
+      session.revision++;
+      session.work.active = true;
+      delete action.checkoutRevision;
+    }
     if (action.workspaceEdits) {
       if (session.projectId || session.draftQuestion || session.readOnly)
         throw Error("This workspace is read only.");

@@ -324,6 +324,17 @@ final class ProviderTest {
     NativeTools.installed(fresh,receipt);
     check(fresh.getJSONArray("input").length()==0 && fresh.getString("instructions").contains(receipt));
     check(full.checkout && !limited.checkout && !project.checkout && !inspect.checkout);
+    NativeTools independent=new NativeTools(true,true,false,null);
+    check(independent.checkout && independent.external && !new NativeTools(true,true,true,null).checkout);
+    for(NativeTools profile:new NativeTools[]{independent,project,new NativeTools(true,true,true,null)}) {
+      JSONObject offered=new JSONObject("{tools:[{type:function,name:exec_command},{type:custom,name:apply_patch},{type:function,name:project_read}]}");
+      profile.scope(offered);
+      check(offered.getJSONArray("tools").length()==(profile.checkout?3:1));
+      check(offered.getJSONArray("tools").toString().contains("project_read"));
+      for(String name:new String[]{"install_update","export_apk","app_operation","android_shell","write"})
+        try { profile.action(name,new JSONObject());throw new AssertionError(); }
+        catch(ModelFailure rejected){check(true);}
+    }
     check(project.action("project_read",new JSONObject("{path:abc}")).getString("action").equals("read"));
     check(limited.action("android_shell",new JSONObject("{cmd:pwd}")).getString("op").equals("android_shell"));
     check(full.action("demo-echo",new JSONObject("{args:{op:write,text:abc}}")).getJSONArray("actions")
@@ -398,7 +409,7 @@ final class ProviderTest {
         catch(ModelFailure rejected){check(true);}
       }
     }
-    for (NativeTools plan : new NativeTools[]{full,project,limited,inspect}) {
+    for (NativeTools plan : new NativeTools[]{full,project,limited,inspect,independent}) {
       String profile=plan.definitions.toString();
       plan.planning=true;
       JSONObject planning=new JSONObject("{tools:[{type:function,name:request_user_input},{type:function,name:core_info},{type:custom,name:apply_patch},{type:function,name:exec_command},{type:function,name:project_edit}]}");

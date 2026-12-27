@@ -24,6 +24,27 @@ public final class CheckoutTest {
     JSONObject changed=SourceTree.diff(root,source,200,notes::add);
     if(changed.length()!=3 || !changed.isNull(path) || !"base64://4=".equals(changed.getString(image))
         || notes.size()!=1 || !Files.isRegularFile(root.resolve("build/Test.class")))throw new AssertionError(changed);
+    Path project=Files.createTempDirectory(root.getParent(),"project");
+    Path live=project.resolve("files/note.txt");
+    SourceTree.write(live,"files/note.txt","old");
+    Path other=root.resolve("unrelated");
+    Files.createLink(other,live);
+    SourceTree.write(live,"files/note.txt","new");
+    if(!Files.readString(other).equals("old"))throw new AssertionError("Hardlink write");
+    SourceTree.write(project.resolve("README.md"),"README.md","scratch");
+    JSONObject delta=SourceTree.diff(project,new JSONObject().put("files/lost.txt","gone"),128,
+        notes::add,key -> key.startsWith("files/"));
+    JSONArray edits=SourceTree.projectChanges(delta,"files/",new JSONArray("[{path:'files/other.txt'}]"));
+    if(edits.length()!=2 || !edits.toString().contains("remove") || !edits.toString().contains("new") ||
+        edits.toString().contains("README"))throw new AssertionError(edits);
+    for(String bad:new String[]{"../a","files/../AGENTS.md","files2/b","/files/a","files/./a"})
+      try {SourceTree.projectChanges(new JSONObject().put(bad,"bad"),"files/",null);throw new AssertionError();}
+      catch(java.io.IOException expected){}
+    try {SourceTree.projectChanges(delta,"",new JSONArray("[{path:'files/note.txt'}]"));throw new AssertionError();}
+    catch(java.io.IOException expected){}
+    for(int i=0;i<33;i++)delta.put("files/"+i,"change");
+    try {SourceTree.projectChanges(delta,"",null);throw new AssertionError();}
+    catch(java.io.IOException expected){}
     Files.createSymbolicLink(root.resolve("escape"),root.getParent());
     try {SourceTree.diff(root,source,200,notes::add);throw new AssertionError();}
     catch(java.io.IOException expected){if(!expected.getMessage().contains("escape"))throw expected;}
