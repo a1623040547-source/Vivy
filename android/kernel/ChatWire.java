@@ -177,22 +177,55 @@ final class ChatWire {
     return null;
   }
 
-  static String[] advertisedEfforts(JSONObject catalogue,String id) throws JSONException {
+  // OpenAI-compatible wire values, not a claim that a particular model accepts them.
+  static final List<String> MANUAL_EFFORTS=Collections.unmodifiableList(Arrays.asList(
+      "none","minimal","low","medium","high","xhigh","max"));
+
+  static String[] manualEfforts(JSONObject cfg,String id) {
+    JSONObject map=cfg.optJSONObject("manualEfforts");
+    JSONArray saved=map==null?null:map.optJSONArray(id);
+    Set<String> present=new HashSet<>();
+    for(int i=0;saved!=null && i<saved.length();i++)present.add(saved.optString(i));
+    List<String> ordered=new ArrayList<>(MANUAL_EFFORTS);
+    ordered.retainAll(present);
+    return ordered.toArray(new String[0]);
+  }
+
+  static void setManualEfforts(JSONObject cfg,String id,String[] levels) throws JSONException {
+    if(id.isEmpty())throw new IllegalArgumentException("Missing model");
+    JSONObject map=cfg.optJSONObject("manualEfforts");
+    if(map==null)map=new JSONObject();
+    Set<String> values=new LinkedHashSet<>(Arrays.asList(levels));
+    if(!MANUAL_EFFORTS.containsAll(values))throw new IllegalArgumentException("Unknown effort");
+    if(values.isEmpty())map.remove(id);
+    else map.put(id,new JSONArray(values));
+    if(map.length()==0)cfg.remove("manualEfforts");
+    else cfg.put("manualEfforts",map);
+  }
+
+  // null = not declared. A present but empty list must NOT enable manual fallback.
+  static String[] declaredEfforts(JSONObject catalogue,String id) {
     JSONArray rows=catalogue.optJSONArray("data");
     for(int i=0;rows!=null && i<rows.length();i++) {
       JSONObject row=rows.optJSONObject(i);
       if(row==null || !id.equals(row.optString("id")))continue;
       JSONArray levels=row.optJSONArray("supported_reasoning_levels");
       if(levels==null)levels=row.optJSONArray("supported_reasoning_efforts");
-      Set<String> result=new java.util.LinkedHashSet<>();
-      for(int j=0;levels!=null && j<levels.length();j++) {
+      if(levels==null)return null;
+      Set<String> result=new LinkedHashSet<>();
+      for(int j=0;j<levels.length();j++) {
         JSONObject option=levels.optJSONObject(j);
         String level=option==null?levels.optString(j):option.optString("effort");
         if(level.matches("none|minimal|low|medium|high|xhigh|max|ultra|persistent"))result.add(level);
       }
       return result.toArray(new String[0]);
     }
-    return new String[0];
+    return null;
+  }
+
+  static String[] advertisedEfforts(JSONObject catalogue,String id) {
+    String[] levels=declaredEfforts(catalogue,id);
+    return levels==null?new String[0]:levels;
   }
 
   JSONObject encode(JSONObject source,String model) throws Exception {

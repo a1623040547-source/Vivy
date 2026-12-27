@@ -376,20 +376,28 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
         ActionMenu(visible,{if(picking)picking=false else visible=false},Color(s.spec.paper),318) {
             val profile=remember(s){s.host.gateway.profileKey()}
             var levels by remember(profile){mutableStateOf(emptyList<String>())}
+            var fallback by remember(profile){mutableStateOf(false)}
             var effortStatus by remember(profile){mutableStateOf(if(zh)"正在读取…" else "Checking…")}
             LaunchedEffect(profile) {
                 val provider=s.host.gateway.transport()
-                val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching{provider.effortOptions().toList()}.getOrNull()
-                } ?: run {
-                    effortStatus=if(zh)"无法读取档位" else "Couldn’t load levels"
+                val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching{provider.effortOptions()}
+                }
+                val options=result.getOrElse { failure ->
+                    val denied=failure is ModelFailure && failure.http in listOf(401,403)
+                    effortStatus=if(denied) {
+                        if(zh)"目录访问被拒绝" else "Catalogue access denied"
+                    } else if(zh)"无法读取档位" else "Couldn’t load levels"
                     return@LaunchedEffect
                 }
-                effortStatus=if(!s.host.gateway.ready()) {
-                    if(zh)"未配置连接" else "No connection"
-                } else if(zh)"未提供可选档位" else "No levels reported"
-                levels=options
-                if(s.current() && sessions.effort().isNotEmpty() && sessions.effort() !in options)
+                fallback=options.fallback
+                effortStatus=when{
+                    !s.host.gateway.ready()->if(zh)"未配置连接" else "No connection"
+                    fallback->if(zh)"在连接中配置" else "Set in connections"
+                    else->if(zh)"未提供可选档位" else "No levels reported"
+                }
+                levels=options.levels.toList()
+                if(s.current() && sessions.effort().isNotEmpty() && sessions.effort() !in levels)
                     sessions.selectEffort(profile,"")
             }
             AnimatedContent(picking,transitionSpec={
@@ -405,6 +413,8 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                             }
                             Text(reasoning,style=MaterialTheme.typography.titleMedium)
                         }
+                        if(fallback)Text(if(zh)"来自此连接的手动配置" else "Configured for this connection",
+                            Modifier.padding(horizontal=20.dp,vertical=4.dp),style=MaterialTheme.typography.bodySmall)
                         for(option in listOf("")+levels) {
                             Row(Modifier.fillMaxWidth().selectable(chosen==option,enabled=!s.working,role=Role.RadioButton,
                                 onClick={if(s.current())sessions.selectEffort(profile,option);visible=false})
@@ -427,7 +437,11 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                                 Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
                             }
                         } else {
-                            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=18.dp),
+                            val configure=fallback&&!s.working
+                            Row(Modifier.fillMaxWidth().then(if(configure)Modifier.clickable(role=Role.Button){
+                                visible=false
+                                if(s.current())s.host.connections.show(null)
+                            }else Modifier).heightIn(min=48.dp).padding(horizontal=18.dp),
                                 verticalAlignment=Alignment.CenterVertically) {
                                 Glyph("adjust",ink,Modifier.size(20.dp))
                                 Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
@@ -453,7 +467,7 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
     }
 }
 
-private fun effortLabel(level:String,zh:Boolean):String {
+internal fun effortLabel(level:String,zh:Boolean):String {
     if (!zh) return level.ifEmpty{"Default"}.replaceFirstChar{it.uppercase()}
     return when(level) {
         "" -> "默认"

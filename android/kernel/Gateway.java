@@ -96,6 +96,9 @@ final class Gateway {
     if(prior!=null && endpoint.equals(prior.optString("url")) && model.equals(prior.optString("model")) &&
         token.equals(prior.optString("token")) && pin.equals(prior.optString("pin"))) {
       obj = prior.put("displayName",displayName);
+    } else if(prior!=null && endpoint.equals(prior.optString("url")) && token.equals(prior.optString("token"))
+        && pin.equals(prior.optString("pin")) && prior.has("manualEfforts")) {
+      obj.put("manualEfforts",prior.getJSONObject("manualEfforts"));
     }
     ConnectionFolder.store(this,expected,seal(obj),add,null);
   }
@@ -107,7 +110,9 @@ final class Gateway {
     return new JSONObject().put("displayName",ConnectionBook.safe(cfg,"displayName"))
         .put("url",endpoint).put("preset",DEEPSEEK_URL.equals(endpoint)&&cfg.optString("pin").isEmpty())
         .put("model",ConnectionBook.safe(cfg,"model")).put("pinned",!cfg.optString("pin").isEmpty())
-        .put("imageModel",ConnectionBook.safe(cfg,"imageModel"));
+        .put("imageModel",ConnectionBook.safe(cfg,"imageModel"))
+        .put("manualAllowed",canConfigureEffort(cfg))
+        .put("efforts",new JSONArray(java.util.Arrays.asList(ChatWire.manualEfforts(cfg,modelId(cfg)))));
   }
 
   String imageModel() throws Exception {
@@ -150,15 +155,46 @@ final class Gateway {
     return java.util.UUID.nameUUIDFromBytes(modelRevision().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
   }
 
-  String[] effortOptions() throws Exception {
-    if(!ready())return new String[0];
+  private static boolean canConfigureEffort(JSONObject cfg) throws Exception {
+    String url=cfg.optString("url"),id=modelId(cfg);
+    return !id.isEmpty() && url.matches("https://.+/(chat/completions|responses)/?")
+        && ChatWire.officialEfforts(new URL(url).getAuthority(),id)==null;
+  }
+
+  void saveEfforts(String expected,String[] levels) throws Exception {
+    JSONObject cfg=open(expected);
+    if(!canConfigureEffort(cfg))throw new IOException("Unsupported connection");
+    ChatWire.setManualEfforts(cfg,modelId(cfg),levels);
+    ConnectionFolder.store(this,expected,seal(cfg));
+  }
+
+  static final class EffortOptions {
+    final String[] levels;
+    final boolean fallback;
+    EffortOptions(String[] levels,boolean fallback) {
+      this.levels=levels;
+      this.fallback=fallback;
+    }
+  }
+
+  EffortOptions effortOptions() throws Exception {
+    EffortOptions empty=new EffortOptions(new String[0],false);
+    if(!ready())return empty;
     JSONObject cfg=config();
     String id=modelId(cfg),endpoint=cfg.optString("url");
-    if(id.isEmpty() || endpoint.isEmpty())return new String[0];
+    if(id.isEmpty() || endpoint.isEmpty())return empty;
     String[] official=ChatWire.officialEfforts(new URL(endpoint).getAuthority(),id);
-    if(official!=null)return official;
-    if(!endpoint.matches("https://.+/(chat/completions|responses)/?"))return new String[0];
-    return ChatWire.advertisedEfforts(models(cfg),id);
+    if(official!=null)return new EffortOptions(official,false);
+    if(!canConfigureEffort(cfg))return empty;
+    String[] declared;
+    try {
+      declared=ChatWire.declaredEfforts(models(cfg),id);
+    } catch(ModelFailure e) {
+      if(e.http!=404 && e.http!=405)throw e;
+      declared=null;
+    }
+    return declared==null ? new EffortOptions(ChatWire.manualEfforts(cfg,id),true)
+        : new EffortOptions(declared,false);
   }
 
   static String modelId(JSONObject cfg) {
@@ -400,7 +436,7 @@ final class Gateway {
         }
       int status = h.getResponseCode();
       if (status != 200) {
-        if (obj == null) throw new IOException("Service returned HTTP " + status);
+        if (obj == null) throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
         String reason = "";
         if (status == 400 || status == 422) {
           try (InputStream error = h.getErrorStream()) {

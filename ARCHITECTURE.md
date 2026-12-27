@@ -13,7 +13,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
    结构化提问由原生 request_user_input 驱动，题目和公开答复沿用回合记录。只有对应会话的活跃请求能接收答案。普通文字、工具结果和错误保留在消息流，系统文件选择和安装确认交给 Android。
 
-   推理强度随会话与连接保存。会话顶栏选项展示已知官方接口的档位，其他连接按同源 /models 中匹配型号的 supported_reasoning_levels 或 supported_reasoning_efforts 加载。未声明能力时不猜测。原生设置传 reasoning_effort，Responses 使用 reasoning.effort，Chat Completions 使用 reasoning_effort，DeepSeek 关闭思考时使用 thinking.type=disabled。默认选项不发送强度，连接变化或目录明确撤销时不沿用旧选择。
+   推理强度随会话与连接保存。会话顶栏选项展示已知官方接口的档位，其他连接按同源 /models 中匹配型号的 supported_reasoning_levels 或 supported_reasoning_efforts 加载。未声明档位（包括目录返回 404 或 405）时，兼容连接可在模型连接页手动登记经服务确认的可选值。列表随加密连接按模型保存，变更服务、密钥或证书时不迁移。明确空列表禁用选择，鉴权拒绝和读取故障不视为缺省。登记档位不会替会话选择强度。原生设置传 reasoning_effort，Responses 使用 reasoning.effort，Chat Completions 使用 reasoning_effort，DeepSeek 关闭思考时使用 thinking.type=disabled。默认选项不发送强度，连接变化或目录明确撤销时不沿用旧选择。
    全访问的 Vivy 检出目录由同一原生 Codex 的多 Agent 工具共享。计划模式只开放只读探索与提问。子线程由 Core 创建、命名、委派与回收，使用原生文件和进程工具。父线程负责汇总、工作区差异回导、平台操作与交付。每个子请求独立连接模型服务，不消费父线程的单次附件、前台流式显示或等待检查点。Chat Completions 适配 collaboration 命名空间、委派及结果消息。活动记录分开展示子任务状态和协调调用，协调调用返回不表示子任务成功。
 
 3. 本地执行使用 Codex 的命令、标准输入和补丁工具。NativeTools 按当前环境声明可用接口。android/bridge 连接 Android 与 application/worker.json 装配的脚本。application/intelligence 处理调用、草稿与验证，application/evolution 提供环境和 Skill 操作，application/presentation 保存界面配置。

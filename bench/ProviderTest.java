@@ -420,7 +420,25 @@ final class ProviderTest {
     JSONObject catalog=new JSONObject("{data:[{id:other,supported_reasoning_levels:[low]},{id:active,supported_reasoning_levels:[{effort:max},max,invalid]}]}");
     check(java.util.Arrays.equals(ChatWire.advertisedEfforts(catalog,"active"),new String[]{"max"}));
     check(ChatWire.advertisedEfforts(catalog,"missing").length==0);
-    for(String level:new String[]{"","none","low","high","max"}) {
+    JSONObject profile=new JSONObject(), otherProfile=new JSONObject();
+    check(ChatWire.manualEfforts(profile,"model-a").length==0);
+    ChatWire.setManualEfforts(profile,"model-a",new String[]{"high","low","high"});
+    ChatWire.setManualEfforts(profile,"model-b",new String[]{"minimal"});
+    profile=new JSONObject(profile.toString());
+    check(java.util.Arrays.equals(ChatWire.manualEfforts(profile,"model-a"),new String[]{"low","high"}));
+    check(java.util.Arrays.equals(ChatWire.manualEfforts(profile,"model-b"),new String[]{"minimal"}));
+    check(ChatWire.manualEfforts(profile,"model-c").length==0);
+    check(ChatWire.manualEfforts(otherProfile,"model-a").length==0);
+    check(ChatWire.declaredEfforts(new JSONObject("{data:[{id:active}]}"),"active")==null);
+    check(ChatWire.declaredEfforts(catalog,"missing")==null);
+    check(ChatWire.declaredEfforts(new JSONObject("{data:[{id:active,supported_reasoning_efforts:[]}]}"),"active").length==0);
+    check(ChatWire.declaredEfforts(new JSONObject("{data:[{id:active,supported_reasoning_levels:[unknown]}]}"),"active").length==0);
+    try {ChatWire.setManualEfforts(profile,"model-b",new String[]{"unknown"});throw new AssertionError();}
+    catch(IllegalArgumentException expected){check(ChatWire.manualEfforts(profile,"model-b")[0].equals("minimal"));}
+    ChatWire.setManualEfforts(profile,"model-b",new String[0]);
+    check(ChatWire.manualEfforts(profile,"model-b").length==0);
+    check(ChatWire.manualEfforts(profile,"model-a").length==2);
+    for(String level:new String[]{"","none","minimal","low","medium","high","xhigh","max"}) {
       JSONObject req=new JSONObject("{tools:[],input:[],reasoning:{effort:medium}}");
       ChatWire.applyEffort(req,level);
       JSONObject sent=new ChatWire().encode(req,"deepseek-flash");

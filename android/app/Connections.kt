@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -150,6 +151,51 @@ internal class Connections(private val host: Main) {
         }
     }
 
+    @Composable private fun EffortFallback(model:String, saved:List<String>, enabled:Boolean, save:(Array<String>)->Unit) {
+        val colors=MaterialTheme.colorScheme
+        var expanded by remember { mutableStateOf(false) }
+        var selected by remember(saved) { mutableStateOf(saved.toSet()) }
+        val summary=if(saved.isEmpty())t("Use the model catalogue","跟随模型目录")
+            else saved.joinToString(" · "){effortLabel(it,zh)}
+        Column {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .clickable(enabled=enabled,role=Role.Button){
+                    selected=saved.toSet()
+                    expanded=!expanded
+                }.heightIn(min=50.dp).padding(vertical=6.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                    Text(t("Reasoning levels","推理档位"),fontSize=16.sp,fontWeight=FontWeight.Medium,lineHeight=21.sp)
+                    Text(summary,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp)
+                }
+                Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).disclosureRotation(expanded))
+            }
+            CollapseBody(expanded){
+                Column(Modifier.fillMaxWidth()){
+                    Text(t("Only for $model when its catalogue omits levels. Select values your provider supports. Choose the effort in chat.",
+                        "仅在 $model 的目录未声明档位时使用。请勾选服务确认支持的值，实际强度在会话中选择。"),
+                        style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                    for(code in ChatWire.MANUAL_EFFORTS){
+                        val on=code in selected
+                        Row(Modifier.fillMaxWidth().toggleable(value=on,enabled=enabled,role=Role.Checkbox){
+                            selected=if(it)selected+code else selected-code
+                        }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(if(zh)effortLabel(code,true)+" · "+code else code,Modifier.weight(1f))
+                            Checkbox(on,null,enabled=enabled)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                        TextButton({expanded=false},enabled=enabled){Text(t("Cancel","取消"))}
+                        TextButton({save(selected.toTypedArray())},enabled=enabled&&selected!=saved.toSet()){
+                            Text(if(selected.isEmpty())t("Use catalogue","恢复自动") else t("Save","保存"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun show(next: Runnable?) {
         val title = t("Connection", "模型连接")
         val expected=host.gateway.defaultRevision()
@@ -207,6 +253,12 @@ internal class Connections(private val host: Main) {
             Action(change,"connection",enabled=!switching){
                 confirming=false
                 edit(change,cfg,page,next,expected)
+            }
+            if(cfg.optBoolean("manualAllowed") && model.isNotBlank()){
+                val saved=cfg.getJSONArray("efforts")
+                EffortFallback(model,List(saved.length()){saved.getString(it)},!switching){levels->
+                    update { host.gateway.saveEfforts(expected,levels) }
+                }
             }
             host.skills.library.installed().forEach { item ->
                 (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh,cfg.optString("imageModel"),!switching){value->
