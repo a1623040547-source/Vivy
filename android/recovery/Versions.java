@@ -44,7 +44,7 @@ final class Versions {
         "CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,parent INTEGER,title"
             + " TEXT,source TEXT,data TEXT,evidence TEXT,created INTEGER)");
     db.execSQL("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v TEXT)");
-    store = new EnvironmentStore(db);
+    store = new EnvironmentStore(db,new LocalHistory(c,"/vivy"));
     id = Long.parseLong(get("active", "0"));
     data = new JSONObject(id == 0 ? "{}" : field("data", id));
     if (!get("apk", "").equals(seedId)) {
@@ -169,16 +169,6 @@ final class Versions {
     }
   }
 
-  // Source values are immutable file strings. Each draft owns its path map.
-  private static JSONObject copySource(JSONObject source) throws JSONException {
-    JSONObject copy = new JSONObject();
-    for (Iterator<String> it = source.keys(); it.hasNext(); ) {
-      String path = it.next();
-      copy.put(path, source.getString(path));
-    }
-    return copy;
-  }
-
   void load() throws Exception {
     load(false);
   }
@@ -198,7 +188,7 @@ final class Versions {
       source = reset && active == id && revision.equals(liveRevision) ? live : store.read(revision);
       String ref = EnvironmentStore.PREFIX + revision;
       String saved = get("draft", "");
-      if (reset || saved.isEmpty() || ref.equals(saved)) working = copySource(source);
+      if (reset || saved.isEmpty() || ref.equals(saved)) working = EnvironmentStore.copy(source);
       else if (saved.startsWith(EnvironmentStore.PREFIX))
         working = store.read(saved.substring(EnvironmentStore.PREFIX.length()));
       else working = new JSONObject(saved);
@@ -326,7 +316,7 @@ final class Versions {
 
   void apply(JSONObject edits, java.util.function.BooleanSupplier current) throws Exception {
     if (edits.length() == 0 || edits.length() > 64) throw new IOException("Invalid change set");
-    JSONObject next = copySource(draft);
+    JSONObject next = EnvironmentStore.copy(draft);
     for (String k : (Iterable<String>) edits::keys) {
       if (!editable(k)) throw new IOException("Protected path");
       Object value = edits.get(k);

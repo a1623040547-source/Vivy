@@ -72,9 +72,9 @@ final class LocalHistory {
 
     byte[] invoke(byte[] input, boolean allowMissing, String... args) throws Exception {
       Path in=dir.resolve("in"), out=dir.resolve("out"), err=dir.resolve("err");
-      Files.write(in,input==null ? new byte[0] : input);
+      if (!args[0].equals("fast-import")) Files.write(in,input==null ? new byte[0] : input);
       List<String> argv = new ArrayList<>();
-      Collections.addAll(argv,git.getPath(),"-c","core.hooksPath=/dev/null","-c","gc.auto=0");
+      Collections.addAll(argv,git.getPath(),"-c","core.hooksPath=/dev/null","-c","gc.auto=0","-c","transfer.unpackLimit=0");
       Collections.addAll(argv,args);
       ProcessBuilder builder = new ProcessBuilder(argv).directory(repo)
           .redirectInput(in.toFile()).redirectOutput(out.toFile()).redirectError(err.toFile());
@@ -116,6 +116,106 @@ final class LocalHistory {
     }
   }
 
+  private static final class Blob {
+    final byte[] data;
+    final boolean binary;
+    Blob(String value) {
+      if (value.startsWith("base64:")) {
+        String encoded=value.substring(7);
+        byte[] decoded=null;
+        try {
+          decoded=Base64.getDecoder().decode(encoded);
+        } catch (IllegalArgumentException literal) {
+          // A text file may start with the marker without being a binary asset.
+        }
+        if (decoded!=null && Base64.getEncoder().encodeToString(decoded).equals(encoded)) {
+          data=decoded;
+          binary=true;
+          return;
+        }
+      }
+      data=bytes(value);
+      binary=false;
+    }
+  }
+
+  // Stream each distinct legacy blob once. The bundled Git includes fast-import,
+  // but not its optional unpack-objects helper (transfer.unpackLimit=0).
+  final class Import implements AutoCloseable {
+    private final Run run;
+    private final OutputStream output;
+    private final Set<String> binaryBlobs=new HashSet<>();
+    private final Map<String,Integer> blobs=new HashMap<>(), commits=new LinkedHashMap<>();
+    private int mark;
+
+    Import() throws IOException {
+      run=new Run();
+      output=new BufferedOutputStream(Files.newOutputStream(run.dir.resolve("in")));
+    }
+
+    private void write(String line) throws IOException { output.write(bytes(line)); }
+    private void data(byte[] value) throws IOException {
+      write("data "+value.length+"\n");
+      output.write(value);
+      output.write('\n');
+    }
+
+    void blob(String hash,String value) throws IOException {
+      Blob b=new Blob(value);
+      mark++;
+      if (b.binary) binaryBlobs.add(hash);
+      blobs.put(hash,mark);
+      write("blob\nmark :"+mark+"\n");
+      data(b.data);
+    }
+
+    private String parent(String id) throws IOException {
+      Integer m=commits.get(id);
+      return m==null ? oid(id) : ":"+m;
+    }
+
+    void snapshot(String name,SortedMap<String,String> files,String left,String right,long time)
+        throws Exception {
+      JSONArray binary=new JSONArray();
+      for (Map.Entry<String,String> file:files.entrySet()) {
+        String key=file.getKey();
+        path(key);
+        for (int i=key.indexOf('/');i>=0;i=key.indexOf('/',i+1))
+          if (files.containsKey(key.substring(0,i))) throw new IOException("File blocks source directory");
+        Integer ref=blobs.get(file.getValue());
+        if (ref==null) throw new IOException("Missing legacy object");
+        if (binaryBlobs.contains(file.getValue())) binary.put(key);
+      }
+      String from=left.isEmpty() ? "" : "from "+parent(left)+"\n";
+      String merge=right.isEmpty() || right.equals(left) ? "" : "merge "+parent(right)+"\n";
+      commits.put(name,++mark);
+      write("commit "+branch("snapshots/"+name)+"\nmark :"+mark+
+          "\ncommitter Vivy <vivy@localhost> "+time+" +0000\n");
+      data(bytes("Workspace snapshot\n"+ENCODING+binary+"\n"));
+      write(from+merge+"deleteall\n");
+      for (Map.Entry<String,String> file:files.entrySet()) {
+        String key=file.getKey().replace("\"","\\\"");
+        write("M 100644 :"+blobs.get(file.getValue())+" \""+key+"\"\n");
+      }
+      write("\nget-mark :"+mark+"\n");
+    }
+
+    Map<String,String> finish() throws Exception {
+      write("done\n");
+      output.close();
+      String[] ids=run.command(null,"fast-import","--quiet","--done").split("\n");
+      if (ids.length!=commits.size()) throw new IOException("Incomplete history import");
+      Map<String,String> result=new LinkedHashMap<>();
+      int i=0;
+      for (String key:commits.keySet()) result.put(key,oid(ids[i++]));
+      return result;
+    }
+
+    public void close() throws IOException {
+      try { output.close(); } finally { run.close(); }
+    }
+  }
+
   String head(String ref) throws Exception {
     try (Run run = new Run()) {
       byte[] value = run.invoke(null,true,"rev-parse","--verify","--quiet",branch(ref));
@@ -142,16 +242,9 @@ final class LocalHistory {
         if (fileAncestor(source,key)!=null) throw new IOException("File blocks source directory");
         if (!(source.get(key) instanceof String)) throw new IOException("Expected source string");
         String value = source.getString(key);
-        byte[] data=bytes(value);
-        if (value.startsWith("base64:")) {
-          String encoded=value.substring(7);
-          byte[] decoded=Base64.getDecoder().decode(encoded);
-          // Unpadded forms are valid too. Preserve their spelling verbatim.
-          if (Base64.getEncoder().encodeToString(decoded).equals(encoded)) {
-            data=decoded;
-            images.put(key);
-          }
-        }
+        Blob blob=new Blob(value);
+        byte[] data=blob.data;
+        if (blob.binary) images.put(key);
         // Account for the cat-file header and delimiter so every commit is readable.
         batchSize+=data.length+64L;
         if (batchSize>LIMIT) throw new IOException("Source exceeds history budget");
@@ -232,6 +325,10 @@ final class LocalHistory {
 
   JSONObject merge(String base,String ours,String theirs) throws Exception {
     JSONObject before=read(base), left=read(ours), right=read(theirs);
+    return merge(before,left,right);
+  }
+
+  JSONObject merge(JSONObject before,JSONObject left,JSONObject right) throws Exception {
     ThreeWay merged=new ThreeWay(before,left,right);
     JSONArray conflicts=new JSONArray();
     try (Run run=new Run()) {

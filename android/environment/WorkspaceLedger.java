@@ -80,7 +80,6 @@ final class WorkspaceLedger {
     if (job.has("merge"))
       throw new IOException("Finish or restart the prior merge from its original card");
     JSONObject origin = v.store.read(v.store.ref(base)), draft = job.getJSONObject("draft");
-    ThreeWay result = new ThreeWay(origin, v.live, draft);
     String right = job.optString("revision");
     if (right.isEmpty()) {
       v.db.beginTransaction();
@@ -91,6 +90,10 @@ final class WorkspaceLedger {
         v.db.endTransaction();
       }
     }
+    JSONObject result=v.store.history.merge(origin,v.store.read(v.store.ref(v.id)),v.store.read(right));
+    JSONArray pathsInConflict=result.getJSONArray("conflicts"), conflicts=new JSONArray();
+    for (int i=0;i<pathsInConflict.length();i++)
+      conflicts.put(new JSONObject().put("path",pathsInConflict.getString(i)));
     JSONArray inherited = job.optJSONArray("inheritedSuites");
     if (inherited == null) inherited = new JSONArray();
     try (Cursor c =
@@ -123,13 +126,13 @@ final class WorkspaceLedger {
     if (inherited.length() > 16 || inherited.toString().length() > 96000)
       throw new IOException("Merge needs a smaller set of revisions");
     job.put("inheritedSuites", inherited)
-        .put("draft", result.source)
+        .put("draft", result.getJSONObject("source"))
         .put("base", v.id)
         .put("mergeHead", right)
         .put("mergeBase", base)
         .remove("previousChecks");
-    if (result.conflicts.length() > 0)
-      job.put("merge", new JSONObject().put("conflicts", result.conflicts));
+    if (conflicts.length() > 0)
+      job.put("merge", new JSONObject().put("conflicts", conflicts));
     return job;
   }
 
@@ -390,7 +393,6 @@ final class WorkspaceLedger {
               new Object[] {id, a.thread, seq, v.id, head, state, title, detail, saved.toString()});
       a.task.put("lastCard", id);
       v.put("task", a.task.toString());
-      v.store.collect();
       db().setTransactionSuccessful();
     } finally {
       db().endTransaction();
@@ -497,7 +499,6 @@ final class WorkspaceLedger {
         v.load();
       }
       retire(c);
-      v.store.collect();
       db().setTransactionSuccessful();
     } catch (Exception error) {
       a.message(text("Could not discard", "放弃失败"));

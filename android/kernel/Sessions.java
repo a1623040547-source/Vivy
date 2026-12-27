@@ -485,7 +485,6 @@ final class Sessions {
         WorkspaceLedger.preserve(v, id);
         db.execSQL("DELETE FROM kv WHERE k='draft'");
       }
-      if (eraseCurrent) v.store.collect();
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
@@ -646,7 +645,6 @@ final class Sessions {
         db.beginTransaction();
         try {
           erase(id);
-          a.versions.store.collect();
           db.setTransactionSuccessful();
         } finally {
           db.endTransaction();
