@@ -93,7 +93,7 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
         .filter { it.isNotBlank() }.distinct().joinToString(" · ").let { if (it.isEmpty()) "" else " · $it" }
 }
 
-private fun summary(status: String, zh: Boolean): String {
+internal fun taskStatusLabel(status: String, zh: Boolean, fallback: String? = null): String {
     fun t(en: String, cn: String) = if (zh) cn else en
     return when (status) {
         "Transferred" -> t("Switched chat", "已切换会话")
@@ -110,7 +110,7 @@ private fun summary(status: String, zh: Boolean): String {
         "Installing" -> t("Installing", "正在安装")
         "Checking update" -> t("Checking update", "验证更新")
         "Waiting" -> t("Awaiting your reply", "等待回复")
-        else -> t("Activity", "执行记录")
+        else -> fallback ?: t("Activity", "执行记录")
     }
 }
 
@@ -214,7 +214,7 @@ internal fun ActivityTimeline(
         expanded || asking -> if (zh) "执行记录" else "Activity"
         waiting -> if (zh) "等你操作" else "Waiting for you"
         running -> current?.label(zh, true)?.substringBefore(" · ") ?: (if (zh) "处理中" else "Working")
-        else -> summary(turn?.optString("status").orEmpty(), zh)
+        else -> taskStatusLabel(turn?.optString("status").orEmpty(), zh)
     }
     val recent = remember(steps, current, running, zh, failure) {
         val groups = mutableListOf<Pair<JSONObject, Int>>()

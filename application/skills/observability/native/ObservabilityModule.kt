@@ -73,8 +73,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 status=="Interrupted" -> t("Interrupted","已中断")
                 status=="Provider failed" -> t("Request failed","请求失败")
                 status=="Failed" -> t("Task failed","任务失败")
-                task.optBoolean("reply") -> t("Reply received","已收到回复")
-                else -> t("No recent task","暂无任务")
+                status.isNotBlank() || task.optLong("elapsedMs") > 0 || task.optBoolean("reply") ->
+                    taskStatusLabel(status,zh,if(task.optBoolean("reply")) t("Reply received","已收到回复")
+                        else t("Task recorded","已记录任务"))                else -> t("No recent task","暂无任务")
             }
             SkillNote(if(failed && status=="Provider failed")t("Latest model request","最近一次模型请求") else t("Latest task","最近任务"))
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
