@@ -244,10 +244,12 @@ public class Main extends androidx.activity.ComponentActivity {
         runOnUiThread(() -> {
           if (isDestroyed() || isFinishing()) return;
           dismissOpening();
+          boolean zh = outcomes.chinese();
           DialogStyle.builder(this)
-              .setTitle("Cannot open local storage")
-              .setPositiveButton("Retry", (dialog, which) -> recreate())
-              .setNegativeButton("Close", (dialog, which) -> finish())
+              .setTitle(zh ? "暂时无法启动 Vivy" : "Vivy couldn’t start")
+              .setMessage(zh ? "无法打开本地存储。" : "Couldn’t open local storage.")
+              .setPositiveButton(zh ? "重试" : "Retry", (dialog, which) -> recreate())
+              .setNegativeButton(zh ? "关闭" : "Close", (dialog, which) -> finish())
               .setOnCancelListener(dialog -> finish())
               .show();
         });
@@ -422,17 +424,7 @@ public class Main extends androidx.activity.ComponentActivity {
         if (activation.failed(fault)) return;
         long safe = Long.parseLong(versions.get("healthy", "0"));
         if (safe != 0 && safe != versions.id) {
-          dialog(
-              "Startup check failed",
-              "Restore working version #" + safe + " and its data?",
-              () -> {
-                try {
-                  versions.restore(safe);
-                  restart();
-                } catch (Exception e) {
-                  message("Open Recover to choose a snapshot");
-                }
-              });
+          restore(safe, outcomes.chinese() ? "上一次通过启动检查的修订" : "Last working revision");
         } else recover();
       } else if (live.checked && agent.checked() && live.fault.isEmpty() && agent.fault().isEmpty()) {
         if (activation.ready()) return;
@@ -458,17 +450,17 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  void dialog(String title, String detail, Runnable yes) {
-    dialog(title, detail, yes, () -> {});
+  void dialog(String title, String detail, Runnable yes, Runnable no) {
+    dialog(title, detail, outcomes.chinese() ? "允许" : "Allow", yes, no);
   }
 
-  void dialog(String title, String detail, Runnable yes, Runnable no) {
+  void dialog(String title, String detail, String action, Runnable yes, Runnable no) {
     DialogStyle.builder(this)
         .setTitle(title)
         .setMessage(detail)
-        .setNegativeButton("Cancel", (d, w) -> no.run())
+        .setNegativeButton(outcomes.chinese() ? "取消" : "Cancel", (d, w) -> no.run())
         .setOnCancelListener(d -> no.run())
-        .setPositiveButton("Continue", (d, w) -> yes.run())
+        .setPositiveButton(action, (d, w) -> yes.run())
         .show();
   }
 
@@ -518,38 +510,53 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  void restore(long id) {
+  private void restore(long id, String target) {
+    boolean zh = outcomes.chinese();
+    String effect = id == 0
+        ? (zh ? "将重置应用数据。" : "App data will be reset.")
+        : (zh ? "将恢复该修订的数据和兼容的更改。" : "Data and compatible changes will be restored.");
     dialog(
-        "Recover application and data?",
-        "A new version will be created. The installed native build stays in place. Draft edits will"
-            + " be cleared.",
+        zh ? "恢复 Vivy？" : "Restore Vivy?",
+        target + "\n\n" + effect + (zh ? "会创建新修订并清空草稿，已安装的版本不变。"
+            : " A new revision will be created and drafts cleared. The installed build won’t change."),
+        zh ? "恢复" : "Restore",
         () -> {
           try {
             versions.restore(id);
             restart();
           } catch (Exception e) {
-            message("Recovery failed");
+            message(zh ? "恢复失败，请选择其他修订。" : "Recovery failed. Choose another revision.");
+            recover();
           }
-        });
+        }, () -> {});
   }
 
   void recover() {
     dismissOpening();
-    android.util.Log.w("VivyRecovery","Recovery requested",new Throwable());
+    boolean zh = outcomes.chinese();
     try {
       JSONArray rows = versions.history();
       String[] items = new String[rows.length() + 1];
-      items[0] = "Start fresh with the installed app";
+      items[0] = zh ? "使用已安装的版本" : "Start fresh with the installed app";
+      java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(
+          java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM,
+          getResources().getConfiguration().getLocales().get(0));
       for (int i = 0; i < rows.length(); i++) {
         JSONObject r = rows.getJSONObject(i);
-        items[i + 1] = "#" + r.getLong("id") + "   " + r.getString("title");
+        String title = r.optString("title").trim();
+        if (title.matches("Restored #[0-9]+") || title.equals("Restored local interface"))
+          title = zh ? "已恢复的修订" : "Restored revision";
+        if (title.startsWith("Native build ") && zh) title = "安装版本 " + title.substring(13);
+        if (title.isEmpty()) title = zh ? "本地修订" : "Local revision";
+        items[i + 1] = title + "\n" + date.format(new java.util.Date(r.getLong("time")));
       }
       DialogStyle.builder(this)
-          .setTitle("Recover Vivy")
-          .setItems(items, (d, i) -> restore(i == 0 ? 0 : rows.optJSONObject(i - 1).optLong("id")))
+          .setTitle(zh ? "恢复 Vivy" : "Restore Vivy")
+          .setNegativeButton(zh ? "取消" : "Cancel", null)
+          .setItems(items, (d, i) -> restore(i == 0 ? 0 : rows.optJSONObject(i - 1).optLong("id"), items[i]))
           .show();
     } catch (Exception e) {
-      message("No snapshots available");
+      message(zh ? "无法读取本地修订。" : "Couldn’t load local revisions.");
     }
   }
 

@@ -454,7 +454,8 @@ final class WorkspaceLedger {
             select(id);
             break;
           case "discard":
-            a.dialog(text("Discard this revision?", "放弃这个修订？"), c.title, () -> discard(c));
+            a.dialog(text("Discard this revision?", "放弃这个修订？"), c.title,
+                text("Discard", "放弃"), () -> discard(c), () -> {});
             break;
           case "apply":
             if (!c.state.matches("Conflict|Failed")) review(c);

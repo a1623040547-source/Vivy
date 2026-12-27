@@ -65,6 +65,30 @@ final class PlatformExecutor {
     submit(false,args.length>1?args[1]:"",args.length>2?args[2]:"",args.length>3?args[3]:"",args.length>4?args[4]:"");
   }
 
+  private String recipient(boolean zh) {
+    PromptCache profile = host.tasks.cache;
+    String model = profile == null ? "" : profile.model;
+    if (model.isEmpty() || "custom".equals(model)) {
+      try {
+        model = Gateway.modelId(host.gateway.config()).replaceAll("[\\p{Cc}\\p{Cf}]", "");
+      } catch (Exception unavailable) {
+        model = "";
+      }
+    }
+    if (model.isEmpty()) model = zh ? "当前会话模型" : "Current chat model";
+    return (zh ? "接收方 · " : "Recipient · ") + model;
+  }
+
+  private static String operation(String op, boolean zh) {
+    switch (op) {
+      case "words": return zh ? "单词数" : "Word count";
+      case "bytes": return zh ? "字节数" : "Byte count";
+      case "upper": return zh ? "转为大写的全文" : "Full text in uppercase";
+      case "sort": return zh ? "逐行排序的全文" : "Full text sorted by line";
+      default: throw new IllegalArgumentException();
+    }
+  }
+
   void invoke(JSONObject args) {
     if(args==null) args=new JSONObject();
     if ("android_shell".equals(args.optString("tool"))) {
@@ -79,8 +103,11 @@ final class PlatformExecutor {
         throw new IllegalArgumentException();
       Ticket t=current=new Ticket(true);
       host.busy=true;
-      host.access.review("Run Android command?",
-          cmd+(path.isEmpty() ? "" : "\nStandard input: "+path)+"\n\nProject listings use draft metadata. Other commands run in isolation. Output goes to the model.",
+      boolean zh = host.outcomes.chinese();
+      host.access.review(zh ? "允许执行命令？" : "Run Android command?",
+          recipient(zh) + "\n\n" + cmd + (path.isEmpty() ? "" : (zh ? "\n输入文件 · " : "\nInput file · ") + path)
+              + (zh ? "\n\n项目列表读取草稿信息，其他命令隔离运行。本次输出将发给模型，可能含有敏感信息。"
+                  : "\n\nProject listings use draft metadata. Other commands run in isolation. This output goes to the model and may contain sensitive information."),
           ()->{
             if (!t.live()) return;
             // /vivy is a virtual draft. Only pass simple listings to its actual owner.
@@ -146,12 +173,18 @@ final class PlatformExecutor {
         throw new SecurityException();
       ExecutionStore store=new ExecutionStore(host.getNoBackupFilesDir(),skill,pin,t.thread);
       if(agent) {
-        if(!ToolPolicy.canAsk(op,host.authorized,host.skills.getLibrary().forTurn().stream().anyMatch(item -> item.getId().equals(skill)),
+        String name = host.skills.getLibrary().forTurn().stream()
+            .filter(item -> item.getId().equals(skill)).map(item -> item.getName()).findFirst().orElse(null);
+        if(!ToolPolicy.canAsk(op,host.authorized,name != null,
             !host.task.optBoolean("planMode") && !host.task.optBoolean("readOnly"),store.ask()))
           throw new SecurityException();
         key(arg);
-        host.dialog("Share one result with the model?",
-            skill+" · "+op+" · "+arg+"\nThis filter can return the entire note. Only continue if safe to share.",
+        boolean zh = host.outcomes.chinese();
+        host.dialog(zh ? "把这次结果发给模型？" : "Share this result with the model?",
+            recipient(zh) + "\n\n" + name + (zh ? " 中的笔记「" + arg + "」" : " · Note “" + arg + "”")
+                + "\n" + operation(op, zh)
+                + (zh ? "\n\n结果可能包含笔记全文，请确认可以分享。" : "\n\nThe result may contain the entire note. Share only if safe."),
+            zh ? "仅发送这次" : "Share once",
             ()->{if(t.live()) dispatch(t,store,op,arg,value);},
             ()->{if(t.live()) complete(t,"denied","");});
       } else dispatch(t,store,op,arg,value);
