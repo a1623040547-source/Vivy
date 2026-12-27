@@ -20,6 +20,15 @@ final class DispatchTest {
     catch(ModelFailure denied){if(!denied.code.equals("unsupported_tool"))throw denied;}
   }
   public static void main(String[] args)throws Exception {
+    for (String folder : new String[]{"quality","tools","prompts","tests"}) {
+      JSONObject metadata=new JSONObject().put("application/"+folder+"/.skill/skills.json","{\"web\":false}");
+      for(boolean prior:new boolean[]{false,true}) {
+        QualityPlan plan=QualityPlan.compile(prior?new JSONObject():metadata,prior?metadata:new JSONObject(),java.util.List.of());
+        JSONObject counts=plan.summary();
+        for(var keys=counts.keys();keys.hasNext();) if(counts.getInt(keys.next())!=0)throw new AssertionError(folder);
+        if(!plan.warnings.isEmpty())throw new AssertionError("invalid warning "+folder);
+      }
+    }
     JSONObject restored=new JSONObject("{skillBindings:{same:x,replaced:old,removed:y}}");
     SkillScope.resume(restored,new JSONObject("{same:x,replaced:new,added:z}"));
     JSONObject pins=restored.getJSONObject("skillBindings");
