@@ -167,11 +167,8 @@ internal class WorkspacePanel(private val host: Main) {
         var detached by remember(tick) { mutableStateOf(false) }
         val sessions = host.sessions
         var choices by remember(tick) { mutableStateOf<List<Choice>?>(null) }
-        var origin by remember { mutableStateOf("") }
-        var missing by remember { mutableStateOf(false) }
         LaunchedEffect(tick) {
             val data = withContext(dispatcher) {
-                val link = JSONObject(host.versions.get("workspace.link","{}")).optString("from")
                 val rows = buildList {
                     fun addPath(label:String,path:String,scope:String) {
                         add(Choice(label,path,scope,sessions.latest(path,scope)))
@@ -183,10 +180,10 @@ internal class WorkspacePanel(private val host: Main) {
                     if(scope.isNotEmpty()) for(e in space.rows(null,false)) if(e.item.startsWith("app/"))
                         addPath(e.title,"/shared/"+e.item.substring(4),scope)
                 }.distinctBy { it.path }
-                Triple(rows,link,link.isNotEmpty() && !sessions.exists(link))
+                rows
             }
             detached=withContext(dispatcher) { runCatching { space.target().optBoolean("unavailable") }.getOrDefault(true) }
-            choices=data.first; origin=data.second; missing=data.third
+            choices=data
         }
         val active = currentTitle("Vivy")
         DropdownMenu(expanded = true, onDismissRequest = dismiss,
@@ -196,11 +193,6 @@ internal class WorkspacePanel(private val host: Main) {
                 Text(t("Switch workspace","切换工作空间"),fontSize=14.sp,modifier=Modifier.padding(vertical=8.dp),
                     color=MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
                 Line(active.first,listOf(t("✓ Current chat","✓ 当前会话"),active.second).filter{it.isNotBlank()}.joinToString(" · "),"folder") { dismiss() }
-                if (missing) Note(t("Original chat deleted","来源会话已删除"))
-                else if(origin.isNotEmpty()) Line(t("Return to original chat","返回来源会话"),navigate=true) {
-                    dismiss()
-                    if (host.thread == thread) sessions.follow(origin)
-                }
                 if (choices==null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 for (item in choices.orEmpty().filter { detached || it.path != current }) {
                     val action = if(item.chat.isEmpty()) t("New chat","新建会话") else t("Continue latest chat","继续最近会话")
@@ -617,15 +609,19 @@ internal class WorkspacePanel(private val host: Main) {
                 Column {
                     Text("${i + 1}. " + item.optString("text"))
                     Note(status)
-                    val evidence = item.getJSONArray("evidence")
-                    repeat(evidence.length()) { j ->
-                        val sample = evidence.getJSONObject(j)
-                        Note(listOf("op", "selector", "status").map { sample.optString(it) }
-                            .filter { it.isNotBlank() }.joinToString(" · "))
-                    }
+
                 }
             }
             Disclosure(t("Technical details","技术详情")) {
+                repeat(items.length()) { i ->
+                    val item=items.getJSONObject(i)
+                    val evidence = item.getJSONArray("evidence")
+                    repeat(evidence.length()) { j ->
+                        val sample = evidence.getJSONObject(j)
+                        Note("${i + 1}. " + listOf("op", "selector", "status").map { sample.optString(it) }
+                            .filter { it.isNotBlank() }.joinToString(" · "))
+                    }
+                }
                 Text(row.optString("goal"))
                 for(key in listOf("source","job","id","parent")) if(row.optString(key).isNotBlank()) Note("$key · "+row.optString(key))
             }
@@ -741,15 +737,27 @@ internal class WorkspacePanel(private val host: Main) {
 }
 
 @Composable
-internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean) {
+internal fun ChatOrigin(host:Main,zh:Boolean) {
+    val owner=host.thread
+    val origin=remember(owner) { JSONObject(host.versions.get("workspace.link","{}")).optString("from") }
+    if(origin.isNotEmpty()) ChatDestination(host,origin,"",zh,true)
+}
+
+@Composable
+internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean,original:Boolean=false) {
     val revision=host.sessions.observe()
     val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
     var exists by remember(id) { mutableStateOf<Boolean?>(null) }
+    var title by remember(id) { mutableStateOf("") }
     LaunchedEffect(id,revision) {
-        exists=withContext(dispatcher) { host.sessions.exists(id) }
+        val pair=withContext(dispatcher) { host.sessions.exists(id) to host.sessions.titleForChat(id) }
+        exists=pair.first
+        title=pair.second
     }
     val running=host.requests.state(id)=="Running"
     val text=when {
+        original && exists==false -> if(zh)"来源会话已删除" else "Original chat deleted"
+        original -> if(zh)"返回来源会话" else "Return to original chat"
         exists==false -> if(zh)"目标会话已删除" else "Destination chat deleted"
         running -> if(zh)"查看任务进展" else "View progress"
         else -> if(zh)"查看目标会话" else "Open destination chat"
@@ -760,7 +768,7 @@ internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean) {
         .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(text,fontWeight=FontWeight.Medium)
-            Text(path.substringAfterLast('/'),fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(title.isNotBlank() && exists==true) Text(title,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(exists==true) Glyph("arrow",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp).rotate(-90f))
     }

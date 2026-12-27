@@ -58,7 +58,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         val sample=evaluation.optInt("sample")
         if (aggregate) {
             SkillNote(t("All retained chats","全部保留会话"))
-            SkillTitle(if(sample>0)t("$sample task evaluations","${sample} 项任务评价") else t("No evaluated tasks yet","暂无任务评价"))
+            SkillTitle(if(sample>0)t(if(sample==1)"1 task evaluation" else "$sample task evaluations","${sample} 项任务评价") else t("No evaluated tasks yet","暂无任务评价"))
             if(sample>0) Evidence(evaluation,zh)
         } else {
             val status=task.optString("status")
@@ -88,13 +88,13 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         val errors=m.optInt("errorEvents")
         if(!aggregate) {
             Detail(host,"list-filter",t("Diagnostic events","诊断事件"),
-                if(errors>0)t("$errors error events","$errors 条错误记录") else "") { Diagnostics(log,zh) }
+                if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else "") { Diagnostics(log,zh) }
             if(sample>0) Disclosure(t("Task evaluations ($sample)","任务评价（$sample 项）")) { Evidence(evaluation,zh) }
         }
         if(m.optInt("firstPublicSamples")>0) {
             val n=m.getInt("firstPublicSamples")
             SkillField(t("Average first feedback","平均首次反馈"),duration(m.optDouble("firstPublicMeanMs").toLong()))
-            SkillNote(t("$n turns, from start to first visible update.","共 $n 轮，从开始到首次可见反馈。"))
+            SkillNote(t((if(n==1)"1 turn" else "$n turns")+", from start to first visible update.","共 $n 轮，从开始到首次可见反馈。"))
         }
         Detail(host,"activity",t("Request statistics","请求统计"),"") {
             val requests=m.optInt("modelResponses")

@@ -218,7 +218,7 @@ function dispatchStep(active, step, retry) {
       if (!active.projectId) {
         const modules = {};
         for (const path of active.files)
-          if (path.startsWith("application/tools/") && path.endsWith(".json")) modules[path] = readSource(path);
+          if (path.startsWith("application/tools/") && path.endsWith(".json") && !path.endsWith("/.skill/skills.json")) modules[path] = readSource(path);
         try { extensions = localCatalog(modules, true); }
         catch { extensions = localCatalog({}, true); } // malformed draft modules must remain repairable
       }

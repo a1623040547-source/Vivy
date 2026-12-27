@@ -58,7 +58,7 @@ final class CandidateChecks {
     List<String> files = new ArrayList<>();
     for (Iterator<String> it = source.keys(); it.hasNext(); ) {
       String path = it.next();
-      if (!path.startsWith("application/tests/") || !path.endsWith(".json")) continue;
+      if (!path.startsWith("application/tests/") || !path.endsWith(".json") || path.endsWith("/.skill/skills.json")) continue;
       files.add(path);
       if (files.size() > 10) throw new IllegalArgumentException("Use at most ten test groups");
       try {

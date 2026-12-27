@@ -30,6 +30,7 @@ class PreviewActivity: ComponentActivity() {
         }
         setContentView(message)
         thread(name="preview-compile"){
+            if (android.os.Build.VERSION.SDK_INT < 30) { runOnUiThread { finish() }; return@thread }
             try {
                 val file=File(working,"input")
                 val input=JSONObject(file.readText())

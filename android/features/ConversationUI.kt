@@ -521,6 +521,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if (part.role != "user" || s.trial) continue
                 val seq = part.seq
                 for (entry in s.publicRows[seq].orEmpty()) row(seq,when {
+                    entry.key.endsWith("/render") -> "render"
                     "/ask:" in entry.key -> "question"
                     "/steer:" in entry.key -> "steer"
                     else -> "public"
@@ -610,6 +611,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
           when (part.role) {
+            "render" -> key(part.body) { RenderEvidence(s,part.body,zh) }
             "steer" -> SteeringReceipt(part.body,zh,Color(spec.ink))
             "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body,zh)
             "public" -> Text(part.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
@@ -639,6 +641,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             Column(Modifier.fillMaxWidth(),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                if (seq==1 && part.index==0 && !s.trial && s.current()) ChatOrigin(s.host,zh)
                 if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
                 if (notice && showText) Text(text, fontSize=13.sp, lineHeight=19.sp,
                     color=Color(spec.ink).copy(alpha=.72f), modifier=Modifier.semantics { testTag="systemStatus" })

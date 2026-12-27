@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -152,5 +153,40 @@ private fun ImageDetail(bitmap: Bitmap, label: String, dismiss: () -> Unit) {
             Image(bitmap.asImageBitmap(), contentDescription = label, contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp))
         }
+    }
+}
+
+// Scoped cache receipt, never resolved as a user-selected attachment or resent in history.
+@Composable
+internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
+    if (!token.matches(Regex("[0-9a-f-]{36}"))) return
+    var expanded by remember(token) { mutableStateOf(false) }
+    val caption=if(zh) "本次界面预览" else "Rendered preview"
+    val file=java.io.File(s.host.cacheDir,"ui-preview/$token/frame.png")
+    val image by produceState<Bitmap?>(null,token,expanded) {
+        value=withContext(Dispatchers.IO) {
+            val options=android.graphics.BitmapFactory.Options().apply {
+                inJustDecodeBounds=true
+                android.graphics.BitmapFactory.decodeFile(file.path,this)
+                inJustDecodeBounds=false
+                val target=if(expanded) 2400 else 780
+                while(maxOf(outWidth,outHeight)>target*inSampleSize.coerceAtLeast(1)) inSampleSize=inSampleSize.coerceAtLeast(1)*2
+            }
+            android.graphics.BitmapFactory.decodeFile(file.path,options)
+        }
+    }
+    key(token) {
+        val frame=image
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(Color(s.spec.ink).copy(alpha=.045f))
+            .clickable(enabled=frame!=null) { expanded=true }.padding(12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            if(frame!=null) Image(frame.asImageBitmap(),null,Modifier.size(82.dp,114.dp)
+                .clip(RoundedCornerShape(8.dp)),contentScale=ContentScale.Fit)
+            Text(if(frame!=null) caption else if(zh)"预览图暂不可用" else "Preview unavailable",
+                Modifier.weight(1f),fontWeight=FontWeight.Medium,color=Color(s.spec.ink))
+            if(frame!=null) Glyph("arrow",Color(s.spec.ink), Modifier.size(20.dp).rotate(-90f))
+        }
+        if (expanded && frame!=null) ImageDetail(frame,caption) { expanded=false }
     }
 }

@@ -19,8 +19,8 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
         }
         OutlinedTextField(choice, { choice = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             label = { Text(if (zh) "默认生图模型" else "Default image model") },
-            supportingText = { Text(if (zh) "适用于支持图像生成的连接。生成前会提示费用风险。"
-                else "For connections that support image generation. You’ll be asked before sending.") })
+            supportingText = { Text(if (zh) "服务可能收费。受限模式下，生成前会询问。"
+                else "Charges may apply. Restricted access asks before generation.") })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton({ choice = saved; editing = false }) { Text(if (zh) "取消" else "Cancel") }
             TextButton({

@@ -73,7 +73,14 @@ internal class PreviewRun {
                                     image=checkNotNull(BitmapFactory.decodeFile(png.path))
                                     answer.getJSONObject("data").put("file",png.path).put("total_ms",elapsedRealtime()-start)
                                 }
-                                host.runOnUiThread { if(current())done(answer) }
+                                host.runOnUiThread receipt@{
+                                    if (!current()) return@receipt
+                                    // Only the latest observed render belongs to the turn. Never log full paths or pixels.
+                                    if (answer.optBoolean("ok") && q.optString("observe")=="true") {
+                                        TurnStore.publish(host,owner,TurnStore.seq(host.task),host.task.getString("taskId"),"render",token)
+                                    }
+                                    done(answer)
+                                }
                             }catch(t:Exception){fail(t)}
                         }
                     }

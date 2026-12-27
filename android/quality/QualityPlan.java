@@ -84,7 +84,7 @@ final class QualityPlan {
     source.keys().forEachRemaining(paths::add);
     for (String path : paths) {
       origin = path;
-      if (!path.endsWith(".json")) continue;
+      if (!path.endsWith(".json") || path.endsWith("/.skill/skills.json")) continue;
       if (path.startsWith(POLICY)) rules(source, source.getString(path), false);
       else if (path.startsWith(TOOLS)) {
         Matcher match = TOOL.matcher(path);
@@ -97,7 +97,7 @@ final class QualityPlan {
     }
     for (Iterator<String> it = base.keys(); it.hasNext(); ) {
       String path = it.next();
-      if (!path.endsWith(".json") || Objects.equals(source.opt(path), base.opt(path))) continue;
+      if (!path.endsWith(".json") || path.endsWith("/.skill/skills.json") || Objects.equals(source.opt(path), base.opt(path))) continue;
       origin = "baseline " + path;
       if (path.startsWith(POLICY)) rules(source, base.getString(path), true);
       if (path.startsWith("application/tests/")) previousTests.put(path, base.getString(path));
@@ -105,7 +105,7 @@ final class QualityPlan {
     }
     // An orphan hint cannot establish that dynamic code never loads a module.
     for (String path : paths) {
-      if (!path.startsWith(PROMPTS) || !path.endsWith(".json")) continue;
+      if (!path.startsWith(PROMPTS) || !path.endsWith(".json") || path.endsWith("/.skill/skills.json")) continue;
       boolean linked = false;
       for (String module : workerOrder.keySet()) {
         if (source.optString(module).contains(path)) {

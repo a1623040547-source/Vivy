@@ -19,7 +19,7 @@ for (const path of Object.keys(files)) {
   if (/^application\/(?:intelligence|core|evolution)\/.*\.js$/.test(path))
     assert.ok(imports.has(path), 'Unregistered worker module ' + path);
 }
-for (const path of Object.keys(files).filter(p => /^application\/quality\/.*\.json$/.test(p))) {
+for (const path of Object.keys(files).filter(p => !p.endsWith("/.skill/skills.json") && /^application\/quality\/.*\.json$/.test(p))) {
   const ids = new Set();
   for (const rule of JSON.parse(files[path]).rules) {
     assert.ok(!ids.has(rule.id), 'Duplicate quality rule ' + rule.id);

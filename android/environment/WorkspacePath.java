@@ -58,7 +58,7 @@ final class WorkspacePath {
       String file = it.next();
       if (!file.startsWith(root)) continue;
       int slash = file.indexOf('/',root.length());
-      if (slash > root.length()) folders.add(file.substring(root.length(),slash));
+      if (slash > root.length() && ProjectFiles.safe(file.substring(0,slash))) folders.add(file.substring(root.length(),slash));
     }
     return new ArrayList<>(folders);
   }

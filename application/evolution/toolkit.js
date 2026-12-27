@@ -4,7 +4,7 @@ function toolset(source) {
   const modules = new Map();
   const prefix = "application/tools/";
   for (const path of source.keys()) {
-    if (!path.startsWith(prefix) || !path.endsWith(".json")) continue;
+    if (!path.startsWith(prefix) || !path.endsWith(".json") || path.endsWith("/.skill/skills.json")) continue;
     const key = path.slice(prefix.length, -5);
     modules.set("local." + key, path);
   }

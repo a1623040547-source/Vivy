@@ -93,6 +93,7 @@ final class Versions {
   }
 
   private static boolean portable(String path) {
+    if (path.endsWith("/.skill/skills.json")) return false;
     return path.startsWith("application/presentation/")
         || path.equals(Behavior.PATH)
         || path.equals(QualityPlan.PREVIEW)
