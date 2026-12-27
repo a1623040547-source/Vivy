@@ -21,6 +21,10 @@ final class Distribution {
   }
 
   static void begin(Main a) throws Exception {
+    begin(a, null);
+  }
+
+  static void begin(Main a, SkillImport reviewed) throws Exception {
     boolean zh = a.outcomes.chinese();
     boolean export = a.task.optBoolean("exportOnly");
     String command = a.task.optBoolean("manual")
@@ -71,6 +75,14 @@ final class Distribution {
       spec.remove("sha256");
       a.versions.apply(new JSONObject().put(MavenGraph.PATH,
           spec.put("roots",roots.put(idToAdd)).toString()));
+    }
+    if (reviewed != null) {
+      if (!command.equals("/build") || !a.access.full() || draft || export || check
+          || !WorkspacePath.HOST.equals(a.space.target().getString("path"))) throw new SecurityException();
+      a.versions.apply(new JSONObject(reviewed.files));
+      a.task.put("skillImport", new JSONObject().put("id", reviewed.id)
+          .put("version", reviewed.version).put("source", reviewed.source)
+          .put("sha256", reviewed.digest).put("files", new JSONArray(reviewed.files.keySet())));
     }
     String goal = export ? (zh ? "编译并导出 Vivy" : "Build and export Vivy")
         : (zh ? "编译并更新 Vivy" : "Build and update Vivy");

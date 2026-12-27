@@ -14,10 +14,11 @@
     "home": "workshop",
     "pages": [
       "overview",
-      "workshop"
+      "workshop",
+      "import_skill"
     ]
   },
-  "agentGuide": "For new and existing Skills identify the intended outcome. Inspect installed capabilities and application/skills before choosing reuse, composition via members, or a new implementation. Find the owning workspace and version via core_info. Inspect existing code and dependencies. Maintain one source of truth with specifications, resources, tests and revision history. Return there for feedback.  Follow ARCHITECTURE.md and the current schema 2 skill.json examples. Implement the actual behavior, human surface and agent guide with scoped actions or resources. Use Environment for source and tests, Build for on-device verification and installation where needed. Repair diagnostics. After installation check discovery and invoke the real capability with representative input, inspect the output and use Observability for evidence. Distinguish draft, installed, and demonstrated behavior.",
+  "agentGuide": "Inspect core_info and application/skills before reuse, composition or creation. Keep source, tests and revision history in the owning workspace. Follow ARCHITECTURE.md and schema 2 examples. For public GitHub imports use Creator to pick a pinned package, or open a local Git text patch or standalone skill.json. Review all source and host changes before building. Do not run repository scripts. Keep project pins in .skill/skills.json, not chat preferences. Use Environment and Build for on-device verification. Confirm the installed version via core_info, open any human space and exercise the actual resource or action. Distinguish draft, installed and demonstrated behavior.",
   "hostTools": [
     "core_info",
     "check_build",
