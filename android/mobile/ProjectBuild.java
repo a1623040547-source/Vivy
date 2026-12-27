@@ -7,14 +7,13 @@ import android.net.Uri;
 import android.text.TextUtils;
 import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.json.JSONObject;
 
 /** Standalone APK export never creates a Vivy update or enters its installation journal. */
 final class ProjectBuild {
-  private static final int BUILD = 42, SAVE = 43, SOURCE = 745;
+  private static final int BUILD = 42, SOURCE = 745;
   private String revision, digest, chat, task;
   private JSONObject installRecord;
 
@@ -46,37 +45,45 @@ final class ProjectBuild {
 
   static boolean matchesExport(android.content.Context context,JSONObject workspace,JSONObject receipt) {
     try {
-      String id=WorkspacePath.resolve(workspace.getString("path")).project;
+      WorkspacePath path=WorkspacePath.resolve(workspace.getString("path"));
+      String id=path.project;
       if (!validId(id) || !id.equals(receipt.getString("packageId")) ||
           !receipt.optBoolean("saved") || !receipt.optBoolean("verified") || !receipt.optBoolean("installAvailable"))
         return false;
       SharedPreferences prefs=context.getSharedPreferences("project.signing",0);
       String scope=prefs.getString("owner:"+id,"");
       String revision=workspace.getString("revision");
-      File apk=new File(context.getCacheDir(),"export-"+id+".apk");
-      return !scope.isEmpty() && (scope+"/"+id).equals(workspace.getString("id"))
+      File apk=saved(context,id);
+      String sha=prefs.getString("export:"+id,"");
+      String suffix=path.path.substring(path.mount.length());
+      return !scope.isEmpty() && (scope+"/"+id+suffix).equals(workspace.getString("id"))
           && revision.equals(receipt.getString("revision")) && revision.equals(prefs.getString("rev:"+id,""))
           && receipt.getInt("versionCode")==prefs.getInt("saved:"+id,0)
           && apk.isFile() && apk.length()==receipt.getLong("bytes")
-          && Updates.apkDigest(apk).equals(prefs.getString("export:"+id,""));
+          && sha.equals(receipt.optString("sha256",prefs.getBoolean("managed:"+id,false)?"":sha))
+          && Updates.apkDigest(apk).equals(sha);
     } catch(Exception missing){return false;}
   }
 
   private int session=-1;
-  private File saved(String id) {
-    return new File(a.getCacheDir(),"export-"+id+".apk");
+  private static File saved(android.content.Context context,String id) throws IOException {
+    SharedPreferences prefs=context.getSharedPreferences("project.signing",0);
+    if (!prefs.getBoolean("managed:"+id,false))
+      return new File(context.getCacheDir(),"export-"+id+".apk");
+    return BuildArtifacts.file(context.getNoBackupFilesDir(),id,prefs.getInt("saved:"+id,0),
+        prefs.getString("export:"+id,""));
   }
 
-  // Keep only the last successfully saved artifact per package. Cache eviction
-  // is a missing artifact, never authorization to rebuild or install another APK.
-  private boolean remember(File file,String id,int number) {
-    try {
-      File dest=saved(id);
-      String sha=Updates.apkDigest(file);
-      java.nio.file.Files.move(file.toPath(),dest.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-      return signing().edit().putString("export:"+id,sha).putString("rev:"+id,revision)
-          .putInt("saved:"+id,number).commit();
-    }catch(Exception unavailable){return false;}
+  boolean available(String owner,String id,String rev) {
+    SharedPreferences prefs=signing();
+    return owner.equals(prefs.getString("owner:"+id,"")) && rev.equals(prefs.getString("rev:"+id,""))
+        && prefs.getInt("saved:"+id,0)>0;
+  }
+
+  void saveAs(String owner,String id,String rev) throws Exception {
+    if (!available(owner,id,rev)) throw new IOException("No build for this revision");
+    Delivery.saveAs(a,saved(a,id),id+"-"+signing().getInt("saved:"+id,0)+".apk",
+        signing().getString("export:"+id,""));
   }
 
   void install(String workspace,String id,String rev,java.util.function.Consumer<JSONObject> done) {
@@ -88,7 +95,7 @@ final class ProjectBuild {
     a.io.execute(()->{
       try {
         SharedPreferences prefs=signing();
-        File apk=saved(id);
+        File apk=saved(a,id);
         if(!workspace.equals(prefs.getString("owner:"+id,"")) || !apk.isFile()
             || !rev.equals(prefs.getString("rev:"+id,"")))throw new IOException();
         JSONObject prior=new JSONObject(prefs.getString("install:"+id,"{}"));
@@ -126,7 +133,7 @@ final class ProjectBuild {
             Uri.parse("package:"+a.getPackageName())),SOURCE);
         return;
       }
-      session=Updates.installProject(a,target,saved(target),digest,installRecord);
+      session=Updates.installProject(a,target,saved(a,target),digest,installRecord);
     }catch(Exception failed){fail("Android could not start installation.");}
   }
 
@@ -141,7 +148,7 @@ final class ProjectBuild {
     finish(result);
   }
   private final Main a;
-  private File job;
+  private volatile File job;
   private volatile String target;
 
   boolean using(String pkg) { return pkg.equals(target); }
@@ -150,8 +157,8 @@ final class ProjectBuild {
     SharedPreferences prefs = signing();
     if (!WorkspacePath.DEVICE.equals(prefs.getString("owner:"+pkg,""))) return;
     prefs.edit().remove("export:"+pkg).remove("rev:"+pkg).remove("saved:"+pkg)
-        .remove("install:"+pkg).apply();
-    saved(pkg).delete();
+        .remove("install:"+pkg).remove("managed:"+pkg).apply();
+    new File(a.getCacheDir(),"export-"+pkg+".apk").delete();
   }
   private int version;
 
@@ -317,7 +324,7 @@ final class ProjectBuild {
   }
 
   boolean handles(int code) {
-    return code == BUILD || code == SAVE || code == SOURCE;
+    return code == BUILD || code == SOURCE;
   }
 
   void result(int code, int result, Intent data) {
@@ -331,56 +338,32 @@ final class ProjectBuild {
       else fail(data == null ? null : data.getStringExtra("diagnostic"));
       return;
     }
-    Uri uri = data == null ? null : data.getData();
+    String rev = revision;
     a.io.execute(
         () -> {
           try {
-            if (code == BUILD) {
-              if (!DeviceSigner.ownsProject(a, file, id))
-                throw new IOException("APK verification failed");
-              String cert = DeviceSigner.fingerprint(id);
-              if (cert.isEmpty()
-                  || !cert.equals(signing().getString("pin:" + id, cert))
-                  || !signing()
-                      .edit()
-                      .putString("pin:" + id, cert)
-                      .putInt("code:" + id, number)
-                      .commit()) throw new IOException("Signing key mismatch");
-              a.runOnUiThread(
-                  () -> {
-                    if (job != file || a.isDestroyed()) return;
-                    try {
-                      a.startActivityForResult(
-                          new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                              .addCategory(Intent.CATEGORY_OPENABLE)
-                              .setType("application/vnd.android.package-archive")
-                              .putExtra(Intent.EXTRA_TITLE, id + "-" + number + ".apk"),
-                          SAVE);
-                    } catch (Exception e) {
-                      fail(e.getMessage());
-                    }
-                  });
-            } else {
-              if (uri == null || !"content".equals(uri.getScheme())) throw new IOException();
-              try (OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
-                if (out == null || Files.copy(file.toPath(), out) != file.length())
-                  throw new IOException();
-              }
-              boolean available=remember(file,id,number);
-              long size=available?saved(id).length():file.length();
-              a.runOnUiThread(
-                  () -> {
-                    if (job != file) return;
-                    JSONObject receipt=new JSONObject();
-                    try {receipt.put("saved",true).put("packageId",id).put("versionCode",number)
-                        .put("bytes",size).put("verified",true).put("installAvailable",available);
-                      if(available)receipt.put("installTool","project_install").put("requiresSystemConfirmation",true);
-                    }
-                    catch(org.json.JSONException invalid){fail("Invalid receipt");return;}
-                    finish(receipt);
-                    a.message(text("APK saved", "APK 已保存"));
-                  });
-            }
+            if (!DeviceSigner.ownsProject(a,file,id)) throw new IOException("APK verification failed");
+            String cert=DeviceSigner.fingerprint(id);
+            if (cert.isEmpty() || !cert.equals(signing().getString("pin:"+id,cert)))
+              throw new IOException("Signing key mismatch");
+            String sha=Updates.apkDigest(file);
+            File output=BuildArtifacts.publish(a.getNoBackupFilesDir(),id,number,sha,file);
+            if (job!=file || a.isDestroyed()) return;
+            if (!signing().edit().putString("pin:"+id,cert).putInt("code:"+id,number)
+                .putString("export:"+id,sha).putString("rev:"+id,rev)
+                .putBoolean("managed:"+id,true).putInt("saved:"+id,number).commit())
+              throw new IOException("Could not record APK");
+            JSONObject receipt=new JSONObject().put("saved",true).put("storage","managed")
+                .put("packageId",id).put("versionCode",number).put("sha256",sha)
+                .put("revision",rev).put("bytes",output.length()).put("verified",true)
+                .put("installAvailable",true).put("installTool","project_install")
+                .put("requiresSystemConfirmation",true);
+            a.runOnUiThread(()->{
+              if (job!=file || a.isDestroyed()) return;
+              boolean manual=completion==null;
+              finish(receipt);
+              if (manual) a.message(text("APK saved in project","APK 已保存到项目"));
+            });
           } catch (Exception e) {
             a.runOnUiThread(
                 () -> {

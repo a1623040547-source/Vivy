@@ -102,7 +102,7 @@ for (const [op, args, help, run] of [
     }],
   ["install_update", {expected:{"<setting>":"<value>"}}, "Build the edited draft and request installation on this phone. Only for an explicit local update request. Android confirms.",
     a => deliverCurrent({source:"draft",expected:a.expected,target:call("state").delivery?.target,install:true})],
-  ["export_apk", {expected:{"<setting>":"<value>"}}, "Export the edited draft via Android Save. Supply every changed preview field and exact requested value. Use {sourceOnly:true} for source edits without preview changes. Never install.",
+  ["export_apk", {expected:{"<setting>":"<value>"}}, "Export the edited draft to private project storage. Supply every changed preview field and exact requested value. Use {sourceOnly:true} for source edits without preview changes. Never install.",
     a => deliverCurrent({source:"draft",expected:a.expected,target:call("state").delivery?.target,install:false})],
   [
     "build",

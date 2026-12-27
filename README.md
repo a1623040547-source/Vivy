@@ -46,7 +46,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 | `/local/<包名>` | 本机独立 Android 项目 | 保存在本应用数据中，可构建 APK 或导出 ZIP |
 | `/shared/<包名>` | 共享目录中的 Android 项目 | 固定共享空间身份，按版本同步 |
 
-完全访问下可以直接描述想要的独立 Android 应用，由 Agent 选择包名、创建工程、在新会话继续原需求并导出 APK。保存后可以在工程会话中请求安装，Android 可能先要求允许此来源，再显示安装确认。仅复用同工程、同修订的最近一次已验证导出。若缓存已被清理或旧版未保留产物，需要重新导出。
+完全访问下可以直接描述想要的独立 Android 应用，由 Agent 选择包名、创建工程、在新会话继续原需求并导出 APK。保存后可以在工程会话中请求安装，Android 可能先要求允许此来源，再显示安装确认。仅复用同工程、同修订的最近一次已验证导出。APK 自动保存在应用私有目录。需要外部副本时，在工作空间打开项目菜单，选择“另存 APK”。若旧版未保留产物，需要重新导出。
 
 也可让 Agent 查找工作目录，在指定目录新建会话继续当前需求，或切换到已有会话。目录内的 AGENTS.md 随工程维护。子目录采用相同规则。工具可以读取同一源码树内的依赖，提交文件修改时检查整批路径。需要跨目录修改时在共同的父目录开始会话。工具接入和目录选择独立，调用 Git 不会把当前目录切换到 Git 的源码。
 
@@ -83,11 +83,11 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 
 在没有待处理草稿的 Vivy 会话中操作。安装前请确认库的来源、再分发许可、声明的设备能力和权限。开发包只用于受控测试，请勿把正式签名材料放入开发签名目录。
 
-- `/build export` 导出当前源码的签名 APK，不触发安装。
+- `/build export` 将签名 APK 自动保存到 Vivy 工程，不触发安装。在工作空间的 Vivy 源码菜单可另存最近的 APK。
 - `/build export add com.journeyapps:zxing-android-embedded:4.3.0` 在候选源码加入扫码库并导出。该库声明相机权限，使用前仍需单独授权。导出不会激活修改。
 - `/build add group:artifact:version` 加入固定版本的库并走 Android 更新流程。需要同时修改 Java、Kotlin 或调用代码时，可让 Agent 一起编辑 `application/native-libraries.json`，例如 `{"roots":["com.journeyapps:zxing-android-embedded:4.3.0"]}`。保留仍需要的直接依赖，改动 roots 后移除旧的 sha256 字段。验收开始前会写回锁文件。
 
-首次解析使用 HTTPS 访问 Maven Central，androidx、com.android 和 com.google.android 组走 Google Maven。只支持固定版本 Maven POM 中可解析的直接与传递依赖。首次下载信任所选仓库，之后对照源码快照中的 SHA-256 校验每份 POM、JAR 和 AAR。已有锁和缓存时可离线重编。私有缓存按摘要去重，常规清理目标 64 MiB。默认 24 个直接依赖、单件 16 MiB、累计输入和下载各 32 MiB。可在 `application/native-libraries.json` 与 `roots` 同级加 `"budget":{"roots":32,"fileMiB":20,"inputMiB":48,"networkMiB":32}`。四项均为正整数，上限分别为 48、32、64、64。命中缓存计入输入，不计下载。扩大输入预算需要至少 256 MiB 堆，下载保留 128 MiB 存储余量。归档内单条目、解压总量仍受 16 和 96 MiB 限制。APK 只保留锁文件、编译结果和既有工具链。导出回执显示包体、解压工具链和依赖缓存的文件字节数。
+首次解析使用 HTTPS 访问 Maven Central，androidx、com.android 和 com.google.android 组走 Google Maven。只支持固定版本 Maven POM 中可解析的直接与传递依赖。首次下载信任所选仓库，之后对照源码快照中的 SHA-256 校验每份 POM、JAR 和 AAR。已有锁和缓存时可离线重编。私有缓存按摘要去重，常规清理目标 64 MiB。默认 24 个直接依赖、单件 16 MiB、累计输入和下载各 32 MiB。可在 `application/native-libraries.json` 与 `roots` 同级加 `"budget":{"roots":32,"fileMiB":20,"inputMiB":48,"networkMiB":32}`。四项均为正整数，上限分别为 48、32、64、64。命中缓存计入输入，不计下载。扩大输入预算需要至少 256 MiB 堆，下载保留 128 MiB 存储余量。归档内单条目、解压总量仍受 16 和 96 MiB 限制。APK 只保留锁文件、编译结果和既有工具链。导出回执显示包体大小。
 
 手机端沿用 Kotlin、javac、AAPT2 和 D8，支持普通 JAR、AAR 的 classes.jar、libs、res、非导出组件、`${applicationId}` 占位符、权限和硬件特性。版本冲突、复杂 Manifest、带 assets 或 JNI 的 AAR、BOM、动态版本、自定义插件和部分 Java 资源仍需桌面 Gradle。手机解析器不执行 Gradle 脚本，也不保证与 Gradle 的变体、条件配置、依赖管理和 Manifest 合并结果等价。发布前需另行检查许可证与 NOTICE。
 

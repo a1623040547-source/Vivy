@@ -198,48 +198,78 @@ final class Delivery {
 
   static void export(Main a) {
     try {
-      String name = AppIdentity.LABEL + "-" + a.task.getJSONObject("transfer").getLong("build") + ".apk";
-      a.task.put("saveApk",name);
-      a.busy = true;
+      Distribution.checkTarget(a);
+      long build=a.task.getJSONObject("transfer").getLong("build");
+      String sha=a.task.getString("apkSha256");
+      File file=a.builder.ready;
+      int generation=a.generation;
+      a.task.put("saveApk",AppIdentity.LABEL+"-"+build+".apk");
+      a.busy=true;
+      a.io.execute(()->{
+        boolean saved=false;
+        try {
+          BuildArtifacts.publish(a.getNoBackupFilesDir(),AppIdentity.VIVY,build,sha,file);
+          saved=a.getSharedPreferences("project.signing",0).edit()
+              .putLong("hostBuild",build).putString("hostDigest",sha).commit();
+        } catch(Exception failure) { /* Report storage failure below. */ }
+        boolean ok=saved;
+        a.runOnUiThread(()->{
+          if(a.generation==generation && a.running && a.builder.ready==file && !a.isDestroyed())
+            finish(a,ok);
+        });
+      });
+    } catch(Exception e) { finish(a,false); }
+  }
+
+  // A manual copy has no ownership of a task, candidate or installation callback.
+  record Copy(File file,String digest) {}
+
+  static long latestHost(Main a) {
+    return a.getSharedPreferences("project.signing",0).getLong("hostBuild",0);
+  }
+
+  static void saveHostAs(Main a) throws Exception {
+    long build=latestHost(a);
+    String sha=a.getSharedPreferences("project.signing",0).getString("hostDigest","");
+    saveAs(a,BuildArtifacts.file(a.getNoBackupFilesDir(),AppIdentity.VIVY,build,sha),
+        AppIdentity.LABEL+"-"+build+".apk",sha);
+  }
+
+  static void saveAs(Main a,File file,String name,String sha) throws Exception {
+    if(a.apkCopy!=null || !file.isFile())throw new IOException("No available APK");
+    a.apkCopy=new Copy(file,sha);
+    try {
       a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
           .addCategory(Intent.CATEGORY_OPENABLE).setType("application/vnd.android.package-archive")
           .putExtra(Intent.EXTRA_TITLE,name), SAVE);
-    } catch (Exception e) {
-      finish(a, false, false);
-    }
+    } catch(Exception e) { a.apkCopy=null; throw e; }
   }
 
   static void result(Main a, int code, Intent data) {
-    Uri uri = data == null ? null : data.getData();
-    File file = a.builder.ready;
-    int generation = a.generation;
-    if (!a.running || !a.task.has("saveApk") || !a.task.optBoolean("exportOnly")) return;
-    if (code != Activity.RESULT_OK || uri == null || !"content".equals(uri.getScheme()) || file == null) {
-      finish(a, false, code == Activity.RESULT_CANCELED);
-      return;
-    }
-    try { Distribution.checkTarget(a); }
-    catch (Exception stale) { finish(a,false,false); return; }
-    a.io.execute(() -> {
-      boolean copied = false;
-      try (OutputStream out = a.getContentResolver().openOutputStream(uri,"wt")) {
-        if (out == null || file.length() <= 0 || Files.copy(file.toPath(),out) != file.length())
-          throw new IOException();
-        copied = true;
-      } catch (Exception error) { copied = false; }
-      boolean ok = copied;
-      a.runOnUiThread(() -> {
-        if (a.generation == generation && a.running && a.builder.ready == file && !a.isDestroyed())
-          finish(a,ok,false);
-      });
+    Copy copy=a.apkCopy;
+    a.apkCopy=null;
+    if(copy==null || code==Activity.RESULT_CANCELED)return;
+    Uri uri=data==null?null:data.getData();
+    boolean zh=a.outcomes.chinese();
+    a.io.execute(()->{
+      try {
+        File file=copy.file();
+        if(code!=Activity.RESULT_OK || uri==null || !"content".equals(uri.getScheme())
+            || !Updates.apkDigest(file).equals(copy.digest()))throw new IOException();
+        try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
+          if(out==null || Files.copy(file.toPath(),out)!=file.length())throw new IOException();
+        }
+        a.runOnUiThread(()->{if(!a.isDestroyed())a.message(zh?"已另存 APK":"APK copy saved");});
+      } catch(Exception e) {
+        a.runOnUiThread(()->{if(!a.isDestroyed())a.message(zh?"未能另存 APK":"Could not copy APK");});
+      }
     });
   }
 
-  private static void finish(Main a, boolean saved, boolean cancelled) {
+  private static void finish(Main a, boolean saved) {
     boolean zh = a.outcomes.chinese();
     String name = a.task.optString("saveApk");
-    String text = saved ? (zh ? "已导出 " + name + "，未安装。" : "Exported " + name + " without installing.")
-        : cancelled ? (zh ? "已取消导出，未安装。" : "Export cancelled. No installation.")
+    String text = saved ? (zh ? "已保存到 Vivy 工程：" + name + "，未安装。" : "Saved " + name + " in the Vivy project without installing.")
         : (zh ? "APK 导出失败，未安装。" : "Could not save APK. No installation.");
     if (saved && a.task.optLong("apkBytes") > 0)
       text += " " + String.format(java.util.Locale.getDefault(),"%.1f MB",a.task.optLong("apkBytes")/1_000_000.0);
@@ -248,7 +278,7 @@ final class Delivery {
     a.evidence = text;
     if (saved) ExportedBuild.retain(a);
     a.clearCandidate();
-    a.tasks.finishTask(saved ? "Exported" : cancelled ? "Cancelled" : "Paused");
+    a.tasks.finishTask(saved ? "Exported" : "Paused");
     a.live.event(saved ? "status" : "failed",text);
   }
 }

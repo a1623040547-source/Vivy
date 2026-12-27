@@ -42,7 +42,7 @@ final class NativeTools {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
       add("project_search","Search project text.","{query:string}");
-      if(full && !inspect)add("project_export","Compile and sign the current Android project revision on device. Opens the system Save picker. Check the receipt for actual export, cancellation or compiler diagnostics. No shell Gradle needed. A saved APK is a file, not a running app.","{}");
+      if(full && !inspect)add("project_export","Compile and sign the current Android project revision on device. Automatically store the verified APK in this project without a file picker. Check the receipt for actual export, cancellation or compiler diagnostics. No shell Gradle needed. A saved APK is a file, not a running app.","{}");
       if(full && !inspect)add("project_install","To deliver a standalone app for use on this phone, open Android confirmation for its last saved APK at the current revision. Does not compile. Wait for the system receipt. Never retry cancellation automatically.","{}");
       if(!inspect)add("project_edit","Edit the selected project. Supply changes with op patch(path,find,replace), write(path,body) or remove(path).","{changes:array}");
       return;
@@ -61,7 +61,7 @@ final class NativeTools {
     add("verify_live","Run existing checks against active Vivy, without staged edits. Supply checks and liveChecks arrays. Distinguish observed evidence from gaps.","{checks:array,liveChecks:array}");
     add("check_build","Verify edits using the built-in Android compiler or runtime preview, without installation. Supply an observable criterion and checks such as [{op:actionable,selector:requirement,criterion:1}].","{criterion:string,checks:array}");
     add("install_update","Apply requested changes to this running Vivy app: verify the draft, compile and sign it on device, then request Android installation. No shell Gradle needed. An APK or pending install is not installed."+expected,"{expected:object}");
-    add("export_apk","Export the current draft, including edits already present in this chat, via Android Save without installation."+expected,"{expected:object}");
+    add("export_apk","Export the current draft, including edits already present in this chat, to private project storage without installation."+expected,"{expected:object}");
     // Stable Core definitions preserve the thread across project reference changes.
     add("app_operation","Call Android operation.","{name:string,args:object}");
     if(extensions!=null)for(int i=0;i<extensions.length();i++) {

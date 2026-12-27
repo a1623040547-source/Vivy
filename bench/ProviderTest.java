@@ -248,6 +248,8 @@ final class ProviderTest {
       check(notes.contains("project_export") == (scope==standalone));
       check(notes.contains("workspace_open") == (scope==full));
     }
+    check(standalone.definitions.toString().contains("Automatically store the verified APK"));
+    check(!standalone.definitions.toString().contains("Save picker"));
     check("install".equals(standalone.action("project_install",new JSONObject()).getString("action")));
     check("export".equals(standalone.action("project_export",new JSONObject()).getString("action")));
     for(NativeTools scope:new NativeTools[]{limited,inspect,full,project})

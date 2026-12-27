@@ -13,6 +13,7 @@ import org.json.*;
 public class Main extends androidx.activity.ComponentActivity {
   final BuildTip buildTip = new BuildTip(this);
   File pending;
+  Delivery.Copy apkCopy;
   String logTicket;
   final Features features = new Features(this);
 

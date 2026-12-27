@@ -271,6 +271,12 @@ internal class WorkspacePanel(private val host: Main) {
                                 Glyph("options",MaterialTheme.colorScheme.onSurface)
                             }
                             if (entry==null) AnchoredMenu(vivy,{vivy=false}) {
+                                val build=Delivery.latestHost(host)
+                                if(build>0) DropdownMenuItem(text={Text(t("Save APK #$build as…","另存 APK · 第 $build 版"))},
+                                    leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
+                                        vivy=false
+                                        runAction { Delivery.saveHostAs(host) }
+                                    })
                                 DropdownMenuItem(text={Text(t("Acceptance records","验收记录"))},leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
                                     vivy=false
                                     scope.launch {
@@ -347,6 +353,12 @@ internal class WorkspacePanel(private val host: Main) {
                         if(host.running||host.busy||host.hasCandidate())host.message(t("Finish the current task first.","请先结束当前任务。"))
                         else {space.buildLocal(entry);close();exit()}
                     }}
+                    val pkg=entry.item.substringAfter('/')
+                    if(host.projectBuild.available(WorkspacePath.DEVICE,pkg,entry.rev))
+                        Line(t("Save APK as…","另存 APK"),icon="file"){runAction{
+                            host.projectBuild.saveAs(WorkspacePath.DEVICE,pkg,entry.rev)
+                            close()
+                        }}
                     Line(t("Export source ZIP","导出源码 ZIP"),icon="file"){runAction{space.exportLocal(entry);close()}}
                     HorizontalDivider()
                     TextButton({action="delete"},Modifier.fillMaxWidth().heightIn(min=56.dp)) {
@@ -709,6 +721,10 @@ internal class WorkspacePanel(private val host: Main) {
                         }
                     }
                 }
+                if(app && !conflict && host.projectBuild.available(space.sharedScope(),id,entry.rev))
+                    Line(t("Save APK as…","另存 APK"),icon="file") {
+                        runAction {host.projectBuild.saveAs(space.sharedScope(),id,entry.rev)}
+                    }
                 Line(t("Export source ZIP", "导出源码 ZIP"), icon = "file") {
                     runAction { space.export(entry) }
                 }

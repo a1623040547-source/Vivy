@@ -832,7 +832,7 @@ final class NativeCodex {
           receipt("worker");
         }
         JSONObject result=new JSONObject(receipt);
-        // There is no model wait between a successful system save and the
+        // There is no model wait between a verified project save and the
         // app-server accepting the result. Cover that gap with the same wait slot.
         if ("project_export".equals(pendingTool) && requestProof!=null &&
             ProjectBuild.matchesExport(host,tools.workspace,result)) {
