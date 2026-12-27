@@ -54,7 +54,7 @@ internal class PreviewRun {
                 require(paths.length()>0)
                 for(i in 0 until paths.length()){
                     val item=paths.getString(i)
-                    require(item.endsWith(".kt")||item.endsWith(".java"))
+                    require(item.endsWith(".kt")||item.endsWith(".java")) { "files accepts only relative Kotlin or Java source paths. Project libraries are resolved automatically." }
                     selected.put(path.root+item,snapshot.getString(item))
                 }
                 for(item in snapshot.keys())if((path.root+item).startsWith("android/app/res/"))selected.put(path.root+item,snapshot.getString(item))

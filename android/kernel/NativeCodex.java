@@ -447,7 +447,10 @@ final class NativeCodex {
       }
       if(recovery!=null)log.event("recovery","ok","","core_closed",0,0,0,0);
       recovery=null;
-      check(!closed && !waitToken.isEmpty() && waits.edit().putString(waitToken,checkpoint).commit());
+      // The proof is over text. Never restore an observation without its one-shot pixels.
+      check(!closed && !waitToken.isEmpty());
+      if(media==null)check(waits.edit().putString(waitToken,checkpoint).commit());
+      else check(waits.edit().remove(waitToken).commit());
       if(closed){waits.edit().remove(waitToken).apply();throw new EOFException();}
       if(pendingReview) {
         UpgradeJournal.reviewStarted(host.versions,task,new JSONObject(installedReceipt).getString("transaction"));

@@ -218,7 +218,13 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
             Toolbar(s, zh, openSidebar)
             Strip(s,spec.top,"top",stripLimit)
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
-                if (s.messages.length()==0 && (s.trial || !s.working)) {
+                if (s.messages.length()==0 && s.arriving.isNotEmpty() && s.current()) {
+                    Column(Modifier.fillMaxSize().padding(horizontal=spec.gutter.dp,vertical=18.dp),
+                        horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        if(s.origin.isNotEmpty()) ChatDestination(s.host,s.origin,zh,true)
+                        UserBubble(s.arriving,spec)
+                    }
+                } else if (s.messages.length()==0 && (s.trial || !s.working)) {
                     Column(Modifier.control(s,"home").verticalScroll(rememberScrollState())
                         .padding(horizontal=spec.gutter.dp,vertical=14.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,
@@ -251,7 +257,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
     val focus = LocalFocusManager.current
     val panel = remember(s) { if (s.trial) null else WorkspacePanel(s.host) }
     var choosing by remember(s) { mutableStateOf(false) }
-    val (name, directory) = panel?.currentTitle(s.spec.title) ?: (s.spec.title to "")
+    val (name, directory) = panel?.currentTitle(s.spec.title,s.arrivingName) ?: (s.spec.title to "")
     val title = if (directory.isEmpty()) name else "$name · $directory"
     Row(Modifier.fillMaxWidth().heightIn(min=58.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -641,17 +647,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             Column(Modifier.fillMaxWidth(),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                if (seq==1 && part.index==0 && !s.trial && s.current()) ChatOrigin(s.host,zh)
+                if (seq==1 && part.index==0 && s.origin.isNotEmpty() && s.current()) ChatDestination(s.host,s.origin,zh,true)
                 if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
                 if (notice && showText) Text(text, fontSize=13.sp, lineHeight=19.sp,
                     color=Color(spec.ink).copy(alpha=.72f), modifier=Modifier.semantics { testTag="systemStatus" })
                 else if (showText && text.isNotBlank()) MessageTextActions(extensions, seq, if (part.body===part.original) text else part.original) {
                     if (!mine) AssistantMessage(text, spec)
-                    else Text(text,
-                        Modifier.widthIn(max=310.dp).background(Color(spec.bubble),RoundedCornerShape(spec.radius.dp))
-                            .padding(horizontal=16.dp,vertical=10.dp),
-                        fontSize=spec.body.sp,lineHeight=(spec.body+8).sp,
-                        letterSpacing=(-.12).sp, color=Color(spec.ink))
+                    else UserBubble(text,spec)
                 }
                 if (mine && part.last) MessageAttachments(s,seq,generated=true)
                 if (card != null) PreviewCard(s, card, zh)
@@ -946,4 +948,12 @@ private fun LiveText(s: ChatScreen, seq: Int) {
             }
         }
     }
+}
+
+@Composable private fun UserBubble(text:String,spec:ScreenSpec) {
+    Text(text,
+        Modifier.widthIn(max=310.dp).background(Color(spec.bubble),RoundedCornerShape(spec.radius.dp))
+            .padding(horizontal=16.dp,vertical=10.dp),
+        fontSize=spec.body.sp,lineHeight=(spec.body+8).sp,
+        letterSpacing=(-.12).sp, color=Color(spec.ink))
 }

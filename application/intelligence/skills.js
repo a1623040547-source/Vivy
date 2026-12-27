@@ -90,7 +90,7 @@ function skillObservation(namespace,action,raw) {
     if (receipt.code) return {...receipt,...details};
     const codes = ["declined","cancelled","canceled","auth","conflict","invalid","stale","unavailable",
       "unconfirmed","partial","uncertain","network","api","empty_branch","too_large","limit","empty","denied",
-      "not_found","permission","private_file","protected","redirect","no_repositories","timeout","rate_limit","busy","unsupported"];
+      "not_found","permission","private_file","protected","redirect","no_repositories","check_failed","render_failed","timeout","rate_limit","busy","unsupported"];
     const code = codes.includes(raw.code) ? raw.code : "unavailable";
     const stopped = ["declined","cancelled","canceled"].includes(code);
     if (!stopped && spec?.outputs?.data === "data") details.data = receiptValue("data",raw.data);

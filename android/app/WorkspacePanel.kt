@@ -133,11 +133,11 @@ internal class WorkspacePanel(private val host: Main) {
     private val dispatcher = host.workspace.asCoroutineDispatcher()
 
     @Composable
-    fun currentTitle(fallback: String): Pair<String,String> {
+    fun currentTitle(fallback: String, initial:String=""): Pair<String,String> {
         val tick = space.observe()
         val path = remember(tick) { WorkspacePath.resolve(space.currentProject()) }
         if (path.host() && path.root.isEmpty()) return fallback to ""
-        var label by remember(path) { mutableStateOf(path.leaf() to "") }
+        var label by remember(path) { mutableStateOf(initial.ifBlank { if(path.host()) path.leaf() else t("Project","项目") } to "") }
         LaunchedEffect(path,tick) {
             val resolved = withContext(dispatcher) {
                 runCatching {
@@ -745,18 +745,6 @@ internal class WorkspacePanel(private val host: Main) {
 }
 
 @Composable
-internal fun ChatOrigin(host:Main,zh:Boolean) {
-    val owner=host.thread
-    val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
-    val origin by produceState("",owner) {
-        value=withContext(dispatcher) {
-            if(owner==host.thread) runCatching { JSONObject(host.versions.get("workspace.link","{}")).optString("from") }.getOrDefault("") else ""
-        }
-    }
-    if(origin.isNotEmpty()) ChatDestination(host,origin,zh,true)
-}
-
-@Composable
 internal fun ChatDestination(host:Main,id:String,zh:Boolean,original:Boolean=false) {
     val revision=host.sessions.observe()
     val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
@@ -781,7 +769,7 @@ internal fun ChatDestination(host:Main,id:String,zh:Boolean,original:Boolean=fal
         .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(text,fontWeight=FontWeight.Medium)
-            if(title.isNotBlank() && exists==true) Text(title,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(!original && title.isNotBlank() && exists==true) Text(title,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(exists==true) Glyph("arrow",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp).rotate(-90f))
     }

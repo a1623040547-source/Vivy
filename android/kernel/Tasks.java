@@ -136,6 +136,8 @@ final class Tasks {
     String pending = recreation;
     recreation = null;
     if (a.requests.onScreenReady() || UpgradeJournal.resume(a)) return;
+    if (a.live!=null && !a.live.getArriving().isEmpty() && (!a.gateway.ready() || a.task.length()!=0))
+      a.live.setArriving("");
     if(queued==null && !a.running && !a.busy && a.task.length()==0 && a.gateway.ready()) {
       try {
         JSONObject link=new JSONObject(a.versions.get("workspace.link","{}"));
@@ -145,7 +147,7 @@ final class Tasks {
           begin(request);
           return;
         }
-      } catch(Exception invalid){a.message("Workspace unavailable");return;}
+      } catch(Exception invalid){a.live.setArriving("");a.message("Workspace unavailable");return;}
     }
     if(queued==null && !a.running && !a.busy && !a.hasCandidate() && a.gateway.ready()) {
       try {

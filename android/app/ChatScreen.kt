@@ -78,6 +78,15 @@ internal class ChatScreen private constructor(
     var draft by mutableStateOf(binding.draft)
     val composerFocus = androidx.compose.ui.focus.FocusRequester()
     var revisingPlan by mutableStateOf(false)
+    // Read the committed handoff once at mount. Only Tasks.ready may claim the request.
+    private val link = if (trial) null else runCatching { JSONObject(host.versions.get("workspace.link","{}")) }.getOrNull()
+    val origin = link?.optString("from").orEmpty()
+    var arriving by mutableStateOf(link?.optString("request").orEmpty())
+    val arrivingName = link?.optJSONObject("progress")?.takeIf { arriving.isNotEmpty() }?.let { progress ->
+        val created=progress.optJSONArray("created") ?: return@let null
+        (0 until created.length()).mapNotNull { created.optJSONObject(it) }
+            .firstOrNull { it.optString("path")==progress.optString("path") }?.optString("name")
+    }.orEmpty()
     var working by mutableStateOf(false)
     var activityLog by mutableStateOf(JSONArray())
     private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()

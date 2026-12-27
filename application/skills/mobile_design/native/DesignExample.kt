@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.stateDescription
         val field=MaterialTheme.colorScheme.surfaceVariant
         Column(Modifier.fillMaxWidth().background(field,MaterialTheme.shapes.large).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text(androidx.compose.ui.res.stringResource(R.string.design_example),color=muted,style=MaterialTheme.typography.labelLarge)
+                Text(t("Interactive example","交互示例"),color=muted,style=MaterialTheme.typography.labelLarge)
                 Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White,MaterialTheme.shapes.medium).padding(14.dp)) {
                     Text(t("Build and install","构建与安装"),style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(bottom=14.dp))
                     HorizontalDivider()

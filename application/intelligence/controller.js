@@ -152,7 +152,7 @@ function next(result, failed = false) {
   );
   try {
     if (s.steps) {
-      const outcome = failed ? result?.passed === false ? "check_failed" : "operation_failed"
+      const outcome = failed ? (result?.passed === false || result?.code === "check_failed") ? "check_failed" : "operation_failed"
         : undefined;
       const metrics = {};
       if (!failed && result) {
