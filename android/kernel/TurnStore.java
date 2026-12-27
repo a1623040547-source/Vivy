@@ -41,14 +41,26 @@ final class TurnStore {
       if (item.startsWith("ask:") || item.equals("render")) {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put("body",body);
-        db.update("turn_public",values,"thread=? AND job=? AND item=?",new String[]{thread,job,item});
+        if (db.update("turn_public",values,"thread=? AND seq=? AND job=? AND item=?",
+            new String[]{thread,Integer.toString(seq),job,item})>0) {
+          renderPublic(a,thread,seq,job,item,body);
+          return;
+        }
       }
-      db.execSQL("INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='user')",
-          new Object[]{thread,seq,job,item,body,thread,seq});
-      a.runOnUiThread(()->{
-        if(!a.isDestroyed() && thread.equals(a.thread) && a.live!=null)
-          a.live.publicItem(seq,job+"/"+item,body);
-      });
+      // A replay, a deleted owner or a conflicting sequence must not create a
+      // transient UI-only row after SQLite declined the insert.
+      try (android.database.sqlite.SQLiteStatement insert=db.compileStatement(
+          "INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='user')")) {
+        insert.bindAllArgsAsStrings(new String[]{thread,Integer.toString(seq),job,item,body,thread,Integer.toString(seq)});
+        if(insert.executeInsert()!=-1)renderPublic(a,thread,seq,job,item,body);
+      }
+    });
+  }
+
+  private static void renderPublic(Main a,String thread,int seq,String job,String item,String body) {
+    a.runOnUiThread(()->{
+      if(!a.isDestroyed() && thread.equals(a.thread) && a.live!=null)
+        a.live.publicItem(seq,job+"/"+item,body);
     });
   }
 
