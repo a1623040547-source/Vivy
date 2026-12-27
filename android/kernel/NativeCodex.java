@@ -846,7 +846,7 @@ final class NativeCodex {
         pendingLog.event("tool",!result.has("error")&&result.optBoolean("passed",true)&&result.optBoolean("ok",true)?"ok":"error",
             pendingSpan,pendingTool,0,0,receipt.getBytes("UTF-8").length,(System.nanoTime()-pendingAt)/1000000);
         send(new JSONObject().put("id",pending).put("result",new JSONObject()
-            .put("success",!result.has("error") && result.optBoolean("passed",true))
+            .put("success",!result.has("error") && result.optBoolean("passed",true) && result.optBoolean("ok",true))
             .put("contentItems",new JSONArray().put(new JSONObject().put("type","inputText").put("text",receipt)))));
         pending=null;
       }

@@ -8,7 +8,7 @@
   "runtime": "compiled",
   "description": "Make an app on your phone",
   "descriptionZh": "在手机上开发和更新应用",
-  "agentGuide": "Use core_info for applicable tools. For development follow project instructions, add or run relevant logic and state tests, inspect results, fix and retest. Use ui_preview for trusted Compose states before installing. A frame cannot prove interaction or installation. Only install when needed and requested. Report evidence and remaining uncertainty in chat.",
+  "agentGuide": "Use core_info for applicable tools. For development follow project instructions, add or run relevant logic and state tests, inspect results, fix and retest. For trusted Compose screens compare ui_preview render results with the goal. Use steps for behavior and check the final nodes or frame after the action. A still image alone cannot prove interaction or installation. On failure inspect the diagnostic and recheck the affected state on the edited source. Only install when needed and requested. Report evidence and remaining uncertainty in chat.",
   "hostTools": [
     "core_info",
     "agent_test",
