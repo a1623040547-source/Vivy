@@ -101,6 +101,7 @@ internal class PreviewRun {
         }
     }
 
+    @androidx.annotation.RequiresApi(30)
     private fun bind(host: Main, token: String, current: ()->Boolean, result: (Boolean)->Unit) {
         val context = host.applicationContext
         val handler = Handler(Looper.getMainLooper())

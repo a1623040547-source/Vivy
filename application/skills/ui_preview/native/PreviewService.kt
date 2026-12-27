@@ -13,6 +13,7 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /** Bound for one render. Control stays responsive even if a project's composable hangs. */
+@androidx.annotation.RequiresApi(30)
 class PreviewService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val control = HandlerThread("preview-control").apply { start() }
