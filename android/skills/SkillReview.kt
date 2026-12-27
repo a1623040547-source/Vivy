@@ -25,7 +25,8 @@ internal class SkillReview(private val host: Main) {
             SkillImport.read(it, SkillImport.LIMIT)
         }
         val text = SkillImport.text(raw)
-        if (text.trimStart().startsWith("{")) {
+        if (text.startsWith("---")) SkillDocument.prepare(base, "SKILL.md", raw)
+        else if (text.trimStart().startsWith("{")) {
             val id = JSONObject(text).getString("id")
             require(id.matches(Regex(SkillImport.ID)))
             SkillImport(base, "skill.json", SkillImport.sha(raw),

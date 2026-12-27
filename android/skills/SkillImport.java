@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit;
 import org.json.*;
 
 /** A reviewable source transaction. Nothing here loads or executes package code. */
-final class SkillImport {
+public final class SkillImport {
   static final String ROOT="application/skills/";
   static final int LIMIT=4*1024*1024;
   static final String ID="[a-z][a-z0-9_]{0,30}";

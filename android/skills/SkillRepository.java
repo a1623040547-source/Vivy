@@ -9,7 +9,7 @@ import java.util.regex.*;
 import org.json.*;
 
 /** Anonymous public GitHub API only. Resolve a mutable name once, then read immutable Git objects. */
-final class SkillRepository {
+public final class SkillRepository {
   interface Fetch { JSONObject get(String path) throws Exception; }
   static JSONObject github(String path) throws Exception {
     HttpURLConnection http=(HttpURLConnection)new URL("https://api.github.com/repos/"+path).openConnection();
@@ -48,13 +48,15 @@ final class SkillRepository {
     for(int i=0;i<entries.length();i++){
       JSONObject entry=entries.getJSONObject(i);
       String path=entry.getString("path");
-      if(!path.startsWith(SkillImport.ROOT) && !path.matches("dist/"+SkillImport.ID+"[.]patch[.]txt"))continue;
+      if(!SkillDocument.supports(path) && !path.startsWith(SkillImport.ROOT) && !path.matches("dist/"+SkillImport.ID+"[.]patch[.]txt"))continue;
       if(entry.getString("type").equals("tree"))continue;
       SkillImport.check(entry.getString("mode").equals("100644") && entry.getString("type").equals("blob"));
       String hash=entry.getString("sha");
       SkillImport.check(hash.matches("[a-f0-9]{40}") && blobs.put(path,hash)==null);
       String id=SkillAssembly.appId(path);
       if(id!=null)ids.add(id);
+      if(SkillDocument.supports(path))ids.add(path);
+      SkillImport.check(ids.size()<=256);
     }
     if(ids.isEmpty())throw new SkillImport.Conflict("empty");
   }
@@ -69,6 +71,8 @@ final class SkillRepository {
 
   SkillImport prepare(String id,JSONObject live,Path cache,String git)throws Exception {
     SkillImport.check(ids.contains(id));
+    if(SkillDocument.supports(id))
+      return SkillDocument.prepare(live,origin+" · "+id,blob(blobs.get(id)));
     Map<String,String> files=new TreeMap<>();
     int total=0;
     for(Map.Entry<String,String> entry:blobs.entrySet()){
