@@ -37,6 +37,16 @@ final class SkillScope {
     } catch(JSONException bad) { invalid=true; }
   }
 
+  // Restoring an interrupted turn must never admit a new or replaced package.
+  static void resume(JSONObject task,JSONObject available)throws JSONException {
+    JSONObject original=task.optJSONObject("skillBindings"), retained=new JSONObject();
+    if(original!=null)for(Iterator<String> it=available.keys();it.hasNext();) {
+      String id=it.next(), binding=available.getString(id);
+      if(!binding.isEmpty() && binding.equals(original.optString(id)))retained.put(id,binding);
+    }
+    task.put("skillBindings",retained);
+  }
+
   String reason(String id,String version,boolean global) {
     if(invalid)return "invalid_skill_references";
     if(blocked.contains(id))return "disabled_or_conflicting_reference";

@@ -427,10 +427,7 @@ final class Tasks {
       boolean afterInstall=resume && a.task.has("installedReceipt") && a.task.optBoolean("reviewInstalled");
       // The stored claim remains pending until the first model dispatch is ready.
       if(!afterInstall)a.task.remove("reviewInstalled");
-      else {
-        // Rebind discovery to this installation. Do not inherit grants for changed apps.
-        a.task.put("skillBindings",a.skills.getLibrary().bindings());
-      }
+      if (resume) SkillScope.resume(a.task, a.skills.getLibrary().bindings());
       boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
       String interruptedStatus = a.task.optString("status");

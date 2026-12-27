@@ -20,6 +20,13 @@ final class DispatchTest {
     catch(ModelFailure denied){if(!denied.code.equals("unsupported_tool"))throw denied;}
   }
   public static void main(String[] args)throws Exception {
+    JSONObject restored=new JSONObject("{skillBindings:{same:x,replaced:old,removed:y}}");
+    SkillScope.resume(restored,new JSONObject("{same:x,replaced:new,added:z}"));
+    JSONObject pins=restored.getJSONObject("skillBindings");
+    if(pins.length()!=1 || !"x".equals(pins.getString("same")))throw new AssertionError("restored scope");
+    JSONObject legacy=new JSONObject();
+    SkillScope.resume(legacy,new JSONObject("{added:z}"));
+    if(legacy.getJSONObject("skillBindings").length()!=0)throw new AssertionError("legacy scope");
     JSONObject preview=new JSONObject(Files.readString(Path.of("application/skills/ui_preview/skill.json")));
     JSONObject script=new JSONObject("{id:formatter,version:'1.0.0',scripts:[report],tools:[count]}");
     String render="{namespace:ui_preview,action:render,args:{component:'test.Header',files:['android/app/Header.kt']}}";
