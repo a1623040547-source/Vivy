@@ -259,7 +259,10 @@ final class LocalHistory {
         for (int i=0;i<hashes.length;i++)
           entries.append("100644 ").append(oid(hashes[i])).append('\t').append(paths.get(i)).append('\0');
         run.command(bytes(entries.toString()),"update-index","-z","--index-info");
-      } else run.command(null,"read-tree","--empty");
+      } else {
+        run.command(null,"read-tree","--empty");
+        run.command(new byte[0],"hash-object","-t","tree","-w","--stdin");
+      }
       String tree=oid(run.command(null,"write-tree"));
       String body=message.trim()+"\n"+ENCODING+images+"\n";
       if (!old.isEmpty()) {

@@ -50,6 +50,14 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         TaskActivity.mark(host,tag)
     }
 
+    fun repositorySkill(request: JSONObject) {
+        if (page != null || !current() || workspacePath != WorkspacePath.HOST) {
+            fail("denied")
+            return
+        }
+        SkillReview(host).resolve(this, request)
+    }
+
     fun localVersion(request:JSONObject) {
         val epoch=host.generation
         val draft=host.versions.draft

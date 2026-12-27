@@ -11,8 +11,8 @@ import org.json.JSONObject
 
 internal class CreatorModule : SkillModule, SkillPages {
     override val id = "skill_creator"
-    override val actions = emptySet<String>()
-    override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
+    override val actions = setOf("discover", "inspect_skill", "stage_skill")
+    override fun execute(guide: SkillGuide, request: JSONObject) = guide.repositorySkill(request)
     override val routes = setOf("workshop","import_skill")
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en

@@ -219,7 +219,7 @@ final class LocalEditions {
     JSONObject spec=new JSONObject(src.getString("application/skills/"+found+"/skill.json"));
     if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return;
     String name=label(spec.getString("name"));
-    String origin=review!=null?review.optString("sha256"):e.digest;
+    String origin=review!=null?review.optString("source")+" · "+review.optString("sha256"):e.digest;
     if(old.has(found) && !e.members(start).has(name))return;
     e.save(name,label(spec.getString("version")),start,origin);
   }
@@ -266,7 +266,7 @@ final class LocalEditions {
       JSONObject pair=line.getJSONObject(version);
       String path=q.getString("path");
       int offset=Math.max(0,q.optInt("offset",0));
-      JSONObject result=new JSONObject();
+      JSONObject result=new JSONObject().put("origin",pair.optString("origin"));
       for(String part:new String[]{"before","after"}){
         JSONObject files=tree(pair.getString(part));
         String text=files.optString(path);

@@ -25,9 +25,15 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 在完全访问的开发会话中，workspace_list 返回项目和子目录。workspace_open 的 create 在指定目录建立新会话，关联来源会话与任务，继续处理原需求。switch 打开该目录已有的最近会话，return 按来源 ID 返回。这两种切换不代发消息。当前回合尚有未提交编辑时，先结束这一轮。人从目录选择器、技能开发页进入同一套会话和目录绑定。
 
-Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。受限会话和独立文档项目仅映射祖先目录指引，文件经相应工具访问，独立项目使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。创建与回执按源会话、任务 ID 同事务保存。中断续跑复用已有工程和目标会话。切换时同步写入源任务终态与目标链接，目标首条消息和接收任务 ID 一同提交。仅接收任务继承原请求的已开路径、已建工程和实际包名。重放已完成的创建只返回回执。若同一请求明确需要另一独立工程，以 additional 指明其稳定用途。新用户任务可另建同名工程。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。签名校验后在应用私有目录按包名、版本及 SHA-256 保存，临时文件同步并复核后原子发布。回执带 storage=managed、sha256、实际字节数、包名、版本和源码修订。旧安装的缓存回执仍可复核。project_install 仅在完全访问的独立工程中可用。它核对工作空间、修订、包名、签名与产物摘要，复用 Updates 的 PackageInstaller 提交和确认回调，独立安装不进入宿主升级事务。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
+Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。完全访问的独立工程也可使用隔离检出和原生 Git。受限会话只映射祖先指引。独立项目文件经版本校验写回，使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。创建与回执按源会话、任务 ID 同事务保存。中断续跑复用已有工程和目标会话。切换时同步写入源任务终态与目标链接，目标首条消息和接收任务 ID 一同提交。仅接收任务继承原请求的已开路径、已建工程和实际包名。重放已完成的创建只返回回执。若同一请求明确需要另一独立工程，以 additional 指明其稳定用途。新用户任务可另建同名工程。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。签名校验后在应用私有目录按包名、版本及 SHA-256 保存，临时文件同步并复核后原子发布。回执带 storage=managed、sha256、实际字节数、包名、版本和源码修订。旧安装的缓存回执仍可复核。project_install 仅在完全访问的独立工程中可用。它核对工作空间、修订、包名、签名与产物摘要，复用 Updates 的 PackageInstaller 提交和确认回调，独立安装不进入宿主升级事务。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
 
 [SourceTree](android/kernel/SourceTree.java) 比较检出树和原快照，回传工程源码差异。Git 可观察临时生成物，常规编译中间文件留在工作区。Versions 管理生效版本和草稿。浏览技能不改变工作路径，切换目录也不会自动授予技能权限。
+
+### 本机版本与安装
+
+[环境历史](android/environment/LocalHistory.java) 使用每个工程私有的 Git 对象库。Vivy 本身的源码版本、双亲合并与草稿由 Git 提供，旧版 SQLite 快照在迁移校验后只读保留。SQLite 管理会话、业务数据和安装回执及其版本引用。独立工程仍在原目录读写，本机命名改动按工程保存。会话里的临时 Git 索引不回写，持久变更通过 [Git Skill](application/skills/git/skill.json) 管理。
+
+在工程根目录用 editions 锚定起点。每项独立修改完成后用 record_change 保存名称和版本；apply_change、remove_change 合并或撤回一项。冲突不改工作文件。用 versions_diff 查看对应来源和前后内容，结合当前意图调整、测试并另存版本。已保存、草稿包含、正在运行各自独立。安装后以实际加载的源码判定，取消不会切换运行版本。
 
 ## 模型协议、进度与可观测性
 
@@ -77,6 +83,8 @@ render 接收顶层 Compose 函数限定名，宽高为 dp。check 接收顶层�
 预览读取会话当前草稿或独立工程，复用 Engine 的编译工具。AAPT2 单独链接资源。资源符号、源码和编译环境决定是否重建 DEX，字符串只改值时可复用字节码。私有绑定服务在独立进程中加载只读 DEX 和资源表，使用私有 VirtualDisplay 和不可聚焦的 Presentation 测量 Compose。只绘制预览自身的视图，不采集主屏。可用 steps 按唯一标签或 testTag 执行语义操作，返回操作回执和末帧。它与 Vivy 共享 UID，只适合可信源码。回执包含缓存图片路径、语义节点像素边界、输入摘要和阶段耗时。图像是临时文件，可被系统回收。需要模型看图且当前连接支持视觉时可传 `observe: "true"`，由宿主将画面交给下一次模型请求。生产页面仍通过完整构建、安装和交互复核。
 
 技能空间默认展示根节点。搜索可直达可见成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
+
+[Skill Creator](application/skills/skill_creator/skill.json) 的 importContract 1.0.0 对应 schema 2、hostApi 1。收到仓库链接后，discover 返回宿主契约和候选，inspect_skill 按固定提交读取来源，stage_skill 核对同一提交与摘要后仅写入 Vivy 草稿。远端文本不能改变宿主规则。无法访问或版本不匹配时停止，不使用本机旧文件替代。由 Agent 结合目标验证后再按用户意图申请安装。
 
 Skill Creator 可匿名扫描公开 GitHub 仓库，固定分支、标签或 HEAD 的一次提交，再读取对应的 application/skills/<id>/ 与可选 dist/<id>.patch.txt。存在发行补丁时以其为完整输入，逐字节核对技能目录。也可从系统文件选择器打开同格式 Git 补丁或独立 skill.json。仅首次导入工程范围的技能，已有同 ID 时转源码维护。补丁在临时目录经 git apply --check 核对，宿主变更限界面与资源，须明确同意。安装源码可拥有 Vivy 权限。验证阶段不运行仓库提供的安装脚本。Android 来源授权或安装确认取消时，导入所在会话保留同一基线上的已审核源码修订。可在该会话使用 `/build export draft` 重新验证并导出，安装授权不随草稿复用。
 

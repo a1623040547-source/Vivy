@@ -20,7 +20,8 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
             LocalChanges(host, target, zh)
         }
         HorizontalDivider()
-        SkillTitle(t("Publish to GitHub","发布到 GitHub"))
+        Text(t("Publish to GitHub","发布到 GitHub"), style = MaterialTheme.typography.titleMedium,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         var sourceReady by remember(target) { mutableStateOf(false) }
         val source by produceState<SkillSnapshot?>(null,target) {
             value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

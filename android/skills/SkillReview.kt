@@ -40,4 +40,85 @@ internal class SkillReview(private val host: Main) {
         host.tasks.installSkill(item)
         reviewed = null
     }
+
+    /** Conversation and Creator use the same pinned repository reader and patch validator. */
+    fun resolve(guide:SkillGuide, q:JSONObject) {
+        val op=q.getString("action")
+        val draft=host.versions.draft
+        val epoch=host.generation
+        fun current()=owner==host.thread && epoch==host.generation && host.running &&
+            revision==host.versions.id && !host.isDestroyed && !host.isFinishing
+        fun writable()=current() && draft===host.versions.draft && host.access.full() &&
+            !host.task.optBoolean("readOnly") && !host.task.optBoolean("planMode") &&
+            !host.hasCandidate() && host.workspaces.editing()==null
+        fun finish(data:JSONObject) {
+            host.runOnUiThread {
+                if(guide.current()) guide.finish(JSONObject().put("ok",true).put("data",data))
+            }
+        }
+        fun fail(reason:String) {
+            host.runOnUiThread { if(guide.current()) guide.fail(reason) }
+        }
+        if(op=="stage_skill" && !writable()) { fail("denied"); return }
+        kotlin.concurrent.thread(name="SkillRepository") {
+            try {
+                val contract=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
+                    .getJSONObject("importContract")
+                if(contract.getString("version")!="1.0.0" || contract.getInt("schema")!=2 ||
+                    contract.getInt("hostApi")!=1 ||
+                    !base.getString("ARCHITECTURE.md").contains("### 验证与应用空间"))
+                    return@thread fail("incompatible")
+                val discover=op=="discover"
+                val ref=if(discover) q.optString("ref") else q.getString("commit")
+                if(!discover && !ref.matches(Regex("[0-9a-f]{40}"))) return@thread fail("invalid")
+                val repo=SkillRepository(q.getString("url"),ref) { path ->
+                    check(current() && draft===host.versions.draft)
+                    SkillRepository.github(path)
+                }
+                val commit=repo.origin.substringAfterLast(" @ ")
+                val result=JSONObject().put("commit",commit)
+                if(discover) return@thread finish(result.put("contract",contract).put("keys",org.json.JSONArray(repo.ids)))
+                if(commit!=ref) return@thread fail("stale")
+                val item=repo.prepare(q.getString("key"),draft,cache,git)
+                result.put("digest",item.digest).put("id",item.id).put("version",item.version)
+                    .put("hostChanges",item.hostChanges)
+                if(op=="inspect_skill") {
+                    val path=q.optString("path")
+                    if(path.isEmpty()) result.put("paths",org.json.JSONArray(item.files.keys))
+                    else {
+                        val body=item.files[path] ?: return@thread fail("not_found")
+                        val start=q.optInt("offset",0).coerceIn(0,body.length)
+                        result.put("length",body.length).put("content",
+                            if(body.startsWith("base64:")) "Binary" else body.substring(start,minOf(start+2400,body.length)))
+                    }
+                    return@thread finish(result)
+                }
+                if(op!="stage_skill" || q.getString("digest")!=item.digest) return@thread fail("stale")
+                host.workspace.execute {
+                    try {
+                        if(!writable() || guide.workspacePath!=WorkspacePath.HOST) return@execute fail("stale")
+                        val edits=JSONObject(item.files)
+                        host.space.checkEdits(edits)
+                        host.versions.apply(edits) { writable() }
+                        val written=host.versions.draft
+                        val provenance=JSONObject().put("source",repo.origin).put("sha256",item.digest)
+                        val indexed=runCatching {
+                            LocalEditions.capture(host,written,provenance)
+                        }.isSuccess
+                        result.put("historyChecked",indexed)
+                        host.runOnUiThread {
+                            if(!guide.current()) return@runOnUiThread
+                            if(written!==host.versions.draft || !current()) return@runOnUiThread guide.fail("stale")
+                            host.task.put("writtenRevision",Distribution.revision(host))
+                            host.task.remove("gitReview")
+                            host.verification.invalidate()
+                            guide.finish(JSONObject().put("ok",true).put("sourceEdited",true)
+                                .put("data",result.put("staged",true).put("installed",false)))
+                        }
+                    } catch(_:Exception) { fail("conflict") }
+                }
+            } catch(_:SkillImport.Conflict) { fail("conflict") }
+              catch(_:Exception) { fail("unavailable") }
+        }
+    }
 }

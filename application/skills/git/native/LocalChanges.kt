@@ -60,8 +60,8 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
             fontWeight = FontWeight.SemiBold)
         if (items.length() == 0) {
             Spacer(Modifier.height(6.dp))
-            SkillNote(t("Save changes separately to mix and match them later.",
-                "把不同改动分别保存，以后就能单独撤回或组合使用。"))
+            SkillNote(t("No changes saved separately yet.",
+                "还没有单独保存的改动。"))
         }
         for (i in 0 until items.length()) {
             val item = items.getJSONObject(i)
@@ -75,7 +75,7 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
             val ink = MaterialTheme.colorScheme.onSurface
             Glyph("layers", ink, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text(t("Organize changes in chat", "在会话中整理改动"), Modifier.weight(1f), color = ink,
+            Text(t("Draft a request to organize changes", "起草整理改动的请求"), Modifier.weight(1f), color = ink,
                 style = MaterialTheme.typography.bodyLarge)
         }
     }
