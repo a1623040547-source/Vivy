@@ -203,10 +203,14 @@ final class NativeTools {
         ". Paths for file tools are relative to the checkout root.");
     if(!planning && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
-          ? "This is an independent Android project. Use project_edit and project_export here. When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
+          ? "This is an independent Android project. Use project_edit for source changes. When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
           : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives the original request automatically.");
+    }
+    if(!planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
+      request.put("instructions", request.optString("instructions")+
+          "\nCheck a change against the user’s goal on the current revision. For Compose, core_info(member=ui_preview) describes how to exercise a screen offscreen with skill_call and compare resulting labels and bounds. Use a top-level screen and its dependencies. Choose meaningful transitions or edge cases. If a check fails, diagnose and rerun it after edits. Building proves compilation, not behavior. Explain unverified outcomes.");
     }
     if(!planning && !buildContext.isEmpty() && names.contains("install_update"))
     {
@@ -228,7 +232,7 @@ final class NativeTools {
         if(calls.isEmpty())continue;
         Set<String> ids=new LinkedHashSet<>();
         for(JSONObject item:calls.values())ids.add(item.optString("skill"));
-        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+ids);
+        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For Compose checks use ui_preview.render with files, component and optional steps when available. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. "+new JSONObject(operations));

@@ -3,6 +3,7 @@ package app.vivy.android
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -88,9 +89,22 @@ import kotlinx.coroutines.*
         TextButton({ selected = null; error = "" }) { Text(t("Cancel import", "取消导入")) }
     } else if (repo != null) {
         SkillTitle(t("Choose one skill", "选择一个技能"))
-        SkillNote(repo.origin)
-        for (id in repo.ids) OutlinedButton({ load { selected = review.fromRepo(repo, id) } },
-            enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(id) }
+        SkillNote(repo.origin.substringBefore(" @ ") + " · " + repo.origin.substringAfter(" @ ").take(8))
+        fun title(id:String) = if (id=="SKILL.md") repo.origin.substringBefore(" @ ").substringAfterLast('/')
+            else id.removeSuffix("/SKILL.md").substringAfterLast('/')
+        val counts = remember(repo) { repo.ids.groupingBy(::title).eachCount() }
+        Column {
+            for (id in repo.ids) {
+                val name = title(id)
+                ListItem(
+                    headlineContent = { Text(name) },
+                    supportingContent = if(counts[name]==1) null else ({ Text(id) }),
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) {
+                        load { selected = review.fromRepo(repo, id) }
+                    })
+                HorizontalDivider()
+            }
+        }
         TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
     } else {
         SkillTitle(t("Import a skill", "导入技能"))

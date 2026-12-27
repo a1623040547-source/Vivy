@@ -178,7 +178,7 @@ final class ProjectBuild {
     String name =
         title.trim().replaceAll("[\\p{Cntrl}]+", " ").replace("\\", "\\\\").replace("\"", "\\\"");
     return new JSONObject()
-        .put("AGENTS.md","Standalone Android application "+packageId+". Use project_list, project_read and project_edit with root-relative paths. Main screen: android/app/MainActivity.kt. Resources: android/app/res. Compile and save a requested APK with project_export and check its result.")
+        .put("AGENTS.md","Standalone Android application "+packageId+". Use project_list, project_read and project_edit with root-relative paths. Main screen: android/app/MainActivity.kt. Resources: android/app/res. Keep screens callable independently of the Activity. Choose checks from the requested behavior: compare expected and observed results, including a boundary or recovery case. For trusted Compose source see core_info(member=ui_preview). Use project_export for an APK, not as evidence of interaction.")
         .put(
             "android/app/AndroidManifest.xml",
             "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
@@ -218,20 +218,23 @@ final class ProjectBuild {
                 + "        super.onCreate(state)\n"
                 + "        setContent {\n"
                 + "            MaterialTheme {\n"
+                + "                MainScreen()\n"
+                + "            }\n"
+                + "        }\n"
+                + "    }\n"
+                + "}\n\n"
+                + "@Composable fun MainScreen() {\n"
                 + "                var count by rememberSaveable { mutableStateOf(0) }\n"
                 + "                Column(Modifier.fillMaxSize().safeDrawingPadding(),\n"
                 + "                    verticalArrangement = Arrangement.spacedBy(24.dp,"
                 + " Alignment.CenterVertically),\n"
                 + "                    horizontalAlignment = Alignment.CenterHorizontally) {\n"
-                + "                    Text(getString(R.string.app_name), style ="
+                + "                    Text(androidx.compose.ui.res.stringResource(R.string.app_name), style ="
                 + " MaterialTheme.typography.titleLarge)\n"
                 + "                    Text(count.toString(), style ="
                 + " MaterialTheme.typography.displayLarge)\n"
                 + "                    Button(onClick = { count++ }) { Text(\"+1\") }\n"
                 + "                }\n"
-                + "            }\n"
-                + "        }\n"
-                + "    }\n"
                 + "}\n");
   }
 
