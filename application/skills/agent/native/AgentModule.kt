@@ -35,11 +35,11 @@ internal class AgentModule : SkillModule, SkillPages {
         SkillTitle(t("Tell your assistant what to change.", "告诉助手，\n你想改哪里。"))
         Text(t("Follow the edits in your chat. Open Activity to see the commands and checks behind each change.",
             "在对话里跟进改动。展开活动，就能看到助手执行的命令和检查。"))
-        ChatAction(zh,hasDraft,t("Describe a change","在对话里说需求"),Color(0xff17191c),startChat)
         Column {
             SkillField(t("Current chat","当前会话"), status)
             SkillField(t("Connection","模型连接"), if(host.skills.connectionConfigured)t("Configured","已配置") else t("Not configured","未配置"))
         }
+        ChatAction(zh,hasDraft,if(current.optBoolean("reply"))t("Continue chat","继续会话") else t("Describe a change","在对话里说需求"),Color(0xff17191c),startChat)
         Disclosure(t("Session details","会话信息")) {
             if(current.optInt("http")>0) Text("HTTP "+current.optInt("http")+" · "+current.optString("code"))
             SkillField(t("Runtime", "运行时"), "Codex")

@@ -15,7 +15,7 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
     override val routes = setOf("browse")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
         SkillTitle(if(zh)"打开网页，\n自己登录。" else "Sign in on the site. Continue in chat.")
-        Text(if(zh)"在网站上完成验证，再回到会话继续。请勿把密码发到聊天里。" else "Complete verification on the site. Keep passwords out of chat.")
+        Text(if(zh)"请勿把密码发到聊天里。" else "Keep passwords out of chat.")
         var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("https://") }
         var error by remember { mutableStateOf(false) }
         OutlinedTextField(address,{address=it;error=false},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text(if(zh)"HTTPS 地址" else "HTTPS address")},isError=error,

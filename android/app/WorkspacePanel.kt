@@ -277,7 +277,6 @@ internal class WorkspacePanel(private val host: Main) {
                     }
                 }
                 if (projects.size>limit) Line(t("Show more","显示更多"),icon="layers"){limit+=8}
-                if (projects.isEmpty()) Line(t("New Android project","新建 Android 项目"),icon="add"){create(true)}
             }
             HorizontalDivider()
             Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
@@ -360,8 +359,8 @@ internal class WorkspacePanel(private val host: Main) {
                     if(deleting){
                         Text(entry.title,fontWeight=FontWeight.SemiBold)
                         Text("/local/$pkg")
-                        Text(t("All local source revisions will be deleted permanently. $count chats keep their messages but lose this folder. Installed apps, exported files and signing keys stay.",
-                            "永久删除本机源码和全部修订。保留 $count 个会话的消息，但无法再使用此目录。已安装应用、已导出文件与签名密钥不受影响。"))
+                        Text(t("All local source revisions will be deleted permanently. Existing chats keep their messages but lose this folder. Installed apps, exported files and signing keys stay.",
+                            "永久删除本机源码和全部修订。保留已有会话的消息，但无法再使用此目录。已安装应用、已导出文件与签名密钥不受影响。"))
                         OutlinedButton({runAction{space.exportLocal(entry);close()}},Modifier.fillMaxWidth(),enabled=!saving){
                             Text(t("Export ZIP first","先导出源码 ZIP"))
                         }

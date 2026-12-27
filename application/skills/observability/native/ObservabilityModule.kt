@@ -182,7 +182,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         val colors=listOf(0xff186554,0xffaa3c32,0xff956610).map { androidx.compose.ui.graphics.Color(it) }
         val labels=if(zh)listOf("已验证","失败","待核实") else listOf("Verified","Failed","Pending")
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+            if(values.count { it>0 }>1) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
                 values.forEachIndexed { i,n ->
                     if(n>0) Box(Modifier.weight(n.toFloat()).height(8.dp).background(colors[i]))
                 }

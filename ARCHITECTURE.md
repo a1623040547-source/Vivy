@@ -9,9 +9,11 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 ## 从消息到实际操作
 
 1. [Main](android/app/Main.java) 管理 Android 生命周期，android/features 的 Compose 页面呈现会话、工具活动和输入。Sessions 切换会话，Tasks 建立任务，ChatRequests 关联任务、线程与请求，处理取消和恢复。
-2. [NativeCodex](android/kernel/NativeCodex.java) 运行随 APK 提供的 ARM64 Codex app-server，通过标准输入输出交换事件。原生 thread 维护模型历史、工具调用与回执。Gateway 连接选定的模型服务。Android 负责连接凭据、平台操作和界面反馈。输入区的加号菜单按会话选择计划模式，任务启动时保存所选模式。每次 turn/start 显式传入 Codex 的 collaborationMode（plan 或 default），由核心提供模式指引、提问和计划条目。NativeTools 仅在计划回合开放只读探索与提问，并校验返回调用。切回执行后，下一条消息沿用原生线程与计划记录。
+2. [NativeCodex](android/kernel/NativeCodex.java) 运行随 APK 提供的 ARM64 Codex app-server，通过标准输入输出交换事件。原生 thread 维护模型历史、工具调用与回执。Gateway 连接选定的模型服务。Android 负责连接凭据、平台操作和界面反馈。会话顶栏选项按会话选择计划模式，任务启动时保存所选模式。每次 turn/start 显式传入 Codex 的 collaborationMode（plan 或 default），由核心提供模式指引、提问和计划条目。NativeTools 仅在计划回合开放只读探索与提问，并校验返回调用。切回执行后，下一条消息沿用原生线程与计划记录。
 
-   推理强度随会话与连接保存。加号菜单展示已知官方接口的档位，其他连接按同源 /models 中匹配型号的 supported_reasoning_levels 或 supported_reasoning_efforts 加载。未声明能力时不猜测。原生设置传 reasoning_effort，Responses 使用 reasoning.effort，Chat Completions 使用 reasoning_effort，DeepSeek 关闭思考时使用 thinking.type=disabled。默认选项不发送强度，连接变化或目录明确撤销时不沿用旧选择。
+   结构化提问由原生 request_user_input 驱动，题目和公开答复沿用回合记录。只有对应会话的活跃请求能接收答案。普通文字、工具结果和错误保留在消息流，系统文件选择和安装确认交给 Android。
+
+   推理强度随会话与连接保存。会话顶栏选项展示已知官方接口的档位，其他连接按同源 /models 中匹配型号的 supported_reasoning_levels 或 supported_reasoning_efforts 加载。未声明能力时不猜测。原生设置传 reasoning_effort，Responses 使用 reasoning.effort，Chat Completions 使用 reasoning_effort，DeepSeek 关闭思考时使用 thinking.type=disabled。默认选项不发送强度，连接变化或目录明确撤销时不沿用旧选择。
    全访问的 Vivy 检出目录由同一原生 Codex 的多 Agent 工具共享。计划模式只开放只读探索与提问。子线程由 Core 创建、命名、委派与回收，使用原生文件和进程工具。父线程负责汇总、工作区差异回导、平台操作与交付。每个子请求独立连接模型服务，不消费父线程的单次附件、前台流式显示或等待检查点。Chat Completions 适配 collaboration 命名空间、委派及结果消息。活动记录分开展示子任务状态和协调调用，协调调用返回不表示子任务成功。
 
 3. 本地执行使用 Codex 的命令、标准输入和补丁工具。NativeTools 按当前环境声明可用接口。android/bridge 连接 Android 与 application/worker.json 装配的脚本。application/intelligence 处理调用、草稿与验证，application/evolution 提供环境和 Skill 操作，application/presentation 保存界面配置。
@@ -50,7 +52,7 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 [核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和就地交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
-[图像创作](application/skills/image_studio/skill.json) 使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。连接设置可修改默认生图模型。结果在原会话内查看，凭 ID 可查询原图信息。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
+[图像创作](application/skills/image_studio/skill.json) 作为按需发现的会话工具，不单列应用入口。使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。连接设置可修改默认生图模型。结果在原会话内查看，凭 ID 可查询原图信息。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
 
 完整访问下，已安装技能可在 actionSpecs 中逐项声明 `discoverable: true`，允许在未选中技能时通过 core_info 获取对应参数并调用该动作。未声明的动作、脚本和资源继续按会话选择提供。选择技能还会将指引带入当前回合。
 

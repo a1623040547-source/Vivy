@@ -703,20 +703,24 @@ private fun Composer(
             val sides = listOf(start,end).count { it.isNotEmpty() }.coerceAtLeast(1)
             val sideWidth = ((maxWidth - 48.dp - 48.dp - 68.dp) / sides - 6.dp).coerceIn(0.dp,96.dp)
             val sideHeight = if (compact) 44.dp else 56.dp
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom) {
-                IconButton(onClick = onAdd,
-                    modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
-                        contentDescription=if(zh) "添加附件" else "Add attachments"
-                    }) { Glyph("add", ink) }
-                Spacer(Modifier.width(3.dp))
-                if (start.isNotEmpty()) {
-                    ComposerSlot(s,start,"composerStart",sideWidth,sideHeight)
-                    Spacer(Modifier.width(6.dp))
-                }
+            val left=51.dp + if(start.isEmpty()) 0.dp else sideWidth+6.dp
+            val right=48.dp + if(end.isEmpty()) 0.dp else sideWidth+6.dp
+            val narrow=with(androidx.compose.ui.platform.LocalDensity.current) {
+                (maxWidth-left-right-8.dp).roundToPx().coerceAtLeast(1)
+            }
+            val measure=androidx.compose.ui.text.rememberTextMeasurer()
+            val style = TextStyle(color=ink,fontSize=s.spec.body.sp,lineHeight=24.sp)
+            // Always test the single-row width. Measuring the expanded field would oscillate.
+            val wide = !compact && s.draft.isNotEmpty() && measure.measure(
+                s.draft,style,maxLines=2,constraints=androidx.compose.ui.unit.Constraints(maxWidth=narrow)
+            ).lineCount > 1
+            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomStart) {
                 val hint = if (zh && s.spec.placeholder == "Message Vivy") "给 Vivy 发送消息" else s.spec.placeholder
-                val inputModifier = Modifier.weight(1f).control(s,"requirement")
+                val inputModifier = Modifier.fillMaxWidth()
+                    .padding(start=if(wide) 12.dp else left, end=if(wide) 4.dp else right,
+                        bottom=if(wide) maxOf(48.dp,if(start.isNotEmpty() || end.isNotEmpty()) sideHeight else 0.dp) else 0.dp)
+                    .control(s,"requirement")
                     .padding(end=8.dp,top=12.dp,bottom=12.dp).semantics { contentDescription=hint }
-                val style = TextStyle(color=ink,fontSize=s.spec.body.sp,lineHeight=24.sp)
                 val lines = if (compact) 1 else 5
                 val decorate: @Composable (@Composable () -> Unit) -> Unit = { input ->
                     if (s.draft.isEmpty()) Text(hint,color=ink.copy(alpha=.48f),
@@ -735,6 +739,17 @@ private fun Composer(
                     }, inputModifier, textStyle = style, cursorBrush = SolidColor(ink),
                         maxLines = lines, decorationBox = decorate)
                 }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom) {
+                IconButton(onClick = onAdd,
+                    modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
+                        contentDescription=if(zh) "添加附件" else "Add attachments"
+                    }) { Glyph("add", ink) }
+                Spacer(Modifier.width(3.dp))
+                if (start.isNotEmpty()) {
+                    ComposerSlot(s,start,"composerStart",sideWidth,sideHeight)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Spacer(Modifier.weight(1f))
                 if (end.isNotEmpty()) {
                     ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
                     Spacer(Modifier.width(6.dp))
@@ -758,6 +773,7 @@ private fun Composer(
                         }
                     }
                 }
+            }
             }
         }
     }

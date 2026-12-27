@@ -33,18 +33,15 @@ internal class EnvironmentModule : SkillModule, SkillPages {
         Text(t("Project in this chat","这次改动的项目"))
         SkillTitle(target.optString("projectName"))
         if(target.has("distinguish")) Text(target.getString("distinguish"))
-        Text(t("Check the scope before editing.", "动手前，先看清范围。"),style=MaterialTheme.typography.titleMedium)
         Text(t("Switch projects using the title in chat.","要改其他项目？点会话顶部的项目名切换。"))
         Column {
-            SkillField(t("Source","项目来源"), when {
-                path.host() -> "Vivy"
+            if(!path.host()) SkillField(t("Source","项目来源"), when {
                 path.local() -> t("Local app","本机项目")
                 else -> t("Shared app","共享项目")
             })
             if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))
             SkillField(t("Chat access","会话权限"),if(host.skills.fullAccess)t("Full access","完全访问") else t("Limited","受限"))
         }
-        ChatAction(zh,hasDraft,t("Use in chat","在会话里使用"),Color(0xff17191c),startChat)
         Disclosure(t("Directory and revision","查看目录与修订")) {
             androidx.compose.foundation.text.selection.SelectionContainer {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -53,6 +50,11 @@ internal class EnvironmentModule : SkillModule, SkillPages {
                     Text(target.optString("revision"),style=MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+        androidx.compose.material3.TextButton(onClick=startChat,modifier=Modifier.fillMaxWidth()) {
+            Text(if(hasDraft)t("Continue draft","继续草稿") else t("Use in chat","在会话里使用"),
+                modifier=Modifier.weight(1f),color=Color(0xff17191c))
+            Text("→",color=Color(0xff17191c))
         }
     }
 }
