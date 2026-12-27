@@ -36,6 +36,28 @@ public final class LocalHistoryTest {
     try {h.commit("../main",origin,"unsafe");throw new AssertionError();} catch(IOException expected){}
     check(new LocalHistory(dir,git,"/vivy").head("main").equals(both));
     check(new LocalHistory(dir,git,"/local/other").head("main").isEmpty());
+    String empty=h.commit("empty",new JSONObject(),"empty");
+    String file=h.commit("file",new JSONObject().put("icon","base64:AQ"),"file",empty);
+    String nested=h.commit("nested",new JSONObject().put("icon/main","data"),"directory",empty);
+    JSONObject keepFile=h.merge(empty,file,nested), keepDir=h.merge(empty,nested,file);
+    check(keepFile.getJSONArray("conflicts").getString(0).equals("icon/main"));
+    check(keepFile.getJSONObject("source").getString("icon").equals("base64:AQ"));
+    check(!keepFile.getJSONObject("source").has("icon/main"));
+    check(keepDir.getJSONArray("conflicts").getString(0).equals("icon"));
+    check(!keepDir.getJSONObject("source").has("icon"));
+    check(keepDir.getJSONObject("source").getString("icon/main").equals("data"));
+    try {h.commit("file",h.read(file).put("icon/main","data"),"bad");throw new AssertionError();}
+    catch(IOException expected){}
+    check(h.head("file").equals(file));
+    if (args.length>2) {
+      JSONObject source=new JSONObject(new String(java.nio.file.Files.readAllBytes(new File(args[2]).toPath()),"UTF-8"));
+      String id=h.commit("corpus",source,"original");
+      JSONObject read=h.read(id);
+      check(source.length()==read.length());
+      for(String k:(Iterable<String>)source::keys) check(source.getString(k).equals(read.getString(k)));
+      check(h.commit("corpus",source,"again").equals(id));
+      System.out.println("Roundtrip "+source.length()+" files "+id);
+    }
     System.out.println("OK base="+base+" combined="+both+" undo + conflict + reopen + isolated");
   }
 }

@@ -57,6 +57,14 @@ final class LocalHistory {
         throw new IOException("Invalid history path");
   }
 
+  private static String fileAncestor(JSONObject source, String key) {
+    for (int i=key.indexOf('/'); i>=0; i=key.indexOf('/',i+1)) {
+      String prefix=key.substring(0,i);
+      if (source.has(prefix)) return prefix;
+    }
+    return null;
+  }
+
   // A disposable, isolated index avoids checking out files or interpreting project hooks.
   private final class Run implements AutoCloseable {
     final Path dir;
@@ -126,17 +134,27 @@ final class LocalHistory {
       StringBuilder inputs = new StringBuilder();
       JSONArray images = new JSONArray();
       int index=0;
+      long batchSize=0;
       // Only numeric temporary names reach the filesystem. Git receives validated
       // project paths via NUL-delimited index records and stores the original bytes.
       for (String key : paths) {
         path(key);
+        if (fileAncestor(source,key)!=null) throw new IOException("File blocks source directory");
         if (!(source.get(key) instanceof String)) throw new IOException("Expected source string");
         String value = source.getString(key);
         byte[] data=bytes(value);
         if (value.startsWith("base64:")) {
-          data=Base64.getDecoder().decode(value.substring(7));
-          images.put(key);
+          String encoded=value.substring(7);
+          byte[] decoded=Base64.getDecoder().decode(encoded);
+          // Unpadded forms are valid too. Preserve their spelling verbatim.
+          if (Base64.getEncoder().encodeToString(decoded).equals(encoded)) {
+            data=decoded;
+            images.put(key);
+          }
         }
+        // Account for the cat-file header and delimiter so every commit is readable.
+        batchSize+=data.length+64L;
+        if (batchSize>LIMIT) throw new IOException("Source exceeds history budget");
         Path file=run.dir.resolve("blob"+index++);
         Files.write(file,data);
         inputs.append(file).append('\n');
@@ -234,6 +252,17 @@ final class LocalHistory {
         }
         conflicts.put(key);
       }
+    }
+    // Concurrent additions can be distinct paths yet impossible in one Git tree.
+    // Keep our side and report the incoming path instead of silently losing a file.
+    Set<String> blocked=new TreeSet<>();
+    for (Iterator<String> it=merged.source.keys();it.hasNext();) {
+      String key=it.next(), ancestor=fileAncestor(merged.source,key);
+      if (ancestor!=null) blocked.add(left.has(ancestor) ? key : ancestor);
+    }
+    for (String key : blocked) {
+      merged.source.remove(key);
+      conflicts.put(key);
     }
     return new JSONObject().put("source",merged.source).put("conflicts",conflicts);
   }
