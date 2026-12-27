@@ -576,6 +576,7 @@ public class Main extends androidx.activity.ComponentActivity {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
   }
 

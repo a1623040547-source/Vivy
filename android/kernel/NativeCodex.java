@@ -454,6 +454,9 @@ final class NativeCodex {
         pendingReview=false;
       }
       log.event("checkpoint","ok","","",0,0,0,0);
+      // Core must not wait for HTTP headers for the entire duration of a model turn.
+      // A comment keeps the local SSE pipe alive without inventing output or tool calls.
+      try (LocalStream stream = new LocalStream(s)) {
       byte[] result;
       try {
       if(undelivered!=null) {
@@ -526,10 +529,36 @@ final class NativeCodex {
         try { closedPlan = PlanHandoff.closedBody(ChatWire.validate(result)); }
         catch (Exception unsupported) { /* no textual plan evidence */ }
       }
-      respond(s,result);
+      stream.finish(result);
+      }
     } catch (Exception failure) {
       if (!closed) android.util.Log.w("VivyCore","Transport "+failure.getClass().getSimpleName()+" "+failure.getStackTrace()[0].getLineNumber());
     } finally {peers.remove(socket);}
+  }
+
+  private static final class LocalStream implements AutoCloseable {
+    private final OutputStream out;
+    private final ScheduledFuture<?> pulse;
+    private static final ScheduledExecutorService timer =
+        Executors.newSingleThreadScheduledExecutor(r -> new Thread(r,"VivyLocalEvents"));
+    private boolean ended;
+    LocalStream(Socket socket) throws IOException {
+      out=socket.getOutputStream();
+      out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".getBytes("US-ASCII"));
+      out.flush();
+      pulse=timer.scheduleWithFixedDelay(this::heartbeat,12,12,TimeUnit.SECONDS);
+    }
+    private synchronized void heartbeat() {
+      if(ended)return;
+      try { out.write(": waiting\n\n".getBytes("US-ASCII")); out.flush(); }
+      catch(IOException disconnected) { ended=true; }
+    }
+    synchronized void finish(byte[] validated) throws IOException {
+      ended=true;
+      out.write(validated);
+      out.flush();
+    }
+    public synchronized void close() { ended=true; pulse.cancel(false); }
   }
 
   private static void respond(Socket s,byte[] result) throws IOException {
@@ -713,7 +742,7 @@ final class NativeCodex {
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     // Use a profile present in the pinned Core catalog so the native
     // apply_patch handler is registered. Gateway sets the selected wire model.
-    String cfg="model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\n";
+    String cfg="model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
     if(tools.checkout)cfg+="[features.multi_agent_v2]\nenabled=true\nmax_concurrent_threads_per_session=4\n";
     if(!tools.checkout)cfg+="[features]\nshell_tool=false\nunified_exec=false\n";
     java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");

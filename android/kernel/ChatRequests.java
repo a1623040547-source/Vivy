@@ -35,9 +35,36 @@ final class ChatRequests {
     return canSteer() && engines.get(a.thread).steer(messageId,text,done);
   }
 
+  private boolean protectedTransfer;
+  private final android.os.Handler lifetime = new android.os.Handler(android.os.Looper.getMainLooper());
+  private final Runnable endTransfer = this::endTransfer;
+  private void endTransfer() {
+    lifetime.removeCallbacks(endTransfer);
+    if(protectedTransfer) a.stopService(new android.content.Intent(a,ModelTransfer.class));
+    protectedTransfer=false;
+  }
+  void protectTransfer() {
+    if (calls.isEmpty()) return;
+    lifetime.removeCallbacks(endTransfer);
+    if(engines.isEmpty()) { endTransfer(); return; }
+    if(protectedTransfer || !a.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return;
+    try {
+      // Start only while visible. A quick response may finish before onStartCommand.
+      protectedTransfer=a.startService(new android.content.Intent(a,ModelTransfer.class))!=null;
+    } catch (RuntimeException unavailable) {
+      android.util.Log.w("VivyCore","Background transfer unavailable: "+unavailable.getClass().getSimpleName());
+    }
+  }
+  private void settleTransfer() {
+    for (Call c:calls.values()) if(!c.ready && !c.cancelled && !c.waitingForUser) return;
+    lifetime.removeCallbacks(endTransfer);
+    lifetime.postDelayed(endTransfer,5000);
+  }
+
   void stopEngine(String thread) {
     NativeCodex core = engines.remove(thread);
     if (core != null) core.close();
+    if(engines.isEmpty()) settleTransfer();
   }
   private static final int MAX_PARKED = 4;
   private final ExecutorService pool = Executors.newFixedThreadPool(MAX_PARKED+1, r -> new Thread(() -> {
@@ -149,6 +176,7 @@ final class ChatRequests {
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active())) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
+    protectTransfer();
     core.tools.buildContext=c.tools.buildContext;
     core.tools.workspace=c.tools.workspace;
     core.requireWait=c.reconnecting;
@@ -315,6 +343,7 @@ final class ChatRequests {
     c.result = reply;
     c.error = error == null ? null : ModelFailure.classify(error);
     c.ready = true;
+    settleTransfer();
     if (c.owns()) {
       if (a.live.checked) deliver(c);
       return;
@@ -464,6 +493,7 @@ final class ChatRequests {
   void drop(String thread) {
     stopEngine(thread);
     Call c = calls.remove(thread);
+    settleTransfer();
     if (c == null) return;
     if (c.waitingForUser) a.skills.abandon(thread);
     c.cancelled = true;
@@ -491,6 +521,7 @@ final class ChatRequests {
   void close() {
     for (String id : new ArrayList<>(calls.keySet())) drop(id);
     for (String id : new ArrayList<>(engines.keySet())) stopEngine(id);
+    endTransfer();
     pool.shutdownNow();
   }
 }
