@@ -18,6 +18,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         fun generate(prompt:String,model:String)=gateway.createImage(prompt,model)
     }
     fun imageRequest()=ImageRequest()
+    fun defaultImageModel()=runCatching { host.gateway.imageModel() }.getOrDefault("")
     fun present(ref:Attachments.Ref) {
         if(current())host.live?.media?.let{items->
             items[messageSeq]=items[messageSeq].orEmpty().filter{it.position!=ref.position}+ref

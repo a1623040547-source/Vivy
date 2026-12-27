@@ -1,6 +1,8 @@
 package app.vivy.android
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -14,11 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -67,12 +69,11 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    @Composable private fun Folder(page: AppPage, next: Runnable?) {
+    @Composable private fun Folder(page: AppPage, next: Runnable?, available:Boolean=true) {
         val enabled = host.gateway.folderEnabled()
-        val title = t("Connection folder", "连接文件夹")
-        Action(if(enabled)t("Reopen encrypted folder","重新选择连接文件夹") else title, "file",
-            if(enabled)t("Edits and deletions also change the folder.","编辑与删除将同步写入原目录")
-            else t("Optional · Restore later with a passphrase.","用口令加密保存，重装后可恢复")) {
+        val title = t("Storage location", "存储位置")
+        Action(title,"file",if(enabled)t("Encrypted folder · primary storage","加密文件夹 · 优先读写")
+            else t("Device only · Choose a folder to save or restore","仅本机 · 可选文件夹加密保存或恢复"),enabled=available) {
             picked = { uri -> if (page.isShowing) unlock(uri, page, next, title) }
             try {
                 host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -83,7 +84,7 @@ internal class Connections(private val host: Main) {
     }
 
     private fun unlock(uri: Uri, origin: AppPage, next: Runnable?, title: String) {
-        host.pages.open(title, secure = true) { page ->
+        host.pages.open(title, privateInput = true) { page ->
             var exists by remember { mutableStateOf<Boolean?>(null) }
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
@@ -100,10 +101,13 @@ internal class Connections(private val host: Main) {
             } else if (exists != null) {
                 Text(if(create)t("Set a recovery passphrase","设置恢复口令") else t("Unlock connections","解锁已保存的连接"),
                     fontSize=24.sp,fontWeight=FontWeight.SemiBold)
-                Text(if (create) t("Use this folder for the current connection and future changes. Keep the passphrase safe. It cannot be reset.",
-                    "此目录将保存当前连接及后续更改。请妥善保管口令，遗忘后无法重置。")
-                    else t("Unlock to use the saved connection in place of local settings. An empty record clears the local connection.",
-                        "解锁后以文件夹中的连接替换本机配置。空记录将清除本机连接。"))
+                Text(if (create) t("Save all connections and keys here. Changes and deletions will update this folder. Keep the passphrase for reinstalling. It cannot be reset.",
+                    "所有连接和密钥将加密存入此目录，修改和删除也会同步写入。重装后可凭口令恢复，口令无法重置。")
+                    else if(!host.gateway.folderEnabled() && host.gateway.defaultRevision().isNotEmpty())
+                        t("Unlock and merge local connections and keys into this folder. Its active connection takes priority.",
+                          "解锁后，本机连接和密钥将合并到此加密目录，优先使用目录中的当前连接。")
+                    else t("Use connections and keys from this folder. Changes and deletions will update it.",
+                        "使用此加密目录中的连接和密钥，后续修改和删除将同步写入。"))
                 val first = remember { FocusRequester() }
                 val second = remember { FocusRequester() }
                 Field(t("Passphrase", "恢复口令"), password, first, KeyboardType.Password, null,
@@ -112,7 +116,7 @@ internal class Connections(private val host: Main) {
                     null, null) { confirm = it; error = "" }
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                     if (password.isBlank() || (create && (password.length < 12 || password != confirm))) {
-                        error = t("Enter matching passphrases of at least 12 characters.", "请输入两次一致且至少 12 字符的口令。")
+                        error = if(!create)t("Enter the passphrase.","请输入恢复口令。") else t("Enter matching passphrases of at least 12 characters.", "请输入两次一致且至少 12 字符的口令。")
                         return@Button
                     }
                     val secret = password.toCharArray()
@@ -141,98 +145,108 @@ internal class Connections(private val host: Main) {
 
     fun show(next: Runnable?) {
         val title = t("Connection", "模型连接")
-        if (!host.gateway.ready()) {
-            edit(title, false, null, next)
+        val expected=host.gateway.defaultRevision()
+        if(expected.isEmpty()) {
+            edit(title,null,null,next,expected)
             return
         }
-
-        // The provider exposes display-safe metadata, never the endpoint or credentials.
-        val info = runCatching { host.providers.inspect() }.getOrNull()
-        val family = info?.optString("family")
-        val service = when (family) {
-            "deepseek" -> "DeepSeek"
-            "gemini" -> "Gemini"
-            "openai" -> "OpenAI"
-            else -> t("Custom service", "自定义服务")
-        }
-        val model = info?.takeUnless { it.isNull("model") }?.optString("model")
-        host.pages.open(title, secure = true) { page ->
+        host.pages.open(title, privateInput = true) { page ->
             val colors = MaterialTheme.colorScheme
             val scope = rememberCoroutineScope()
-            val expected = remember { host.gateway.defaultRevision() }
+            var profile by remember { mutableStateOf<org.json.JSONObject?>(null) }
+            var others by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+            var failed by remember { mutableStateOf(false) }
+            LaunchedEffect(expected) {
+                try {
+                    profile=withContext(Dispatchers.IO){host.gateway.editor(expected)}
+                    others=withContext(Dispatchers.IO){ConnectionFolder.alternatives(host.gateway)}
+                }catch(_:Exception){failed=true}
+            }
+            val cfg=profile
+            if (cfg==null) {
+                if(failed){Text(unavailable,color=colors.error);Folder(page,next)}
+                else LinearProgressIndicator()
+                return@open
+            }
+            val model=cfg.optString("model")
+            val service=cfg.optString("displayName").ifBlank {
+                if(cfg.optBoolean("preset")) "DeepSeek" else model.ifBlank { t("Custom service","自定义服务") }
+            }
             var confirming by remember { mutableStateOf(false) }
             var switching by remember { mutableStateOf(false) }
             val folder = host.gateway.folderEnabled()
-            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(t("Current service","当前服务"),color=colors.onSurfaceVariant,fontSize=14.sp,fontWeight=FontWeight.Medium)
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    Text(service,Modifier.weight(1f),fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
-                    Text(if(folder)t("Encrypted folder","已存入加密目录") else t("On device","已保存在本机"),
-                        color=colors.onSurfaceVariant,fontSize=13.sp)
+            fun update(work:()->Unit) {
+                if(switching || !page.isShowing)return
+                switching=true
+                confirming=false
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO){work()}
+                        if(page.isShowing){
+                            if(!host.running)host.authorized=false
+                            page.dismiss()
+                            show(next)
+                        }
+                    }catch(_:Exception){host.message(if(folder)unavailable else t("Could not update. Reopen connections.","未能更新，请重新打开连接设置。"))}
+                    finally{switching=false}
                 }
-                if(!model.isNullOrBlank()) Text(model,color=colors.onSurfaceVariant,fontSize=16.sp)
             }
-            val change = if (folder) t("Edit connection","编辑当前连接") else t("Change connection","更换连接")
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text(t("Current connection","当前连接"),color=colors.onSurfaceVariant,fontSize=14.sp,fontWeight=FontWeight.Medium)
+                Text(service,fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
+                if(model.isNotBlank() && model!=service)Text(model,color=colors.onSurfaceVariant,fontSize=16.sp)
+                if(host.running)Text(t("Changes apply to new requests.","更改将在新请求中生效。"),color=colors.onSurfaceVariant,fontSize=14.sp)
+            }
+            val change=t("Edit connection","编辑当前连接")
             Action(change,"connection",enabled=!switching){
                 confirming=false
-                edit(change,family!="deepseek",page,next,editing=if(model.isNullOrBlank())service else "$service · $model")
-            }
-            HorizontalDivider()
-            if (folder) {
-                var others by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
-                var failed by remember { mutableStateOf(false) }
-                LaunchedEffect(expected) {
-                    try { others = withContext(Dispatchers.IO) { ConnectionFolder.alternatives(host.gateway) } }
-                    catch (_: Exception) { failed = true }
-                }
-                val add = t("Add connection", "新增连接")
-                if (failed) Text(unavailable, color = colors.error)
-                Column {
-                    if (others.isNotEmpty()) Text(t("Switch to", "切换到"),fontSize=14.sp,
-                        color=colors.onSurfaceVariant,fontWeight=FontWeight.Medium)
-                    others.forEach { (id,name) ->
-                        Action(name,"",enabled=!switching){
-                            switching=true
-                            confirming=false
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { ConnectionFolder.store(host.gateway,expected,"",false,id) }
-                                    if (page.isShowing) { page.dismiss(); show(next) }
-                                } catch (_:Exception){host.message(unavailable)}
-                                finally { switching=false }
-                            }
-                        }
-                    }
-                    if(switching) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Action(add,"add",enabled=!switching){edit(add,false,page,next,true)}
-                }
-                HorizontalDivider()
+                edit(change,cfg,page,next,expected)
             }
             host.skills.library.installed().forEach { item ->
-                (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh)
+                (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh,cfg.optString("imageModel"),!switching){value->
+                    update { host.gateway.setImageModel(expected,value) }
+                }
             }
-            if(!switching) Folder(page,next)
+            HorizontalDivider()
+            if(failed)Text(unavailable,color=colors.error)
+            Column {
+                if(others.isNotEmpty()) Text(t("Switch to","切换到"),fontSize=14.sp,color=colors.onSurfaceVariant,fontWeight=FontWeight.Medium)
+                others.forEach { (id,name) ->
+                    Action(name,"connection",enabled=!switching){
+                        update { ConnectionFolder.store(host.gateway,expected,"",false,id) }
+                    }
+                }
+                val add=t("Add connection","新增连接")
+                Action(add,"add",enabled=!switching){edit(add,null,page,next,expected)}
+                if(switching)LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            HorizontalDivider()
+            Folder(page,next,!switching)
             HorizontalDivider()
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val disconnect = if (folder) t("Delete current connection", "删除当前连接") else t("Disconnect", "断开连接")
+                val disconnect = t("Delete current connection", "删除当前连接")
                 if (!confirming) {
                     Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
                 } else {
-                    Text(t("Remove the saved connection, including in the selected folder, and stop active requests?",
-                        "将删除保存的连接（包括已选目录中的连接）并停止正在进行的模型请求。"),
+                    Text(if(folder)t("Delete $service from the encrypted folder and stop active requests?",
+                            "从加密目录删除“$service”并停止正在进行的模型请求？")
+                        else t("Delete $service from this device and stop active requests?",
+                            "从本机删除“$service”并停止正在进行的模型请求？"),
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { confirming = false }) { Text(t("Cancel", "取消")) }
                         TextButton(onClick = {
                             if (!page.isShowing) return@TextButton
+                            if(switching)return@TextButton
+                            switching=true
                             confirming = false
                             scope.launch {
                                 try { withContext(Dispatchers.IO) { host.gateway.disconnect(expected) } }
-                                catch (_: Exception) { host.message(unavailable); return@launch }
+                                catch (_: Exception) { switching=false; host.message(unavailable); return@launch }
                                 host.requests.disconnect()
                                 host.authorized = false
                                 page.dismiss()
-                                if (folder) show(next) else host.message(t("Disconnected", "已断开连接"))
+                                show(next)
                             }
                         }) { Text(disconnect, color = colors.error) }
                     }
@@ -241,14 +255,17 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    private fun edit(title: String, initiallyCustom: Boolean, parent: AppPage?, next: Runnable?, add: Boolean = false, editing: String = "") {
-        host.pages.open(title, secure = true) { page ->
+    private fun edit(title: String, cfg: org.json.JSONObject?, parent: AppPage?, next: Runnable?, expected:String) {
+        host.pages.open(title, privateInput = true) { page ->
             // Only keep input in this composition. Never restore a password via saved state.
             val focus = LocalFocusManager.current
-            var custom by remember { mutableStateOf(initiallyCustom) }
+            val add=parent!=null && cfg==null
+            var custom by remember { mutableStateOf(cfg!=null&&!cfg.optBoolean("preset")) }
+            var displayName by remember { mutableStateOf(cfg?.optString("displayName").orEmpty()) }
+            val label=remember { FocusRequester() }
             var token by remember(custom) { mutableStateOf("") }
-            var url by remember { mutableStateOf("") }
-            var name by remember { mutableStateOf("") }
+            var url by remember { mutableStateOf(cfg?.optString("url").orEmpty()) }
+            var name by remember(custom) { mutableStateOf(if(cfg!=null&&custom!=cfg.optBoolean("preset"))cfg.optString("model") else "") }
             var pin by remember { mutableStateOf("") }
             var advanced by remember { mutableStateOf(false) }
             val address = remember { FocusRequester() }
@@ -257,36 +274,31 @@ internal class Connections(private val host: Main) {
             val certificate = remember { FocusRequester() }
             var error by remember(custom) { mutableStateOf<String?>(null) }
             var failed by remember(custom) { mutableStateOf<FocusRequester?>(null) }
-            // An invalid fingerprint can reopen a collapsed field. Wait for
-            // that field to attach before asking Compose to scroll to it.
-            LaunchedEffect(failed, error, advanced) {
-                if (failed === certificate && custom && advanced && error != null)
-                    certificate.requestFocus()
-            }
-
             fun invalid(field: FocusRequester?, message: String) {
                 error = message
                 failed = field
-                field?.requestFocus()
+                if(field==null)focus.clearFocus()
             }
             val scope = rememberCoroutineScope()
-            val expected = remember { host.gateway.defaultRevision() }
+
             var saving by remember { mutableStateOf(false) }
             fun save() {
                 if (saving) return
                 if (!page.isShowing) return
                 if (custom && url.isBlank())
                     return invalid(address, t("Enter a full HTTPS URL.", "请填写完整的 HTTPS 地址"))
-                if (token.isBlank())
+                if(displayName.trim().length>100)return invalid(label,t("Use up to 100 characters.","连接名称最多 100 个字符。"))
+                if (token.isBlank() && cfg==null)
                     return invalid(credential, t("Enter your service credential.", "请填写模型服务密钥"))
                 saving = true
                 val endpoint = if (custom) url.trim() else ""
                 val secret = token.trim()
-                val selected = if (custom) name.trim() else ""
+                val selected = name.trim()
                 val fingerprint = if (custom) pin.trim() else ""
+                val profileName=displayName.trim()
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint) }
+                        withContext(Dispatchers.IO) { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint, profileName) }
                     } catch (e: Exception) {
                         when {
                             custom && (e is MalformedURLException ||
@@ -298,24 +310,27 @@ internal class Connections(private val host: Main) {
                                 failed = certificate
                                 error = t("Use 64 hexadecimal characters.", "请填写 64 位十六进制字符")
                             }
-                            e is ModelFailure -> invalid(null, unavailable)
+                            e.message=="A credential is required" -> invalid(credential,t("Enter a new key for the changed endpoint or certificate.","地址或证书已更改，请重新填写密钥。"))
+                            e.message=="Invalid connection label" -> invalid(label,t("Keep credentials out of names.","名称和模型名不能包含密钥。"))
+                            e is ModelFailure && host.gateway.folderEnabled() -> invalid(null, unavailable)
                             else -> invalid(null, t("Could not save the connection.", "无法保存连接，请检查配置"))
                         }
                         return@launch
                     } finally { saving = false }
                     token = ""
                     if (!host.running) host.authorized = false
+                    if(!page.isShowing)return@launch
                     (parent ?: page).dismiss()
-                    if (next != null) next.run() else host.message(
+                    if (next != null) next.run() else { show(null); host.message(
                         if (host.running) t("Saved for new requests", "已保存，新任务将使用此连接")
-                        else t("Connection saved", "已保存连接"))
+                        else t("Connection saved", "已保存连接")) }
                 }
             }
 
-            if(editing.isNotBlank()) Text(editing,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-            else Text(t("Choose a service","选择服务"),fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+            Field(t("Connection name (optional)","连接名称（可选）"),displayName,label,KeyboardType.Text,
+                error.takeIf{failed===label},if(custom)address else model){displayName=it;error=null}
             ProviderChoice(custom, zh) {
-                if (it != custom) {
+                if (!saving && it != custom) {
                     focus.clearFocus()
                     custom = it
                 }
@@ -323,23 +338,31 @@ internal class Connections(private val host: Main) {
             if (custom) {
                 Field(t("HTTPS endpoint", "HTTPS 接口地址"), url, address, KeyboardType.Uri,
                     error.takeIf { failed === address }, model) { url = it; error = null }
-                Field(t("Model name", "模型名称"), name, model, KeyboardType.Ascii,
-                    null, credential) { name = it; error = null }
             }
-            val keyLabel = if (custom) t("Provider token", "模型服务密钥") else t("DeepSeek API key", "DeepSeek API 密钥")
+            Field(if(custom)t("Model name","模型名称") else t("Model (default deepseek-flash)","模型（默认 deepseek-flash）"),
+                name,model,KeyboardType.Ascii,null,credential){name=it;error=null}
+            val keyLabel=if(cfg!=null)t("Key (blank to keep)","密钥（留空沿用）")
+                else if(custom)t("Provider token","模型服务密钥") else t("DeepSeek API key","DeepSeek API 密钥")
             Field(keyLabel, token, credential, KeyboardType.Password, error.takeIf { failed === credential },
                 if (custom && advanced) certificate else null, ::save) { token = it; error = null }
             if (custom) {
                 val colors = MaterialTheme.colorScheme
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                    focus.clearFocus()
-                    advanced = !advanced
-                }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Advanced", "高级设置"), Modifier.weight(1f), color = colors.onSurfaceVariant)
-                    Glyph("arrow", colors.onSurfaceVariant, Modifier.size(18.dp).rotate(if (advanced) 180f else 0f))
+                Column {
+                    Row(Modifier.fillMaxWidth().clickable(enabled=!saving,role=Role.Button) {
+                        focus.clearFocus()
+                        advanced = !advanced
+                    }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Advanced", "高级设置"), Modifier.weight(1f), color = colors.onSurfaceVariant)
+                        Glyph("arrow", colors.onSurfaceVariant, Modifier.size(18.dp).disclosureRotation(advanced))
+                    }
+                    CollapseBody(advanced) {
+                        val caption=if(cfg?.optBoolean("pinned")==true)t("SHA-256 (blank to keep)","SHA-256（留空沿用）")
+                            else t("Certificate SHA-256 (optional)", "证书 SHA-256 指纹（可选）")
+                        Field(caption,pin,certificate,KeyboardType.Ascii,error.takeIf { failed === certificate },null,::save){
+                            pin=it;error=null
+                        }
+                    }
                 }
-                if (advanced) Field(t("Certificate SHA-256 (optional)", "证书 SHA-256 指纹（可选）"), pin,
-                    certificate, KeyboardType.Ascii, error.takeIf { failed === certificate }, null, ::save) { pin = it; error = null }
             }
             error?.takeIf { failed == null }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -347,7 +370,7 @@ internal class Connections(private val host: Main) {
             Button(enabled = !saving, onClick = ::save, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("saveConnection")) {
                 Text(if(saving)t("Saving…","保存中…") else if (next == null) t("Save connection", "保存连接") else t("Save and continue", "保存并继续"))
             }
-            if (parent == null) Folder(page, next)
+            if (parent == null) Folder(page, next,!saving)
         }
     }
 }
@@ -390,8 +413,16 @@ private fun Field(
     save: () -> Unit = {},
     onEdit: (String) -> Unit
 ) {
+    val anchor=remember { BringIntoViewRequester() }
+    LaunchedEffect(error) {
+        if(error!=null) {
+            requester.requestFocus()
+            withFrameNanos { }
+            anchor.bringIntoView()
+        }
+    }
     OutlinedTextField(
-        value, onEdit, Modifier.fillMaxWidth().focusRequester(requester),
+        value, onEdit, Modifier.fillMaxWidth().focusRequester(requester).bringIntoViewRequester(anchor),
         label = { Text(label) },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
