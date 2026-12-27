@@ -6,6 +6,21 @@ import org.json.*;
 final class DraftExport {
   private DraftExport() {}
 
+  // Creator imports are manual builds. Retain only their reviewed source, never
+  // an installer intent, approval, or a continuation that could replay the import.
+  static JSONObject stoppedImport(JSONObject task, String ref, long base) throws JSONException {
+    JSONObject review = task.optJSONObject("skillImport");
+    if (review == null || !task.optBoolean("manual") || task.has("projectId")
+        || task.has("originTaskId") || task.optBoolean("exportOnly")
+        || base <= 0 || task.optLong("base") != base || !ref.startsWith("rev:")
+        || ref.length() <= 4 || !ref.equals(review.optString("draftRef"))) return null;
+    String goal = task.getString("requirement");
+    return new JSONObject().put("thread", task.getString("thread"))
+        .put("taskId", task.getString("taskId")).put("base", base)
+        .put("revision", ref.substring(4)).put("objective", goal)
+        .put("checkpoint", new JSONObject().put("goal", goal));
+  }
+
   // Keep established screen keys. Qualify dialog fields shared by both surfaces.
   static void collect(JSONObject changes, JSONObject data, JSONObject prior, JSONObject screen)
       throws JSONException {

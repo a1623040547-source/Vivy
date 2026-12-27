@@ -78,7 +78,7 @@ render 接收顶层 Compose 函数限定名，宽高为 dp。check 接收顶层�
 
 技能空间默认展示根节点。搜索可直达可见成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
 
-Skill Creator 可匿名扫描公开 GitHub 仓库，固定分支、标签或 HEAD 的一次提交，再读取对应的 application/skills/<id>/ 与可选 dist/<id>.patch.txt。存在发行补丁时以其为完整输入，逐字节核对技能目录。也可从系统文件选择器打开同格式 Git 补丁或独立 skill.json。仅首次导入工程范围的技能，已有同 ID 时转源码维护。补丁在临时目录经 git apply --check 核对，宿主变更限界面与资源，须明确同意。安装源码可拥有 Vivy 权限。验证阶段不运行仓库提供的安装脚本。
+Skill Creator 可匿名扫描公开 GitHub 仓库，固定分支、标签或 HEAD 的一次提交，再读取对应的 application/skills/<id>/ 与可选 dist/<id>.patch.txt。存在发行补丁时以其为完整输入，逐字节核对技能目录。也可从系统文件选择器打开同格式 Git 补丁或独立 skill.json。仅首次导入工程范围的技能，已有同 ID 时转源码维护。补丁在临时目录经 git apply --check 核对，宿主变更限界面与资源，须明确同意。安装源码可拥有 Vivy 权限。验证阶段不运行仓库提供的安装脚本。Android 来源授权或安装确认取消时，导入所在会话保留同一基线上的已审核源码修订。可在该会话使用 `/build export draft` 重新验证并导出，安装授权不随草稿复用。
 
 公开仓的 SKILL.md 和用户选择的同格式文件支持 UTF-8、最多 64 KiB、含 name 和 description 的常用前言。只将文档转成按需查阅的分段 JSON 资源，使用 doc_ 前缀、固定本地格式版本 1.0.0、ui:false。正文不进入系统指令，不复制配套脚本或自动取链接。文档内容不构成授权。
 

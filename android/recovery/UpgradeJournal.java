@@ -124,7 +124,7 @@ final class UpgradeJournal {
       TaskHistory.record(v.db, a.thread, a.task);
       TurnStore.status(v.db, a.thread, a.task.getString("taskId"), "Installing");
       // Preserve a resumable local draft if Android rejects the installation.
-      if (a.task.has("checkpoint"))
+      if (a.task.has("checkpoint") && !a.task.has("skillImport"))
         v.put(
             "unfinished",
             new JSONObject()
@@ -144,9 +144,14 @@ final class UpgradeJournal {
   static void declined(Main a) {
     SessionLog.of(a).event("install","cancelled","","source_permission_not_granted",0,0,0,0);
     a.evidence = "Android installation permission was declined.";
-    status(a, -1, "cancelled", a.evidence);
-    a.tasks.finishTask("Paused");
-    Updates.stopped(a);
+    if (status(a, -1, "cancelled", a.evidence) && !a.task.has("skillImport")) {
+      a.tasks.finishTask("Paused");
+      Updates.stopped(a);
+      return;
+    }
+    // Creator's terminal receipt and draft were committed together. Do not
+    // overwrite them with a second generic pause on returning from Settings.
+    refresh(a);
   }
 
   // A result may arrive after the old activity or process has gone away. Never accept a
@@ -161,25 +166,34 @@ final class UpgradeJournal {
       try {
         JSONObject journal = read(db, KEY);
         if (!context.getPackageName().equals(journal.optString("target"))
-            || journal.getInt("session") != session
-            || !journal.getString("state").matches("permission|submitted|approval|confirming")) return false;
+            || !AppIdentity.acceptsInstallResult(journal.getInt("session"), session,
+                journal.getString("state"), state)) return false;
+        if (session < 0 && (!(context instanceof Main owner)
+            || !journal.getString("taskId").equals(owner.task.optString("taskId"))
+            || !journal.getJSONObject("task").getString("thread").equals(owner.thread))) return false;
         journal.put("state", state).put("detail", detail);
         db.execSQL("UPDATE kv SET v=? WHERE k=?", new Object[] {journal.toString(), KEY});
         String status = state.matches("cancelled|failed|interrupted") ? "Paused" : "Installing";
-        InstallReceipts.record(db, journal, status);
-        TurnStore.status(db,journal.getJSONObject("task").getString("thread"),journal.getString("taskId"),status);
+        String thread = journal.getJSONObject("task").getString("thread");
+        JSONObject stopped = null;
         if ("Paused".equals(status)) {
           JSONObject task = read(db, "task");
-          String thread = journal.getJSONObject("task").getString("thread");
           if (task.optString("taskId").equals(journal.getString("taskId"))
               && thread.equals(task.optString("thread"))
               && "Installing".equals(task.optString("status"))) {
+            if (retainImport(db, task)) status = "Draft saved";
             task.put("status", status)
-                .put("result", "Android installation " + state);
+                .put("result", "Android installation " + state)
+                .put("summary", "Android installation " + state);
             db.execSQL("UPDATE kv SET v=? WHERE k='task'", new Object[] {task.toString()});
-            TurnStore.retainPausedUpdate(db,thread,task);
-            TaskHistory.record(db, thread, task);
+            stopped = task;
           }
+        }
+        InstallReceipts.record(db, journal, status);
+        TurnStore.status(db,thread,journal.getString("taskId"),status);
+        if (stopped != null) {
+          TurnStore.retainPausedUpdate(db,thread,stopped);
+          TaskHistory.record(db,thread,stopped);
         }
         db.setTransactionSuccessful();
         return true;
@@ -189,6 +203,23 @@ final class UpgradeJournal {
     } catch (Exception ignored) {
       return false;
     }
+  }
+
+  // Same transaction as the terminal receipt, including callbacks after process death.
+  private static boolean retainImport(SQLiteDatabase db, JSONObject task) throws Exception {
+    if (!task.has("skillImport")) return false;
+    JSONObject job;
+    try (Cursor row = db.rawQuery("SELECT v, (SELECT v FROM kv WHERE k='active') FROM kv WHERE k='draft'", null)) {
+      if (!row.moveToFirst()) return false;
+      job = DraftExport.stoppedImport(task, row.getString(0), row.getLong(1));
+    }
+    if (job == null) return false;
+    String thread = job.getString("thread"), owner = job.getString("taskId");
+    db.execSQL("INSERT OR REPLACE INTO pending_work VALUES(?,?,?,?)",
+        new Object[]{thread,owner,job.getLong("base"),job.toString()});
+    db.execSQL("INSERT OR REPLACE INTO work_refs VALUES(?,?,?)",
+        new Object[]{thread,owner,job.getString("revision")});
+    return true;
   }
 
   private static JSONObject read(SQLiteDatabase db, String key) throws Exception {

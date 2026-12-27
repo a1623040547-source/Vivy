@@ -530,8 +530,10 @@ final class Tasks {
         return;
       }
       if (delivery) {
-        a.live.event("begin", reviewed == null ? requirement :
+        // Sessions and TurnStore both verify the original user row verbatim.
+        if (reviewed != null) a.task.put("requirement",
             (a.outcomes.chinese() ? "导入技能 " : "Import Skill ") + reviewed.id + " · " + reviewed.version);
+        a.live.event("begin", a.task.getString("requirement"));
         try {
           if (PlatformExecutor.requested(requirement)) {
             a.task.put("checkpoint", new JSONObject().put("goal", "Skill execution"));

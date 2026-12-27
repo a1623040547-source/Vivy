@@ -56,6 +56,20 @@ public final class SelfUpdateTest {
         || ToolPolicy.canReplay("words",true,"cancelled","a","a")
         || ToolPolicy.canReplay("words",true,"interrupted","b","a"))
       throw new AssertionError("Unsafe replay");
+    for (String stop : new String[]{"cancelled", "failed", "interrupted"}) {
+      if (!AppIdentity.acceptsInstallResult(-1,-1,"permission",stop)
+          || !AppIdentity.acceptsInstallResult(7,7,"confirming",stop)
+          || AppIdentity.acceptsInstallResult(7,8,"confirming",stop)
+          || AppIdentity.acceptsInstallResult(7,7,"installed",stop)
+          || AppIdentity.acceptsInstallResult(7,7,stop,"installed")
+          || AppIdentity.acceptsInstallResult(-1,-1,stop,stop))
+        throw new AssertionError("Stale or repeated install result " + stop);
+    }
+    if (!AppIdentity.acceptsInstallResult(7,7,"submitted","approval")
+        || !AppIdentity.acceptsInstallResult(7,7,"approval","confirming")
+        || AppIdentity.acceptsInstallResult(7,7,"confirming","approval")
+        || AppIdentity.acceptsInstallResult(-1,-1,"permission","installed"))
+      throw new AssertionError("Out-of-order confirmation");
     checkPayload(false);
     checkPayload(true);
     String host = AppIdentity.VIVY;

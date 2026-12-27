@@ -189,6 +189,18 @@ final class ProviderTest {
       }catch(ModelFailure f){check(!f.temporary() && f.code.equals("response_limit") && stage.equals(f.providerCode));}
     }
     JSONObject combined=new JSONObject(), screen=new JSONObject("{caption:'news',radius:8,icons:[1]}");
+    JSONObject imported = new JSONObject("{manual:true,thread:'A',taskId:'import-1',base:8,"
+        + "requirement:'Import Skill abc · 1',skillImport:{draftRef:'rev:abc'},transfer:{id:'once'}}");
+    JSONObject job = DraftExport.stoppedImport(imported, "rev:abc", 8);
+    check("A".equals(job.getString("thread")) && "import-1".equals(job.getString("taskId"))
+        && "abc".equals(job.getString("revision")) && job.getLong("base")==8
+        && !job.has("transfer") && !job.has("skillImport") && !job.has("manual")
+        && imported.getString("requirement").equals(job.getJSONObject("checkpoint").getString("goal")));
+    check(DraftExport.stoppedImport(imported, "rev:other", 8)==null);
+    check(DraftExport.stoppedImport(imported, "rev:abc", 9)==null);
+    for (String key : new String[]{"originTaskId","projectId","exportOnly"})
+      check(DraftExport.stoppedImport(new JSONObject(imported.toString()).put(key,true),"rev:abc",8)==null);
+    check(DraftExport.stoppedImport(imported.put("manual",false),"rev:abc",8)==null);
     DraftExport.collect(combined,screen,new JSONObject("{caption:'old',radius:4}"),null);
     DraftExport.collect(combined,new JSONObject("{surface:'mint',radius:2,ink:'black'}"),
         new JSONObject("{surface:'cream',radius:1,ink:'black'}"),screen);

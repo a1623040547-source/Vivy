@@ -20,6 +20,19 @@ public final class AppIdentity {
         || !installedSigner.equals(candidateSigner)) throw new SecurityException("Invalid update");
   }
 
+  static boolean acceptsInstallResult(int expected, int session, String current, String next) {
+    if (expected != session) return false;
+    if (session < 0)
+      return "permission".equals(current) && next.matches("cancelled|failed|interrupted");
+    return switch (next) {
+      case "approval" -> "submitted".equals(current);
+      case "confirming" -> "approval".equals(current);
+      case "installed", "cancelled", "failed", "interrupted" ->
+          current.matches("submitted|approval|confirming");
+      default -> false;
+    };
+  }
+
   static boolean canResume(String state, long expected, long installed,
       String approvedSource, String installedSource) {
     return installed == expected && state.matches("submitted|confirming|installed|checking")

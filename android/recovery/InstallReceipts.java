@@ -80,7 +80,7 @@ final class InstallReceipts {
   }
 
   static void present(Main a, int seq, JSONObject turn) throws JSONException {
-    if (!turn.optString("status").matches("Awaiting install|Installing|Awaiting evidence|Checking update|Paused|Activated"))
+    if (!turn.optString("status").matches("Awaiting install|Installing|Awaiting evidence|Checking update|Paused|Draft saved|Activated"))
       return;
     JSONObject item = read(a, turn.getString("taskId"));
     if (item == null || seq != item.optInt("seq")) return;
