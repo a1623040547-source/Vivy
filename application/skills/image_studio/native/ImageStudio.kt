@@ -15,8 +15,6 @@ internal open class ImageActions:SkillModule {
     private val jobs=mutableMapOf<String,SkillGuide.ImageRequest>()
     protected val modelId=Regex("[a-zA-Z0-9._:/-]{1,120}")
     protected fun preferences(host:Main)=host.getSharedPreferences(id,0)
-    protected fun model(host:Main)=preferences(host).getString("model",null)?:"gpt-image-1"
-
     override fun cancel(thread:String) {
         val job=jobs.remove(thread)?:return
         job.stop()
@@ -58,7 +56,7 @@ internal open class ImageActions:SkillModule {
         val path=guide.workspacePath
         val create=request.optString("action")=="generate"
         val prompt=request.optString("prompt").trim()
-        val selected=request.optString("model").ifBlank{model(host)}
+        val selected=if(create) request.optString("model").ifBlank{guide.defaultImageModel()} else ""
         if(create && (prompt.isBlank() || !modelId.matches(selected)))return guide.fail("invalid")
         fun run() {
             if(owner in jobs)return guide.fail("busy")

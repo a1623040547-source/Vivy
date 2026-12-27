@@ -31,7 +31,9 @@ Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 a
 
 ## 模型协议、进度与可观测性
 
-模型连接页可选用 Android 系统文件夹。选用后，[ConnectionFolder](android/kernel/ConnectionFolder.java) 以目录中最新的已发布记录为准，保存多条连接及当前选中项。新增时生成独立 ID，切换和编辑沿用已有 ID。删除当前项时选中剩余的一条，全部删除后写入空集合。恢复口令用 PBKDF2-HMAC-SHA256（60 万次、随机盐）派生 AES-GCM 密钥，记录头含格式、序号和盐并参与认证。私有缓存由 Android Keystore 保护。重装后重新选择目录并输入口令即可重建，不需要原设备密钥。请使用可信的专用目录并保管好口令。
+[模型连接](android/app/Connections.kt) 在本机和加密目录均支持多条命名配置。连接名称可留空，编辑沿用同一 ID。变更地址或证书必须重填密钥，原密钥从不回填。此页允许系统截图，密码仍遮罩，禁止自动填充和保存输入视图。[ConnectionBook](android/kernel/ConnectionBook.java) 管理记录和活动 ID，旧单条记录首次写入时纳入集合。本机使用 Keystore 加密集合，和活动密文在同一次偏好事务中提交。运行回合保持它启动时的连接，删除会停止活动请求。
+
+「存储位置」可选择 Android 系统文件夹。首次选择会把本机已有连接与密钥合入加密目录，保留已有目录的选中项。选用后，[ConnectionFolder](android/kernel/ConnectionFolder.java) 以目录中最新的已发布记录为准，保存多条连接及当前选中项。新增时生成独立 ID，切换和编辑沿用已有 ID。删除当前项时选中剩余的一条，全部删除后写入空集合。恢复口令用 PBKDF2-HMAC-SHA256（60 万次、随机盐）派生 AES-GCM 密钥，记录头含格式、序号和盐并参与认证。私有缓存由 Android Keystore 保护。重装后重新选择目录并输入口令即可重建，不需要原设备密钥。请使用可信的专用目录并保管好口令。
 
 读写与派生在后台执行。发请求前校验外部版本及内容，写入前校验预期版本，先写临时文件、回读、改名发布并核验，再清理旧密文。目录不可读、记录被替换或缓存不匹配时停止使用，请重新选择并解锁。目录需支持读写和改名。文档提供方可能保留旧版本，跨设备并发及外部存储整体回滚没有系统级事务保证。未选择目录时使用本机加密存储。
 
@@ -66,7 +68,7 @@ Tasks 固定工作目录与可用包的摘要。Worker 只注册这一范围的�
 
 [核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design 和工具成员 ui_preview。Mobile Design 供 Agent 查阅设计方法，开发夹具 DesignExample 仅用于渲染验证，不占用用户页面，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
-[图像创作](application/skills/image_studio/skill.json) 作为按需发现的会话工具，不单列应用入口。使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。连接设置可修改默认生图模型。结果在原会话内查看，凭 ID 可查询原图信息。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
+[图像创作](application/skills/image_studio/skill.json) 作为按需发现的会话工具，不单列应用入口。使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。连接设置按连接保存默认生图模型，沿用该连接的同源密钥，不额外保存生图密钥。旧记录缺此字段时沿用旧本机偏好，新配置默认 gpt-image-1。结果在原会话内查看，凭 ID 可查询原图信息。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
 
 [界面预览](application/skills/ui_preview/skill.json) 是 Core 的编译型验证工具。Android 11 及以上的 ARM64 设备可在项目根目录通过 `skill_call` 调用 `render`。传入顶层 Compose 函数的限定名、源文件和必要的 Kotlin/Java 依赖路径。无参组件可直接渲染，带状态的组件通过单个 JSONObject 参数接收数据。页面宽高使用 dp，字体使用系统缩放倍数，数值以字符串传入。当前使用内置 Compose 依赖和项目 Android 资源，不自动推导完整 Gradle 依赖图。
 

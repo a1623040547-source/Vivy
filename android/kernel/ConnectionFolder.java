@@ -130,18 +130,17 @@ final class ConnectionFolder {
     String previous=folder.prefs.getString("tree","");
     String revision=folder.prefs.getString("model","");
     if(create && !previous.isEmpty()) throw new IOException();
-    JSONObject data = create ? new JSONObject().put("entries",new JSONObject()).put("active","") : folder.decode();
-    if(create && !revision.isEmpty()) {
-      String id = UUID.randomUUID().toString();
-      data.put("active",id).getJSONObject("entries").put(id,g.open(revision));
-    }
-    JSONObject selected = selected(data);
+    ConnectionBook book=new ConnectionBook(create?null:folder.decode());
+    boolean merge=previous.isEmpty()&&!revision.isEmpty();
+    if(merge)book.importLocal(local(g));
+    if(merge)book.inheritImage(legacyImage(g));
+    JSONObject selected=book.selected();
     int flags=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     folder.resolver.takePersistableUriPermission(uri,flags);
-    if(create) folder.publish(data);
+    if(create||merge) folder.publish(book.data);
     String cache=selected==null?"":g.seal(selected);
     String wrapped=g.seal(new JSONObject().put("key",Gateway.encode(folder.key)));
-    if(!folder.prefs.edit().putString("tree",uri.toString()).putString("unlock",wrapped)
+    if(!folder.prefs.edit().remove("localBook").putString("tree",uri.toString()).putString("unlock",wrapped)
         .putString("verified",Gateway.hash(folder.record)).putString("model",cache)
         .putLong("disconnectEpoch",g.epoch()+1).commit()) throw new IOException();
     if(!previous.isEmpty()&&!previous.equals(uri.toString())) {
@@ -163,33 +162,26 @@ final class ConnectionFolder {
   static synchronized void verify(Gateway g,JSONObject config) throws ModelFailure {
     if(!g.folderEnabled()) return;
     try {
-      if(!selected(current(g).decode()).toString().equals(config.toString())) throw new IOException();
+      ConnectionBook book=new ConnectionBook(current(g).decode());
+      Iterator<String> ids=book.entries.keys();
+      while(ids.hasNext())if(book.entries.getJSONObject(ids.next()).toString().equals(config.toString()))return;
+      throw new IOException();
     } catch(Exception e) { throw new ModelFailure("folder"); }
   }
 
-  private static JSONObject selected(JSONObject data) throws Exception {
-    JSONObject entries = data.getJSONObject("entries");
-    String id = data.getString("active");
-    if (entries.length()==0 && id.isEmpty()) return null;
-    return entries.getJSONObject(id);
+  static String legacyImage(Gateway g) {
+    return g.context.getSharedPreferences("image_studio",0).getString("model","gpt-image-1");
   }
 
-  // Only display-safe names and opaque selection IDs cross the UI boundary.
+  private static ConnectionBook local(Gateway g) throws Exception {
+    String cache=g.context.getSharedPreferences("vault",0).getString("localBook","");
+    ConnectionBook book=new ConnectionBook(cache.isEmpty()?null:g.open(cache));
+    if(cache.isEmpty()&&!g.defaultRevision().isEmpty())book.update(g.open(g.defaultRevision()),true,null);
+    return book;
+  }
+
   static synchronized Map<String,String> alternatives(Gateway g) throws Exception {
-    JSONObject data = current(g).decode();
-    JSONObject entries = data.getJSONObject("entries");
-    Map<String,String> result = new LinkedHashMap<>();
-    Iterator<String> ids = entries.keys();
-    while (ids.hasNext()) {
-      String id = ids.next();
-      if (id.equals(data.getString("active"))) continue;
-      JSONObject cfg = entries.getJSONObject(id);
-      String model = cfg.optString("model");
-      if (!model.matches("[a-zA-Z0-9._:/-]{1,100}") || model.contains(cfg.optString("token"))
-          || (!cfg.optString("pin").isEmpty() && model.contains(cfg.optString("pin")))) model="";
-      result.put(id, model+" · "+id.substring(0,8));
-    }
-    return result;
+    return (g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g)).alternatives();
   }
 
   static void store(Gateway g,String expected,String prepared) throws IOException {
@@ -202,27 +194,21 @@ final class ConnectionFolder {
     if(!expected.equals(prefs.getString("model",""))) throw new IOException("Changed connection");
     SharedPreferences.Editor edit=prefs.edit();
     boolean deleting = prepared.isEmpty() && choose==null;
-    if(g.folderEnabled()) {
-      try {
-        ConnectionFolder folder=current(g);
-        JSONObject data=folder.decode();
-        JSONObject entries=data.getJSONObject("entries");
-        String id=data.getString("active");
-        if(choose!=null) {
-          id=choose;
-          prepared=g.seal(entries.getJSONObject(id));
-        } else if(deleting) {
-          entries.remove(id);
-          id=entries.length()==0?"":entries.keys().next();
-          if(!id.isEmpty()) prepared=g.seal(entries.getJSONObject(id));
-        } else {
-          if(add || id.isEmpty()) id=UUID.randomUUID().toString();
-          entries.put(id,g.open(prepared));
-        }
-        folder.publish(data.put("active",id));
+    boolean external=g.folderEnabled();
+    try {
+      ConnectionFolder folder=external?current(g):null;
+      ConnectionBook book=external?new ConnectionBook(folder.decode()):local(g);
+      book.update(prepared.isEmpty()?null:g.open(prepared),add,choose);
+      if(add || choose!=null || deleting)book.inheritImage(legacyImage(g));
+      JSONObject selected=book.selected();
+      if(selected==null)prepared="";
+      else if(prepared.isEmpty()||!g.open(prepared).toString().equals(selected.toString()))prepared=g.seal(selected);
+      if(external){
+        folder.publish(book.data);
         edit.putString("verified",Gateway.hash(folder.record));
-      } catch(Exception e) { throw new ModelFailure("folder"); }
-    } else if(add || choose!=null) throw new IOException("No folder");
+      }else if(selected==null)edit.remove("localBook");
+      else edit.putString("localBook",g.seal(book.data));
+    } catch(Exception e) { throw new ModelFailure(external?"folder":"storage"); }
     if(deleting) edit.putLong("disconnectEpoch",g.epoch()+1);
     if(!edit.putString("model",prepared).commit()) throw new IOException("Could not persist selection");
   }

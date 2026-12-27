@@ -65,11 +65,12 @@ final class Gateway {
     return g.generateKey();
   }
 
-  void configure(String expected,boolean add,String endpoint, String token, String model, String pin)
+  void configure(String expected,boolean add,String endpoint, String token, String model, String pin, String displayName)
       throws Exception {
+    JSONObject prior = !add && !expected.isEmpty() ? open(expected) : null;
     if (endpoint.isEmpty()) {
       endpoint = DEEPSEEK_URL;
-      model = DEEPSEEK_MODEL;
+      if(model.isEmpty())model = DEEPSEEK_MODEL;
     }
     URL u = new URL(endpoint);
     if (!"https".equals(u.getProtocol())
@@ -80,14 +81,45 @@ final class Gateway {
       throw new IOException("Enter a full HTTPS URL without credentials or query");
     if (!pin.isEmpty() && !pin.matches("[0-9a-fA-F]{64}"))
       throw new IOException("Use a SHA-256 certificate fingerprint");
-    if (token.isEmpty()) throw new IOException("A credential is required");
+    if(prior!=null && pin.isEmpty() && endpoint.equals(prior.optString("url")))pin=prior.optString("pin");
+    token=ConnectionBook.credential(prior,endpoint,pin,token);
+    if(displayName.length()>100 || displayName.contains(token) || model.contains(token))
+      throw new IOException("Invalid connection label");
     JSONObject obj =
         new JSONObject()
             .put("url", endpoint)
             .put("token", token)
             .put("model", model)
-            .put("pin", pin);
+            .put("pin", pin)
+            .put("displayName",displayName)
+            .put("imageModel",prior!=null?prior.optString("imageModel",ConnectionFolder.legacyImage(this)):"gpt-image-1");
+    if(prior!=null && endpoint.equals(prior.optString("url")) && model.equals(prior.optString("model")) &&
+        token.equals(prior.optString("token")) && pin.equals(prior.optString("pin"))) {
+      obj = prior.put("displayName",displayName);
+    }
     ConnectionFolder.store(this,expected,seal(obj),add,null);
+  }
+
+  // Native editor only. Never return credentials, certificate pins or a secret-bearing URL.
+  JSONObject editor(String revision) throws Exception {
+    JSONObject cfg=open(revision);
+    String endpoint=ConnectionBook.safe(cfg,"url");
+    return new JSONObject().put("displayName",ConnectionBook.safe(cfg,"displayName"))
+        .put("url",endpoint).put("preset",DEEPSEEK_URL.equals(endpoint)&&cfg.optString("pin").isEmpty())
+        .put("model",ConnectionBook.safe(cfg,"model")).put("pinned",!cfg.optString("pin").isEmpty())
+        .put("imageModel",ConnectionBook.safe(cfg,"imageModel"));
+  }
+
+  String imageModel() throws Exception {
+    JSONObject cfg=config();
+    return cfg.has("imageModel")?ConnectionBook.safe(cfg,"imageModel"):ConnectionFolder.legacyImage(this);
+  }
+
+  void setImageModel(String expected,String model) throws Exception {
+    if(!model.matches("[a-zA-Z0-9._:/-]{1,120}"))throw new IOException("Invalid image model");
+    JSONObject cfg=open(expected).put("imageModel",model);
+    if(ConnectionBook.safe(cfg,"imageModel").isEmpty())throw new IOException("Invalid image model");
+    ConnectionFolder.store(this,expected,seal(cfg));
   }
 
   boolean folderEnabled() { return context.getSharedPreferences("vault",0).contains("tree"); }

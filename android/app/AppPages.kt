@@ -39,6 +39,7 @@ internal class AppPages(private val host: Main) {
 
     fun open(title: String, secure: Boolean = false, scroll: Boolean = true,
              action: (@Composable (AppPage) -> Unit)? = null,
+             privateInput: Boolean = false,
              content: @Composable ColumnScope.(AppPage) -> Unit) {
         if (host.isDestroyed || host.isFinishing) return
         settle()
@@ -48,7 +49,7 @@ internal class AppPages(private val host: Main) {
             ownSecureFlag = true
         }
         val view = ComposeView(host)
-        if (secure) {
+        if (secure || privateInput) {
             view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             view.isSaveEnabled = false
         }

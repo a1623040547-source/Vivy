@@ -76,5 +76,5 @@ internal interface SkillPages {
 }
 
 internal interface ConnectionOptions {
-    @Composable fun Options(host: Main, zh: Boolean)
+    @Composable fun Options(host: Main, zh: Boolean, saved: String, enabled: Boolean, save: (String) -> Unit)
 }
