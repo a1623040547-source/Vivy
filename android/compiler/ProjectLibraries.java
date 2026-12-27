@@ -42,8 +42,14 @@ final class ProjectLibraries {
       Path temp=Files.createTempFile(dir,"lock-",".tmp");
       try {
         Files.write(temp,resolved.getBytes(StandardCharsets.UTF_8));
-        try { Files.createLink(path,temp); }
-        catch(FileAlreadyExistsException concurrent) { /* Use the first committed pins. */ }
+        // Android app data may forbid hard links. Serialize publication across
+        // threads and processes, leaving resolution and download outside the lock.
+        synchronized(ProjectLibraries.class) {
+          try (RandomAccessFile gate=new RandomAccessFile(dir.resolve("publish.lock").toFile(),"rw");
+               java.nio.channels.FileLock held=gate.getChannel().lock()) {
+            if(!Files.exists(path))Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE);
+          }
+        }
       } finally { Files.deleteIfExists(temp); }
     }
     JSONObject lock=new JSONObject(new String(Files.readAllBytes(path),StandardCharsets.UTF_8));

@@ -168,8 +168,8 @@ function skillRequest(namespace,action,spec,input) {
   const request = {namespace,action};
   for (const name of spec.fields) {
     if (input[name] == null) continue;
-    const text = input[name];
     const format = spec.format?.[name];
+    const text = !format && (Number.isFinite(input[name]) || typeof input[name] === "boolean") ? String(input[name]) : input[name];
     if (format === "json") {
       let body = text;
       if (typeof text === "string") {

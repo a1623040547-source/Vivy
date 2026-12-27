@@ -87,7 +87,7 @@ Vivy 在同一台手机上提供对话、开发、预览与更新。用户提出
 - `/build export add com.journeyapps:zxing-android-embedded:4.3.0` 在候选源码加入扫码库并导出。该库声明相机权限，使用前仍需单独授权。导出不会激活修改。
 - `/build add group:artifact:version` 加入固定版本的库并走 Android 更新流程。需要同时修改 Java、Kotlin 或调用代码时，可让 Agent 一起编辑 `application/native-libraries.json`，例如 `{"roots":["com.journeyapps:zxing-android-embedded:4.3.0"]}`。保留仍需要的直接依赖，改动 roots 后移除旧的 sha256 字段。验收开始前会写回锁文件。
 
-独立 Android 工程可在根目录用 `project_edit` 编辑或新建 `application/native-libraries.json`。例如 `{"roots":["com.google.zxing:core:3.4.1"]}` 引用普通 JAR。改用 `{"roots":["com.journeyapps:zxing-android-embedded:4.3.0"]}` 时会传递引入同一 JAR，另合并 AAR 的资源、相机权限和非导出组件。请核查引入的权限和组件。导出不会授权相机。工程的 `project_export` 在手机上执行解析和编译，预览工具仍只使用内置 API。通过 `core_info(member=build)` 查看可用工具。
+独立 Android 工程可在根目录用 `project_edit` 编辑或新建 `application/native-libraries.json`。例如 `{"roots":["com.google.zxing:core:3.4.1"]}` 引用普通 JAR。改用 `{"roots":["com.journeyapps:zxing-android-embedded:4.3.0"]}` 时会传递引入同一 JAR，另合并 AAR 的资源、相机权限和非导出组件。请核查引入的权限和组件。导出不会授权相机。工程的 `project_export` 在手机上执行解析和编译，工程根目录的逻辑检查和离屏渲染复用相同依赖锁，子目录只读取自身文件。通过 `core_info(member=build)` 查看可用工具。
 
 独立工程的无锁声明首次解析成功后按包名与直接依赖集合在应用私有目录保存锁。更改预算或源代码不会让该集合重新信任不同内容。更改直接依赖集合会使用另一份锁。导出不改源码修订。有依赖时可将成功回执的 `dependencyLock` 对象原样写入上述文件，跨设备保留同一组摘要。写入后修订改变，再次导出即可。文件自带的 `sha256` 优先，缺失条目、过期锁或摘要不匹配都会中止。更改依赖时重新核实来源和版本，移除旧 `sha256` 后再解析。独立工程与宿主更新共用以下依赖格式和编译限制。
 

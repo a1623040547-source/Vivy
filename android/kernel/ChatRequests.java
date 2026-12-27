@@ -43,11 +43,19 @@ final class ChatRequests {
     if(protectedTransfer) a.stopService(new android.content.Intent(a,ModelTransfer.class));
     protectedTransfer=false;
   }
+  private boolean transferring() {
+    for(Call c:calls.values()) {
+      NativeCodex engine=engines.get(c.thread);
+      if(!c.ready && !c.cancelled && !c.waitingForUser && engine!=null &&
+          engine.active() && engine.question==null) return true;
+    }
+    return false;
+  }
   void protectTransfer() {
-    if (calls.isEmpty()) return;
+    if(!transferring()) { settleTransfer(); return; }
     lifetime.removeCallbacks(endTransfer);
     if(engines.isEmpty()) { endTransfer(); return; }
-    if(protectedTransfer || !a.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return;
+    if((protectedTransfer && ModelTransfer.active) || !a.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return;
     try {
       // Start only while visible. A quick response may finish before onStartCommand.
       protectedTransfer=a.startService(new android.content.Intent(a,ModelTransfer.class))!=null;
@@ -56,7 +64,7 @@ final class ChatRequests {
     }
   }
   private void settleTransfer() {
-    for (Call c:calls.values()) if(!c.ready && !c.cancelled && !c.waitingForUser) return;
+    if(transferring())return;
     lifetime.removeCallbacks(endTransfer);
     lifetime.postDelayed(endTransfer,5000);
   }
@@ -130,16 +138,26 @@ final class ChatRequests {
     }
   }
 
-  private String requestGoal() throws Exception {
-    String request = a.task.getString("requirement");
+  String acceptedPlan() throws Exception {
     int source = a.task.optInt("executionPlanSeq");
-    if (source == 0) return request;
+    if (source == 0) {
+      JSONObject link = new JSONObject(a.versions.get("workspace.link","{}"));
+      if (!link.has("acceptedPlan") || !a.task.getString("taskId").equals(link.optString("recipient"))) return "";
+      WorkspaceTransfer.active(link,a.thread,a.task.getString("taskId"),a.space.target().getString("path"));
+      return link.getString("acceptedPlan");
+    }
     if (source != a.task.getInt("historyEnd") || !a.thread.equals(a.task.getString("thread"))
         || !a.task.getString("targetId").equals(a.space.target().getString("id")))
       throw new IOException("Plan target changed");
     JSONObject plan = TurnStore.transcript(a.versions.db, a.thread, source, source).get(0);
     if (!"assistant".equals(plan.getString("role"))) throw new IOException("Missing plan");
-    return request + "\n\n" + plan.getString("text");
+    return plan.getString("text");
+  }
+
+  private String requestGoal() throws Exception {
+    String request=a.task.getString("requirement");
+    String plan=acceptedPlan();
+    return plan.isEmpty() ? request : request + "\n\n" + plan;
   }
 
   void start(Images.Attachment media, String observation, JSONArray extensions, boolean inspect) throws Exception {
@@ -319,6 +337,9 @@ final class ChatRequests {
     a.tasks.cache = c.profile;
     a.live.event("resumed", true);
     if (!c.ready) a.live.streaming(TurnStore.seq(a.task), c.preview);
+    JSONObject last = TaskTrace.last(a.task.optJSONArray("activity"));
+    if(c.detachedAttempt==0 && !c.ready && !c.waitingForUser && last!=null && "prepare".equals(last.optString("kind")))
+      c.detachedAttempt=c.started;
     if (c.detachedAttempt != 0) {
       TaskActivity.request(a, c.attempts, c.goal.length(), c.detachedAttempt);
       c.detachedAttempt = 0;

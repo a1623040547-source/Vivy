@@ -577,6 +577,8 @@ final class Sessions {
       a.space.bind(id,path);
       JSONObject link=new JSONObject().put("from",a.thread).put("path",source).put("progress",progress)
           .put("task",task).put("request",a.task.getString("requirement"));
+      String plan=a.requests.acceptedPlan();
+      if(!plan.isEmpty())link.put("acceptedPlan",plan);
       db.execSQL("INSERT INTO chat_state VALUES(?,'workspace.link',?)",new Object[]{id,link.toString()});
     } else if(!exists(id)||!WorkspacePath.resolve(a.space.project(id)).path.equals(path))throw new IllegalStateException();
     a.task.put("destination",id).put("destinationPath",path);

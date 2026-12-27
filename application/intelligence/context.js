@@ -65,6 +65,14 @@ function packObservation(s, limit) {
   const text = JSON.stringify(data);
   if (text.length <= limit) return text;
   const step = s.lastObservation;
+  // Installation and recovery need the signed receipt even when Maven pins overflow.
+  if (data?.saved && data.verified && data.dependencyLock) {
+    const {dependencyLock,...receipt} = data;
+    const compact = JSON.stringify({...receipt,partial:true,step,
+      pinnedFiles:Object.keys(dependencyLock.sha256 || {}).length,
+      recover:s.observations.has(step) ? {op:"history",action:"observation",step,offset:0,length:4000} : undefined});
+    if (compact.length <= limit) return compact;
+  }
   // Return contiguous source, never splice unrelated lines into a plausible file.
   if (limit >= 2000 && data?.path && !data.side && typeof data.source === "string") {
     const lines = data.source.split("\n"), start = data.start || 1;

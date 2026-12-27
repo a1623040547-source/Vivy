@@ -7,6 +7,8 @@ import android.os.IBinder;
 /** A user-initiated model exchange may outlive the visible Activity. No work is replayed by
  * this service. Only the existing conversation worker owns requests and checkpoints. */
 public final class ModelTransfer extends Service {
+  static volatile boolean active;
+  @Override public void onDestroy() { active=false; super.onDestroy(); }
   private static final String CHANNEL="model-exchange";
   public IBinder onBind(Intent ignored) { return null; }
   public int onStartCommand(Intent unused,int flags,int id) {
@@ -22,6 +24,7 @@ public final class ModelTransfer extends Service {
           .setOnlyAlertOnce(true).setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS)
           .setContentIntent(PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE)).build();
       startForeground(103,note);
+      active=true;
     } catch (RuntimeException unavailable) {
       android.util.Log.w("VivyCore","Background transfer unavailable: "+unavailable.getClass().getSimpleName());
       stopSelf();

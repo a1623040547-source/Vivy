@@ -8,6 +8,14 @@ final class PlanHandoff {
 
   // Core can finalize an unterminated plan at EOF. Check the original envelope too.
   // A delimiter alone never creates an action: Core must emit a plan item for this turn.
+  static String visible(String source) {
+    String text=source.replace(OPEN,"").replace(CLOSE,"");
+    int last=text.lastIndexOf('<');
+    if(last>=0 && (OPEN.startsWith(text.substring(last)) || CLOSE.startsWith(text.substring(last))))
+      text=text.substring(0,last);
+    return text;
+  }
+
   static String closedBody(String source) {
     int first = source.lastIndexOf(OPEN);
     if (first < 0) return "";

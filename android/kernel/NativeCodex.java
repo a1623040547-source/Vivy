@@ -481,7 +481,7 @@ final class NativeCodex {
             if(closed)return;
             publicText.append(chunk);
             long now=android.os.SystemClock.elapsedRealtime();
-            if(now-last[0]>=80) { preview.accept(publicText.toString()); last[0]=now; }
+            if(now-last[0]>=80) { preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString()); last[0]=now; }
           },sample->{
             samples.add(sample);
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
@@ -495,7 +495,7 @@ final class NativeCodex {
               return;
             }
           }
-          if (publicText.length() > 0) preview.accept(publicText.toString());
+          if (publicText.length() > 0) preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString());
           break;
         } catch (Exception problem) {
           if(!endRequest())return;
@@ -586,7 +586,7 @@ final class NativeCodex {
     JSONObject display = new JSONObject().put("questions",questions).put("state","pending");
     try {
       TurnStore.publish(host,chat,userSeq,task,pending.item,display.toString());
-      host.runOnUiThread(host.sessions::changed);
+      host.runOnUiThread(()->{host.requests.protectTransfer();host.sessions.changed();});
       JSONObject answers = pending.reply.get();
       if (answers==null || closed) throw new IOException("Stopped");
       JSONObject visible = new JSONObject(answers.toString());
@@ -600,7 +600,7 @@ final class NativeCodex {
       question=null;
       if ("pending".equals(display.optString("state"))) display.put("state","cancelled");
       TurnStore.publish(host,chat,userSeq,task,pending.item,display.toString());
-      host.runOnUiThread(host.sessions::changed);
+      host.runOnUiThread(()->{host.requests.protectTransfer();host.sessions.changed();});
     }
   }
 
