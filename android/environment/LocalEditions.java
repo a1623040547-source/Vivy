@@ -189,6 +189,32 @@ final class LocalEditions {
     return new LocalEditions(host,null).describe();
   }
 
+  // Export only an isolated, recorded contribution. Rehearse the same importer used by recipients.
+  static synchronized JSONObject bundle(Main host, JSONObject source, String id) throws Exception {
+    if(!id.matches(SkillImport.ID))throw new IOException("Invalid Skill");
+    LocalEditions e=new LocalEditions(host,source);
+    String name="skill."+id;
+    String version=e.members(e.digest).getString(name);
+    JSONObject pair=e.lines.getJSONObject(name).getJSONObject(version);
+    String before=pair.getString("before"), after=pair.getString("after");
+    JSONObject base=e.tree(before), saved=e.tree(after);
+    JSONObject files=SkillExport.INSTANCE.select(source,"skill:"+id);
+    if(!EnvironmentStore.same(files,SkillExport.INSTANCE.select(saved,"skill:"+id)))
+      throw new IOException("Unrecorded package changes");
+    byte[] patch=e.repo.contributionPatch(before,after);
+    SkillImport check=SkillImport.patch(base,"local",patch,host.getCacheDir().toPath(),
+        new java.io.File(host.getApplicationInfo().nativeLibraryDir,"libgit.so").getAbsolutePath());
+    if(!id.equals(check.id)||!version.equals(check.version)||!check.hostChanges)
+      throw new IOException("Expected a versioned UI contribution");
+    for(Map.Entry<String,String> entry:check.files.entrySet()){
+      String path=entry.getKey();
+      if(path.equals(SkillScope.FILE))continue;
+      if(!entry.getValue().equals(saved.getString(path)) || !entry.getValue().equals(source.getString(path)))
+        throw new IOException("Unrecorded overlay change: "+path);
+    }
+    return files.put("dist/"+id+".patch.txt",SkillImport.text(patch));
+  }
+
   // Reconstruct the distribution in memory. Never change the running composition to publish.
   static synchronized JSONObject distribution(Main host, JSONObject source) throws Exception {
     LocalEditions e=new LocalEditions(host,source);

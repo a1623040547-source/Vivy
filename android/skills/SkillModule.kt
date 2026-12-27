@@ -125,7 +125,11 @@ internal class SkillWorkspace(private val host: Main) {
         val input = if (root && export != "release") draft else host.space.snapshot()
         val clean = if (root && export in setOf("release", "candidate"))
             LocalEditions.distribution(host, input) else input
-        val source = if (root) SkillExport.select(clean, export) else input
+        val source = when {
+            !root -> input
+            export.startsWith("bundle:") -> LocalEditions.bundle(host, input, export.removePrefix("bundle:"))
+            else -> SkillExport.select(clean, export)
+        }
         val files = source.keys().asSequence().associateWith { path ->
             require(ProjectFiles.safe(path))
             source.getString(path)

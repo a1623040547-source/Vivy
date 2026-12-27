@@ -221,6 +221,13 @@ final class LocalHistory {
     }
   }
 
+  byte[] contributionPatch(String before, String after) throws Exception {
+    try (Run run = new Run()) {
+      return run.invoke(null,false,"diff","--no-ext-diff","--no-textconv","--no-renames",
+          "--binary",oid(before),oid(after),"--",".",":(exclude).skill/skills.json");
+    }
+  }
+
   String head(String ref) throws Exception {
     try (Run run = new Run()) {
       byte[] value = run.invoke(null,true,"rev-parse","--verify","--quiet",branch(ref));

@@ -207,7 +207,7 @@
       "hint": "The list alone does not authorize an upload."
     },
     "preview": {
-      "description": "Compare release (default), candidate (draft release), skill:<id> (draft package only), or composition (explicit full draft) with a remote branch.",
+      "description": "Compare release (default), candidate (draft release), skill:<id> (package only), bundle:<id> (recorded package and verified UI patch), or composition (explicit full draft) with a remote branch.",
       "effect": "read",
       "fields": [
         "repo",
@@ -237,7 +237,7 @@
       ]
     },
     "publish": {
-      "description": "Publish the reviewed export: release, candidate, skill:<id> or explicitly requested composition. Verify the commit.",
+      "description": "Publish the reviewed export: release, candidate, skill:<id>, bundle:<id> or explicitly requested composition. Verify the commit.",
       "effect": "externalWrite",
       "fields": [
         "repo",
