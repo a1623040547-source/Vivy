@@ -37,7 +37,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
         val provider = host.skills.module(item.id) as? SkillPages
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
         fun supported(key: String) = key in item.pages && provider != null && key in provider.routes
-        host.pages.open(item.name, action = { page ->
+        host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true), action = { page ->
             SkillOptions(host, item, zh) {
                 if (s.current() && page.isShowing) {
                     root.dismiss()

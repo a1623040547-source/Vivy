@@ -64,7 +64,7 @@ Tasks 固定工作目录与可用包的摘要。Worker 只注册这一范围的�
 
 根据工程规范和变更编写或运行相关用例，检查证据、修复后复验。Vivy 的 agent_test 在隔离环境回放候选 Worker，verify_live 对当前生效版本运行检查，check_build 检查草稿。独立项目按自身测试约定和可用工具验证。计划模式只拟定检查方案。失败、过期画面或单帧都不能证明交互和安装通过。向用户报告结果和缺口，无需用户操作调试参数。
 
-[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design 和工具成员 ui_preview。Mobile Design 提供可编辑的界面案例和就地交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
+[核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design 和工具成员 ui_preview。Mobile Design 供 Agent 查阅设计方法，开发夹具 DesignExample 仅用于渲染验证，不占用用户页面，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
 [图像创作](application/skills/image_studio/skill.json) 作为按需发现的会话工具，不单列应用入口。使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。连接设置可修改默认生图模型。结果在原会话内查看，凭 ID 可查询原图信息。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
 

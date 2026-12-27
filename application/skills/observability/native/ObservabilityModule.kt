@@ -1,7 +1,5 @@
 package app.vivy.android
 
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextAlign
@@ -24,10 +22,18 @@ internal class ObservabilityModule : SkillModule, SkillPages {
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = setOf("observability")
 
+    override fun ownsScroll(route:String) = true
+
     @Composable override fun Page(host:Main, route:String, zh:Boolean, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
         val log=remember(host.thread){SessionLog.of(host)}
-        var aggregate by remember(log) { mutableStateOf(false) }
+        PageTabs(listOf(t("This chat","当前会话"),t("Application","应用汇总"))) { index ->
+            Summary(host,log,zh,index==1)
+        }
+    }
+
+    @Composable private fun Summary(host:Main,log:SessionLog,zh:Boolean,aggregate:Boolean) {
+        fun t(en:String,cn:String) = if (zh) cn else en
         val task = host.skills.sessionInfo()
         val running = task.optBoolean("running")
         var response by remember(log,aggregate) { mutableStateOf<JSONObject?>(null) }
@@ -38,9 +44,8 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     .getOrNull() ?: JSONObject().put("error",true)
             }
         }
-        Tabs(t("This chat","当前会话"), t("Application","应用汇总"),aggregate) { aggregate = it }
         val data = response
-        if (data == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
+        if (data == null) { Reading(zh); return }
         val m = data.optJSONObject("metrics")
         if (m == null) {
             SkillTitle(t("Records unavailable","记录暂不可用"))
@@ -128,6 +133,12 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         }
     }
 
+    @Composable private fun Reading(zh:Boolean) {
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(350); slow=true }
+        if (slow) SkillNote(if(zh)"正在读取记录…" else "Reading records…")
+    }
+
     @Composable private fun Diagnostics(log:SessionLog,zh:Boolean) {
         fun t(en:String,cn:String)=if(zh)cn else en
         var cursor by remember { mutableLongStateOf(0L) }
@@ -144,7 +155,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         }
         Tabs(t("All","全部"),t("Errors only","仅错误"),errors){cursor=0;errors=it}
         val data=response
-        if (data==null) { LinearProgressIndicator();return }
+        if (data==null) { Reading(zh);return }
         if (data.has("error")) { Text(t("Records unavailable","记录不可用"));return }
             val rows=data.getJSONArray("rows")
             if(rows.length()==0)Text(if(errors)t("No errors recorded","没有错误记录") else t("No events","暂无事件"),Modifier.padding(vertical=14.dp))
@@ -227,21 +238,6 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         }
         SkillNote(if(zh)"按每项任务的最新评价统计，不含进行中与已取消。"
             else "Latest evaluation per task. Active and cancelled tasks are excluded.")
-    }
-
-    @Composable private fun Tabs(first:String,second:String,selected:Boolean,onSelect:(Boolean)->Unit) {
-        Row(Modifier.fillMaxWidth().selectableGroup(),verticalAlignment=Alignment.Bottom) {
-            for (right in listOf(false,true)) {
-                val active = selected == right
-                Column(Modifier.weight(1f).selectable(active, role=Role.Tab) { onSelect(right) }) {
-                    Text(if(right)second else first,Modifier.fillMaxWidth().heightIn(min=48.dp).padding(vertical=12.dp),
-                        textAlign=TextAlign.Center,fontWeight=if(active) FontWeight.Bold else FontWeight.Normal,
-                        color=if(active)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                    HorizontalDivider(thickness=if(active)2.dp else 1.dp,
-                        color=if(active)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant)
-                }
-            }
-        }
     }
 
     @Composable private fun Detail(host:Main, icon:String, label:String, summary:String, body:@Composable ()->Unit) {

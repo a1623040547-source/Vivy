@@ -291,7 +291,7 @@ internal class WorkspacePanel(private val host: Main) {
             }
             HorizontalDivider()
             Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
-                t("Connect a folder","连接共享目录"),"layers",navigate=true){shared{screen.dismiss()}}
+                t("Share projects, chats and files","通过文件夹共享项目、会话和文件"),"layers",navigate=true){shared{screen.dismiss()}}
 
         }
     }
@@ -452,15 +452,13 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun shared(exit: () -> Unit) {
-        host.pages.open(t("Shared workspace", "共享空间")) { screen ->
+        host.pages.open(t("Shared workspace", "共享空间"), scroll=false) { screen ->
             val tick = space.observe()
             WatchChat(screen)
-            var page by remember { mutableIntStateOf(0) }
-            var limit by remember(page) { mutableIntStateOf(8) }
             val heads = remember(tick) { space.rows(null, false) }
             if (!space.connected()) {
-                Note(t("Choose a private folder to share projects. Anyone with access can read the saved data.",
-                    "请选择私密目录来共享项目。能访问该目录的人都可以读取其中的数据。"))
+                Note(t("Share selected projects, chats and files with other devices. Anyone with folder access can read them.",
+                    "通过文件夹在设备间共享选定的项目、会话和文件。有目录权限的人都能读取这些内容。"))
                 if (space.status.isNotEmpty()) Note(space.status)
                 Button({ runAction { space.pick(true) } }, Modifier.fillMaxWidth(), enabled = !space.syncing) {
                     Text(t("Choose folder", "选择目录"))
@@ -472,21 +470,16 @@ internal class WorkspacePanel(private val host: Main) {
                         Note(if (space.syncing) t("Syncing…", "正在同步…") else space.status)
                     }
                     TextButton({ runAction { space.sync(true) } }, enabled = !space.syncing) { Text(t("Sync", "同步")) }
+                    TextButton({
+                        confirm(t("Disconnect folder?", "断开目录？"),
+                            t("Releases access on this device. Copies in the folder and the local cache remain.",
+                                "撤销本应用对目录的授权。保留已分享的内容和本机缓存。")) { space.disconnect() }
+                    }, enabled = !space.syncing) { Text(t("Disconnect","断开目录")) }
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .055f)).padding(3.dp)) {
-                    listOf(t("Projects","项目"),t("Chats","会话"),t("Files","文件")).forEachIndexed { i, label ->
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
-                            .then(if (page == i) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
-                            .semantics { selected = page == i }
-                            .clickable(role = Role.Tab) { page = i }.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                            Text(label, fontSize = 14.sp, fontWeight = if (i == page) FontWeight.SemiBold else FontWeight.Normal)
-                        }
-                    }
-                }
-                val prefix = listOf("app/", "chat/", "file/")[page]
-                val rows = heads.filter { it.item.startsWith(prefix) || page == 0 && it.item == "vivy" }
-                Column {
+                PageTabs(listOf(t("Projects","项目"),t("Chats","会话"),t("Files","文件"))) { page ->
+                    var limit by remember { mutableIntStateOf(8) }
+                    val prefix = listOf("app/", "chat/", "file/")[page]
+                    val rows = heads.filter { it.item.startsWith(prefix) || page == 0 && it.item == "vivy" }
                     when (page) {
                         0 -> {
                             Line(t("New Android project", "新建 Android 项目"), icon = "add", navigate = true) { create(false) }
@@ -526,13 +519,6 @@ internal class WorkspacePanel(private val host: Main) {
                     }
                     if (rows.size > limit) TextButton({limit += 10}) { Text(t("Show more", "显示更多")) }
                 }
-            }
-            if (space.connected()) {
-                TextButton({
-                    confirm(t("Disconnect folder?", "断开目录？"),
-                        t("Releases access on this device. Copies in the folder and the local cache remain.",
-                            "撤销本应用对目录的授权。保留已分享的内容和本机缓存。")) { space.disconnect() }
-                }, enabled = !space.syncing) { Text(t("Disconnect","断开目录")) }
             }
         }
     }
