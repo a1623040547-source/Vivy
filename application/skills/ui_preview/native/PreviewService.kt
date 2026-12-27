@@ -13,7 +13,6 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /** Bound for one render. Control stays responsive even if a project's composable hangs. */
-@androidx.annotation.RequiresApi(30)
 class PreviewService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val control = HandlerThread("preview-control").apply { start() }
@@ -36,7 +35,7 @@ class PreviewService : Service() {
     private fun commandsTimeout() { commands.postDelayed({ terminate() },1500) }
     @Suppress("DEPRECATION")
     override fun onBind(intent: Intent): IBinder? {
-        if (::working.isInitialized) return null
+        if (Build.VERSION.SDK_INT < 30 || ::working.isInitialized) return null
         val token = intent.action ?: return null
         require(token.matches(Regex("[0-9a-f-]{36}")))
         receiver = intent.getParcelableExtra("response") ?: return null
@@ -54,6 +53,7 @@ class PreviewService : Service() {
         }
         return Messenger(commands).binder
     }
+    @androidx.annotation.RequiresApi(30)
     private fun prepare() {
         val file=File(working,"input")
         val input=JSONObject(file.readText())
@@ -121,6 +121,10 @@ class PreviewService : Service() {
         closed=true
         compiler?.cancel()
         display.close()
+        if (Build.VERSION.SDK_INT >= 30) releaseResources()
+    }
+    @androidx.annotation.RequiresApi(30)
+    private fun releaseResources() {
         resourcesLoader?.let { loader ->
             runCatching { renderContext?.resources?.removeLoaders(loader) }
             runCatching { loader.clearProviders() }
