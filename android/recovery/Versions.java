@@ -22,7 +22,8 @@ final class Versions {
   String draftDigest() throws Exception {
     JSONObject snapshot = draft;
     if (snapshot == hashed) return digest;
-    return Gateway.hash(snapshot.toString().getBytes(StandardCharsets.UTF_8));
+    // A restored workspace can enumerate the same paths in another order.
+    return UpgradeJournal.digest(snapshot);
   }
   private String liveRevision;
   // Individual transport frames and edits remain bounded independently.
@@ -342,7 +343,7 @@ final class Versions {
     byte[] encoded = next.toString().getBytes(StandardCharsets.UTF_8);
     if (next.length() > MAX_FILES || encoded.length > MAX_BYTES)
       throw new IOException("Workspace limit reached");
-    String hash = Gateway.hash(encoded);
+    String hash = UpgradeJournal.digest(next);
     db.beginTransactionNonExclusive();
     try {
       if (!current.getAsBoolean()) throw new IOException("Cancelled edit");

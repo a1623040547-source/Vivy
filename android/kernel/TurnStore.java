@@ -164,6 +164,11 @@ final class TurnStore {
     if (pausedUpdate(task)) {
       for (String k : new String[]{"deliveryRevision","deliveryStarted","distributionTarget","distributionPin"})
         out.put(k,task.get(k));
+      // Correlate the verified receipt with the original tool call only.
+      // UpgradeJournal still checks the provider, transaction and installed source.
+      if (task.has("updateCall") && task.has("updateProvider"))
+        out.put("updateCall",task.getString("updateCall"))
+            .put("updateProvider",task.getString("updateProvider"));
     }
     WorkspaceLedger.inherit(out, task);
     return out;
