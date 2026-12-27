@@ -329,7 +329,9 @@ final class TurnStore {
           || !project.equals(t.optString("projectId"))
           || !recoverable(t)
           || t.optLong("base") != v.id) throw new IOException();
-      if (c.getInt(4) != 0) t.put("sentMedia", true);
+      // Local files also have attachment rows. A pinned update already passed
+      // the media guard and resumes the exact draft without sending any input.
+      if (c.getInt(4) != 0 && !pausedUpdate(t)) t.put("sentMedia", true);
       t.put("activity", new JSONArray(c.getString(2)));
       String ref = EnvironmentStore.PREFIX + (c.isNull(3) ? v.store.ref(v.id) : c.getString(3));
       if (!pausedUpdate(t) && !ref.equals(v.get("draft", ""))) {

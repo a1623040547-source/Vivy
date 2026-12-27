@@ -23,7 +23,7 @@ internal class PreviewModule: SkillModule, SkillPages {
         HorizontalDivider()
         scope(t("Screen preview", "界面预览"), t("Render a screen offscreen to check spacing and text at different sizes.",
             "离屏渲染不同尺寸的界面，检查文字和布局，不占用当前屏幕。"))
-        scope(t("Interaction", "交互行为"), t("Tap, type or scroll, then inspect the resulting screen.",
+        scope(t("Interaction", "交互行为"), t("The agent checks how screens respond to taps, typing and scrolling.",
             "模拟点击、输入和滚动，检查操作后界面是否符合预期。"))
         scope(t("Logic", "逻辑测试"), t("Run project cases, investigate failures and retest the fix.",
             "运行工程用例，定位失败原因，修复后再验证。"))
