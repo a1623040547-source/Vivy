@@ -70,6 +70,20 @@ public final class SelfUpdateTest {
         || AppIdentity.acceptsInstallResult(7,7,"confirming","approval")
         || AppIdentity.acceptsInstallResult(-1,-1,"permission","installed"))
       throw new AssertionError("Out-of-order confirmation");
+    // Same package, revision and APK digest. Reopening the source chat and
+    // explicitly retrying gets B a distinct session. A can never advance B.
+    String pkg = "app.test.sample";
+    int a = 901, b = 902;
+    if (!AppIdentity.acceptsProjectResult(pkg,a,pkg,a,"pending")
+        || AppIdentity.acceptsProjectResult(pkg,a,pkg,a,"cancelled")
+        || AppIdentity.acceptsProjectResult(pkg,a,pkg,b,"pending")
+        || AppIdentity.acceptsProjectResult("app.test.other",b,pkg,b,"pending")
+        || !AppIdentity.acceptsProjectResult(pkg,b,pkg,b,"pending")
+        || AppIdentity.acceptsProjectResult(pkg,b,pkg,b,"installed")
+        || AppIdentity.acceptsInstallResult(b,a,"submitted","approval")
+        || AppIdentity.acceptsInstallResult(b,a,"confirming","installed")
+        || !AppIdentity.acceptsInstallResult(b,b,"confirming","installed"))
+      throw new AssertionError("Retry identity");
     checkPayload(false);
     checkPayload(true);
     String host = AppIdentity.VIVY;

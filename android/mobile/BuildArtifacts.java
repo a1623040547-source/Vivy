@@ -15,6 +15,13 @@ final class BuildArtifacts {
     return new File(new File(new File(root, "artifacts"), id), version + "-" + digest + ".apk");
   }
 
+  // The installer borrows managed exports. Only the compiler's temporary
+  // candidate belongs to the attempt and can be removed on cancel or submit.
+  static void releaseCandidate(File cache, File candidate) {
+    if (candidate.toPath().normalize().startsWith(cache.toPath()))
+      candidate.delete();
+  }
+
   static String digest(File file) throws Exception {
     MessageDigest hash = MessageDigest.getInstance("SHA-256");
     try (InputStream in = new FileInputStream(file)) {

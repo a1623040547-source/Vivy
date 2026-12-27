@@ -20,6 +20,11 @@ public final class AppIdentity {
         || !installedSigner.equals(candidateSigner)) throw new SecurityException("Invalid update");
   }
 
+  static boolean acceptsProjectResult(String target, int session,
+      String savedTarget, int savedSession, String status) {
+    return session >= 0 && session == savedSession && target.equals(savedTarget) && "pending".equals(status);
+  }
+
   static boolean acceptsInstallResult(int expected, int session, String current, String next) {
     if (expected != session) return false;
     if (session < 0)

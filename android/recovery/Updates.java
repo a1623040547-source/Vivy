@@ -269,7 +269,7 @@ public class Updates extends BroadcastReceiver {
       });
     } finally {
       if (writing == id) writing = -1;
-      if(target==null)file.delete();
+      if(target==null)BuildArtifacts.releaseCandidate(context.getCacheDir(),file);
     }
   }
 
@@ -307,8 +307,8 @@ public class Updates extends BroadcastReceiver {
       SharedPreferences prefs=c.getSharedPreferences("project.signing",0);
       String key="install:"+target;
       JSONObject row=new JSONObject(prefs.getString(key,""));
-      if(id!=row.getInt("session") || !target.equals(row.getString("packageId")) ||
-          !"pending".equals(row.getString("status")))return false;
+      if (!AppIdentity.acceptsProjectResult(target,id,row.getString("packageId"),
+          row.getInt("session"),row.getString("status"))) return false;
       prefs.edit().putString(key,row.put("status",state).toString()).apply();
       return true;
     }catch(Exception unavailable){return false;}

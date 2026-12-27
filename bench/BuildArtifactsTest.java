@@ -13,7 +13,8 @@ public final class BuildArtifactsTest {
     try {
       File root=dir.toFile();
       String id="app.test.sample";
-      File input=Files.writeString(dir.resolve("input"),"one").toFile();
+      File cache=Files.createDirectory(dir.resolve("cache")).toFile();
+      File input=Files.writeString(cache.toPath().resolve("input"),"one").toFile();
       String first=BuildArtifacts.digest(input);
       File old=BuildArtifacts.publish(root,id,1,first,input);
       check(old.equals(BuildArtifacts.file(root,id,1,first)) && old.isFile());
@@ -34,7 +35,15 @@ public final class BuildArtifactsTest {
         BuildArtifacts.file(root,"../other",1,first);
         throw new AssertionError("path");
       } catch (IOException expected) {}
-      Files.delete(input.toPath());
+      BuildArtifacts.releaseCandidate(cache,input);
+      check(!input.exists());
+      // A cancelled confirmation and a fresh submission reuse the exact file.
+      for (int attempt=0;attempt<2;attempt++) {
+        File retry=BuildArtifacts.file(root,id,1,first);
+        check(retry.equals(old) && BuildArtifacts.digest(retry).equals(first));
+        BuildArtifacts.releaseCandidate(cache,retry);
+      }
+      check(BuildArtifacts.digest(old).equals(first));
       check(BuildArtifacts.digest(newer).equals(second));
       try (Stream<Path> files=Files.list(newer.getParentFile().toPath())) {check(files.count()==3);}
       System.out.println("Managed APK: independent projects, immutable revisions, repeat, stale digest and cleanup passed");

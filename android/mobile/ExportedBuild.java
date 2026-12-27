@@ -4,7 +4,7 @@ import java.io.File;
 import org.json.*;
 
 /**
- * One disposable, private copy of the last exported build. Never install a file from a shared URI.
+ * Borrow the immutable private export. Each explicit install gets a new Android session.
  */
 final class ExportedBuild {
   private static final String KEY = "build.export";
@@ -21,21 +21,20 @@ final class ExportedBuild {
     "requestLiveChecks"
   };
 
-  private static File file(Main a) {
-    return new File(a.getCacheDir(), "latest-export.apk");
+  private static File file(Main a, JSONObject record) throws Exception {
+    return BuildArtifacts.file(a.getNoBackupFilesDir(),AppIdentity.VIVY,
+        record.getJSONObject("transfer").getLong("build"),record.getString("apkSha256"));
   }
 
   static void retain(Main a) {
-    File cache = file(a);
+    new File(a.getCacheDir(), "latest-export.apk").delete();
     try {
       JSONObject record = new JSONObject().put("thread", a.thread).put("base", a.versions.id);
       for (String key : FIELDS) if (a.task.has(key)) record.put(key, a.task.get(key));
-      if (a.builder.ready != null && a.builder.ready.renameTo(cache)) {
-        a.builder.ready = null;
-        a.versions.put(KEY, record.toString());
-      }
+      if (!file(a, record).isFile()) throw new java.io.IOException("Missing managed APK");
+      a.versions.put(KEY, record.toString());
     } catch (Exception invalid) {
-      cache.delete();
+      a.versions.db.delete("kv", "k=?", new String[] {KEY});
     }
   }
 
@@ -43,14 +42,13 @@ final class ExportedBuild {
     try {
       if (thread.equals(new JSONObject(a.versions.get(KEY, "{}")).optString("thread"))) {
         a.versions.db.delete("kv", "k=?", new String[] {KEY});
-        file(a).delete();
+        new File(a.getCacheDir(), "latest-export.apk").delete();
       }
     } catch (JSONException ignored) {
     }
   }
 
   private static JSONObject matching(Main a) throws Exception {
-    if (!file(a).isFile()) return null;
     JSONObject record = new JSONObject(a.versions.get(KEY, "{}"));
     if (!a.thread.equals(record.optString("thread")) || a.versions.id != record.optLong("base", -1))
       return null;
@@ -60,7 +58,7 @@ final class ExportedBuild {
         || !Distribution.identity(a)
             .equals(record.getJSONObject("distributionPin").getString("installed"))
         || LocalBuild.nextCode(a) != ticket.getLong("build")) return null;
-    return record;
+    return file(a,record).isFile() ? record : null;
   }
 
   static JSONObject describe(Main a) {
@@ -71,7 +69,7 @@ final class ExportedBuild {
             .put("target", AppIdentity.VIVY)
             .put("build", r.getJSONObject("transfer").getLong("build"))
             .put("status", "exported")
-            .put("installRequested", false);
+            .put("sha256", r.getString("apkSha256"));
     } catch (Exception ignored) {
     }
     return null;
@@ -89,7 +87,7 @@ final class ExportedBuild {
     int generation = a.generation;
     JSONObject task = a.task, source = a.versions.draft;
     long code = record.getJSONObject("transfer").getLong("build");
-    File apk = file(a);
+    File apk = file(a,record);
     a.busy = true;
     TaskActivity.mark(a, "package");
     a.io.execute(
@@ -107,17 +105,18 @@ final class ExportedBuild {
                   return;
                 a.busy = false;
                 try {
-                  if (!verified || source != a.versions.draft || matching(a) == null) {
+                  JSONObject current = matching(a);
+                  if (source != a.versions.draft || current == null || !file(a,current).equals(apk))
+                    throw new SecurityException("Export changed");
+                  if (!verified) {
                     forget(a, a.thread);
-                    Distribution.begin(a);
-                    return;
+                    throw new SecurityException("Saved export did not verify");
                   }
                   for (String key : FIELDS) if (record.has(key)) task.put(key, record.get(key));
                   task.put("distribution", "build")
                       .put("distribute", true)
                       .put("reusedExport", true);
                   Distribution.checkTarget(a);
-                  a.versions.db.delete("kv", "k=?", new String[] {KEY});
                   a.builder.ready = apk;
                   a.valid = true;
                   Distribution.submit(a);

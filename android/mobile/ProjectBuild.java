@@ -28,17 +28,11 @@ final class ProjectBuild {
       row.remove("chat");
       row.remove("task");
       int session=row.getInt("session");
-      if("pending".equals(row.getString("status")) &&
-          context.getPackageManager().getPackageInstaller().getSessionInfo(session)==null) {
+      // A previous attempt may already have installed identical bytes. Package
+      // presence says nothing about the result of this particular confirmation.
+      if ("pending".equals(row.optString("status")) &&
+          context.getPackageManager().getPackageInstaller().getSessionInfo(session)==null)
         row.put("status","unconfirmed");
-        try {
-          android.content.pm.PackageInfo info=context.getPackageManager().getPackageInfo(
-              id,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
-          if(info.getLongVersionCode()==row.getLong("versionCode") &&
-              Updates.certificate(info).equals(prefs.getString("pin:"+id,"")))
-            row.put("status","installed");
-        }catch(Exception notVisible){}
-      }
       return row;
     } catch(Exception missing){return null;}
   }

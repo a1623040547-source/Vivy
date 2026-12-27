@@ -84,7 +84,7 @@ final class BuildClient {
 
   void clear() {
     device.clear();
-    if (ready != null) ready.delete();
+    if (ready != null) BuildArtifacts.releaseCandidate(a.getCacheDir(), ready);
     ready = null;
   }
 
