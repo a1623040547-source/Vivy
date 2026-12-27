@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.sp
 
 
 
-internal fun openSkillLibrary(s: ChatScreen) {
+internal fun openSkillLibrary(s: ChatScreen, applications: Boolean = false) {
     val host = s.host
-    val library = host.skills.library
+    val library = SkillSource { host.skills.library.shelf(applications) }
     val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
     val ink = Color(s.spec.ink)
@@ -65,18 +65,24 @@ internal fun openSkillLibrary(s: ChatScreen) {
         }
     }
 
-    host.pages.open(t("Skills", "技能空间"), scroll = false) { root ->
+    val title = if (applications) t("Applications", "应用") else t("Skills", "技能空间")
+    host.pages.open(title, scroll = false) { root ->
         var query by remember { mutableStateOf("") }
-        SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
+        val hint = if (applications) t("Search applications", "搜索应用") else t("Search skills", "搜索技能")
+        SearchBox(zh, query, ink, hint) { query = it }
         val needle = query.trim()
         val items = remember(needle) {
             if (needle.isEmpty()) entries else all.filter {
                 it.name.contains(needle, true) || it.id.contains(needle, true) ||
-                    it.description.contains(needle, true)
+                    it.description.contains(needle, true) ||
+                    (it.actions + it.tools + it.hostTools + it.scripts).any { name -> name.contains(needle, true) }
             }
         }
         key(needle) {
-            SkillGrid(items, needle.isEmpty(), ink, zh) { if (root.isShowing) visit(root, it) }
+            if (applications && items.isEmpty()) {
+                Text(if (needle.isEmpty()) t("No applications installed", "暂无已安装的应用")
+                    else t("No matching applications", "没找到匹配的应用"), Modifier.padding(vertical = 32.dp), color = ink)
+            } else SkillGrid(items, needle.isEmpty(), ink, zh) { if (root.isShowing) visit(root, it) }
         }
     }
 }

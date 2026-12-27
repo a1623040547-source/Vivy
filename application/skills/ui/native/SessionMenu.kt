@@ -297,6 +297,9 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                     dismiss { WorkspacePanel(s.host).show() }
                 }
                 MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
+                MenuRow("applications", if (zh) "应用" else "Applications", ink) {
+                    dismiss { openSkillLibrary(s, applications = true) }
+                }
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }
             if (loaded && matches.isEmpty()) item {

@@ -2,7 +2,14 @@ package app.vivy.android
 
 import org.json.JSONObject
 
-internal class InterfaceModule : SkillModule, ApplicationSurface {
+internal class InterfaceModule : SkillModule, ApplicationSurface, SkillPages {
+    override val routes = setOf("overview")
+    @androidx.compose.runtime.Composable
+    override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
+        SkillTitle(if (zh) "应用界面" else "Application interface")
+        SkillNote(if (zh) "Vivy Core 的界面组件，负责启动画面、聊天与输入、侧边栏、工作空间导航和设置。"
+            else "The Vivy Core component for startup, chat, the composer, sidebar, workspace navigation and settings.")
+    }
     override val id = "ui"
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")

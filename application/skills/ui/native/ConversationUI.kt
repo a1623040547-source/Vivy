@@ -76,6 +76,9 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                 drawPath(shield,color,style=Stroke(w,join=StrokeJoin.Round))
                 line(8,12,11,15); line(11,15,16,9)
             }
+            "applications" -> {
+                for (x in listOf(3, 14)) for (y in listOf(3, 14)) box(x, y, 7, 7)
+            }
             "skills" -> {
                 for (x in listOf(3, 14)) for (y in listOf(3, 14)) {
                     if (x == 14 && y == 3) {

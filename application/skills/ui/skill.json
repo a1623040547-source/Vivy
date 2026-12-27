@@ -1,9 +1,9 @@
 {
-  "id":"ui", "name":"Interface", "nameZh":"应用界面",
+  "id":"ui", "name":"UI", "nameZh":"UI · 应用界面", "icon":"icon.svg",
   "schema":2, "hostApi":1, "version":"1.0.0", "runtime":"compiled",
   "description":"Render the application, chat, navigation and shared Skill pages.",
   "descriptionZh":"呈现启动画面、会话、导航、设置与技能空间。",
-  "nativeEntry":"InterfaceModule", "scope":"host", "ui":false,
+  "nativeEntry":"InterfaceModule", "scope":"host", "ui":{"home":"overview","pages":["overview"]},
   "composition":1, "provides":["appearance","conversation","navigation"],
   "agentGuide":"For personal changes ask only when scope is unclear. Record global preferences as user.global.<name>, and theme-specific changes as user.<skill>.<name> in local editions. Keep business logic and user data outside the presentation source."
 }

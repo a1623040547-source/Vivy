@@ -1,5 +1,7 @@
 # Skill Creator
 
+Choose one optional skill.json placement: "skills" (default, tool-first) or "applications" (use-first). Both support pages and tools. Keep placement independent of scope and preserve it on updates.
+
 Save host changes before adding a package. Record local external contributions as skill.<id> against a clean baseline, never together with host work. Declare customizes on ui:appearance for visual patches including Android resources. A directory export excludes overlays: review the release patch against the exact target revision separately.
 
 Keep the development guide and the installed inventory in agreement with skill.json.

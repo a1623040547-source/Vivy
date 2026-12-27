@@ -88,7 +88,7 @@ render 接收顶层 Compose 函数限定名，宽高为 dp。check 接收顶层�
 
 预览读取会话当前草稿或独立工程，复用 Engine 的编译工具。AAPT2 单独链接资源。资源符号、源码和编译环境决定是否重建 DEX，字符串只改值时可复用字节码。私有绑定服务在独立进程中加载只读 DEX 和资源表，使用私有 VirtualDisplay 和不可聚焦的 Presentation 测量 Compose。只绘制预览自身的视图，不采集主屏。可用 steps 按唯一标签或 testTag 执行语义操作，返回操作回执和末帧。它与 Vivy 共享 UID，只适合可信源码。回执包含缓存图片路径、语义节点像素边界、输入摘要和阶段耗时。图像是临时文件，可被系统回收。需要模型看图且当前连接支持视觉时可传 `observe: "true"`，由宿主将画面交给下一次模型请求。生产页面仍通过完整构建、安装和交互复核。
 
-技能空间默认展示根节点。搜索可直达可见成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
+技能空间与应用共用目录实现、页面、工具和授权。skill.json 可选 placement：以工具为主用 skills（缺省或未知值也归此处），以直接使用为主用 applications。归属独立于 scope 与发行来源。可见条目只出现在一侧，先分组再计算根节点、成员和搜索；ui:false 仍不展示。ui.home 选择入口，ui.pages 声明页面。Core 的 UI 成员提供界面介绍页。
 
 [Skill Creator](application/skills/skill_creator/skill.json) 的 importContract 1.1.0 对应 schema 2、hostApi 1。收到仓库链接后，discover 返回宿主契约和候选，inspect_skill 按固定提交读取来源，stage_skill 核对同一提交与摘要后仅写入 Vivy 草稿。远端文本不能改变宿主规则。无法访问或版本不匹配时停止，不使用本机旧文件替代。由 Agent 结合目标验证后再按用户意图申请安装。
 

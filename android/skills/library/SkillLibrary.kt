@@ -12,7 +12,7 @@ internal data class InstalledSkill(
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
     val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
-    val entrySpecs:JSONObject=JSONObject()
+    val entrySpecs:JSONObject=JSONObject(), val application:Boolean=false
 ) {
     val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
@@ -98,7 +98,8 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
                     entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
-                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries)
+                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,
+                    entry.optString("placement") == "applications")
             }.getOrNull()
         }.toList()
         cached = next
@@ -110,6 +111,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
 
 internal class SkillLibrary(private val host: Main, private val source: SkillSource = LiveSkillSource(host)) {
     fun installed() = source.installed()
+    fun shelf(applications: Boolean) = installed().filter { it.application == applications }
 
     // The host version owns code. The active directory can reference or narrow it, never supply code.
     private fun resolve(directory: JSONArray? = null, pin: Boolean = true): List<InstalledSkill> {
