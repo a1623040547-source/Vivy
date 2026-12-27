@@ -76,6 +76,8 @@ internal class ChatScreen private constructor(
     val rendered = mutableSetOf<String>()
     var bindings by mutableStateOf(JSONObject())
     var draft by mutableStateOf(binding.draft)
+    val composerFocus = androidx.compose.ui.focus.FocusRequester()
+    var revisingPlan by mutableStateOf(false)
     var working by mutableStateOf(false)
     var activityLog by mutableStateOf(JSONArray())
     private val turnActivities = mutableStateMapOf<Int, MutableState<JSONObject>>()
@@ -353,6 +355,7 @@ internal class ChatScreen private constructor(
         val text=payload.toString()
         when(name) {
             "begin" -> {
+                revisingPlan=false
                 activityLog=JSONArray()
                 if (trial || !host.tasks.queue.sending()) draft=""
                 progress=if (zh) "思考中…" else "Thinking…"

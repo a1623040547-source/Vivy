@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -403,7 +404,7 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                         Text(if(zh)"本会话" else "This chat",Modifier.padding(horizontal=18.dp,vertical=5.dp),
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
                         OptionSwitch("plan",planning,if(zh)"先规划，暂不执行修改" else "Plan without making changes",
-                            ink,plan,!s.working){if(s.current())sessions.setPlanning(it)}
+                            ink,plan,!s.working){if(s.current()){sessions.setPlanning(it);if(!it)s.revisingPlan=false}}
                         if(levels.isNotEmpty() || chosen.isNotEmpty()){
                             Row(Modifier.fillMaxWidth().clickable(enabled=!s.working&&levels.isNotEmpty(),role=Role.Button){picking=true}
                                 .heightIn(min=48.dp).padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
@@ -654,6 +655,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 }
                 if (mine && part.last) MessageAttachments(s,seq,generated=true)
                 if (card != null) PreviewCard(s, card, zh)
+                if (!s.trial && part.last && part.role=="assistant" && seq==total && s.current())
+                    PlanActions(s,seq,zh)
             }
           }
           }
@@ -665,6 +668,45 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             }
         }
 
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlanActions(s:ChatScreen, seq:Int, zh:Boolean) {
+    val host=s.host
+    val job=host.task.optString("taskId")
+    if(s.working || !PlanHandoff.available(host.task,host.thread,job,seq))return
+    val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus=LocalFocusManager.current
+    FlowRow(Modifier.fillMaxWidth().padding(top=6.dp),verticalArrangement=Arrangement.spacedBy(6.dp),
+        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        if(s.revisingPlan) {
+            TextButton(onClick={
+                s.revisingPlan=false
+                focus.clearFocus()
+            }) { Text(if(zh)"取消修改" else "Cancel revision") }
+        } else {
+            Button(onClick={
+                if(s.current())host.tasks.executePlan(job,seq)
+            }, modifier=Modifier.heightIn(min=48.dp).semantics { testTag="executePlan" },
+                contentPadding=PaddingValues(horizontal=16.dp,vertical=10.dp)) {
+                Text(if(zh)"开始执行" else "Start execution")
+            }
+            TextButton(onClick={
+                if(s.current() && !host.tasks.busyForMessage() && seq==host.sessions.count()
+                    && PlanHandoff.available(host.task,host.thread,job,seq)) {
+                    host.sessions.setPlanning(true)
+                    s.revisingPlan=true
+                    s.composerFocus.requestFocus()
+                    keyboard?.show()
+                }
+            },modifier=Modifier.heightIn(min=48.dp).semantics { testTag="revisePlan" }) {
+                Glyph("edit",Color(s.spec.ink),Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if(zh)"继续修改" else "Revise plan")
+            }
+        }
     }
 }
 
@@ -727,6 +769,7 @@ private fun Composer(
                     entries.any { "/ask:" in it.key && s.host.requests.question(it.key)!=null }
                 }
                 val hint = when {
+                    s.revisingPlan -> if(zh)"想怎样修改计划？" else "What should change?"
                     pendingReply -> if(zh)"另写消息，加入队列" else "Queue a separate message"
                     zh && s.spec.placeholder=="Message Vivy" -> "发消息给 Vivy"
                     else -> s.spec.placeholder
@@ -734,7 +777,7 @@ private fun Composer(
                 val inputModifier = Modifier.fillMaxWidth()
                     .padding(start=if(wide) 12.dp else left, end=if(wide) 4.dp else right,
                         bottom=if(wide) maxOf(48.dp,if(start.isNotEmpty() || end.isNotEmpty()) sideHeight else 0.dp) else 0.dp)
-                    .control(s,"requirement")
+                    .focusRequester(s.composerFocus).control(s,"requirement")
                     .padding(end=8.dp,top=12.dp,bottom=12.dp).semantics { contentDescription=hint }
                 val lines = if (compact) 2 else 5
                 val decorate: @Composable (@Composable () -> Unit) -> Unit = { input ->

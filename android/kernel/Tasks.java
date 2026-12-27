@@ -272,6 +272,36 @@ final class Tasks {
     a.attachments.confirmSend(requirement, () -> launch(requirement, false));
   }
 
+  void executePlan(String job, int seq) {
+    boolean zh = a.outcomes.chinese();
+    if (busyForMessage() || a.live == null || !a.live.checked || a.agent == null || !a.agent.checked()
+        || !a.agent.fault().isEmpty() || !a.live.current() || a.sessions.count()!=seq
+        || !PlanHandoff.available(a.task, a.thread, job, seq)) return;
+    if (!a.live.getDraft().isEmpty() || a.attachments.hasPending() || a.attachments.awaitingRequest()
+        || !queue.entries().isEmpty()) {
+      a.message(zh ? "请先处理草稿、附件或排队消息。" : "Finish the draft, attachments or queue first.");
+      return;
+    }
+    if (!a.gateway.ready()) {
+      a.connections.show(() -> executePlan(job,seq));
+      return;
+    }
+    String project = selectedProject();
+    if (project == null) return;
+    try {
+      if (!project.equals(a.task.optString("projectId"))
+          || !a.space.target().getString("id").equals(a.task.getString("targetId"))
+          || a.task.getLong("base") != a.versions.id || a.workspaces.editing()!=null) {
+        a.message(zh ? "工作区已变化，请先更新计划。" : "The workspace changed. Revise the plan first.");
+        return;
+      }
+      a.authorized = true;
+      launch(zh ? "执行这份计划。" : "Execute this plan.", false, false, null, null, seq);
+    } catch (Exception stale) {
+      a.message(zh ? "计划已失效，请重新规划。" : "This plan is no longer current.");
+    }
+  }
+
   void resumeTurn(String job) {
     if (a.running || a.busy || a.hasCandidate() || a.workspaces.busy() || job.isEmpty()) return;
     boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
@@ -349,6 +379,11 @@ final class Tasks {
 
   private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry,
                       SkillImport reviewed) {
+    launch(requirement, resume, repair, entry, reviewed, 0);
+  }
+
+  private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry,
+                      SkillImport reviewed, int executionPlanSeq) {
     if (a.busy || a.running || a.hasCandidate()) return;
     try {
       String project = selectedProject();
@@ -403,7 +438,7 @@ final class Tasks {
                 .put("requirement", requirement)
                 .put("effort",entry == null ? a.sessions.effort() : entry.getEffort())
                 .put("effortProfile",a.gateway.profileKey())
-                .put("planMode", !manual && (entry == null ? a.sessions.planning() : entry.getPlan()))
+                .put("planMode", executionPlanSeq == 0 && !manual && (entry == null ? a.sessions.planning() : entry.getPlan()))
                 .put("historyEnd", a.sessions.count())
                 .put("targetId",targetId)
                 .put("skillBindings", a.skills.getLibrary().bindings())
@@ -413,6 +448,7 @@ final class Tasks {
                 .put("replying", dialogue != null)
                 .put("pending", dialogue == null ? "" : dialogue.optString("goal"))
                 .put("actions", new JSONArray());
+        if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
         if (!project.isEmpty()) a.task.put("projectId", project);
         else if (!manual) {
           JSONObject prior = TaskGoals.pending(a);

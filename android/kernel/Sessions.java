@@ -259,10 +259,10 @@ final class Sessions {
   }
 
   boolean finishDetached(String thread, String taskId, String status, String answer) {
-    return finishDetached(thread, taskId, status, answer, null);
+    return finishDetached(thread, taskId, status, answer, null, false);
   }
 
-  boolean finishDetached(String thread, String taskId, String status, String answer, JSONObject usage) {
+  boolean finishDetached(String thread, String taskId, String status, String answer, JSONObject usage, boolean finalPlan) {
     if (thread.equals(a.thread) || !exists(thread)) return false;
     db.beginTransaction();
     try (Cursor row =
@@ -278,6 +278,7 @@ final class Sessions {
         if (task.optInt("historyEnd", -2) + 1 != count) return false;
         String text = answer.substring(0, Math.min(16000, answer.length()));
         insert(thread, count + 1, "assistant", text);
+        if (finalPlan) task.put("finalPlanSeq",count+1);
         task.put("summary", text.substring(0, Math.min(160, text.length())));
         task.getJSONArray("actions").put("answer");
       }
@@ -324,6 +325,7 @@ final class Sessions {
             TurnStore.seq(a.task)==size+1 && text.equals(a.task.optString("requirement"))) {
           if(size==0)claimTransfer(text);
           TurnStore.start(a);
+          if (a.task.has("executionPlanSeq")) a.versions.put("plan.mode","false");
           a.versions.put("task",a.task.toString());
         }
       }
@@ -333,6 +335,7 @@ final class Sessions {
       db.endTransaction();
     }
     if ("user".equals(role)) {
+      if (a.task.has("executionPlanSeq")) plan.setValue(false);
       a.tasks.queue.committed();
       a.attachments.committed();
     }

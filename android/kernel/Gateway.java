@@ -459,7 +459,14 @@ final class Gateway {
   static final class Reply {
     final JSONObject action, usage;
 
+    final boolean finalPlan;
+
     Reply(JSONObject action, JSONObject usage) {
+      this(action, usage, false);
+    }
+
+    Reply(JSONObject action, JSONObject usage, boolean finalPlan) {
+      this.finalPlan = finalPlan;
       this.action = action;
       this.usage = usage;
     }

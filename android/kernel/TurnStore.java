@@ -110,6 +110,7 @@ final class TurnStore {
           "installedReceipt",
           "targetId",
           "planMode",
+          "executionPlanSeq",
           "effort",
           "effortProfile",
           "skillBindings",

@@ -369,6 +369,8 @@ final class NativeCodex {
     }
   }
 
+  private volatile String closedPlan = "";
+
   private void exchange(Socket socket,Gateway transport,String revision) {
     try (Socket s=socket) {
       s.setSoTimeout(15000);
@@ -518,6 +520,11 @@ final class NativeCodex {
           if(!closed && !retainReply)discardWait();
           if(retainReply){retainReply=false;notifyAll();}
         }
+      }
+      if (tools.planning) {
+        closedPlan = "";
+        try { closedPlan = PlanHandoff.closedBody(ChatWire.validate(result)); }
+        catch (Exception unsupported) { /* no textual plan evidence */ }
       }
       respond(s,result);
     } catch (Exception failure) {
@@ -851,6 +858,7 @@ final class NativeCodex {
         pending=null;
       }
       String answer=null;
+      boolean finalPlan=false;
       while (!closed) {
         JSONObject m=event(), p=m.optJSONObject("params");
         String op=m.optString("method");
@@ -871,6 +879,10 @@ final class NativeCodex {
           String type=item.getString("type");
           if(worker && !type.matches("fileChange|commandExecution"))continue;
           android.util.Log.i("VivyCore",(worker?"worker ":"")+op+" "+type+" "+item.optString("status"));
+          if (!worker && tools.planning) {
+            finalPlan = "item/completed".equals(op)
+                && PlanHandoff.matches(closedPlan, p, threadId, turnId);
+          }
           if(type.equals("userMessage")){
             // Core may surface the item before the RPC response. Both prove
             // acceptance only for the original turn and client message id.
@@ -1066,7 +1078,7 @@ final class NativeCodex {
           JSONObject action=new JSONObject().put("op","answer").put("text",answer);
           attachChanges(action);
           close();
-          return new Gateway.Reply(action,usage());
+          return new Gateway.Reply(action,usage(),finalPlan && finished.isNull("error"));
         }
       }
       throw new EOFException();

@@ -54,7 +54,7 @@ final class ChatRequests {
   private final class Call {
     final String thread = a.thread, taskId = a.task.optString("taskId");
     final String receipt;
-    final String goal = a.task.optString("requirement");
+    final String goal;
     final long base = a.versions.id;
     final JSONObject draft = a.versions.draft; // Versions replaces the snapshot on commit.
     final long started = SystemClock.elapsedRealtime();
@@ -78,7 +78,8 @@ final class ChatRequests {
 
 
 
-    Call(Images.Attachment attachment, String observation) {
+    Call(Images.Attachment attachment, String observation, String request) {
+      goal = request;
       media = attachment;
       JSONObject cp = a.task.optJSONObject("checkpoint");
       receipt = observation;
@@ -102,6 +103,18 @@ final class ChatRequests {
     }
   }
 
+  private String requestGoal() throws Exception {
+    String request = a.task.getString("requirement");
+    int source = a.task.optInt("executionPlanSeq");
+    if (source == 0) return request;
+    if (source != a.task.getInt("historyEnd") || !a.thread.equals(a.task.getString("thread"))
+        || !a.task.getString("targetId").equals(a.space.target().getString("id")))
+      throw new IOException("Plan target changed");
+    JSONObject plan = TurnStore.transcript(a.versions.db, a.thread, source, source).get(0);
+    if (!"assistant".equals(plan.getString("role"))) throw new IOException("Missing plan");
+    return request + "\n\n" + plan.getString("text");
+  }
+
   void start(Images.Attachment media, String observation, JSONArray extensions, boolean inspect) throws Exception {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
@@ -113,7 +126,7 @@ final class ChatRequests {
       a.sessions.handoff(pending);
       return;
     }
-    Call c = new Call(media,observation);
+    Call c = new Call(media,observation,requestGoal());
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),extensions);
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
@@ -184,7 +197,7 @@ final class ChatRequests {
   // A human step retains the same worker and model profile as an in-flight model call.
   void holdForUser() {
     if (!a.running || !a.busy || calls.containsKey(a.thread)) throw new IllegalStateException();
-    Call c = new Call(null,"{}");
+    Call c = new Call(null,"{}","");
     c.waitingForUser = true;
     calls.put(c.thread, c);
     a.sessions.changed();
@@ -321,7 +334,7 @@ final class ChatRequests {
         && !action.optBoolean("unrelated")
         && c.revision.equals(c.transport.modelRevision())
         && c.base == a.versions.id
-        && a.sessions.finishDetached(c.thread, c.taskId, "Answered", action.optString("text"), reply.usage)) {
+        && a.sessions.finishDetached(c.thread, c.taskId, "Answered", action.optString("text"), reply.usage, reply.finalPlan)) {
       drop(c.thread);
     }
     a.sessions.changed();
@@ -385,6 +398,8 @@ final class ChatRequests {
       } catch (Exception ignored) {
       }
       JSONObject decision = c.result.action;
+      a.task.remove("finalPlanSeq");
+      if (c.result.finalPlan) a.task.put("finalPlanSeq",a.sessions.count()+1);
       String op = decision.getString("op");
       if (!op.matches("[a-z][a-z0-9_]{0,47}")) throw new IOException();
       if (c.media != null && c.media.preview != null)

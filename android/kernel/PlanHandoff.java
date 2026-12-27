@@ -1,0 +1,34 @@
+package app.vivy.android;
+
+import org.json.JSONObject;
+
+/** A handoff belongs only to the latest, complete assistant message in the same chat. */
+final class PlanHandoff {
+  private static final String OPEN = "<proposed_plan>", CLOSE = "</proposed_plan>";
+
+  // Core can finalize an unterminated plan at EOF. Check the original envelope too.
+  // A delimiter alone never creates an action: Core must emit a plan item for this turn.
+  static String closedBody(String source) {
+    int first = source.lastIndexOf(OPEN);
+    if (first < 0) return "";
+    int end = source.indexOf(CLOSE, first + OPEN.length());
+    if (end < 0) return "";
+    return source.substring(first + OPEN.length(), end).trim();
+  }
+
+  static boolean matches(String body, JSONObject event, String thread, String turn) {
+    JSONObject item = event.optJSONObject("item");
+    return item != null && thread.equals(event.optString("threadId")) && turn.equals(event.optString("turnId"))
+        && "plan".equals(item.optString("type")) && !body.isEmpty()
+        && !"commentary".equals(item.optString("phase"))
+        && body.equals(item.optString("text").trim()) && item.optString("text").length() <= 16000;
+  }
+
+  static boolean available(JSONObject task, String thread, String job, int latest) {
+    return latest >= 2 && !job.isEmpty() && job.equals(task.optString("taskId"))
+        && thread.equals(task.optString("thread")) && task.optBoolean("planMode")
+        && task.optInt("finalPlanSeq") == latest && task.optInt("historyEnd", -1) == latest - 2
+        && !task.optBoolean("userStopped") && !task.optString("targetId").isEmpty()
+        && task.optString("status").matches("Completed|Answered|Draft saved");
+  }
+}
