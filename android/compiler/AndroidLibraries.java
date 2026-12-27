@@ -16,12 +16,12 @@ final class AndroidLibraries {
   private int entries = 24000;
   private long remaining = 96L * 1024 * 1024;
 
-  AndroidLibraries(File job, File kit, MavenGraph graph) throws Exception {
+  AndroidLibraries(File job, File kit, MavenGraph graph, String applicationId) throws Exception {
     int index=0;
-    if (graph==null) return;
+    if (graph==null || graph.binaries.isEmpty()) return;
     for (File file : graph.binaries.values()) {
       if (file.getName().endsWith(".jar")) jars.add(file.toString());
-      else extract(file,new File(job,"aar"+index++));
+      else extract(file,new File(job,"aar"+index++),applicationId);
     }
     Set<String> classes = new HashSet<>();
     for (String path : jars) {
@@ -58,7 +58,7 @@ final class AndroidLibraries {
       throw new IOException("Invalid or oversized library entry");
   }
 
-  private void extract(File file, File dir) throws Exception {
+  private void extract(File file, File dir,String applicationId) throws Exception {
     try (ZipFile zip=new ZipFile(file)) {
       Enumeration<? extends ZipEntry> items=zip.entries();
       while (items.hasMoreElements()) {
@@ -89,8 +89,7 @@ final class AndroidLibraries {
     File manifest=new File(dir,"AndroidManifest.xml");
     if (manifest.length()>524288) throw new IOException("Library manifest too large");
     String xml=new String(Files.readAllBytes(manifest.toPath()),StandardCharsets.UTF_8);
-    // This graph is used only for same-package Vivy updates.
-    xml=xml.replace("${applicationId}",AppIdentity.VIVY);
+    xml=xml.replace("${applicationId}",applicationId);
     if (xml.contains("${") || xml.contains("tools:")) throw new IOException("Manifest requires Gradle merger");
     Element root=MavenGraph.xml(xml);
     String pkg=root.getAttribute("package");

@@ -20,3 +20,5 @@ javac -cp "$1:$out" -d "$out" android/skills/SkillImport.java android/skills/Ski
 java -cp "$1:$out" app.vivy.android.SkillImportTest
 javac -d "$out" android/mobile/BuildArtifacts.java bench/BuildArtifactsTest.java
 java -cp "$out" app.vivy.android.BuildArtifactsTest
+javac -cp "$1" -d "$out" android/compiler/MavenGraph.java android/compiler/ProjectLibraries.java bench/ProjectLibrariesTest.java
+java -cp "$1:$out" app.vivy.android.ProjectLibrariesTest "$out/locks"

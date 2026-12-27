@@ -185,7 +185,8 @@ final class ProjectBuild {
     String name =
         title.trim().replaceAll("[\\p{Cntrl}]+", " ").replace("\\", "\\\\").replace("\"", "\\\"");
     return new JSONObject()
-        .put("AGENTS.md","Standalone Android application "+packageId+". Use project_list, project_read and project_edit with root-relative paths. Main screen: android/app/MainActivity.kt. Resources: android/app/res. Keep screens callable independently of the Activity. Choose checks from the requested behavior: compare expected and observed results, including a boundary or recovery case. For trusted Compose source see core_info(member=ui_preview). Use project_export for an APK, not as evidence of interaction.")
+        .put("AGENTS.md","Standalone Android application "+packageId+". Use project_list, project_read and project_edit with root-relative paths. Main screen: android/app/MainActivity.kt. Resources: android/app/res. Keep screens callable independently of the Activity. Choose checks from the requested behavior: compare expected and observed results, including a boundary or recovery case. For trusted Compose source see core_info(member=ui_preview). Use project_export for an APK, not as evidence of interaction. For external libraries edit application/native-libraries.json roots (group:artifact:fixed-version). Export resolves supported Maven transitive JAR/AAR inputs on device. Preserve dependencyLock for portable pins. No arbitrary Gradle scripts.")
+        .put(MavenGraph.PATH,"{\"roots\":[]}\n")
         .put(
             "android/app/AndroidManifest.xml",
             "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
@@ -358,6 +359,10 @@ final class ProjectBuild {
                 .put("revision",rev).put("bytes",output.length()).put("verified",true)
                 .put("installAvailable",true).put("installTool","project_install")
                 .put("requiresSystemConfirmation",true);
+            if(data!=null && data.hasExtra("dependencyLock")) {
+              JSONObject lock=new JSONObject(data.getStringExtra("dependencyLock"));
+              if(lock.getJSONArray("roots").length()>0)receipt.put("dependencyLock",lock);
+            }
             a.runOnUiThread(()->{
               if (job!=file || a.isDestroyed()) return;
               boolean manual=completion==null;

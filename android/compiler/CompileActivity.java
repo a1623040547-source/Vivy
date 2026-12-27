@@ -87,6 +87,8 @@ public final class CompileActivity extends ComponentActivity {
               int code = RESULT_OK;
               try {
                 result.putExtra("unsignedBytes", compiler.build(file));
+                if(compiler.projectLock!=null && compiler.projectLock.length()<=96000)
+                  result.putExtra("dependencyLock",compiler.projectLock);
               } catch (Exception | OutOfMemoryError failure) {
                 code = RESULT_FIRST_USER;
                 String message = failure.getMessage();

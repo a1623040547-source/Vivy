@@ -42,7 +42,7 @@ final class NativeTools {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read project text. Continue at next offset.","{path:string,offset:integer}");
       add("project_search","Search project text.","{query:string}");
-      if(full && !inspect)add("project_export","Compile and sign the current Android project revision on device. Automatically store the verified APK in this project without a file picker. Check the receipt for actual export, cancellation or compiler diagnostics. No shell Gradle needed. A saved APK is a file, not a running app.","{}");
+      if(full && !inspect)add("project_export","Compile and sign the current Android project revision on device. Automatically store the verified APK in this project without a file picker. Check the receipt for actual export, cancellation or compiler diagnostics. No shell Gradle needed. For third-party dependencies read or create application/native-libraries.json at the project root with {\"roots\":[\"group:artifact:fixed-version\"]}. Export resolves supported transitive Maven Central/Google JARs and AARs on device, caches SHA-256 pins and reports dependencyLock. Retain required roots and remove stale sha256 when changing them. No arbitrary Gradle scripts, plugins or JNI. Preview uses only kit APIs. A saved APK is a file, not a running app.","{}");
       if(full && !inspect)add("project_install","To deliver a standalone app for use on this phone, open Android confirmation for its last saved APK at the current revision. Does not compile. Wait for the system receipt. Never retry cancellation automatically.","{}");
       if(!inspect)add("project_edit","Edit the selected project. Read each existing file before replacing or deleting it. Supply changes with op patch(path,find,replace), write(path,body) or remove(path).","{changes:array}");
       return;
@@ -203,7 +203,7 @@ final class NativeTools {
         ". Paths for file tools are relative to the checkout root.");
     if(!planning && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
-          ? "This is an independent Android project. Use project_edit for source changes and project_export to save an APK. When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
+          ? "This is an independent Android project. Use project_edit for source changes and project_export to save an APK. For project dependencies see core_info(member=build). When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
           : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           (workspace!=null && workspace.has("progress")

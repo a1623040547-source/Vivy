@@ -17,6 +17,7 @@ final class Engine {
   private final Context context;
   private final File home, bin, job;
   private File kit;
+  String projectLock;
   private final Progress progress;
   private volatile boolean cancelled;
   private volatile Process active;
@@ -418,9 +419,24 @@ final class Engine {
       unpack();
       progress.show(2, "Linking resources", "编译 Android 资源");
       File manifest = new File(job, "AndroidManifest.xml");
-      MavenGraph graph = update && source.has(MavenGraph.PATH)
-          ? MavenGraph.load(context.getNoBackupFilesDir(),source.getString(MavenGraph.PATH)) : null;
-      AndroidLibraries libraries = new AndroidLibraries(job,kit,graph);
+      AndroidLibraries libraries;
+      try {
+        MavenGraph graph=null;
+        if(source.has(MavenGraph.PATH)) {
+          File store=context.getNoBackupFilesDir();
+          String body=source.getString(MavenGraph.PATH);
+          if(!update) {
+            progress.show(2,"Resolving project libraries","解析工程依赖");
+            body=ProjectLibraries.lock(store,target,body);
+            projectLock=body;
+            check();
+          }
+          graph=MavenGraph.load(store,body);
+        }
+        libraries=new AndroidLibraries(job,kit,graph,target);
+      } catch(Exception dependency) {
+        throw new IOException(MavenGraph.PATH+": "+dependency.getMessage(),dependency);
+      }
       PersonalPackage.manifest(
           new File(src, "android/app/AndroidManifest.xml"), manifest, version, target, libraries);
       File r = directory(new File(job, "generated"));
