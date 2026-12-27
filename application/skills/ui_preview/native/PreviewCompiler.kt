@@ -78,8 +78,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 class Entry {
- fun show(view:ComposeView,payload:String,ink:Int) {
-  view.setContent { MaterialTheme { CompositionLocalProvider(LocalContentColor provides Color(ink)) { Column(Modifier.fillMaxWidth()) { $component($input) } } } }
+ fun show(view:ComposeView,payload:String,ink:Int,scheme:ColorScheme?) {
+  view.setContent { MaterialTheme(colorScheme=scheme ?: MaterialTheme.colorScheme) { CompositionLocalProvider(LocalContentColor provides Color(ink)) { Column(Modifier.fillMaxWidth()) { $component($input) } } } }
  }
 }"""
         File(src,"Entry.kt").writeText(wrapper)

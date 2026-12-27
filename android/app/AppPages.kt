@@ -145,15 +145,8 @@ internal class AppPages(private val host: Main) {
                             content: @Composable ColumnScope.(AppPage) -> Unit) {
         val style = DialogStyle.current(host)
         val ink = Color(style.ink)
-        val paper = Color(style.surface)
-        val muted = ink.copy(alpha = .64f)
         val back = if (host.resources.configuration.locales[0].language == "zh") "返回" else "Back"
-        MaterialTheme(colorScheme = lightColorScheme(
-            background = paper, surface = paper, onSurface = ink, onBackground = ink,
-            primary = Color(style.accent), onPrimary = paper, onSurfaceVariant = muted,
-            surfaceVariant = ink.copy(alpha = .045f), outline = ink.copy(alpha = .26f),
-            outlineVariant = ink.copy(alpha = .09f)
-        )) {
+        MaterialTheme(colorScheme = pageScheme(style.ink,style.surface,style.accent)) {
             Surface(Modifier.fillMaxSize().semantics { paneTitle = title }) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 60.dp)) {
@@ -185,4 +178,17 @@ internal class AppPage(private val pages: AppPages, val view: ComposeView, val s
     fun back() { if (isShowing) (onBack ?: ::dismiss).invoke() }
     fun dismiss() = pages.dismiss(this)
     fun cancel() = dismiss()
+}
+
+// Shared with the isolated renderer. Standalone apps retain their own Material defaults.
+internal fun pageScheme(text:Int,surface:Int,accent:Int):ColorScheme {
+    val ink=Color(text)
+    val paper=Color(surface)
+    val muted=ink.copy(alpha=.64f)
+    return lightColorScheme(
+            background = paper, surface = paper, onSurface = ink, onBackground = ink,
+            primary = Color(accent), onPrimary = paper, onSurfaceVariant = muted,
+            surfaceVariant = ink.copy(alpha = .045f), outline = ink.copy(alpha = .26f),
+            outlineVariant = ink.copy(alpha = .09f)
+        )
 }

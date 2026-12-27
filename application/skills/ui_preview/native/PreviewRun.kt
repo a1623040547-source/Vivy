@@ -26,7 +26,7 @@ internal class PreviewRun {
         if(android.os.Build.VERSION.SDK_INT<30){done(SkillSpace.failure("unsupported"));return}
         val start=elapsedRealtime()
         val owner=host.thread
-        val ink=DialogStyle.current(host).ink
+        val style=DialogStyle.current(host)
         val token=UUID.randomUUID().toString()
         val root=File(host.cacheDir,"ui-preview")
         val dir=File(root,token)
@@ -52,8 +52,10 @@ internal class PreviewRun {
                     selected.put(path.root+item,snapshot.getString(item))
                 }
                 for(item in snapshot.keys())if((path.root+item).startsWith("android/app/res/"))selected.put(path.root+item,snapshot.getString(item))
-                val input=JSONObject(q.toString()).put("ink",if(path.host())ink else android.graphics.Color.BLACK).put("namespace",if(path.host())AppIdentity.NAMESPACE else path.project)
+                val input=JSONObject(q.toString()).put("ink",if(path.host())style.ink else android.graphics.Color.BLACK).put("namespace",if(path.host())AppIdentity.NAMESPACE else path.project)
                     .put("takes_data",q.has("data")).put("source",selected)
+                input.remove("hostPalette")
+                if(path.host()) input.put("hostPalette",JSONObject().put("surface",style.surface).put("accent",style.accent))
                 root.listFiles()?.filter { it.name.length==36 }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.deleteRecursively() }
                 check(dir.mkdirs())
                 File(dir,"input").writeText(input.toString())

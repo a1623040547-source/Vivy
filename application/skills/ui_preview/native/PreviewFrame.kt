@@ -12,14 +12,15 @@ import org.json.*
 import kotlin.math.roundToInt
 
 internal object PreviewFrame {
-    fun mount(host:FrameLayout, ctx:Context, config:Configuration, entry:Any, ink:Int, data:JSONObject?, metrics:JSONObject, capture:(Bitmap)->Unit) {
+    fun mount(host:FrameLayout, ctx:Context, config:Configuration, entry:Any, ink:Int, palette:JSONObject?, data:JSONObject?, metrics:JSONObject, capture:(Bitmap)->Unit) {
         val density=ctx.resources.displayMetrics.density
         val width=(config.screenWidthDp*density).roundToInt()
         val height=(config.screenHeightDp*density).roundToInt()
         require(width.toLong()*height<=12000000)
         val view=ComposeView(ctx)
-        view.setBackgroundColor(Color.WHITE)
-        entry.javaClass.getMethod("show",ComposeView::class.java,String::class.java,Int::class.javaPrimitiveType).invoke(entry,view,data?.toString()?:"{}",ink)
+        view.setBackgroundColor(palette?.getInt("surface") ?: Color.WHITE)
+        val scheme=palette?.let { pageScheme(ink,it.getInt("surface"),it.getInt("accent")) }
+        entry.javaClass.getMethod("show",ComposeView::class.java,String::class.java,Int::class.javaPrimitiveType,androidx.compose.material3.ColorScheme::class.java).invoke(entry,view,data?.toString()?:"{}",ink,scheme)
         host.addView(view,FrameLayout.LayoutParams(width,height))
         view.doOnPreDraw {
             val image=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)

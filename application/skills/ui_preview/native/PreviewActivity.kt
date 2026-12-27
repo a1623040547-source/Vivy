@@ -60,7 +60,7 @@ class PreviewActivity: ComponentActivity() {
                         val begin=elapsedRealtime()
                         val box=FrameLayout(this)
                         setContentView(box)
-                        PreviewFrame.mount(box,ctx,config,entry,input.getInt("ink"),input.optJSONObject("data"),meta) { bitmap ->
+                        PreviewFrame.mount(box,ctx,config,entry,input.getInt("ink"),input.optJSONObject("hostPalette"),input.optJSONObject("data"),meta) { bitmap ->
                             meta.put("render_ms",elapsedRealtime()-begin)
                             thread(name="preview-image") {
                                 try {

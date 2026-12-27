@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.sp
 internal fun SkillOptions(host: Main, item: InstalledSkill, zh: Boolean, develop: () -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    Box(Modifier.padding(end=10.dp)) {
         IconButton({ expanded = true }, Modifier.semantics {
             contentDescription = t("Skill options", "技能选项")
         }) {
@@ -23,7 +23,7 @@ internal fun SkillOptions(host: Main, item: InstalledSkill, zh: Boolean, develop
                 for (x in listOf(.2f,.5f,.8f)) drawCircle(ink, size.width / 14, center.copy(x = x * size.width))
             }
         }
-        DropdownMenu(expanded, { expanded = false }, offset=androidx.compose.ui.unit.DpOffset(12.dp,0.dp), containerColor = MaterialTheme.colorScheme.surface,
+        DropdownMenu(expanded, { expanded = false }, containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large) {
             DropdownMenuItem(text = {
                 Column {
