@@ -20,6 +20,14 @@ final class ConnectionBook {
     return id.isEmpty() && entries.length()==0 ? null : entries.getJSONObject(id);
   }
 
+  // A pinned request may finish after a label edit or image-default migration.
+  static boolean sameTransport(JSONObject saved,JSONObject request) {
+    if(saved.optString("url").isEmpty() || saved.optString("token").isEmpty())return false;
+    for(String field:new String[]{"url","pin","token","model"})
+      if(!saved.optString(field).equals(request.optString(field)))return false;
+    return true;
+  }
+
   static String safe(JSONObject cfg,String field) {
     String text=cfg.optString(field);
     for(String secret:new String[]{"token","pin"}) {

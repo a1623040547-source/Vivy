@@ -164,7 +164,7 @@ final class ConnectionFolder {
     try {
       ConnectionBook book=new ConnectionBook(current(g).decode());
       Iterator<String> ids=book.entries.keys();
-      while(ids.hasNext())if(book.entries.getJSONObject(ids.next()).toString().equals(config.toString()))return;
+      while(ids.hasNext())if(ConnectionBook.sameTransport(book.entries.getJSONObject(ids.next()),config))return;
       throw new IOException();
     } catch(Exception e) { throw new ModelFailure("folder"); }
   }

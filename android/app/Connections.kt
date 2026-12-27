@@ -43,6 +43,15 @@ internal class Connections(private val host: Main) {
     private val unavailable get() = t("Check folder access and unlock the current connection again.",
         "请检查目录授权并重新解锁当前连接文件。")
 
+    // Navigation may cancel the surface. Complete the committed host change on main.
+    private suspend fun <T> commit(stopRequests:Boolean=false, change:()->T):T =
+        withContext(NonCancellable) {
+            val result=withContext(Dispatchers.IO) { change() }
+            if (stopRequests) host.requests.disconnect()
+            if (stopRequests || !host.running) host.authorized=false
+            result
+        }
+
     fun returned(code: Int, result: Int, intent: Intent?): Boolean {
         if (code != 29471) return false
         val callback = picked
@@ -124,11 +133,9 @@ internal class Connections(private val host: Main) {
                     error = ""
                     scope.launch {
                         try {
-                            val ready = withContext(Dispatchers.IO) { ConnectionFolder.bind(host.gateway, uri, secret, create) }
+                            val ready = commit(stopRequests=true) { ConnectionFolder.bind(host.gateway, uri, secret, create) }
                             if (page.isShowing) {
                                 password = ""; confirm = ""
-                                host.requests.disconnect()
-                                host.authorized = false
                                 origin.dismiss()
                                 if (ready && next != null) next.run() else show(next)
                             }
@@ -181,9 +188,8 @@ internal class Connections(private val host: Main) {
                 confirming=false
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO){work()}
+                        commit { work() }
                         if(page.isShowing){
-                            if(!host.running)host.authorized=false
                             page.dismiss()
                             show(next)
                         }
@@ -241,10 +247,9 @@ internal class Connections(private val host: Main) {
                             switching=true
                             confirming = false
                             scope.launch {
-                                try { withContext(Dispatchers.IO) { host.gateway.disconnect(expected) } }
+                                try { commit(stopRequests=true) { host.gateway.disconnect(expected) } }
                                 catch (_: Exception) { switching=false; host.message(unavailable); return@launch }
-                                host.requests.disconnect()
-                                host.authorized = false
+                                if(!page.isShowing)return@launch
                                 page.dismiss()
                                 show(next)
                             }
@@ -298,7 +303,7 @@ internal class Connections(private val host: Main) {
                 val profileName=displayName.trim()
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint, profileName) }
+                        commit { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint, profileName) }
                     } catch (e: Exception) {
                         when {
                             custom && (e is MalformedURLException ||
@@ -318,7 +323,6 @@ internal class Connections(private val host: Main) {
                         return@launch
                     } finally { saving = false }
                     token = ""
-                    if (!host.running) host.authorized = false
                     if(!page.isShowing)return@launch
                     (parent ?: page).dismiss()
                     if (next != null) next.run() else { show(null); host.message(

@@ -16,6 +16,11 @@ public final class ConnectionBookTest {
   public static void main(String[] args)throws Exception{
     ConnectionBook book=new ConnectionBook(null);
     JSONObject legacy=fixture("main","");legacy.remove("displayName");
+    JSONObject migrated=fixture("main","renamed").put("imageModel","new-default");
+    check(ConnectionBook.sameTransport(migrated,legacy));
+    for(String field:new String[]{"url","pin","token","model"})
+      check(!ConnectionBook.sameTransport(new JSONObject(migrated.toString()).put(field,"changed"),legacy));
+    check(!ConnectionBook.sameTransport(new JSONObject(),new JSONObject()));
     book.update(legacy,true,null);
     String first=book.active();
     book.update(fixture("second","工作").put("imageModel","img-b"),true,null);
