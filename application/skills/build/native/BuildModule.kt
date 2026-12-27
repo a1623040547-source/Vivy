@@ -1,18 +1,12 @@
 package app.vivy.android
 
-import androidx.compose.ui.graphics.Color
 
 import androidx.compose.runtime.*
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -22,7 +16,7 @@ internal class BuildModule : SkillModule, SkillPages {
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = setOf("build")
 
-    @Composable override fun Page(host:Main, route:String, zh:Boolean, hasDraft:Boolean, startChat:()->Unit, open:(String)->Unit) {
+    @Composable override fun Page(host:Main, route:String, zh:Boolean, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
         fun available(ok:Boolean) = if(ok)t("Available","可用") else t("Unavailable","不可用")
         val target = skillTarget(host) ?: return
@@ -34,18 +28,22 @@ internal class BuildModule : SkillModule, SkillPages {
         val info = host.skills.buildInfo()
         val external=!path.host()
         val name=listOf(target.optString("projectName"),target.optString("distinguish")).filter { it.isNotBlank() }.joinToString(" · ")
-        SkillTitle(t("Try your changes on Android.", "把改动装进手机。"))
-        Text(if(external)t("Package $name as a standalone Android app.", "将「$name」打包为独立的 Android 应用。")
-            else t("Update Vivy on this device.","在本机更新 Vivy。"))
-        if (!external) {
-            Text(t("Installed → Next build","已安装 → 下一版"),style=MaterialTheme.typography.labelLarge)
-            Text(info.optString("installedBuild")+" → "+info.optString("nextBuild"), style=MaterialTheme.typography.headlineMedium)
+        SkillTitle(if (external) t("Package standalone app","打包独立应用") else t("Update this app","更新本机应用"))
+        SkillField(t("Build target","构建目标"),name)
+        if (!external) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            for (installed in listOf(true, false)) {
+                if (!installed) Text("→", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.headlineSmall)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkillNote(if (installed) t("Installed","已安装") else t("Next build","下一版"))
+                    Text(info.optString(if (installed) "installedBuild" else "nextBuild"), fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (installed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                }
+            }
         }
         SkillField(t("Built-in compiler","内置编译器"),available(info.optBoolean(if(external)"standalone" else "canCompile")))
-        Text(if(external)t("Choose where to save the APK. Android asks before installing it.","构建后选择保存位置。安装时由你确认。")
-            else t("Confirm the update in Android after signing.","签名后，在 Android 中确认更新。"))
-        ChatAction(zh,hasDraft,t("Request a build in chat","去对话里请求构建"),Color(0xff17191c),startChat)
-        Disclosure(t("Build details","检查构建目标")) {
+        Disclosure(t("Build details","构建详情")) {
             if(!external) {
                 SkillField(t("Update signing", "更新签名"), available(info.optBoolean("canSignUpdate")))
                 SkillField(t("APK export", "导出 APK"), available(info.optBoolean("export")))
@@ -57,5 +55,7 @@ internal class BuildModule : SkillModule, SkillPages {
             Text(t("Revision","修订"),style=MaterialTheme.typography.labelLarge)
             Text(target.optString("revision"),style=MaterialTheme.typography.bodySmall)
         }
+        SkillNote(if(external)t("Choose where to save the APK. Android asks before installing it.","构建后选择保存位置。安装时由你确认。")
+            else t("Confirm the update in Android after signing.","签名后，在 Android 中确认更新。"))
     }
 }

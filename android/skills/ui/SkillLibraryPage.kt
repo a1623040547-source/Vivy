@@ -1,34 +1,24 @@
 package app.vivy.android
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 
 
 
@@ -42,63 +32,32 @@ internal fun openSkillLibrary(s: ChatScreen) {
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
 
-    fun hasDraft() = s.draft.isNotBlank() || host.attachments.hasPending()
-
-    fun startChat(root: AppPage, item: InstalledSkill) {
-        if (!s.current()) return
-        library.setAttached(item.id, true)
-        if (!hasDraft()) s.draft = item.starter.ifBlank {
-            t("Use ${item.name} to ", "使用「${item.name}」帮我")
-        }
-        root.dismiss()
-    }
-
-    fun options(root: AppPage, item: InstalledSkill) {
-        host.pages.open(item.name, scroll = false) {
-            val active = remember(library.revision) { item.id in library.selected(all) }
-            SkillDetail(s, item, active, ink, zh,
-                develop = {
-                    if (s.current()) {
-                        root.dismiss()
-                        host.sessions.develop(item.workspace)
-                    }
-                },
-                toggle = { if (s.current()) library.setAttached(item.id, !active) },
-                use = { startChat(root, item) })
-        }
-    }
-
     fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
         val provider = host.skills.module(item.id) as? SkillPages
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
         fun supported(key: String) = key in item.pages && provider != null && key in provider.routes
-        if (children.isEmpty() && item.pages.none(::supported)) return options(root, item)
         host.pages.open(item.name, action = { page ->
-            IconButton({ if (page.isShowing) options(root, item) }, Modifier.semantics {
-                contentDescription = t("Skill settings", "技能设置")
-            }) { Text("•••", color = ink) }
+            SkillOptions(host, item, zh) {
+                if (s.current() && page.isShowing) {
+                    root.dismiss()
+                    host.sessions.develop(item.workspace)
+                }
+            }
         }) { page ->
             val open: (String) -> Unit = { key ->
                 if (page.isShowing && key != route && supported(key)) visit(root, item, key)
             }
-            if (supported(route)) provider?.Page(host, route, zh, hasDraft(), { if (page.isShowing) startChat(root, item) }, open)
+            if (supported(route)) provider?.Page(host, route, zh, open)
             else {
-                provider?.Home(host, item, zh, open)
-                for (child in children) key(child.id) {
-                    HorizontalDivider()
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                        if (page.isShowing) visit(root, child)
-                    }.heightIn(min = 64.dp).padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SkillIcon(child.icon, child.name, Modifier.size(24.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(child.name, fontWeight = FontWeight.SemiBold)
-                            if (child.description.isNotBlank()) Text(child.description,
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (children.isEmpty()) SkillDetail(item, ink, zh)
+                else {
+                    provider?.Home(host, item, zh, open)
+                    Column {
+                        children.forEachIndexed { index, child ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
+                            SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
                         }
-                        Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
                     }
                 }
             }
@@ -106,97 +65,74 @@ internal fun openSkillLibrary(s: ChatScreen) {
     }
 
     host.pages.open(t("Skills", "技能空间"), scroll = false) { root ->
-        val attached = remember(library.revision) { library.selected(all) }
-        val pager = rememberPagerState { 2 }
-        val scope = rememberCoroutineScope()
         var query by remember { mutableStateOf("") }
         SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
-        val titles = listOf(t("All", "全部"), t("This chat", "当前会话") + "  " + attached.size)
-        val inset = with(LocalDensity.current) { 12.dp.roundToPx().toFloat() }
-        val edges = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
-        Row(Modifier.fillMaxWidth().selectableGroup().drawBehind {
-            val a = edges[0] ?: return@drawBehind
-            val b = edges[1] ?: return@drawBehind
-            val fraction = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
-            val x = a.first + (b.first - a.first) * fraction
-            val width = a.second + (b.second - a.second) * fraction
-            val y = size.height - 1.dp.toPx()
-            drawLine(ink, Offset(x, y), Offset(x + width, y), 2.dp.toPx(), StrokeCap.Round)
-        }) {
-            titles.forEachIndexed { index, title ->
-                val active = pager.settledPage == index
-                Box(Modifier.onGloballyPositioned {
-                    edges[index] = it.positionInParent().x + inset to (it.size.width - 2 * inset)
-                }.selectable(active, role = Role.Tab) {
-                    if (pager.settledPage != index || pager.isScrollInProgress)
-                        scope.launch { pager.animateScrollToPage(index) }
-                }.heightIn(min = 48.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    Text(title, color = ink.copy(alpha = if (active) 1f else .65f),
-                        fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                }
+        val needle = query.trim()
+        val items = remember(needle) {
+            if (needle.isEmpty()) entries else all.filter {
+                it.name.contains(needle, true) || it.id.contains(needle, true) ||
+                    it.description.contains(needle, true)
             }
         }
-        val needle = query.trim()
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-            val items = remember(page, attached, needle) {
-                (if (page == 1 || needle.isNotEmpty()) all else entries).filter {
-                    (page == 0 || it.id in attached) && (it.name.contains(needle, true) ||
-                        it.id.contains(needle, true) || it.description.contains(needle, true))
-                }
-            }
-            key(needle) {
-                SkillGrid(items, attached, ink, zh, page == 1 && attached.isEmpty() && needle.isEmpty()) {
-                    if (root.isShowing) visit(root, it)
-                }
-            }
+        key(needle) {
+            SkillGrid(items, needle.isEmpty(), ink, zh) { if (root.isShowing) visit(root, it) }
         }
     }
 }
 
 @Composable
-private fun SkillGrid(
-    items: List<InstalledSkill>, attached: Set<String>, ink: Color, zh: Boolean, emptyChat: Boolean,
-    open: (InstalledSkill) -> Unit
-) {
-    if (items.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(if (emptyChat) (if (zh) "此会话尚未添加技能" else "No skills added to this chat")
-                else if (zh) "暂无匹配的技能" else "No matching skills", color = ink.copy(alpha = .65f))
+private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+        .heightIn(min = if (featured) 95.dp else 76.dp)
+        .padding(horizontal = if (featured) 10.dp else 0.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+        SkillIcon(item.icon, item.name, Modifier.size(if (featured) 34.dp else 24.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.name, fontSize = if (featured) 18.sp else 16.sp, fontWeight = FontWeight.SemiBold)
+            if (item.description.isNotBlank()) Text(item.description, fontSize = 14.sp, lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
+    }
+}
+
+@Composable
+private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color, zh: Boolean,
+                      open: (InstalledSkill) -> Unit) {
+    if (items.isEmpty()) {
+        Text(if (zh) "没找到匹配的技能" else "No matching skills", Modifier.padding(vertical = 32.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val core = items.firstOrNull { featured && it.id == CoreCatalog.ID }
+    val tiles = if (core == null) items else items.filterNot { it == core }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val available = (maxWidth / (88.dp * scale)).toInt().coerceAtLeast(1)
         val columns = if (maxWidth < 480.dp) available.coerceAtMost(3) else available
-        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 12.dp)) {
-            items(items.size, key = { items[it].id }) {
-                val skill = items[it]
-                SkillTile(skill, skill.id in attached, ink, zh) { open(skill) }
+        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize()) {
+            if (core != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(bottom = 22.dp)) {
+                    SkillRow(core, ink, true) { open(core) }
+                    HorizontalDivider()
+                }
+            }
+            items(tiles.size, key = { tiles[it].id }) { index ->
+                SkillTile(tiles[index], ink) { open(tiles[index]) }
             }
         }
     }
 }
 
 @Composable
-private fun SkillTile(item: InstalledSkill, active: Boolean, ink: Color, zh: Boolean, open: () -> Unit) {
+private fun SkillTile(item: InstalledSkill, ink: Color, open: () -> Unit) {
     val name = item.name
     Column(Modifier.fillMaxWidth().heightIn(min=100.dp).clip(RoundedCornerShape(20.dp))
-        .semantics { if (active) stateDescription = if (zh) "已接入" else "In this chat" }
         .clickable(role = Role.Button, onClick = open).padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.Center) {
-            SkillIcon(item.icon, name, Modifier.size(36.dp))
-            if (active) Canvas(Modifier.align(Alignment.BottomEnd).offset(12.dp, 4.dp).size(20.dp)
-                .background(ink, CircleShape).border(2.dp, Color.White, CircleShape)) {
-                val u = size.width / 22
-                drawLine(Color.White, Offset(6*u,11*u), Offset(10*u,15*u), 2*u, StrokeCap.Round)
-                drawLine(Color.White, Offset(10*u,15*u), Offset(16*u,8*u), 2*u, StrokeCap.Round)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        val style = LocalTextStyle.current.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        SkillIcon(item.icon, name, Modifier.size(34.dp))
+        Spacer(Modifier.height(12.dp))
+        val style = LocalTextStyle.current.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium,
             lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         BoxWithConstraints(contentAlignment = Alignment.TopCenter) {
             val measure = androidx.compose.ui.text.rememberTextMeasurer()

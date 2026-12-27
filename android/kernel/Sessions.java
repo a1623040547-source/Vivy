@@ -132,6 +132,12 @@ final class Sessions {
     return size;
   }
 
+  String titleForChat(String id) {
+    try (Cursor c = db.rawQuery("SELECT title FROM chats WHERE id=?", new String[] {id})) {
+      return c.moveToFirst() ? c.getString(0) : "";
+    }
+  }
+
   boolean exists(String id) {
     try (Cursor c = db.rawQuery("SELECT 1 FROM chats WHERE id=?", new String[] {id})) {
       return c.moveToFirst();

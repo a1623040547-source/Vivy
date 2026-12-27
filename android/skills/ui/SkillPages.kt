@@ -1,7 +1,10 @@
 package app.vivy.android
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
@@ -20,27 +23,24 @@ import kotlinx.coroutines.withContext
 internal interface SkillPages {
     val routes:Set<String>
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit) {}
-    @Composable fun Page(host:Main, route:String, zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {}
+    @Composable fun Page(host:Main, route:String, zh:Boolean,open:(String)->Unit) {}
 }
 
 @Composable internal fun SkillTitle(text:String) {
-    Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    Text(text, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
 }
 
-@Composable internal fun ChatAction(zh:Boolean, draft:Boolean, label:String, tint:Color, action:()->Unit) {
-    Button(action, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.large,
-        colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = Color.White)) {
-        Text(if (draft) (if (zh) "继续草稿" else "Continue draft") else label, textAlign = TextAlign.Center)
-    }
+@Composable internal fun SkillNote(text:String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 23.sp)
 }
 
 @Composable internal fun Disclosure(label:String, content:@Composable ()->Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 52.dp),
+    Row(Modifier.fillMaxWidth().toggleable(expanded, role = Role.Button) { expanded = it }.heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        Text(if (expanded) "−" else "＋")
+        Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp).rotate(if (expanded) 180f else 0f))
     }
     AnimatedVisibility(expanded) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
@@ -50,9 +50,9 @@ internal interface SkillPages {
 @Composable internal fun SkillField(label: String, value: String) {
     HorizontalDivider()
     Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1.2f), fontWeight = FontWeight.Medium)
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
         Text(value.ifBlank { "—" }, Modifier.weight(1f), textAlign = TextAlign.End,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
 }
 
@@ -62,6 +62,7 @@ internal interface SkillPages {
     LaunchedEffect(state) {
         state.value=withContext(host.workspace.asCoroutineDispatcher()) { host.skills.target() }
     }
+    if (state.value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     return state.value
 }
 

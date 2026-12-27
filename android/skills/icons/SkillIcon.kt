@@ -3,8 +3,6 @@ package app.vivy.android
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,12 +41,5 @@ internal fun SkillIcon(svg: String?, fallback: String, modifier: Modifier) {
                 canvas.restoreToCount(saved)
             }
         }
-    }
-}
-
-@Composable internal fun SkillIllustration(svg: String?) {
-    val art = remember(svg) { SkillSvg.decode(svg, square = false) } ?: return
-    Canvas(Modifier.fillMaxWidth().aspectRatio(art.ratio)) {
-        drawIntoCanvas { art.draw(it.nativeCanvas, size.width) }
     }
 }

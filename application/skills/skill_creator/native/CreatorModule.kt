@@ -2,15 +2,11 @@ package app.vivy.android
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
-import androidx.compose.animation.animateContentSize
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
 import org.json.JSONObject
 
 internal class CreatorModule : SkillModule, SkillPages {
@@ -18,17 +14,28 @@ internal class CreatorModule : SkillModule, SkillPages {
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = setOf("workshop")
-    @Composable override fun Page(host: Main, route: String, zh: Boolean, hasDraft: Boolean, startChat: () -> Unit, open: (String) -> Unit) {
+    @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
-        SkillTitle(t("Turn a workflow into a skill.", "把常用的做法，变成下次能调用的技能。"))
-        Text(t("Describe what you do by hand and what you want to keep. Your agent can build it into a reusable tool.",
-            "说说你每次怎么做，最后想得到什么。让助手把这些步骤做成可复用的工具。"))
-        ChatAction(zh,hasDraft,t("Describe my workflow","描述我的做法"),Color(0xff17191c),startChat)
-        HorizontalDivider()
-        Text(t("From routine to tool","从重复操作到工具"),style=MaterialTheme.typography.titleLarge)
-        SkillIllustration(host.skills.artwork(id,"proof"))
-        Text(t("Type scale study","字号变化示意"),style=MaterialTheme.typography.labelMedium)
-        Text(t("Checking line breaks used to mean rebuilding the app and changing phone settings. Now Android UI Preview lets you choose the text size and render just the screen.",
-            "每次改版都要重新安装、调大字号看换行。把这一步做成界面预览后，选好字号就能单独渲染这一页。"))
+        SkillTitle(t("Turn routine steps into a skill", "把常用步骤做成技能"))
+        SkillNote(t("Keep repeated instructions in the project. Next time, just describe the goal.",
+            "把反复交代的步骤留在工程里。下次只说目标，助手就能按约定处理。"))
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.large)
+            .padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text(t("Example · Release notes","示例 · 发布前整理变更"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Step(host, "git-branch", t("Compare with the last release","对照上次发布"), t("Find what changed","找出本次改动"))
+            Step(host, "list-checks", t("Group by use case","按使用场景归类"), t("Keep user-visible changes","保留用户能感受到的变化"))
+            Step(host, "file-text", t("Draft the release notes","生成更新说明草稿"), "")
+        }
+    }
+
+    @Composable private fun Step(host: Main, icon: String, label: String, note: String) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SkillIcon(host.skills.artwork(id, icon), label, Modifier.size(22.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, fontWeight = FontWeight.SemiBold)
+                if (note.isNotEmpty()) SkillNote(note)
+            }
+        }
     }
 }

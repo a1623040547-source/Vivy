@@ -3,16 +3,14 @@ package app.vivy.android
 import org.json.JSONObject
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 
 internal class GitModule : SkillModule, AccountService, SkillPages {
     override val routes = setOf("repository")
-    @Composable override fun Page(host:Main,route:String,zh:Boolean,hasDraft: Boolean, startChat: () -> Unit, open:(String)->Unit) {
+    @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
         fun t(en:String,cn:String)=if(zh)cn else en
         val target=skillTarget(host) ?: return
         var sourceReady by remember(target) { mutableStateOf(false) }
@@ -22,19 +20,18 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
             }
             sourceReady=true
         }
-        if(!sourceReady)return
+        if(!sourceReady){ LinearProgressIndicator(Modifier.fillMaxWidth()); return }
         val snapshot=source
         if(snapshot==null) { Text(t("Project unavailable","项目不可用")); return }
-        SkillTitle(t("Publish to GitHub","把改动发到 GitHub"))
-        Text(t("Compare your project with a branch and review changes before publishing.","先比较本机项目与目标分支，核对完改动再发布。"))
+        SkillTitle(t("Publish to GitHub","发布到 GitHub"))
         val name=listOf(target.optString("projectName"),target.optString("distinguish")).filter { it.isNotBlank() }.joinToString(" · ")
         var valid by remember { mutableStateOf(true) }
         DisposableEffect(Unit) { onDispose { valid=false } }
         var busy by remember { mutableStateOf(false) }
         var repo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
         var branch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-        var connected by remember { mutableStateOf(GitHubAuth.connected(host)) }
-        var result by remember { mutableStateOf<JSONObject?>(null) }
+        var connected by remember(accountChange) { mutableStateOf(GitHubAuth.connected(host)) }
+        var result by remember(accountChange) { mutableStateOf<JSONObject?>(null) }
         fun run(action:String) {
             if(busy || !snapshot.current())return
             busy=true
@@ -43,26 +40,45 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         }
         if (busy) LinearProgressIndicator()
         if(!connected) {
-            Button({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff17191c))) {
+            SkillNote(t("Compare the project and target branch before publishing.","先比较项目和目标分支，再核对发布。"))
+            Button({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp),shape=MaterialTheme.shapes.large,colors=ButtonDefaults.buttonColors(containerColor=Color(0xff17191c))) {
                 Text(t("Connect GitHub","连接 GitHub"))
             }
         } else {
-        Text(t("Current project · $name","当前项目 · $name"))
-        TextButton({run("repositories")},Modifier.fillMaxWidth(),enabled=!busy){Text(t("List repositories","列出仓库"))}
+        SkillField(t("Local project","本机项目"),name)
+        TextButton({ if(result?.has("repositories")==true) result=null else run("repositories") },
+            Modifier.fillMaxWidth(),enabled=!busy){
+            Text(t("List repositories","列出仓库"),Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurface)
+            Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp))
+        }
         result?.optJSONArray("repositories")?.let { rows ->
             for(i in 0 until rows.length()){
                 val name=rows.getJSONObject(i).getString("name")
                 TextButton({repo=name;branch="";result=null},Modifier.fillMaxWidth()){Text(name,Modifier.fillMaxWidth())}
             }
         }
-        OutlinedTextField(repo,{repo=it;branch="";result=null},modifier=Modifier.fillMaxWidth(),enabled=!busy,label={Text("owner/repo")})
-        OutlinedTextField(branch,{branch=it;result=null},modifier=Modifier.fillMaxWidth(),enabled=!busy,label={Text(t("Branch","分支"))})
-        OutlinedButton({run("preview")},Modifier.fillMaxWidth(),enabled=!busy&&repo.isNotBlank()){Text(t("Compare","比较快照"))}
+        OutlinedTextField(repo,{repo=it;branch="";result=null},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,label={Text(t("Repository","仓库"))},placeholder={Text(t("owner/repo","所有者/仓库名"))})
+        OutlinedTextField(branch,{branch=it;result=null},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,label={Text(t("Branch","分支"))},placeholder={Text(t("Default branch","默认分支"))})
+        Button({run("preview")},Modifier.fillMaxWidth().heightIn(min=50.dp),shape=MaterialTheme.shapes.large,
+            colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.onSurface),
+            enabled=!busy&&repo.isNotBlank()){Text(if(busy)t("Working…","处理中…") else t("Compare snapshot","比较快照"))}
         result?.let { r ->
-            if(!r.optBoolean("ok")) Text(r.optString("code","error"))
-            else if(r.has("branch")) {
-                Text(listOf("repository","branch","added","updated","head","status","verified").filter { r.has(it) }.joinToString("\n"){it+" · "+r.optString(it)})
-                if(!r.has("changed"))Button({run("publish")},Modifier.fillMaxWidth(),enabled=!busy){Text(t("Review publication","核对发布"))}
+            if(!r.optBoolean("ok")) {
+                Text(t("Check the repository, branch and permissions.","请核对仓库、分支和访问权限。"),color=MaterialTheme.colorScheme.error)
+                Disclosure(t("Details","错误详情")) { Text(r.optString("code","error")) }
+            } else if(r.has("branch")) {
+                val targetBranch=r.optString("branch")
+                val heading=when {
+                    r.optString("status")=="unchanged" -> t("No changes","没有变更")
+                    r.optBoolean("changed") && r.optBoolean("verified") -> t("Published and verified","已发布并核验")
+                    r.has("changed") -> t("Check remote status before retrying","请先核对远端状态")
+                    else -> t("Compared with","比较结果")
+                }
+                SkillField(heading,targetBranch)
+                for ((field,label) in listOf("added" to t("Added files","新增文件"), "updated" to t("Updated files","更新文件")))
+                    if(r.has(field)) SkillField(label,r.optString(field))
+                if(!r.has("changed")) OutlinedButton({run("publish")},Modifier.fillMaxWidth().heightIn(min=48.dp),
+                    shape=MaterialTheme.shapes.medium,enabled=!busy){Text(t("Review publication","核对发布"))}
             }
         }
         }
@@ -101,5 +117,9 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         return if (zh) "断开 GitHub 连接" else "Disconnect GitHub"
     }
 
-    override fun disconnect(host: Main) = GitHubAuth.disconnect(host)
+    private var accountChange by mutableIntStateOf(0)
+    override fun disconnect(host: Main) {
+        GitHubAuth.disconnect(host)
+        accountChange++
+    }
 }

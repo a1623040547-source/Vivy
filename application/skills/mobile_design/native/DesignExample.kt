@@ -1,6 +1,6 @@
 package app.vivy.android
 
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import org.json.JSONObject
 
 import androidx.compose.runtime.*
@@ -21,11 +21,11 @@ import androidx.compose.ui.semantics.stateDescription
 @Composable internal fun DesignExample() {
         val zh=androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language=="zh"
         fun t(en:String,cn:String)=if(zh)cn else en
-        val blue=Color(0xff18549e)
-        val field=androidx.compose.ui.graphics.Color(0xffedf4ff)
+        val muted=MaterialTheme.colorScheme.onSurfaceVariant
+        val field=MaterialTheme.colorScheme.surfaceVariant
         Column(Modifier.fillMaxWidth().background(field,MaterialTheme.shapes.large).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text(androidx.compose.ui.res.stringResource(R.string.design_example),color=blue,style=MaterialTheme.typography.labelLarge)
+                Text(androidx.compose.ui.res.stringResource(R.string.design_example),color=muted,style=MaterialTheme.typography.labelLarge)
                 Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White,MaterialTheme.shapes.medium).padding(14.dp)) {
                     Text(t("Build and install","构建与安装"),style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(bottom=14.dp))
                     HorizontalDivider()
@@ -40,7 +40,7 @@ import androidx.compose.ui.semantics.stateDescription
             Row(Modifier.fillMaxWidth().semantics { stateDescription=if(shown) (if(zh)"已展开" else "Expanded") else (if(zh)"已收起" else "Collapsed") }.clickable(role=androidx.compose.ui.semantics.Role.Button){shown=!shown}
                 .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(label,Modifier.weight(1f),fontWeight=FontWeight.Medium)
-                Text(if(shown)"−" else "+")
+                Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp).rotate(if(shown)180f else 0f))
             }
             AnimatedVisibility(shown) { Text(body,Modifier.padding(bottom=12.dp)) }
         }

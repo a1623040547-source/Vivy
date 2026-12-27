@@ -3,7 +3,6 @@ package app.vivy.android
 import androidx.compose.ui.graphics.Color
 
 import androidx.compose.runtime.*
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
@@ -12,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -22,7 +20,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = setOf("observability")
 
-    @Composable override fun Page(host:Main, route:String, zh:Boolean, hasDraft:Boolean, startChat:()->Unit, open:(String)->Unit) {
+    @Composable override fun Page(host:Main, route:String, zh:Boolean, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
         val log=remember(host.thread){SessionLog.of(host)}
         var aggregate by remember(log) { mutableStateOf(false) }

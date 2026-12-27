@@ -49,7 +49,14 @@ internal class SkillSpace(private val host: Main) {
         if (id !in modules || !name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return null
         return host.versions.live.optString("application/skills/$id/$name.svg").ifEmpty { null }
     }
+    suspend fun sessionTitle(): String {
+        val thread = host.thread
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            host.sessions.titleForChat(thread)
+        }
+    }
     fun sessionInfo(): JSONObject {
+        host.sessions.observe()
         val task=host.task
         val rows=task.optJSONArray("activity")
         val end=rows?.optJSONObject(rows.length()-1)
@@ -59,6 +66,7 @@ internal class SkillSpace(private val host: Main) {
         return JSONObject().put("status",task.optString("status")).put("running",host.running)
             .put("reply",seq>0 && host.sessions.count()==seq+1 && last?.optString("role")=="assistant")
             .put("elapsedMs",end?.optJSONObject("totals")?.optLong("elapsedMs"))
+            .put("failure",error?.let { ModelFailure(it.optString("code")).describe(host.resources.configuration.locales[0].language == "zh") })
             .put("http",error?.optInt("http")).put("code",error?.optString("code"))
     }
 
