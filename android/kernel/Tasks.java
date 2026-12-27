@@ -410,25 +410,30 @@ final class Tasks {
       JSONObject proposal = !manual && sameChat ? a.task.optJSONObject("nextPlan") : null;
       if (!resume) {
         if (delivery && Distribution.exportsDraft(requirement)) {
-          previous = a.scheduler.reference();
-          if (!sameChat || !"Draft saved".equals(a.task.optString("status")) ||
-              previous == null || previous.optBoolean("planning") || previous.optBoolean("cancelled") ||
-              !a.task.optString("originTaskId",a.task.optString("taskId")).equals(previous.optString("taskId")) ||
-              previous.has("merge") || a.task.has("merge") || a.task.has("mergeHead")) {
-            a.message(a.outcomes.chinese() ? "当前会话没有可导出的同版本草稿。" :
-                "No matching draft for this chat and installed revision.");
-            return;
+          boolean branchDraft = !a.versions.get("branch","").isEmpty()
+              && a.versions.changes().length() > 0;
+          previous = branchDraft ? null : a.scheduler.reference();
+          if (!branchDraft) {
+            if (!sameChat || !"Draft saved".equals(a.task.optString("status")) ||
+                previous == null || previous.optBoolean("planning") || previous.optBoolean("cancelled") ||
+                !a.task.optString("originTaskId",a.task.optString("taskId")).equals(previous.optString("taskId")) ||
+                previous.has("merge") || a.task.has("merge") || a.task.has("mergeHead")) {
+              a.message(a.outcomes.chinese() ? "当前会话没有可导出的同版本草稿。" :
+                  "No matching draft for this chat and installed revision.");
+              return;
+            }
+            previous = WorkspaceLedger.rebase(a.versions, previous);
           }
-          previous = WorkspaceLedger.rebase(a.versions, previous);
         } else if (project.isEmpty()) previous = a.workspaces.selected();
         continuing = previous != null;
         if (!continuing && !manual && project.equals(a.task.optString("projectId")))
           dialogue = a.dialogue.reply(requirement);
         if (project.isEmpty() && !continuing) {
+          boolean onBranch = !a.versions.get("branch","").isEmpty();
           boolean savedHere = !manual && sameChat && a.task.optLong("base",-1)==a.versions.id
               && ("Draft saved".equals(a.task.optString("status")) || "Transferred".equals(a.task.optString("status")))
               && a.versions.changes().length()>0;
-          if (!savedHere && (dialogue == null || dialogue.optBoolean("stale")))
+          if (!savedHere && !onBranch && (dialogue == null || dialogue.optBoolean("stale")))
             a.versions.resetDraftToLive();
           else a.versions.load();
         }
@@ -479,10 +484,24 @@ final class Tasks {
               .put("contracts", dialogue.optJSONArray("contracts"));
         if (dialogue != null && !dialogue.optString("taskId").isEmpty())
           a.task.put("originTaskId", dialogue.getString("taskId"));
+        boolean activeBranch = project.isEmpty() && !a.versions.get("branch","").isEmpty();
+        boolean activeBranchDraft = activeBranch && a.versions.changes().length() > 0;
+        a.task.put("branchDraft", activeBranchDraft);
+        if (activeBranch) a.task.put("localBranch", a.versions.get("branch",""));
+        else a.task.remove("localBranch");
+        if (activeBranchDraft) a.task.put("writtenRevision", Distribution.revision(a));
+        else a.task.remove("writtenRevision");
       }
       boolean afterInstall=resume && a.task.has("installedReceipt") && a.task.optBoolean("reviewInstalled");
       // The stored claim remains pending until the first model dispatch is ready.
       if(!afterInstall)a.task.remove("reviewInstalled");
+      if (resume && project.isEmpty() && !a.task.has("writtenRevision")
+          && !a.versions.get("branch","").isEmpty()
+          && a.versions.changes().length() > 0) {
+        a.task.put("writtenRevision", Distribution.revision(a));
+        a.task.put("localBranch", a.versions.get("branch",""));
+        a.task.put("branchDraft", true);
+      }
       if (resume) SkillScope.resume(a.task, a.skills.getLibrary().bindings());
       boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);

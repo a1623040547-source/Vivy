@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
-internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
+internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean, refreshKey: Int = 0) {
     fun t(en: String, cn: String) = if (zh) cn else en
     if(target.optString("root").isNotEmpty()) {
         SkillTitle(t("Local changes","本机改动"))
@@ -26,7 +26,7 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
     var refresh by remember { mutableIntStateOf(0) }
     var local by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, refreshKey) {
         failed = false
         local = withContext(host.workspace.asCoroutineDispatcher()) {
             runCatching { host.skills.workspace.localVersions() }.getOrNull()

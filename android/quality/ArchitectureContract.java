@@ -55,7 +55,7 @@ public final class ArchitectureContract {
       if (!(path.endsWith(".kt") || path.endsWith(".java"))) continue;
       if (path.startsWith(APPS)) {
         paths.add(path);
-        new Unit(path, source.get(path)).collect(layers, APPS + folder(path, APPS.length()));
+        new Unit(path, source.get(path)).collect(layers, path.startsWith(APPS+"ui/native/") ? "presentation" : APPS + folder(path, APPS.length()));
         continue;
       }
       if (!path.startsWith("android/")) continue;
@@ -215,7 +215,8 @@ public final class ArchitectureContract {
         if (provider != null && provider.startsWith(APPS) && !provider.equals(APPS + app))
           issue(i, "app-owner", "Use a registered service or application action instead of another app’s implementation.");
         if (!app.isEmpty()) {
-          if (HOST_INTERNALS.contains(t) && prev.equals(".") && at(i-2).equals("host"))
+          boolean screenOwner=app.equals("ui") && file.matches("(AppPages|Behavior|BuildTip|ChatScreen|Connections|SessionMenu|WorkspacePanel|ConversationUI|TurnActions|SkillLibraryPage|SkillPages)[.]kt");
+          if (!screenOwner && HOST_INTERNALS.contains(t) && prev.equals(".") && at(i-2).equals("host"))
             issue(i, "app-boundary", "Request the host service through the skill interface.");
           String key = app + "/" + t;
           List<String> owners = access.get(key);
@@ -232,7 +233,8 @@ public final class ArchitectureContract {
             issue(i, "skill-direction", "Pass values and callbacks down. Keep rendering and application services independent.");
         }
         if ((t.equals("setFull") && method && (prev.equals(".") || prev.equals("::"))
-                && at(i-2).equals("access") && !path.equals("android/features/ConversationUI.kt"))
+                && at(i-2).equals("access") && !path.equals("android/features/ConversationUI.kt")
+                && !path.equals(APPS+"ui/native/ConversationUI.kt"))
             || (t.equals("getSharedPreferences") && at(i+2).equals("'agent_access")
                 && !path.equals("android/kernel/AgentAccess.java")))
           issue(i, "access-owner", "Only the local user controls agent access. Use the host review interface.");

@@ -120,6 +120,7 @@ public class Main extends androidx.activity.ComponentActivity {
   final ChatRequests requests = new ChatRequests(this);
   final PlatformExecutor executor = new PlatformExecutor(this);
   final SkillSpace skills = new SkillSpace(this);
+  private final ApplicationSurface surface = (ApplicationSurface) skills.module("ui");
   final Tasks tasks = new Tasks(this);
   final AppPages pages = new AppPages(this);
   final Connections connections = new Connections(this);
@@ -182,7 +183,7 @@ public class Main extends androidx.activity.ComponentActivity {
     frame.setBackgroundColor(Color.WHITE);
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     if (state == null) {
-      opening = (FrameLayout) getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
+      opening = surface.splash(this,frame);
       opening.setOnApplyWindowInsetsListener((v, i) -> {
         v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
             i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
@@ -380,7 +381,7 @@ public class Main extends androidx.activity.ComponentActivity {
 
     title = "Local edit";
     evidence = "Unchecked";
-    live = new ChatScreen(this, versions.live, false);
+    live = surface.screen(this, versions.live, false);
     agent = requests.rejoin();
     if (agent == null) {
       agent = new AgentWorker(this, versions.live, false);
@@ -398,7 +399,7 @@ public class Main extends androidx.activity.ComponentActivity {
       valid = false;
       busy = true;
       evidence = "Testing";
-      preview = new ChatScreen(this, versions.draft, true);
+      preview = surface.screen(this, versions.draft, true);
       preview.expected = selectors;
       probe = new AgentWorker(this, versions.draft, true);
       probe.start();

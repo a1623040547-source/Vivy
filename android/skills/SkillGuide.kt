@@ -92,6 +92,69 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         }
     }
 
+    fun localBranch(request: JSONObject) {
+        val action = request.optString("action")
+        val write = action in setOf("create_branch", "switch_branch", "save_branch")
+        val pageCall = page != null
+        if (write) {
+            if (!pageCall && !host.access.automatic()) {
+                fail("denied")
+                return
+            }
+            val blocked = LocalBranches.blocker(host, pageCall)
+            if (blocked.isNotEmpty() ||
+                (pageCall && host.live?.pending() == true)) {
+                fail(if (blocked == "denied") "denied" else "busy")
+                return
+            }
+        }
+        val epoch = host.generation
+        val draft = host.versions.draft
+        val owner = host.thread
+        val target = runCatching { host.space.target().getString("id") }.getOrDefault("")
+        val branch = host.versions.get("branch", "")
+        host.workspace.execute {
+            val reply = try {
+                LocalBranches.execute(host, request) {
+                    host.generation == epoch && owner == host.thread &&
+                        runCatching { host.space.target().getString("id") }.getOrDefault("") == target &&
+                        (!write || (host.access.full() && (pageCall || host.access.automatic()) &&
+                            draft === host.versions.draft && branch == host.versions.get("branch", "") &&
+                            LocalBranches.blocker(host, pageCall).isEmpty()))
+                }
+            } catch (e: Exception) {
+                SkillSpace.failure("unavailable")
+                    .put("data", JSONObject().put("reason", e.javaClass.simpleName))
+            }
+            host.runOnUiThread {
+                if (current()) {
+                    val edited = reply.optBoolean("sourceEdited")
+                    val switched = reply.optBoolean("switched")
+                    if (!pageCall && edited && (!host.access.automatic() ||
+                            Distribution.revision(host) !=
+                            reply.optJSONObject("data")?.optString("revision"))) {
+                        fail("stale")
+                        return@runOnUiThread
+                    }
+                    if (host.generation == epoch) {
+                        if (switched || edited) {
+                            val selected = host.versions.get("branch", "")
+                            val changed = selected.isNotEmpty() && host.versions.changes().length() > 0
+                            host.task.put("localBranch", selected)
+                            host.task.put("branchDraft", changed)
+                            host.task.remove("gitReview")
+                            host.task.remove("gitDraft")
+                            if (changed) host.task.put("writtenRevision", Distribution.revision(host))
+                            else host.task.remove("writtenRevision")
+                        }
+                        if (edited) host.verification.invalidate()
+                    }
+                    finish(reply)
+                }
+            }
+        }
+    }
+
     fun finish(value: JSONObject) {
         if (!current()) return
         done = true

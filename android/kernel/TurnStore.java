@@ -156,7 +156,8 @@ final class TurnStore {
           "requestLiveChecks",
           "turnDialogue",
           "turnProposal",
-          "offeredDraft"
+          "offeredDraft",
+          "localBranch"
         }) {
       if (task.has(key)) out.put(key, task.get(key));
     }
@@ -339,11 +340,18 @@ final class TurnStore {
       if (c.getInt(4) != 0 && !pausedUpdate(t)) t.put("sentMedia", true);
       t.put("activity", new JSONArray(c.getString(2)));
       String ref = EnvironmentStore.PREFIX + (c.isNull(3) ? v.store.ref(v.id) : c.getString(3));
-      if (!pausedUpdate(t) && !ref.equals(v.get("draft", ""))) {
-        if (a.workspaces.editing() != null || v.changes().length() > 0) throw new IOException();
+      String localBranch = t.optString("localBranch", "");
+      String currentDraft = v.get("draft", "");
+      boolean draftChanged = !ref.equals(currentDraft);
+      if (!pausedUpdate(t)
+          && (draftChanged || !localBranch.equals(v.get("branch", "")))) {
+        if (a.workspaces.editing() != null || draftChanged && v.changes().length() > 0)
+          throw new IOException();
         JSONObject restored = v.store.read(ref.substring(4));
-        v.put("draft", ref);
+        if (draftChanged) v.put("draft", ref);
+        v.put("branch", localBranch);
         v.draft = restored;
+        v.branch = localBranch;
       }
       return t;
     }

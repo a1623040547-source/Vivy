@@ -1025,11 +1025,12 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|session_log|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_source|workspace_edit|workspace_create_android|project_export|project_install|workspace_open|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");
-          if(creating||tool.equals("workspace_list")||tool.equals("workspace_open")) {
+          boolean cross=tool.equals("workspace_source")||tool.equals("workspace_edit");
+          if(creating||cross||tool.equals("workspace_list")||tool.equals("workspace_open")) {
             JSONObject result;
             boolean moving=creating||tool.equals("workspace_open");
             String problem="Check the workspace path and access.";
@@ -1037,7 +1038,15 @@ final class NativeCodex {
               JSONObject args=p.getJSONObject("arguments");
               tools.action(tool,new JSONObject(args.toString()));
               JSONObject here=tools.workspace;
-              if(creating){
+              if(cross){
+                boolean write=tool.equals("workspace_edit");
+                problem="Check project mount, access, action and revision. For edits re-read the target before retrying.";
+                if(write)args.put("action","edit");
+                else if(!args.getString("action").matches("list|read|search"))throw new IOException();
+                result=host.workspace.submit(()->host.space.crossProject(args,here,()->
+                    !closed && host.running && WorkspaceAccess.current(chat,task,host.thread,host.task,
+                        host.access.automatic(),tools.planning,write))).get();
+              } else if(creating){
                 problem="The active chat must have Full access and no pending Vivy edits.";
                 if(closed||!chat.equals(host.thread)||!host.running||!host.access.automatic()||host.hasCandidate()||
                     tools.checkout && delta().length()>0)throw new IOException();
@@ -1118,6 +1127,25 @@ final class NativeCodex {
                 .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text",page.toString())))));
             log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),"attachment_read",0,0,0,0);
+            continue;
+          }
+          if(tool.equals("session_history")) {
+            JSONObject page;
+            try {
+              if(worker || !turnId.equals(p.optString("turnId")) || closed || !host.running
+                  || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
+                throw new IllegalStateException();
+              page=new ConversationHistory(host.versions.db,chat,userSeq-1)
+                  .currentMessages(p.getJSONObject("arguments"));
+              if(closed || !host.running || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
+                throw new IllegalStateException();
+            } catch(IllegalArgumentException | JSONException invalid) {
+              page=new JSONObject().put("error","invalid_history_arguments_or_range");
+            } catch(Exception unavailable) { page=new JSONObject().put("error","history_unavailable"); }
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",page.toString())))));
+            log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),tool,0,0,0,0);
             continue;
           }
           if(tool.equals("session_log")) {

@@ -73,6 +73,13 @@ public final class SkillImport {
       String entry=dir+"native/"+spec.getString("nativeEntry");
       check(incoming.containsKey(entry+".kt") || incoming.containsKey(entry+".java"));
     } else check("runtime".equals(spec.getString("runtime")) && !spec.has("nativeEntry"));
+    boolean customUi=false;
+    JSONArray relations=spec.optJSONArray("relations");
+    for(int i=0;relations!=null && i<relations.length();i++){
+      JSONObject edge=relations.getJSONObject(i);
+      if("ui".equals(edge.optString("skill")) && "appearance".equals(edge.optString("capability"))
+          && "customizes".equals(edge.optString("kind")))customUi=true;
+    }
     for(Iterator<String> keys=live.keys();keys.hasNext();){
       if(keys.next().startsWith(dir))throw new Conflict("existing");
     }
@@ -87,7 +94,7 @@ public final class SkillImport {
         continue;
       }
       if(!path.startsWith(dir)){
-        check(visual(path));
+        check(visual(path) && customUi);
         overlay=true;
       }
       changes.put(path,value);
@@ -103,6 +110,7 @@ public final class SkillImport {
     check(changes.size()<=64 && live.length()+changes.keySet().stream().filter(k->!live.has(k)).count()<=512);
     JSONObject next=new JSONObject(live.toString());
     for(Map.Entry<String,String> f:changes.entrySet())next.put(f.getKey(),f.getValue());
+    SkillRelations.validate(next);
     check(next.toString().getBytes(StandardCharsets.UTF_8).length<=LIMIT);
     files=Collections.unmodifiableMap(changes);
   }
@@ -112,7 +120,8 @@ public final class SkillImport {
   }
 
   private static boolean visual(String path){
-    return path.matches("android/(app|features|skills/ui)/[A-Za-z0-9_]+[.]kt")
+    return path.matches("application/skills/ui/native/[A-Za-z0-9_]+[.]kt")
+        || path.matches("android/(app|features|skills/ui)/[A-Za-z0-9_]+[.]kt")
         || image(path)
         || path.matches("android/app/res/[^/]+/[^/]+[.]xml")
         || path.matches("application/presentation/(screen|dialogs)[.]json");
@@ -156,7 +165,7 @@ public final class SkillImport {
     try{
       Path tree=Files.createDirectory(temp.resolve("tree"));
       for(String path:paths)if(!path.equals(SkillScope.FILE)&&live.has(path)){
-        if(path.startsWith(ROOT))throw new Conflict("existing");
+        if(path.startsWith(ROOT) && !visual(path))throw new Conflict("existing");
         SourceTree.write(tree.resolve(path),path,live.getString(path));
       }
       Path input=Files.write(temp.resolve("input"),bytes);

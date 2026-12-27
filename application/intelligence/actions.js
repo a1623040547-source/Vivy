@@ -72,7 +72,7 @@ for (const [op, args, help, run] of [
       return waiting;
     },
   ],
-  ["capabilities", {paths:["android/app/ChatScreen.kt"]},
+  ["capabilities", {paths:["application/skills/ui/native/ChatScreen.kt"]},
     "Probe the installed host, build route and permissions on up to 8 current or proposed paths. No edits or external effects.",
     (a) => capabilities(a.paths)],
   ["state", {}, "Read active state and permissions", () => call("state")],

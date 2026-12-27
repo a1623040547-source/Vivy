@@ -151,7 +151,7 @@ public final class SkillRepository {
     SkillImport.check(result.id.equals(id));
     Map<String,String> bundled=new TreeMap<>();
     for(Map.Entry<String,String> e:result.files.entrySet())
-      if(e.getKey().startsWith(SkillImport.ROOT))bundled.put(e.getKey(),e.getValue());
+      if(e.getKey().startsWith(SkillImport.ROOT+id+"/"))bundled.put(e.getKey(),e.getValue());
     SkillImport.check(files.equals(bundled));
     return result;
   }

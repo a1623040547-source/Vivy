@@ -101,12 +101,15 @@ internal class SkillWorkspace(private val host: Main) {
     }
 
     fun localVersions(): JSONObject = LocalEditions.list(host)
+    fun localBranches(pageBusy: Boolean = false): JSONObject = LocalBranches.listPage(host, pageBusy)
+    fun branchPageBusy(): Boolean =
+        host.running || host.busy || (host.live?.pending() == true)
     fun workingSource(): JSONObject {
         val target = WorkspacePath.resolve(host.space.target().getString("path"))
         return if (target.host()) target.snapshot(host.versions.draft) else host.space.snapshot()
     }
 
-    fun pin(): SkillSnapshot {
+    fun pin(export: String = "release"): SkillSnapshot {
         val thread = host.thread
         val target = host.space.target()
         require(!target.optBoolean("unavailable"))
@@ -116,13 +119,20 @@ internal class SkillWorkspace(private val host: Main) {
         val selected = !WorkspacePath.resolve(path).host()
         val name = if (path == WorkspacePath.HOST) "Vivy · Build ${host.versions.code} · r$revision"
             else "$path · " + revision.take(9)
-        val source = host.space.snapshot()
+        val root = path == WorkspacePath.HOST
+        require(root || export == "release")
+        val draft = host.versions.draft
+        val input = if (root && export != "release") draft else host.space.snapshot()
+        val clean = if (root && export in setOf("release", "candidate"))
+            LocalEditions.distribution(host, input) else input
+        val source = if (root) SkillExport.select(clean, export) else input
         val files = source.keys().asSequence().associateWith { path ->
             require(ProjectFiles.safe(path))
             source.getString(path)
         }
-        val snapshot = SkillSnapshot(name, revision, selected, files) {
+        val snapshot = SkillSnapshot("$name · $export", revision, selected, files) {
             val now = host.space.target()
+            (!root || export == "release" || draft === host.versions.draft) &&
             thread == host.thread && !now.optBoolean("unavailable") && now.optString("id") == id &&
                 now.optString("revision") == revision
         }

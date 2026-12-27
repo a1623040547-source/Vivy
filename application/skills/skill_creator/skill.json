@@ -93,7 +93,9 @@
     }
   },
   "importContract": {
-    "version": "1.0.0",
+    "version": "1.1.0",
+    "composition": 1,
+    "relations": ["depends", "extends", "customizes", "replaces"],
     "schema": 2,
     "hostApi": 1,
     "guide": "ARCHITECTURE.md#验证与应用空间",

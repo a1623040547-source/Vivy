@@ -14,7 +14,6 @@ final class ConversationHistory {
           + " AND s.scope IS r.scope AND s.project IS r.project";
 
   static void open(SQLiteDatabase db) {
-    TaskHistory.open(db);
     db.execSQL(
         "CREATE TABLE IF NOT EXISTS history_links(reader TEXT,source TEXT,path TEXT UNIQUE,"
             + " title TEXT,upto INTEGER,PRIMARY KEY(reader,source))");
@@ -143,15 +142,25 @@ final class ConversationHistory {
     return page;
   }
 
+  // The native model never receives the linked-chat or task-detail interface.
+  JSONObject currentMessages(JSONObject q) throws JSONException {
+    boolean single = q.has("seq");
+    for (java.util.Iterator<String> keys = q.keys(); keys.hasNext();) {
+      String key = keys.next();
+      Object value = q.get(key);
+      if (!single && key.equals("query") && value instanceof String) continue;
+      if (!key.matches(single ? "seq|around|length|offset" : "before|limit")
+          || !(value instanceof Integer) || (int)value < (key.matches("around|offset") ? 0 : 1))
+        throw new IllegalArgumentException();
+    }
+    if (single) return read(q, reader, end);
+    return search(new JSONObject(q.toString()).put("action", "search"), reader, end);
+  }
+
   JSONObject query(JSONObject q) throws JSONException {
     if (q.has("thread") || q.has("id")) throw new IllegalArgumentException("Use a listed path");
     String action = q.optString("action", q.has("seq") ? "read" : "search");
     if ("list".equals(action)) return files(q);
-    if ("tasks".equals(action)) {
-      if (!CURRENT.equals(q.optString("path", CURRENT)))
-        throw new IllegalArgumentException("Task details are private to this conversation");
-      return TaskHistory.page(db, reader, end, q);
-    }
     String path = q.optString("path", CURRENT), source = reader;
     int upto = end;
     if (!CURRENT.equals(path)) {

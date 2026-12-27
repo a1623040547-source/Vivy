@@ -11,7 +11,7 @@ import org.json.*;
 // Only the selected chat's work is mounted in the existing worker/installer keyspace.
 final class Sessions {
   private static final String LOCAL =
-      "('task','draft','unfinished','journal','dialogue','last.activation','composer','editing','goal.open','workspace.link','plan.mode','effort')";
+      "('task','draft','branch','unfinished','journal','dialogue','last.activation','composer','editing','goal.open','workspace.link','plan.mode','effort')";
   private final Main a;
   private SQLiteDatabase db;
   private int size;
@@ -96,6 +96,7 @@ final class Sessions {
     db.execSQL("CREATE TABLE IF NOT EXISTS workspace_creations(thread TEXT,task TEXT,receipt TEXT NOT NULL,"
         +"PRIMARY KEY(thread,task))");
     db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
+    TaskHistory.open(db);
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
     a.thread = v.get("context.id", "initial");
@@ -212,8 +213,13 @@ final class Sessions {
 
   JSONObject history(JSONObject q) throws Exception {
     if (!a.thread.equals(a.task.optString("thread"))) throw new IllegalStateException();
-    return new ConversationHistory(db, a.thread, Math.min(size, a.task.optInt("historyEnd")))
-        .query(q);
+    int end = Math.max(0, Math.min(size, a.task.optInt("historyEnd")));
+    if ("tasks".equals(q.optString("action"))) {
+      if (q.has("thread") || q.has("id") || !"history/current".equals(q.optString("path", "history/current")))
+        throw new IllegalArgumentException("Task details are private to this conversation");
+      return TaskHistory.page(db, a.thread, end, q);
+    }
+    return new ConversationHistory(db, a.thread, end).query(q);
   }
 
   JSONArray contextWindow(int end) throws Exception {
@@ -483,7 +489,7 @@ final class Sessions {
       JSONObject task = new JSONObject(v.get("task", "{}"));
       if (task.optLong("base", -1) != v.id) {
         WorkspaceLedger.preserve(v, id);
-        db.execSQL("DELETE FROM kv WHERE k='draft'");
+        db.execSQL("DELETE FROM kv WHERE k IN ('draft','branch')");
       }
       db.setTransactionSuccessful();
     } finally {

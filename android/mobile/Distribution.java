@@ -43,9 +43,11 @@ final class Distribution {
     if (!id.equals(a.getPackageName()) || !id.equals(a.task.optString("distributionTarget")))
       throw new SecurityException();
     a.task.put("distribution", "build");
+    boolean branchDraft = a.task.optBoolean("branchDraft") && !a.versions.branch.isEmpty();
     if (a.task.has("projectId") || a.space.projectInfo().length() != 0
         || a.hasCandidate() || draft != (a.versions.changes().length() > 0)
-        || draft && (fromTurn == a.task.optBoolean("startedOnDraft") || a.task.has("merge"))) {
+        || draft && !branchDraft
+            && ((!fromTurn && !a.task.optBoolean("startedOnDraft")) || a.task.has("merge"))) {
       stop(a, zh ? "已保留当前项目或草稿。请在空闲的 Vivy 会话中构建。" :
           "Current project or draft preserved. Build in an idle Vivy chat.");
       return;

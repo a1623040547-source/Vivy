@@ -11,12 +11,12 @@ internal class GitSession(private val guide: SkillGuide, private val options: JS
 
     private val host = guide.host
     private val action = options.getString("action")
-    private val snapshot = if (action == "preview" || action == "publish") host.skills.workspace.pin() else null
-    private val name = snapshot?.label.orEmpty()
+    private var snapshot: SkillSnapshot? = null
+    private val name get() = snapshot?.label.orEmpty()
     private val requested = options.optString("repo").trim()
     private val branch = options.optString("branch")
     private val prefix = options.optString("prefix")
-    private val message = options.optString("message").trim().ifBlank { "Update $name" }
+    private val message get() = options.optString("message").trim().ifBlank { "Update $name" }
     private fun t(en: String, cn: String) = guide.t(en,cn)
 
     private fun live(token: String? = null): Boolean {
@@ -41,7 +41,18 @@ internal class GitSession(private val guide: SkillGuide, private val options: JS
         when (action) {
             "query", "request" -> rest(token)
             "repositories" -> repositories(token)
-            "preview", "publish" -> if (requested.isBlank()) guide.fail("invalid") else prepare(token, requested)
+            "preview", "publish" -> if (requested.isBlank()) guide.fail("invalid") else {
+                val path = guide.workspacePath
+                executor.execute {
+                    val pinned = runCatching { host.skills.workspace.pin(options.optString("export", "release")) }.getOrNull()
+                    host.runOnUiThread {
+                        if (!guide.current()) return@runOnUiThread
+                        if (path != guide.workspacePath || pinned == null) return@runOnUiThread guide.fail("conflict")
+                        snapshot = pinned
+                        prepare(token, requested)
+                    }
+                }
+            }
             else -> guide.fail("unavailable")
         }
     }

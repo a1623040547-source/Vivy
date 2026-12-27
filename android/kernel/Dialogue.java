@@ -34,9 +34,11 @@ final class Dialogue {
       stale = false;
     }
     JSONObject draft = pending.optJSONObject("draft");
+    String branch = pending.optString("branch", "");
     pending.remove("draft");
-    if (stale || draft == null) a.versions.put("draft", a.versions.live.toString());
-    else a.versions.put("draft", draft.toString());
+    pending.remove("branch");
+    if (stale || draft == null) a.versions.setDraft(a.versions.live, "");
+    else a.versions.setDraft(draft, branch);
     return pending.put("stale", stale).put("hasDraft", !stale && draft != null).put("reply", text);
   }
 
@@ -71,7 +73,8 @@ final class Dialogue {
       if (cp != null)
         for (String key : new String[] {"replies", "work", "acceptance"})
           if (cp.has(key)) pending.put(key, cp.get(key));
-      if (a.versions.changes().length() > 0) pending.put("draft", a.versions.draft);
+      if (a.versions.changes().length() > 0 || !a.versions.branch.isEmpty())
+        pending.put("draft", a.versions.draft).put("branch", a.versions.branch);
       WorkspaceLedger.inherit(pending, a.task);
       a.versions.put("dialogue", pending.toString());
     } else if (a.task.optBoolean("replying") && !request.optBoolean("preserveDialogue")) clear();

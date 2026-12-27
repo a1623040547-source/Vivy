@@ -16,6 +16,7 @@ final class Versions {
   long id;
   JSONObject live, data, trial;
   volatile JSONObject draft;
+  volatile String branch = "";
   private volatile JSONObject hashed;
   private volatile String digest;
 
@@ -137,6 +138,12 @@ final class Versions {
   }
 
   void put(String k, String v) {
+    if (k.equals("branch")) {
+      branch = v;
+      if (v.isEmpty()) db.execSQL("DELETE FROM kv WHERE k='branch'");
+      else db.execSQL("INSERT OR REPLACE INTO kv VALUES('branch',?)", new Object[] {v});
+      return;
+    }
     if (k.equals("draft") && !v.startsWith(EnvironmentStore.PREFIX)) {
       db.beginTransaction();
       try {
@@ -148,6 +155,8 @@ final class Versions {
         db.execSQL(
             "INSERT OR REPLACE INTO kv VALUES('draft',?)",
             new Object[] {EnvironmentStore.PREFIX + rev});
+        db.execSQL("DELETE FROM kv WHERE k='branch'");
+        branch = "";
         db.setTransactionSuccessful();
       } catch (Exception ex) {
         throw new IllegalStateException("Cannot save workspace", ex);
@@ -155,6 +164,10 @@ final class Versions {
         db.endTransaction();
       }
       return;
+    }
+    if (k.equals("draft")) {
+      branch = "";
+      db.execSQL("DELETE FROM kv WHERE k='branch'");
     }
     db.execSQL("INSERT OR REPLACE INTO kv VALUES(?,?)", new Object[] {k, v});
   }
@@ -181,6 +194,7 @@ final class Versions {
     long active;
     String revision;
     JSONObject source, working, state, preview;
+    String selected;
     if (reset) db.beginTransaction();
     try {
       active = Long.parseLong(get("active", "0"));
@@ -192,11 +206,13 @@ final class Versions {
       else if (saved.startsWith(EnvironmentStore.PREFIX))
         working = store.read(saved.substring(EnvironmentStore.PREFIX.length()));
       else working = new JSONObject(saved);
+      selected = reset ? "" : get("branch", "");
       String stored = field("data", active);
       state = new JSONObject(stored);
       preview = new JSONObject(stored);
       if (reset) {
         if (!ref.equals(saved)) put("draft", ref);
+        db.execSQL("DELETE FROM kv WHERE k='branch'");
         db.setTransactionSuccessful();
       }
     } finally {
@@ -206,8 +222,42 @@ final class Versions {
     liveRevision = revision;
     live = source;
     draft = working;
+    branch = selected;
     data = state;
     trial = preview;
+  }
+
+  // Mount one branch or active revision as this conversation's working draft.
+  // The installed id and live source never change here.
+  void setDraft(JSONObject source, String selected) throws Exception {
+    JSONObject next = EnvironmentStore.copy(source);
+    byte[] encoded = next.toString().getBytes(StandardCharsets.UTF_8);
+    if (next.length() > MAX_FILES || encoded.length > MAX_BYTES)
+      throw new IOException("Workspace limit reached");
+    String selectedRef = selected == null ? "" : selected;
+    if (!selectedRef.isEmpty()
+        && (!selectedRef.startsWith("branches/") || !LocalHistory.validRef(selectedRef)))
+      throw new IOException("Invalid local branch");
+    db.beginTransactionNonExclusive();
+    try {
+      String base = store.ref(id);
+      String prior = get("draft", "");
+      String revision;
+      if (live != null && EnvironmentStore.same(next, live)) revision = base;
+      else if (draft != null && EnvironmentStore.same(next, draft)
+          && prior.startsWith(EnvironmentStore.PREFIX))
+        revision = prior.substring(EnvironmentStore.PREFIX.length());
+      else revision = store.commit(next, base, "");
+      db.execSQL(
+          "INSERT OR REPLACE INTO kv VALUES('draft',?)",
+          new Object[] {EnvironmentStore.PREFIX + revision});
+      if (selectedRef.isEmpty()) db.execSQL("DELETE FROM kv WHERE k='branch'");
+      else db.execSQL("INSERT OR REPLACE INTO kv VALUES('branch',?)", new Object[] {selectedRef});
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
+    load();
   }
 
   void save(JSONObject src, JSONObject state, String title, String evidence, boolean apk)
@@ -243,7 +293,7 @@ final class Versions {
       String version = Long.toString(
           android.database.DatabaseUtils.longForQuery(db, "SELECT last_insert_rowid()", null));
       put("active", version);
-      db.execSQL("DELETE FROM kv WHERE k IN ('draft','unfinished')");
+      db.execSQL("DELETE FROM kv WHERE k IN ('draft','unfinished','branch')");
       if (apk) {
         put("apk", seedId);
         put("apk.base", version);
@@ -287,6 +337,12 @@ final class Versions {
 
   static boolean editable(String k) { return SourceTree.editable(k); }
 
+  static boolean movedView(String path, JSONObject next) {
+    return path.matches("android/(app/(ChatScreen|Behavior|ScreenSpec)|features/(ConversationUI|ComponentLibrary))[.]kt")
+        && next.has("application/skills/ui/skill.json")
+        && next.has("application/skills/ui/native/"+path.substring(path.lastIndexOf('/')+1));
+  }
+
   static final Set<String> REQUIRED =
       new HashSet<>(
           Arrays.asList(
@@ -321,7 +377,7 @@ final class Versions {
       if (!editable(k)) throw new IOException("Protected path");
       Object value = edits.get(k);
       if (value == JSONObject.NULL) {
-        if (REQUIRED.contains(k) || !next.has(k)) throw new IOException("Cannot remove path");
+        if ((REQUIRED.contains(k) && !movedView(k,edits) && !movedView(k,next)) || !next.has(k)) throw new IOException("Cannot remove path");
         next.remove(k);
       } else {
         if (!(value instanceof String)
@@ -330,6 +386,8 @@ final class Versions {
         next.put(k, value);
       }
     }
+    for(String required:REQUIRED) if(!next.has(required) && !movedView(required,next))
+      throw new IOException("Required source missing: "+required);
     byte[] encoded = next.toString().getBytes(StandardCharsets.UTF_8);
     if (next.length() > MAX_FILES || encoded.length > MAX_BYTES)
       throw new IOException("Workspace limit reached");
@@ -346,7 +404,8 @@ final class Versions {
         put("binding.before",parent);
         put("binding.after",revision);
       }
-      put("draft",EnvironmentStore.PREFIX + revision);
+      db.execSQL("INSERT OR REPLACE INTO kv VALUES('draft',?)",
+          new Object[] {EnvironmentStore.PREFIX + revision});
       if (!current.getAsBoolean()) throw new IOException("Cancelled edit");
       db.setTransactionSuccessful();
     } finally { db.endTransaction(); }

@@ -260,8 +260,10 @@ final class ChatWire {
     }
     occurrences.clear();
     JSONObject pending=null;
+    ChatHistory converted=new ChatHistory(messages);
     for(int i=0;i<history.length();i++) {
       JSONObject row=history.getJSONObject(i);
+      if(!ChatHistory.output(row.getString("type")) && !"reasoning".equals(row.optString("type")))converted.flush();
       switch(row.getString("type")) {
         case "agent_message" -> {
           pending=null;
@@ -272,7 +274,8 @@ final class ChatWire {
         case "message" -> {
           pending=null;
           String role=row.getString("role");
-          JSONObject m=message(role.equals("developer")?"system":role,text(row.get("content")));
+          JSONObject m=message(role.equals("developer")?"system":role,
+              role.equals("user")?ChatHistory.user(row.get("content")):text(row.get("content")));
           messages.put(m);
           if(role.equals("assistant") && i+1<history.length()
               && history.getJSONObject(i+1).optString("type").matches("function_call|custom_tool_call")
@@ -290,12 +293,13 @@ final class ChatWire {
         }
         case "function_call_output","custom_tool_call_output" -> {
           pending=null;
-          messages.put(message("tool",text(row.get("output"))).put("tool_call_id",row.getString("call_id")));
+          converted.receipt(row);
         }
         case "reasoning" -> { }
         default -> throw new IOException("Unsupported input item");
       }
     }
+    converted.flush();
     for(int i=0;i<messages.length();i++) {
       JSONObject m=messages.getJSONObject(i);
       if("assistant".equals(m.optString("role")))restore(m);

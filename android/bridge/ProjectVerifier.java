@@ -130,6 +130,7 @@ final class ProjectVerifier {
       }
     }
     SkillAssembly.checkMembers(graph);
+    SkillRelations.validate(src);
     return new SkillAssembly(files, entries);
   }
 
@@ -183,7 +184,7 @@ final class ProjectVerifier {
             "Protected source differs from the packaged host",
             "Restore the installed baseline.");
       }
-      if (!src.has(path) && !Versions.REQUIRED.contains(path)) continue;
+      if (!src.has(path) && (!Versions.REQUIRED.contains(path) || Versions.movedView(path, src))) continue;
       if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
         issue(
             errors,

@@ -189,6 +189,23 @@ final class LocalEditions {
     return new LocalEditions(host,null).describe();
   }
 
+  // Reconstruct the distribution in memory. Never change the running composition to publish.
+  static synchronized JSONObject distribution(Main host, JSONObject source) throws Exception {
+    LocalEditions e=new LocalEditions(host,source);
+    JSONObject selected=e.members(e.digest);
+    JSONObject result=source;
+    JSONArray names=selected.names();
+    for(int i=selected.length()-1;i>=0;i--){
+      String name=names.getString(i);
+      JSONObject pair=e.lines.getJSONObject(name).getJSONObject(selected.getString(name));
+      if(!name.startsWith("user.") && !name.startsWith("skill.") && pair.optString("origin").equals("local"))continue;
+      JSONObject merged=e.repo.merge(e.tree(pair.getString("after")),result,e.tree(pair.getString("before")));
+      if(merged.getJSONArray("conflicts").length()!=0)throw new IOException("Resolve contribution before export: "+name);
+      result=merged.getJSONObject("source");
+    }
+    return result;
+  }
+
   // Store the original pair while the exact pre-update tree is still available.
   // A rejected install only creates history. Only the source loaded on restart
   // determines which features are actually running.

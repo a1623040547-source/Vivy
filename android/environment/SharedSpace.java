@@ -145,6 +145,49 @@ final class SharedSpace {
         .put("projects",mounts).put("folders",new JSONArray(path.folders(files)));
   }
 
+  JSONObject crossProject(JSONObject q,JSONObject origin,java.util.function.BooleanSupplier current) throws Exception {
+    WorkspacePath path=WorkspacePath.resolve(q.getString("project"));
+    if(!path.mount.equals(q.getString("project")) || path.mount.equals(cwd().mount)
+        || !current.getAsBoolean() || !WorkspaceAccess.sameOrigin(origin,target()))
+      throw new IOException("Expected another project root");
+    boolean edit="edit".equals(q.getString("action"));
+    if(path.host())return hostBranch(q,current);
+    SpaceHistory h=historyFor(path);
+    JSONObject result;
+    db.beginTransaction();
+    try {
+      SpaceHistory.Entry entry=h.one("app/"+path.project);
+      // A shared mount can reconnect to a different folder with the same package name.
+      String binding=EnvironmentStore.hash(h.scope+":"+path.mount)+":";
+      if(edit && !(binding+entry.rev).equals(q.getString("revision")))throw new IOException("Project changed");
+      result=ProjectFiles.run(h,entry,q.put("revision",entry.rev));
+      result.put("project",path.mount).put("revision",binding+result.getString("revision"));
+      if(!current.getAsBoolean() || !h.scope.equals(historyFor(path).scope))throw new IOException("Cancelled");
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+    if(edit)a.runOnUiThread(()->{
+      changed();
+      if(!path.local() && h==history){a.frame.removeCallbacks(publish);a.frame.postDelayed(publish,900);}
+    });
+    return result;
+  }
+
+  private JSONObject hostBranch(JSONObject q,java.util.function.BooleanSupplier current) throws Exception {
+    String ref="branches/workspace-import";
+    LocalHistory repo=a.versions.store.history;
+    String head=repo.head(ref);
+    String base=head.isEmpty()?a.versions.store.ref(a.versions.id):head;
+    JSONObject files=repo.read(base);
+    JSONObject result=ProjectSnapshot.operate(files,base,q,Versions::editable,Versions.REQUIRED)
+        .put("project",WorkspacePath.HOST).put("branch",ref);
+    if(!current.getAsBoolean())throw new IOException("Cancelled");
+    if(!"edit".equals(q.getString("action")))return result;
+    if(files.length()>Versions.MAX_FILES || files.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>Versions.MAX_BYTES)
+      throw new IOException("Workspace limit reached");
+    String saved=repo.commitChecked(ref,files,"Cross-project edit",current,base);
+    return result.put("saved",true).put("revision",saved);
+  }
+
   List<String> folders(String directory) throws Exception {
     WorkspacePath path = WorkspacePath.resolve(directory);
     return path.folders(filesAt(path));

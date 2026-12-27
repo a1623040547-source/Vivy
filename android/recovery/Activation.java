@@ -135,6 +135,7 @@ final class Activation {
       observing = null;
       Versions v = a.versions;
       String draft = v.live.toString();
+      String branch = v.branch;
       a.evidence =
           reason == null
               ? "Live verification failed"
@@ -147,6 +148,7 @@ final class Activation {
         a.workspaces.published(false, false);
         v.restore(a.task.getLong("previous"));
         v.put("draft", draft);
+        v.put("branch", branch);
         v.load();
         a.task.put("base", v.id).put("activationRetries", retries + 1);
         if (repair) a.workspaces.detachForRepair();

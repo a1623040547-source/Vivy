@@ -64,7 +64,7 @@ internal class SkillReview(private val host: Main) {
             try {
                 val contract=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
                     .getJSONObject("importContract")
-                if(contract.getString("version")!="1.0.0" || contract.getInt("schema")!=2 ||
+                if(contract.getString("version")!="1.1.0" || contract.getInt("schema")!=2 ||
                     contract.getInt("hostApi")!=1 ||
                     !base.getString("ARCHITECTURE.md").contains("### 验证与应用空间"))
                     return@thread fail("incompatible")

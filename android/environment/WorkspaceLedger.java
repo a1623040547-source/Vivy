@@ -46,6 +46,7 @@ final class WorkspaceLedger {
             .put("taskId", owner(task))
             .put("contracts", task.optJSONArray("contracts"))
             .put("objective", task.optString("objective"))
+            .put("branch", v.branch)
             .put("cancelled", "Cancelled".equals(task.optString("status")));
     inherit(job, task);
     v.db.delete("pending_work", "thread=? AND owner=?", new String[] {thread, owner(task)});
@@ -365,6 +366,7 @@ final class WorkspaceLedger {
         throw new IOException("Unresolved workspace");
       String head = v.store.commit(v.draft, v.store.ref(v.id), a.task.optString("mergeHead"));
       JSONObject saved = new JSONObject(a.task.toString());
+      saved.put("branch", v.branch);
       if (saved.has("replacedExpectations"))
         title = text("Conflict resolved · ", "已解决冲突 · ") + title;
       saved.remove("activity");
@@ -553,8 +555,12 @@ final class WorkspaceLedger {
     a.generation++;
     checking = c.id;
     unselect();
-    v.put("draft", src.toString());
-    v.load();
+    String branch = v.get("branch", "");
+    v.setDraft(src, branch);
+    j.put("branch", branch);
+    if (branch.isEmpty()) j.remove("localBranch");
+    else j.put("localBranch", branch);
+    j.put("branchDraft", !branch.isEmpty() && !EnvironmentStore.same(v.draft, v.live));
     a.task = j;
     reconcile(j.getJSONArray("checks"));
     a.steps = j.optInt("steps");

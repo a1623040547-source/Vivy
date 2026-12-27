@@ -312,7 +312,8 @@ final class Commands {
             JSONObject snapshot = EnvironmentSnapshot.capture(a, (JSONObject)loaded.publish(), versions, cache);
             return (AgentWorker.Work) () -> {
               if (op.equals("program")) {
-                String text = snapshot.toString();
+                String text = q.optBoolean("workerReplay")
+                    ? AgentReplay.snapshot(snapshot.getJSONObject("source")).toString() : snapshot.toString();
                 return () -> {
                   a.local.run(q.getString("program"),text);
                   return true;

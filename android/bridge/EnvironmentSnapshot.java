@@ -21,7 +21,7 @@ final class EnvironmentSnapshot {
 
   // This request suspends the worker. Read persisted facts once on the workspace
   // queue, then join with the current UI state only if it still owns this turn.
-  private record Stored(JSONObject settings, String active, String draft,
+  private record Stored(JSONObject settings, String active, String draft, String branch,
       JSONObject trial, JSONObject goal, JSONObject installed, JSONArray journal,
       JSONObject exported) {}
 
@@ -31,7 +31,7 @@ final class EnvironmentSnapshot {
     String thread = a.thread;
     int generation = a.generation;
     return () -> {
-      Stored data = new Stored(a.settings.inspect(), v.store.ref(id), v.get("draft",""),
+      Stored data = new Stored(a.settings.inspect(), v.store.ref(id), v.get("draft",""), v.get("branch",""),
           new JSONObject(v.get("last.activation","{}")), TaskGoals.pending(a),
           UpgradeJournal.latest(a), new JSONArray(v.get("journal","[]")), ExportedBuild.describe(a));
       return () -> {
@@ -55,6 +55,7 @@ final class EnvironmentSnapshot {
     return new JSONObject()
         .put("active", active)
         .put("draft", revision)
+        .put("branch", data.branch())
         .put("baseVersion", a.task.optLong("base", versions.id))
         .put("merging", a.task.has("mergeHead"))
         .put("conflicts", conflicts)

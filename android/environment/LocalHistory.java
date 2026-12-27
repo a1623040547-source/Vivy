@@ -39,9 +39,14 @@ final class LocalHistory {
   private static String text(byte[] value) { return new String(value, StandardCharsets.UTF_8); }
 
   private static String branch(String ref) throws IOException {
-    if (ref.length()>180 || !ref.matches("[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*"))
+    if (!validRef(ref))
       throw new IOException("Invalid local branch");
     return "refs/heads/" + ref;
+  }
+
+  static boolean validRef(String ref) {
+    return ref != null && ref.length() <= 180
+        && ref.matches("[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*");
   }
 
   private static String oid(String id) throws IOException {
@@ -223,7 +228,43 @@ final class LocalHistory {
     }
   }
 
+  JSONArray branches() throws Exception {
+    try (Run run = new Run()) {
+      byte[] raw = run.invoke(null, false, "for-each-ref",
+          "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(subject)",
+          "refs/heads/branches/");
+      JSONArray rows = new JSONArray();
+      for (String line : text(raw).split("\n")) {
+        if (line.isEmpty()) continue;
+        String[] fields = line.split("\0", -1);
+        if (fields.length != 4 || !fields[0].startsWith("refs/heads/branches/")) continue;
+        String shortName = fields[0].substring("refs/heads/branches/".length());
+        if (!validRef(shortName) || !fields[1].matches("[0-9a-f]{40}")) continue;
+        String name = "branches/" + shortName;
+        long time = 0;
+        try { time = Long.parseLong(fields[2]); } catch (NumberFormatException ignored) {}
+        rows.put(new JSONObject().put("name", name).put("displayName", shortName).put("ref", name)
+            .put("revision", fields[1]).put("time", time).put("message", fields[3]));
+      }
+      return rows;
+    }
+  }
+
+  void set(String ref, String id, String expected) throws Exception {
+    oid(id);
+    if (!expected.isEmpty()) oid(expected);
+    String old = expected.isEmpty() ? "0000000000000000000000000000000000000000" : expected;
+    try (Run run = new Run()) {
+      run.command(null, "update-ref", branch(ref), id, old);
+    }
+  }
+
   String commit(String ref, JSONObject source, String message, String... parents) throws Exception {
+    return commitChecked(ref,source,message,()->true,parents);
+  }
+
+  String commitChecked(String ref, JSONObject source, String message,
+      java.util.function.BooleanSupplier current,String... parents) throws Exception {
     String old = head(ref);
     if (parents.length==0 && !old.isEmpty()) parents=new String[]{old};
     for (String parent : parents) oid(parent);
@@ -276,7 +317,13 @@ final class LocalHistory {
       List<String> args = new ArrayList<>(Arrays.asList("commit-tree",tree));
       for (String parent : parents) Collections.addAll(args,"-p",parent);
       String id=oid(run.command(bytes(body),args.toArray(new String[0])));
-      run.command(null,"update-ref",branch(ref),id,old);
+      String expected=old.isEmpty()?"0000000000000000000000000000000000000000":old;
+      if(!current.getAsBoolean())throw new IOException("Cancelled");
+      try {
+        run.command(null,"update-ref",branch(ref),id,expected);
+      } catch (IOException conflict) {
+        throw new IOException("Local branch advanced", conflict);
+      }
       return id;
     }
   }

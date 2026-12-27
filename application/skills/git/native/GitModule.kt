@@ -17,8 +17,16 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
             SkillNote(t("Project unavailable","项目不可用"))
             return
         }
+        var refresh by remember(target) { mutableIntStateOf(0) }
+        var pageValid by remember(target) { mutableStateOf(true) }
+        DisposableEffect(target) { onDispose { pageValid=false } }
+        val branchAction: (JSONObject, (JSONObject) -> Unit) -> Unit = { request, done ->
+            val guide = SkillGuide(host, { pageValid }) { receipt -> done(receipt) }
+            execute(guide, request)
+        }
         key(target) {
-            LocalChanges(host, target, zh)
+            LocalBranchesPanel(host, zh, refresh, { refresh++ }, branchAction)
+            LocalChanges(host, target, zh, refresh)
         }
         HorizontalDivider()
         Text(t("Publish to GitHub","发布到 GitHub"), style = MaterialTheme.typography.titleMedium,
@@ -115,7 +123,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
         }
     }
     override val id = "git"
-    override val actions = setOf("editions","record_change","apply_change","remove_change","versions_diff","status", "connect", "query", "request", "repositories", "preview", "publish")
+    override val actions = setOf("local_branches","create_branch","switch_branch","save_branch","editions","record_change","apply_change","remove_change","versions_diff","status", "connect", "query", "request", "repositories", "preview", "publish")
 
     override fun status(host: Main): JSONObject {
         val source = runCatching { if (host.skills.workspace.pin().project) "workspace" else "live" }
@@ -127,6 +135,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
     override fun execute(guide: SkillGuide, request: JSONObject) {
         when(request.optString("action")){
             "editions","record_change","apply_change","remove_change","versions_diff" -> guide.localVersion(request)
+            "local_branches","create_branch","switch_branch","save_branch" -> guide.localBranch(request)
             else -> GitSession(guide, request).start()
         }
     }

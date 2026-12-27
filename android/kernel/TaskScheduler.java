@@ -112,7 +112,8 @@ final class TaskScheduler {
             .put("checkpoint", cp)
             .put("planning", !draft)
             .put("previousChecks", draft ? previousChecks() : null)
-            .put("draft", draft ? v.draft : null));
+            .put("draft", draft ? v.draft : null)
+            .put("branch", v.branch));
     // A native installation handoff may also have written the old single slot.
     v.put("unfinished", "");
   }
@@ -152,8 +153,9 @@ final class TaskScheduler {
         .put("contracts", job.optJSONArray("contracts"))
         .put("objective", objective);
     JSONObject source = job.optBoolean("planning") ? a.versions.live : job.getJSONObject("draft");
-    a.versions.put("draft", source.toString());
-    a.versions.load();
+    String branch = job.optString("branch", "");
+    if (branch.isEmpty()) branch = job.optString("localBranch", "");
+    a.versions.setDraft(source, branch);
     return cp;
   }
 

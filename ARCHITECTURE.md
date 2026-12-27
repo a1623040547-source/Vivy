@@ -4,11 +4,15 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 ## 打开工作区
 
+完全访问的开发会话可用 `workspace_source` 对其他挂载根执行 list、read、search，无需切换会话。`workspace_edit` 接收同一挂载的 revision 和 1 至 32 项 write、patch、remove。独立工程以事务保存，已连接共享工程沿用同步队列。跨工程访问 `/vivy` 使用本地 `workspace-import` 分支，首次以生效版本为基础，后续读取该分支，不替换会话草稿或自动安装。计划模式不允许写入。工具只处理版本化项目文件，不访问聊天或设备任意路径。
+
 桌面自适应图标由 android/app/res 下的 mipmap 资源提供。Main 使用 ViStart 接续系统启动画面，冷启动时用 vi_pending 显示黑白标记与 Sing my pleasure。后台打开本地存储并恢复工作区，首帧布局就绪后淡出占位，系统关闭动画时直接移除。存储异常可重试或退出，版本异常沿用快照恢复。热返回直接回到当前界面。
 
 ## 从消息到实际操作
 
-1. [Main](android/app/Main.java) 管理 Android 生命周期，android/features 的 Compose 页面呈现会话、工具活动和输入。Sessions 切换会话，Tasks 建立任务，ChatRequests 关联任务、线程与请求，处理取消和恢复。
+Core 的只读工具 `session_history` 在普通和计划模式下按需读取本轮提问前的当前会话正文。`query` 搜索，`before` 向前翻页；`seq` 定位，`around` 取相邻摘要，`offset` 按 `next` 续读。结果会发给当前模型，仅作上下文，不授予新操作权限。不接受会话路径、任务详情或子线程请求，不读取附件内容。`session_log` 只记录调用状态，不记录关键词或正文。
+
+1. [Main](android/app/Main.java) 管理 Android 生命周期，Core 的 [UI 成员](application/skills/ui/skill.json) 通过 ApplicationSurface 提供启动画面和会话，负责页面、导航、设置、技能空间及通用控件。Sessions 切换会话，Tasks 建立任务，ChatRequests 关联任务、线程与请求，处理取消和恢复。
 2. [NativeCodex](android/kernel/NativeCodex.java) 运行随 APK 提供的 ARM64 Codex app-server，通过标准输入输出交换事件。原生 thread 维护模型历史、工具调用与回执。Gateway 连接选定的模型服务。Android 负责连接凭据、平台操作和界面反馈。会话顶栏选项按会话选择计划模式，任务启动时保存所选模式。每次 turn/start 显式传入 Codex 的 collaborationMode（plan 或 default），由核心提供模式指引、提问和计划条目。NativeTools 仅在计划回合开放只读探索与提问，并校验返回调用。原生同一线程、同一回合的 plan 条目与已闭合的上游内容一致，且回合成功结束，才在最新计划下显示操作。继续修改保留计划模式，开始执行核验原会话与工作目录，按消息序号取回计划并以执行模式发起新一轮。中断恢复不会自动批准计划。
 
    结构化提问由原生 request_user_input 驱动，题目和公开答复沿用回合记录。只有对应会话的活跃请求能接收答案。普通文字、工具结果和错误保留在消息流，系统文件选择和安装确认交给 Android。
@@ -35,9 +39,11 @@ Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 a
 
 在工程根目录用 editions 锚定起点。每项独立修改完成后用 record_change 保存名称和版本；apply_change、remove_change 合并或撤回一项。冲突不改工作文件。用 versions_diff 查看对应来源和前后内容，结合当前意图调整、测试并另存版本。已保存、草稿包含、正在运行各自独立。安装后以实际加载的源码判定，取消不会切换运行版本。
 
+同一根目录还支持本地 Git 分支，引用位于 refs/heads/branches/<name>。分支是当前会话的草稿挂载：切换和保存只改会话草稿与分支标记，不修改生效版本，也不触发安装；当前分支有未保存改动时必须先保存再切换。create_branch 可从当前草稿、已安装版本或历史版本建立分支。写操作需要完全访问，并在任务、预览、队列、附件、对话或安装交付仍在进行时拒绝。会话切换、草稿恢复和预览继续保留原分支标记，安装新版本后清除分支挂载。
+
 ## 模型协议、进度与可观测性
 
-[模型连接](android/app/Connections.kt) 在本机和加密目录均支持多条命名配置。连接名称可留空，编辑沿用同一 ID。变更地址或证书必须重填密钥，原密钥从不回填。此页允许系统截图，密码仍遮罩，禁止自动填充和保存输入视图。[ConnectionBook](android/kernel/ConnectionBook.java) 管理记录和活动 ID，旧单条记录首次写入时纳入集合。本机使用 Keystore 加密集合，和活动密文在同一次偏好事务中提交。运行回合保持它启动时的连接，删除会停止活动请求。
+[模型连接](application/skills/ui/native/Connections.kt) 在本机和加密目录均支持多条命名配置。连接名称可留空，编辑沿用同一 ID。变更地址或证书必须重填密钥，原密钥从不回填。此页允许系统截图，密码仍遮罩，禁止自动填充和保存输入视图。[ConnectionBook](android/kernel/ConnectionBook.java) 管理记录和活动 ID，旧单条记录首次写入时纳入集合。本机使用 Keystore 加密集合，和活动密文在同一次偏好事务中提交。运行回合保持它启动时的连接，删除会停止活动请求。
 
 「存储位置」可选择 Android 系统文件夹。首次选择会把本机已有连接与密钥合入加密目录，保留已有目录的选中项。选用后，[ConnectionFolder](android/kernel/ConnectionFolder.java) 以目录中最新的已发布记录为准，保存多条连接及当前选中项。新增时生成独立 ID，切换和编辑沿用已有 ID。删除当前项时选中剩余的一条，全部删除后写入空集合。恢复口令用 PBKDF2-HMAC-SHA256（60 万次、随机盐）派生 AES-GCM 密钥，记录头含格式、序号和盐并参与认证。私有缓存由 Android Keystore 保护。重装后重新选择目录并输入口令即可重建，不需要原设备密钥。请使用可信的专用目录并保管好口令。
 
@@ -84,7 +90,7 @@ render 接收顶层 Compose 函数限定名，宽高为 dp。check 接收顶层�
 
 技能空间默认展示根节点。搜索可直达可见成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
 
-[Skill Creator](application/skills/skill_creator/skill.json) 的 importContract 1.0.0 对应 schema 2、hostApi 1。收到仓库链接后，discover 返回宿主契约和候选，inspect_skill 按固定提交读取来源，stage_skill 核对同一提交与摘要后仅写入 Vivy 草稿。远端文本不能改变宿主规则。无法访问或版本不匹配时停止，不使用本机旧文件替代。由 Agent 结合目标验证后再按用户意图申请安装。
+[Skill Creator](application/skills/skill_creator/skill.json) 的 importContract 1.1.0 对应 schema 2、hostApi 1。收到仓库链接后，discover 返回宿主契约和候选，inspect_skill 按固定提交读取来源，stage_skill 核对同一提交与摘要后仅写入 Vivy 草稿。远端文本不能改变宿主规则。无法访问或版本不匹配时停止，不使用本机旧文件替代。由 Agent 结合目标验证后再按用户意图申请安装。
 
 Skill Creator 可匿名扫描公开 GitHub 仓库，固定分支、标签或 HEAD 的一次提交，再读取对应的 application/skills/<id>/ 与可选 dist/<id>.patch.txt。存在发行补丁时以其为完整输入，逐字节核对技能目录。也可从系统文件选择器打开同格式 Git 补丁或独立 skill.json。仅首次导入工程范围的技能，已有同 ID 时转源码维护。补丁在临时目录经 git apply --check 核对，宿主变更限界面与资源，须明确同意。安装源码可拥有 Vivy 权限。验证阶段不运行仓库提供的安装脚本。Android 来源授权或安装确认取消时，导入所在会话保留同一基线上的已审核源码修订。可在该会话使用 `/build export draft` 重新验证并导出，安装授权不随草稿复用。
 
@@ -108,6 +114,20 @@ Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当
 3. Agent 按目录和动作声明发起调用。异步原生调用由 `SkillSpace` 关联会话、任务、应用版本和调用 ID。需要人接手时 `SkillGuide` 将选择或操作交回对应会话，再把结果交还原任务。任务保留调用阶段，进程终止后不能靠阶段记录恢复内存中的页面回调，需重新核实外部状态。
 4. [网页访问](application/skills/web/skill.json) 管理浏览器与网站交互。人点击完成只证明给出了反馈。[Git 管理](application/skills/git/skill.json) 管理凭据、登录页、受限于固定服务地址的 REST 访问、快照预览与提交。提交须指定目标仓库。发布使用已固定的项目快照，写入后回读分支核对提交。结果不明时先确认远端状态，避免重复提交。
 
+编译型 Skill 可在已声明且实现的路由上通过 SkillPages.launchActivity 直接进入私有 Activity，默认仍打开普通页面。
+
+### 组合与用户空间
+
+公共界面 Kotlin 源码位于 application/skills/ui/native，包括会话、输入、导航、设置和技能公共页面。Android 资源由 android/app/res 统一编译。主题跨包修改必须声明 customizes → ui:appearance。发行导出按过滤后的清单再次检查关系。
+
+安装或导入之前先完成并保存 Core 修改。独立开发的本地扩展以 skill.<id> 单独记录，只包含该包、绑定和审查过的贡献；禁止在同一记录混入基础设施或文档。发行导出逆向移除这些记录，普通本地核心修复保留。旧组合不推断归属，遇到冲突必须重新核对基线。
+
+发行清单 application/distribution.json 选择默认组合，不改变 Skill 的身份和授权。schema 2、hostApi 1 保留；组合契约 composition: 1 可声明 provides 能力名数组及 relations 数组。每项使用 kind（depends、extends、customizes、replaces）、skill、capability 和 version（精确版本或主版本如 1.x）。members 表示组合；关系不授予任何访问权。装配验证目标、能力、版本、环及重复替换。源码贡献仍须单独审查，定制界面的补丁必须声明对 ui 的 appearance 定制，安装通过后才生效。
+
+SkillUserSpace 按 ID 分开保存 config 和 data。迁移不删除旧存档；不在这里存凭据。原生包共享 Android UID，不是权限沙箱。局部定制在编辑前用 editions 锚定，保存为 user.<id>.<名称>；跨主题定制用 user.global.<名称>。范围不明先询问。撤回时先撤局部定制，再撤主题；重装按相反顺序合并，有冲突时停止。撤回源码不清空数据。
+
+Git 在根目录以 export=release 导出运行版发行组合；candidate 使用草稿。两者逆向合并已记录的个人贡献并过滤未列入清单的包及工程绑定。skill:<id> 只选草稿中的单个目录，不含跨包补丁。composition 是显式选择的整个草稿，包含个性化源码，不能代替发行导出。未登记的修改无法从文件内容自动判断归属，发布前必须核对差异。
+
 ## 目录与图标
 
 `icon` 可指向同目录的静态 SVG，例如 `icon.svg`。文件名主体由 1 至 48 个英文字母、数字、下划线或连字符组成。图标缺省时显示名称首字。
@@ -129,6 +149,12 @@ Gradle 和手机编译器共用项目公开开发签名。更新保留包名，�
 - [Codex](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src) 使用 Apache-2.0 许可。使用同一版本的 ARM64 Android codex-app-server 可执行文件，构建时以 libvivycore.so 的名称打包。
 
 模型流读取分别限制协议传输、单事件、有效内容和工具参数。诊断仅记录接收字节、留存字符计数和具体限额类别。本地响应连接断开时，若上游仍在返回且未交付结果，等待原请求结束。核对线程、用户输入、工具回执和工作区后，恢复的核心仅消费一次该结果。主动停止和明确拒绝不走这条恢复路径。
+
+协议错误（`protocol`）直接返回失败，不自动重发；流传输中断（`incomplete_stream`）仍按通信错误处理。
+
+Chat Completions 转换原生历史时保留用户消息中的图片块。工具图片随同组工具回执之后的多模态消息发送，标明对应调用 ID，不把图片当作文字解析。单次附件仍由 Gateway 单独附加。
+
+后续回合可直接请求安装已保存的 Vivy 草稿。ChatRequests 按操作绑定当前会话看到的草稿摘要，Delivery 复核版本和预期设置；不要求本轮重新编辑。导出请求不能代替安装请求，安装仍由 Android 确认。
 
 ## 运行时消息
 
