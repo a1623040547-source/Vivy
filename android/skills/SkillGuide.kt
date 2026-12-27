@@ -32,6 +32,10 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         (page?.invoke() ?: (host.running && worker === host.agent && job == host.task.optString("taskId")))
 
     /** An explicitly requested local frame follows the same one-exchange policy as screenshots. */
+    fun presentRender(token:String) {
+        if (current() && page==null && token.matches(Regex("[0-9a-f-]{36}")))
+            TurnStore.publish(host,thread,messageSeq,job,"render",token)
+    }
     fun offerFrame(frame:android.graphics.Bitmap, ready:(Boolean)->Unit) {
         if (!current() || page != null) return
         host.bridge.ui.offerFrame(frame, ::current, ready)

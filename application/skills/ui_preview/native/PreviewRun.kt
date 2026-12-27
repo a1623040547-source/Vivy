@@ -20,7 +20,8 @@ internal class PreviewRun {
         end?.invoke(result)
         return true
     }
-    fun start(host:Main,q:JSONObject,current:()->Boolean,done:(JSONObject)->Unit){
+    fun start(guide:SkillGuide,q:JSONObject,current:()->Boolean,done:(JSONObject)->Unit){
+        val host=guide.host
         if(completion!=null){done(SkillSpace.failure("busy"));return}
         if(android.os.Build.VERSION.SDK_INT<30){done(SkillSpace.failure("unsupported"));return}
         val start=elapsedRealtime()
@@ -77,7 +78,7 @@ internal class PreviewRun {
                                     if (!current()) return@receipt
                                     // Only the latest observed render belongs to the turn. Never log full paths or pixels.
                                     if (answer.optBoolean("ok") && q.optString("observe")=="true") {
-                                        TurnStore.publish(host,owner,TurnStore.seq(host.task),host.task.getString("taskId"),"render",token)
+                                        guide.presentRender(token)
                                     }
                                     done(answer)
                                 }

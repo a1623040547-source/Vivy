@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.stateDescription
                 Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White,MaterialTheme.shapes.medium).padding(14.dp)) {
                     Text(t("Build and install","构建与安装"),style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(bottom=14.dp))
                     HorizontalDivider()
-                    Disclosure(zh,t("Before installing","安装前要确认什么？"),t("Export saves the APK. To install it, confirm the system prompt.","导出只保存安装包。安装时，仍需在系统提示中确认。"))
+                    Disclosure(zh,t("What should I check before installing?","安装前要确认什么？"),t("Export saves the APK. To install it, confirm the system prompt.","导出只保存安装包。安装时，仍需在系统提示中确认。"))
                 }
             }
 }

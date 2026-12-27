@@ -162,18 +162,8 @@ internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
     if (!token.matches(Regex("[0-9a-f-]{36}"))) return
     var expanded by remember(token) { mutableStateOf(false) }
     val caption=if(zh) "本次界面预览" else "Rendered preview"
-    val file=java.io.File(s.host.cacheDir,"ui-preview/$token/frame.png")
     val image by produceState<Bitmap?>(null,token,expanded) {
-        value=withContext(Dispatchers.IO) {
-            val options=android.graphics.BitmapFactory.Options().apply {
-                inJustDecodeBounds=true
-                android.graphics.BitmapFactory.decodeFile(file.path,this)
-                inJustDecodeBounds=false
-                val target=if(expanded) 2400 else 780
-                while(maxOf(outWidth,outHeight)>target*inSampleSize.coerceAtLeast(1)) inSampleSize=inSampleSize.coerceAtLeast(1)*2
-            }
-            android.graphics.BitmapFactory.decodeFile(file.path,options)
-        }
+        value=withContext(Dispatchers.IO) { renderFrame(s.host,token,expanded) }
     }
     key(token) {
         val frame=image

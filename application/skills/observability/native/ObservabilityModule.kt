@@ -147,7 +147,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         if (data==null) { LinearProgressIndicator();return }
         if (data.has("error")) { Text(t("Records unavailable","记录不可用"));return }
             val rows=data.getJSONArray("rows")
-            if(rows.length()==0)Text(if(errors)t("No errors recorded","没有错误记录") else t("No events","暂无事件"))
+            if(rows.length()==0)Text(if(errors)t("No errors recorded","没有错误记录") else t("No events","暂无事件"),Modifier.padding(vertical=14.dp))
             Column {
                 for(i in 0 until rows.length()) {
                     val row=rows.getJSONObject(i)

@@ -289,3 +289,16 @@ internal class AttachmentFiles(private val host:Main) {
     }
 
 }
+
+internal fun renderFrame(host:Main,token:String,expanded:Boolean):Bitmap? {
+    if (!token.matches(Regex("[0-9a-f-]{36}"))) return null
+    val file=File(host.cacheDir,"ui-preview/$token/frame.png")
+    val options=android.graphics.BitmapFactory.Options().apply {
+                inJustDecodeBounds=true
+                android.graphics.BitmapFactory.decodeFile(file.path,this)
+                inJustDecodeBounds=false
+                val target=if(expanded) 2400 else 780
+                while(maxOf(outWidth,outHeight)>target*inSampleSize.coerceAtLeast(1)) inSampleSize=inSampleSize.coerceAtLeast(1)*2
+            }
+            return android.graphics.BitmapFactory.decodeFile(file.path,options)
+}
