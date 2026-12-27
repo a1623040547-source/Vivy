@@ -305,8 +305,17 @@ internal class WorkspacePanel(private val host: Main) {
             Line(t("Choose subfolder","选择子目录"),icon="folder",navigate=true) { folders(mount) }
             chats?.let { list ->
                 if(list.isEmpty()) Note(t("No chats yet","尚无会话"))
-                for(chat in list.take(limit)) Line(chat.title().ifBlank { t("Untitled chat","未命名会话") },
-                    chat.folder(),icon="file") { runAction {host.sessions.follow(chat.id())} }
+                val duplicates=remember(list) { list.groupingBy { it.title().trim().take(18) }.eachCount() }
+                val date=remember { java.text.SimpleDateFormat("MM-dd HH:mm:ss",java.util.Locale.getDefault()) }
+                for(chat in list.take(limit)) {
+                    val label=chat.title().trim()
+                    val stamp=if((duplicates[label.take(18)] ?: 0)>1 || label.length>32)
+                        date.format(java.util.Date(chat.updated())) else ""
+                    val hint=listOf(stamp,chat.folder().substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ")
+                    Line(label.ifBlank { t("Untitled chat","未命名会话") },hint,icon="file") {
+                        runAction {host.sessions.follow(chat.id())}
+                    }
+                }
                 if(list.size>limit) Line(t("More chats","更多会话")){limit+=6}
             }
         }

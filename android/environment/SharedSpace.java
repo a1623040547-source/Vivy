@@ -484,13 +484,13 @@ final class SharedSpace {
 
   List<SpaceHistory.Entry> localProjects() { return local().list(null,false); }
 
-  record ProjectChat(String id, String title, String folder) {}
+  record ProjectChat(String id, String title, String folder, long updated) {}
 
   // A folder can be the project root or any descendant. Match literal paths, not SQL LIKE.
   List<ProjectChat> projectChats(String mount) {
     List<ProjectChat> rows = new ArrayList<>();
     String scope = mount.equals(WorkspacePath.HOST) ? WorkspacePath.HOST : WorkspacePath.DEVICE;
-    try (Cursor c = db.rawQuery("SELECT c.id,c.title,coalesce(s.project,'') FROM chats c "
+    try (Cursor c = db.rawQuery("SELECT c.id,c.title,coalesce(s.project,''),c.updated FROM chats c "
         + "LEFT JOIN space_context s ON s.thread=c.id WHERE coalesce(s.scope,?)=? "
         + "ORDER BY c.updated DESC,c.rowid DESC",new String[]{WorkspacePath.HOST,scope})) {
       while (c.moveToNext()) {
@@ -498,7 +498,7 @@ final class SharedSpace {
         if (path.isEmpty()) path = WorkspacePath.HOST;
         if (path.equals(mount) || path.startsWith(mount+"/"))
           rows.add(new ProjectChat(c.getString(0),c.getString(1),
-              path.equals(mount) ? "" : path.substring(mount.length()+1)));
+              path.equals(mount) ? "" : path.substring(mount.length()+1), c.getLong(3)));
       }
     }
     return rows;
