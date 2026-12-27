@@ -49,24 +49,37 @@ internal class Connections(private val host: Main) {
         return true
     }
 
+    @Composable private fun Action(label:String, icon:String, hint:String="", enabled:Boolean=true,
+                                   destructive:Boolean=false, run:()->Unit) {
+        val colors=MaterialTheme.colorScheme
+        val ink=if(destructive) colors.error else colors.onSurface
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(enabled=enabled,role=Role.Button,onClick=run).heightIn(min=50.dp)
+            .padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            if(icon.isNotEmpty()) Glyph(icon,ink,Modifier.size(20.dp))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                Text(label,color=if(enabled) ink else colors.onSurfaceVariant,fontSize=16.sp,
+                    fontWeight=FontWeight.Medium,lineHeight=21.sp)
+                if(hint.isNotEmpty()) Text(hint,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp)
+            }
+            if(!destructive) Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
+        }
+    }
+
     @Composable private fun Folder(page: AppPage, next: Runnable?) {
         val enabled = host.gateway.folderEnabled()
         val title = t("Connection folder", "连接文件夹")
-        OutlinedButton(onClick = {
+        Action(if(enabled)t("Reopen encrypted folder","重新选择连接文件夹") else title, "file",
+            if(enabled)t("Edits and deletions also change the folder.","编辑与删除将同步写入原目录")
+            else t("Optional · Restore later with a passphrase.","用口令加密保存，重装后可恢复")) {
             picked = { uri -> if (page.isShowing) unlock(uri, page, next, title) }
             try {
                 host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 29471)
             } catch (_: Exception) { picked = null; host.message(unavailable) }
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (enabled) t("Reopen encrypted folder", "重新选择并解锁文件夹") else title)
         }
-        Text(if (enabled) t("The selected encrypted folder is the primary store. Changes and deletion affect it.",
-            "已使用选定的加密文件夹作为主存储，修改和删除会同步写入。")
-            else t("Optional · Save here or restore after reinstall with a passphrase.",
-                "可选。选择目录加密保存，重装后用同一目录和口令恢复。"),
-            style = MaterialTheme.typography.bodySmall)
     }
 
     private fun unlock(uri: Uri, origin: AppPage, next: Runnable?, title: String) {
@@ -85,6 +98,8 @@ internal class Connections(private val host: Main) {
             if (create && host.gateway.folderEnabled()) {
                 Text(t("No connection file here. Select your original folder.", "这里没有连接文件，请选择原目录。"))
             } else if (exists != null) {
+                Text(if(create)t("Set a recovery passphrase","设置恢复口令") else t("Unlock connections","解锁已保存的连接"),
+                    fontSize=24.sp,fontWeight=FontWeight.SemiBold)
                 Text(if (create) t("Use this folder for the current connection and future changes. Keep the passphrase safe. It cannot be reset.",
                     "此目录将保存当前连接及后续更改。请妥善保管口令，遗忘后无法重置。")
                     else t("Unlock to use the saved connection in place of local settings. An empty record clears the local connection.",
@@ -143,30 +158,26 @@ internal class Connections(private val host: Main) {
         val model = info?.takeUnless { it.isNull("model") }?.optString("model")
         host.pages.open(title, secure = true) { page ->
             val colors = MaterialTheme.colorScheme
-            Folder(page, next)
             val scope = rememberCoroutineScope()
             val expected = remember { host.gateway.defaultRevision() }
             var confirming by remember { mutableStateOf(false) }
-            Text(t("Current service", "当前服务"), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-            Row(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = .045f), RoundedCornerShape(20.dp))
-                .padding(18.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Glyph("connection", colors.onSurface)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(service, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    if (!model.isNullOrBlank()) Text(model, color = colors.onSurfaceVariant, fontSize = 14.sp)
-                }
-                Text(t("Saved", "已保存"), fontSize = 13.sp, color = colors.onSurfaceVariant)
-            }
-            host.skills.library.installed().forEach { item ->
-                (host.skills.module(item.id) as? ConnectionOptions)?.Options(host, zh)
-            }
+            var switching by remember { mutableStateOf(false) }
             val folder = host.gateway.folderEnabled()
-            val change = if (folder) t("Edit connection", "编辑当前连接") else t("Change connection", "更换连接")
-            Button(onClick = {
-                confirming = false
-                edit(change, family != "deepseek", page, next)
-            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(change) }
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text(t("Current service","当前服务"),color=colors.onSurfaceVariant,fontSize=14.sp,fontWeight=FontWeight.Medium)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    Text(service,Modifier.weight(1f),fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
+                    Text(if(folder)t("Encrypted folder","已存入加密目录") else t("On device","已保存在本机"),
+                        color=colors.onSurfaceVariant,fontSize=13.sp)
+                }
+                if(!model.isNullOrBlank()) Text(model,color=colors.onSurfaceVariant,fontSize=16.sp)
+            }
+            val change = if (folder) t("Edit connection","编辑当前连接") else t("Change connection","更换连接")
+            Action(change,"connection",enabled=!switching){
+                confirming=false
+                edit(change,family!="deepseek",page,next,editing=if(model.isNullOrBlank())service else "$service · $model")
+            }
+            HorizontalDivider()
             if (folder) {
                 var others by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
                 var failed by remember { mutableStateOf(false) }
@@ -175,27 +186,37 @@ internal class Connections(private val host: Main) {
                     catch (_: Exception) { failed = true }
                 }
                 val add = t("Add connection", "新增连接")
-                OutlinedButton(onClick = { edit(add, false, page, next, true) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(add) }
                 if (failed) Text(unavailable, color = colors.error)
-                if (others.isNotEmpty()) Text(t("Switch to", "切换到"), fontWeight = FontWeight.SemiBold)
-                others.forEach { (id, name) ->
-                    TextButton(onClick = {
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { ConnectionFolder.store(host.gateway, expected, "", false, id) }
-                                if (page.isShowing) { page.dismiss(); show(next) }
-                            } catch (_: Exception) { host.message(unavailable) }
+                Column {
+                    if (others.isNotEmpty()) Text(t("Switch to", "切换到"),fontSize=14.sp,
+                        color=colors.onSurfaceVariant,fontWeight=FontWeight.Medium)
+                    others.forEach { (id,name) ->
+                        Action(name,"",enabled=!switching){
+                            switching=true
+                            confirming=false
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { ConnectionFolder.store(host.gateway,expected,"",false,id) }
+                                    if (page.isShowing) { page.dismiss(); show(next) }
+                                } catch (_:Exception){host.message(unavailable)}
+                                finally { switching=false }
+                            }
                         }
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(name) }
+                    }
+                    if(switching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Action(add,"add",enabled=!switching){edit(add,false,page,next,true)}
                 }
+                HorizontalDivider()
             }
+            host.skills.library.installed().forEach { item ->
+                (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh)
+            }
+            if(!switching) Folder(page,next)
+            HorizontalDivider()
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val disconnect = if (folder) t("Delete current connection", "删除当前连接") else t("Disconnect", "断开连接")
                 if (!confirming) {
-                    TextButton(onClick = { confirming = true }) {
-                        Text(disconnect, color = colors.onSurfaceVariant)
-                    }
+                    Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
                 } else {
                     Text(t("Remove the saved connection, including in the selected folder, and stop active requests?",
                         "将删除保存的连接（包括已选目录中的连接）并停止正在进行的模型请求。"),
@@ -220,7 +241,7 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    private fun edit(title: String, initiallyCustom: Boolean, parent: AppPage?, next: Runnable?, add: Boolean = false) {
+    private fun edit(title: String, initiallyCustom: Boolean, parent: AppPage?, next: Runnable?, add: Boolean = false, editing: String = "") {
         host.pages.open(title, secure = true) { page ->
             // Only keep input in this composition. Never restore a password via saved state.
             val focus = LocalFocusManager.current
@@ -291,7 +312,8 @@ internal class Connections(private val host: Main) {
                 }
             }
 
-            Text(t("Choose a service", "选择服务"), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            if(editing.isNotBlank()) Text(editing,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+            else Text(t("Choose a service","选择服务"),fontWeight=FontWeight.SemiBold,fontSize=17.sp)
             ProviderChoice(custom, zh) {
                 if (it != custom) {
                     focus.clearFocus()
@@ -323,7 +345,7 @@ internal class Connections(private val host: Main) {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             Button(enabled = !saving, onClick = ::save, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("saveConnection")) {
-                Text(if (next == null) t("Save connection", "保存连接") else t("Save and continue", "保存并继续"))
+                Text(if(saving)t("Saving…","保存中…") else if (next == null) t("Save connection", "保存连接") else t("Save and continue", "保存并继续"))
             }
             if (parent == null) Folder(page, next)
         }
@@ -372,7 +394,9 @@ private fun Field(
         value, onEdit, Modifier.fillMaxWidth().focusRequester(requester),
         label = { Text(label) },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=MaterialTheme.colorScheme.outline,
+            focusedBorderColor=MaterialTheme.colorScheme.onSurface,focusedLabelColor=MaterialTheme.colorScheme.onSurface),
         isError = error != null,
         supportingText = if (error != null) { { Text(error) } } else null,
         visualTransformation = if (keyboard == KeyboardType.Password) {

@@ -1,7 +1,6 @@
 package app.vivy.android
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.animation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,7 +20,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,8 +68,7 @@ internal class WorkspacePanel(private val host: Main) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = action).heightIn(min = 60.dp).padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .045f),
-                RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 if (icon == "folder") FolderIcon()
                 else Glyph(icon, MaterialTheme.colorScheme.onSurface, Modifier.size(20.dp))
             }
@@ -145,15 +142,19 @@ internal class WorkspacePanel(private val host: Main) {
             val resolved = withContext(dispatcher) {
                 runCatching {
                     val target = space.target()
-                    if (target.optBoolean("deleted")) return@runCatching t("Project deleted","原项目已删除") to path.path
+                    if (target.optBoolean("deleted")) return@runCatching t("Project deleted","原项目已删除") to path.leaf()
                     if (target.optBoolean("unavailable")) return@runCatching null
+                    if (path.host()) {
+                        val member = host.skills.library.installed().firstOrNull { it.workspace == path.path }
+                        return@runCatching (member?.name ?: path.leaf()) to "Vivy"
+                    }
                     val name = target.getString("name")
                     if (path.root.isNotEmpty() || (space.localProjects()+space.rows(null,false))
-                        .count { it.item.startsWith("app/") && it.title == name } > 1) name to path.path
+                        .count { it.item.startsWith("app/") && it.title == name } > 1) name to listOf(path.project,path.root.trimEnd('/').substringAfterLast('/')).filter { it.isNotEmpty() }.joinToString(" · ")
                     else name to ""
                 }.getOrNull()
             }
-            label = resolved ?: (t("Unavailable", "不可用") to path.path)
+            label = resolved ?: (t("Unavailable", "不可用") to path.leaf())
         }
         return label
     }
@@ -187,21 +188,29 @@ internal class WorkspacePanel(private val host: Main) {
             detached=withContext(dispatcher) { runCatching { space.target().optBoolean("unavailable") }.getOrDefault(true) }
             choices=data.first; origin=data.second; missing=data.third
         }
-        ModalBottomSheet(onDismissRequest=dismiss, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        val active = currentTitle("Vivy")
+        DropdownMenu(expanded = true, onDismissRequest = dismiss,
+            modifier = Modifier.width(304.dp).heightIn(max=456.dp),shape=RoundedCornerShape(20.dp),
             containerColor=MaterialTheme.colorScheme.surface) {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal=24.dp)) {
-                item {
-                    Text(t("Switch workspace","切换工作空间"),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
-                    Line(t("Current chat","当前会话")+"  ✓",current,"folder") { dismiss() }
-                    if (missing) Note(t("Original chat deleted","来源会话已删除"))
-                    else if(origin.isNotEmpty()) Line(t("Return to original chat","返回来源会话"),navigate=true) {
-                        dismiss()
-                        if (host.thread == thread) sessions.follow(origin)
-                    }
+            Column(Modifier.padding(horizontal=16.dp)){
+                Text(t("Switch workspace","切换工作空间"),fontSize=14.sp,modifier=Modifier.padding(vertical=8.dp),
+                    color=MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
+                Line(active.first,listOf(t("✓ Current chat","✓ 当前会话"),active.second).filter{it.isNotBlank()}.joinToString(" · "),"folder") { dismiss() }
+                if (missing) Note(t("Original chat deleted","来源会话已删除"))
+                else if(origin.isNotEmpty()) Line(t("Return to original chat","返回来源会话"),navigate=true) {
+                    dismiss()
+                    if (host.thread == thread) sessions.follow(origin)
                 }
-                items(choices.orEmpty().filter { detached || it.path != current },key={it.path}) { item ->
+                if (choices==null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                for (item in choices.orEmpty().filter { detached || it.path != current }) {
                     val action = if(item.chat.isEmpty()) t("New chat","新建会话") else t("Continue latest chat","继续最近会话")
-                    Line(item.title,"$action · ${item.path}","folder") {
+                    val duplicate=choices.orEmpty().count{it.title==item.title}>1
+                    val context=when{
+                        duplicate -> item.path.substringAfterLast('/')
+                        item.path.startsWith("/shared/") -> t("Shared","共享")
+                        else -> ""
+                    }
+                    Line(item.title,listOf(action,context).filter{it.isNotBlank()}.joinToString(" · "),"folder") {
                         runAction {
                             if (item.path.startsWith("/shared/") && item.scope != space.sharedScope())
                                 error("Workspace disconnected")
@@ -212,10 +221,8 @@ internal class WorkspacePanel(private val host: Main) {
                         }
                     }
                 }
-                item {
-                    HorizontalDivider()
-                    Line(t("Manage projects and folders","管理工程与目录"),navigate=true) { dismiss(); show() }
-                }
+                HorizontalDivider()
+                Line(t("Manage workspace","管理工作空间"),navigate=true) { dismiss(); show() }
             }
         }
     }
@@ -264,6 +271,7 @@ internal class WorkspacePanel(private val host: Main) {
                             Box(Modifier.weight(1f)) {
                                 Line(title,hint,"folder") { expanded=if(expanded==mount)"" else mount }
                             }
+                            Box {
                             IconButton({
                                 if (entry==null) vivy=true else scope.launch {
                                     projectCount=withContext(dispatcher){space.projectChats(mount).size}
@@ -271,6 +279,17 @@ internal class WorkspacePanel(private val host: Main) {
                                 }
                             },Modifier.semantics{contentDescription=t("Options for ","管理项目 ")+title}) {
                                 Glyph("options",MaterialTheme.colorScheme.onSurface)
+                            }
+                            if (entry==null) DropdownMenu(vivy,{vivy=false},shape=RoundedCornerShape(18.dp),
+                                containerColor=MaterialTheme.colorScheme.surface) {
+                                DropdownMenuItem(text={Text(t("Acceptance records","验收记录"))},leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
+                                    vivy=false
+                                    scope.launch {
+                                        val records=withContext(dispatcher) { runCatching {space.localAcceptance()} }
+                                        runAction { acceptanceRecords(records.getOrThrow()) }
+                                    }
+                                })
+                            } else if(menu?.item==entry.item) LocalActions(entry,projectCount,{menu=null}) { screen.dismiss() }
                             }
                         }
                         AnimatedVisibility(expanded==mount) { ProjectChats(mount) }
@@ -281,19 +300,7 @@ internal class WorkspacePanel(private val host: Main) {
             HorizontalDivider()
             Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
                 t("Connect a folder","连接共享目录"),"layers",navigate=true){shared{screen.dismiss()}}
-            if (vivy) ModalBottomSheet(onDismissRequest={vivy=false},containerColor=MaterialTheme.colorScheme.surface) {
-                Column(Modifier.padding(horizontal=24.dp)) {
-                    Text(t("Vivy source","Vivy 源码"),style=MaterialTheme.typography.titleLarge)
-                    Line(t("Acceptance records","验收记录"),icon="file",navigate=true) {
-                        vivy=false
-                        scope.launch {
-                            val records=withContext(dispatcher) { runCatching {space.localAcceptance()} }
-                            runAction { acceptanceRecords(records.getOrThrow()) }
-                        }
-                    }
-                }
-            }
-            menu?.let { entry -> LocalActions(entry,projectCount,{menu=null}) { screen.dismiss() } }
+
         }
     }
 
@@ -335,10 +342,8 @@ internal class WorkspacePanel(private val host: Main) {
             }
         }
         if(action.isEmpty()) {
-            ModalBottomSheet(onDismissRequest=close,containerColor=MaterialTheme.colorScheme.surface) {
-                Column(Modifier.padding(horizontal=24.dp)) {
-                    Text(entry.title,style=MaterialTheme.typography.titleLarge)
-                    Note(pkg)
+            DropdownMenu(true,close,shape=RoundedCornerShape(18.dp),containerColor=MaterialTheme.colorScheme.surface) {
+                Column(Modifier.width(254.dp).padding(horizontal=16.dp)) {
                     Line(t("Rename project","重命名项目"),icon="edit"){action="rename"}
                     Line(t("Build APK","构建 APK"),icon="send"){runAction{
                         if(host.running||host.busy||host.hasCandidate())host.message(t("Finish the current task first.","请先结束当前任务。"))
@@ -736,39 +741,6 @@ internal class WorkspacePanel(private val host: Main) {
 }
 
 @Composable
-internal fun AgentAccessRow(host: Main, zh: Boolean, ink: Color) {
-    val access = host.access
-    var enabled by remember(access) { mutableStateOf(access.full()) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .toggleable(enabled, role = Role.Switch) { value ->
-                if (!host.isFinishing && !host.isDestroyed) {
-                    access.setFull(value)
-                    enabled = access.full()
-                }
-            }
-            .heightIn(min = 62.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Glyph("access", ink, Modifier.size(22.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (zh) "完全访问" else "Full Access", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ink)
-            val detail = if (enabled) {
-                if (zh) "所有会话可自动执行和远端写入" else "All chats can act and write remotely"
-            } else {
-                if (zh) "运行命令或写入远端前询问" else "Ask before commands and remote writes"
-            }
-            Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ink.copy(alpha = .68f))
-        }
-        Switch(checked = enabled, onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = ink, checkedThumbColor = MaterialTheme.colorScheme.surface,
-                uncheckedTrackColor = ink.copy(alpha = .08f), uncheckedBorderColor = ink.copy(alpha = .32f),
-                uncheckedThumbColor = ink.copy(alpha = .52f)))
-    }
-}
-
-@Composable
 internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean) {
     val revision=host.sessions.observe()
     val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
@@ -788,7 +760,7 @@ internal fun ChatDestination(host:Main,id:String,path:String,zh:Boolean) {
         .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(text,fontWeight=FontWeight.Medium)
-            Text(path,fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(path.substringAfterLast('/'),fontSize=14.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(exists==true) Glyph("arrow",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp).rotate(-90f))
     }
