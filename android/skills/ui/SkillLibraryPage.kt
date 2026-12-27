@@ -38,7 +38,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
     val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
     val ink = Color(s.spec.ink)
-    val all = library.installed()
+    val all = library.installed().filter { it.visible }
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
 

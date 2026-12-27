@@ -22,15 +22,15 @@ internal open class ImageActions:SkillModule {
         job.stop()
     }
 
-    protected fun directory(host:Main,owner:String,path:String):File {
+    private fun directory(host:Main,owner:String,path:String):File {
         val session=NativeCodex.chatDirectory(host,owner)
         val base=File(host.noBackupFilesDir.canonicalFile,"codex/"+session.name+"/media/"+EnvironmentStore.hash(path))
         check(base.absoluteFile==base.canonicalFile)
         return base
     }
-    protected fun digest(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes)
+    private fun digest(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString(""){"%02x".format(it)}
-    protected fun inspect(root:File,key:String):JSONObject {
+    private fun inspect(root:File,key:String):JSONObject {
         require(UUID.fromString(key).toString()==key)
         val png=File(root,"$key.png")
         val info=File(root,"$key.json")
@@ -39,7 +39,7 @@ internal open class ImageActions:SkillModule {
         check(png.length() in 1..12582912 && meta.getString("sha256")==digest(png.readBytes()))
         return meta.put("path",png.path)
     }
-    protected fun preview(bytes:ByteArray):Pair<Bitmap,JSONObject> {
+    private fun preview(bytes:ByteArray):Pair<Bitmap,JSONObject> {
         val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
         val w=opts.outWidth
@@ -126,13 +126,5 @@ internal open class ImageActions:SkillModule {
         }
         if(!create)run() else guide.confirm(guide.t("Generate an image?","生成一张图片？"),
             guide.t("Send the description to $selected. Provider charges may apply.","将描述发送给 $selected，提供方可能收费。"),guide.t("Generate","生成")){run()}
-    }
-
-
-    protected fun recent(host:Main,owner:String,path:String)=directory(host,owner,path).listFiles()
-        .orEmpty().filter{it.extension=="json"}.sortedByDescending{it.lastModified()}.take(6).map{it.nameWithoutExtension}
-    protected fun picture(host:Main,owner:String,path:String,key:String):Pair<Bitmap,JSONObject> {
-        val info=inspect(directory(host,owner,path),key)
-        return preview(File(info.getString("path")).readBytes()).first to info
     }
 }

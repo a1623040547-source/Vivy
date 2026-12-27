@@ -158,6 +158,9 @@ internal class Connections(private val host: Main) {
                 }
                 Text(t("Saved", "已保存"), fontSize = 13.sp, color = colors.onSurfaceVariant)
             }
+            host.skills.library.installed().forEach { item ->
+                (host.skills.module(item.id) as? ConnectionOptions)?.Options(host, zh)
+            }
             val folder = host.gateway.folderEnabled()
             val change = if (folder) t("Edit connection", "编辑当前连接") else t("Change connection", "更换连接")
             Button(onClick = {

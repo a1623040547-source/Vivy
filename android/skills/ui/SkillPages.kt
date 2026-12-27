@@ -64,3 +64,7 @@ internal interface SkillPages {
     }
     return state.value
 }
+
+internal interface ConnectionOptions {
+    @Composable fun Options(host: Main, zh: Boolean)
+}

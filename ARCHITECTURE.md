@@ -50,7 +50,7 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 [核心清单](application/skills/vivy_core/skill.json) 引用 agent、environment、build、observability、mobile_design。Mobile Design 提供可编辑的界面案例和就地交互演示，评价依据来自实际交互、渲染测量和使用反馈。独立技能 Creator 通过普通会话使用现有工作区、构建和验收能力，指引和开发页面随其清单交付。所有成员及 Git、Web 都使用相同版本化清单。members 只引用 Skill ID，允许继续组合和共享，拒绝重名、缺失和环。requires 声明所需服务。hostTools 是指向宿主现有工具的说明性引用，不能注册代码或授予访问权。Gradle 和手机组装共用 SkillAssembly.checkMembers。
 
-[图像创作](application/skills/image_studio/skill.json) 使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。可在技能页设置图像模型。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
+[图像创作](application/skills/image_studio/skill.json) 使用当前回合固定的 HTTPS 连接，向同源 `/images/generations` 发送模型名、描述及单张请求。连接设置可修改默认生图模型。结果在原会话内查看，凭 ID 可查询原图信息。服务应返回 `data[0].b64_json` PNG，响应体上限为 16 MiB，宽高各不超过 4096。不会携带凭据追踪第三方下载链接。原图、尺寸、模型名与 SHA-256 按会话和工作目录存放在本机持久工作区的 media 目录，独立于源码检出。消息页按需读取缩略图。凭生成 ID 调用 inspect 可核对原图并取得本机路径。停止会取消网络等待，已提交的服务端请求可能仍产生费用。
 
 完整访问下，已安装技能可在 actionSpecs 中逐项声明 `discoverable: true`，允许在未选中技能时通过 core_info 获取对应参数并调用该动作。未声明的动作、脚本和资源继续按会话选择提供。选择技能还会将指引带入当前回合。
 
@@ -60,7 +60,7 @@ session_log 只能查看当前项目和会话，支持 kind、seq、subtree、af
 
 技能空间默认展示根节点。搜索和当前会话可直达成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
 
-Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当前会话的真实工具定义返回能力，选择技能后按需提供指引、资源与操作。人从 ui.home 进入页面，通过 SkillModule 与 Agent 共享能力和状态。内置成员的原生页面、图形和领域操作位于各自的 Skill 包，宿主提供路由、通用控件和会话数据服务。页面导航、接入会话和开发源码是三种独立操作。
+Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当前会话的真实工具定义返回能力，选择技能后按需提供指引、资源与操作。只提供工具的模块可显式声明 `ui: false`，保留 Agent 发现和动作契约，不进入技能网格或搜索。提供页面的模块从 ui.home 进入，通过 SkillModule 与 Agent 共享能力和状态。内置成员的原生页面、图形和领域操作位于各自的 Skill 包，宿主提供路由、通用控件和会话数据服务。页面导航、接入会话和开发源码是三种独立操作。
 
 每个应用以 `application/skills/<id>/skill.json` 为入口，声明 `schema` 2、`hostApi` 1、与目录一致的 `id`、版本、名称、说明和 `runtime`。名称、说明、试用示例和调用指引支持追加 `Zh` 的本地化字段。
 

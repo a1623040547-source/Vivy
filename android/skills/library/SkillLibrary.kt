@@ -13,7 +13,8 @@ internal data class InstalledSkill(
     val tools: List<String>, val scripts: List<String>, val agentGuide: String,
     val resources: Map<String,String>, val actionSpecs: JSONObject, val binding: String, val extensions: List<TextAction>,
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
-    val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview"
+    val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
+    val visible:Boolean=true
 ) {
     val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
@@ -87,7 +88,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding),
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
-                    entry.optJSONObject("ui")?.optString("home","overview") ?: "overview")
+                    entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false)
             }.getOrNull()
         }.toList()
         cached = next
@@ -126,7 +127,7 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
     }
 
     fun selected(entries: List<InstalledSkill>): Set<String> {
-        return entries.map { it.id }.filterTo(linkedSetOf(), selection::contains)
+        return entries.filter { it.visible }.map { it.id }.filterTo(linkedSetOf(), selection::contains)
     }
 
     fun attached() = JSONArray(selected(installed()))

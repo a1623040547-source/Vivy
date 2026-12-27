@@ -43,7 +43,6 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
         }
         if (busy) LinearProgressIndicator()
         if(!connected) {
-            Text(t("Example   ·   Local / $name","比较示意   ·   本机 / $name"))
             SkillIllustration(host.skills.artwork(id,"illustration"))
             Text(t("GitHub   /   Not connected","GitHub   /   尚未连接"),color=Color(0xffa43715))
             Button({ GitHubAuth.connect(host,""){if(valid)connected=GitHubAuth.connected(host)} },Modifier.fillMaxWidth().heightIn(min=50.dp)) {
@@ -51,7 +50,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages {
             }
             Text(t("Choose a repository and branch to see added and edited files. Review before publishing.","连接后选择仓库和分支，查看新增、修改的文件数。发布前还会请你核对。"))
         } else {
-        Text(name)
+        Text(t("Current project · $name","当前项目 · $name"))
         TextButton({run("repositories")},enabled=!busy){Text(t("List repositories","列出仓库"))}
         result?.optJSONArray("repositories")?.let { rows ->
             for(i in 0 until rows.length()){
