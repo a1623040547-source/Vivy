@@ -96,6 +96,9 @@ internal open class ImageActions:SkillModule {
                                 .put("id",key).put("data",data)
                         } catch(e:Exception){png.delete();info.delete();throw e}
                     }
+                } catch(e:ImageGeneration.Unconfirmed){
+                    SkillSpace.failure("unconfirmed").put("http",e.http)
+                        .put("data",JSONObject().put("stage","provider").put("reason",e.message))
                 } catch(e:ModelFailure){
                     SkillSpace.failure(if(e.http>0)"api" else e.code).put("http",e.http)
                 } catch(_:java.net.SocketTimeoutException){SkillSpace.failure("timeout")}

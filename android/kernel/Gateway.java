@@ -438,35 +438,14 @@ final class Gateway {
   // Only the selected connection may supply the origin and credentials.
   byte[] createImage(String prompt,String model) throws Exception {
     JSONObject cfg=config();
-    String endpoint=cfg.getString("url");
-    if (!endpoint.matches("https://.+/(chat/completions|responses)/?")) throw new ModelFailure("unavailable");
-    if(cfg.optBoolean("chatgpt"))throw new ModelFailure("unsupported");
-    URL url=new URL(endpoint.replaceFirst("/(chat/completions|responses)/?$","/images/generations"));
-    JSONObject body=new JSONObject().put("model",model).put("prompt",prompt).put("n",1);
-    byte[] payload=body.toString().getBytes("UTF-8");
+    URL url=ImageGeneration.endpoint(cfg);
+    JSONObject body=ImageGeneration.request(prompt,model);
     ConnectionFolder.verify(this,cfg);
     HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
     connection=h;
     try {
       configureTransport(h,cfg,body,false);
-      h.setReadTimeout(180000);
-      h.setFixedLengthStreamingMode(payload.length);
-      if(cancelled)throw new InterruptedIOException();
-      try(OutputStream out=h.getOutputStream()){out.write(payload);}
-      int status=h.getResponseCode();
-      if(status!=200)throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
-      try(InputStream in=h.getInputStream(); ByteArrayOutputStream raw=new ByteArrayOutputStream()){
-        byte[] buf=new byte[16384];
-        int n;
-        while((n=in.read(buf))!=-1) {
-          if(cancelled)throw new InterruptedIOException();
-          if(raw.size()+n>16*1024*1024)throw new ModelFailure("too_large");
-          raw.write(buf,0,n);
-        }
-        JSONObject item=new JSONObject(raw.toString("UTF-8")).getJSONArray("data").getJSONObject(0);
-        if(!item.has("b64_json"))throw new ModelFailure("unsupported");
-        return Base64.decode(item.getString("b64_json"),Base64.DEFAULT);
-      }
+      return ImageGeneration.send(h,body,()->cancelled);
     } finally {connection=null;h.disconnect();}
   }
 
