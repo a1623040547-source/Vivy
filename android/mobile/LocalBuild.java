@@ -114,8 +114,7 @@ final class LocalBuild {
         if (in.read()!=0xfd) return Status.PAYLOAD;
       }
       File cache = new File(a.getCacheDir(),"compiler/kit-"+id);
-      if ((!new File(cache,"ready").isFile() || !Engine.complete(cache))
-          && a.getCacheDir().getUsableSpace()<450L*1024*1024) return Status.STORAGE;
+      if (a.getCacheDir().getUsableSpace()<450L*1024*1024 && !Engine.reusablePayload(cache)) return Status.STORAGE;
     } catch (Exception error) { return Status.PAYLOAD; }
     try {
       return DeviceSigner.ownsInstall(a) ? Status.READY : Status.SIGNING_MISMATCH;

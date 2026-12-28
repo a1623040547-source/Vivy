@@ -111,8 +111,13 @@ final class Engine {
         remove(f);
   }
 
-  static boolean complete(File dir) {
-    for (String name : new String[]{"jre/lib/modules","jre/lib/server/libjvm.so","android/android.jar",
+  // A missing or stale bootstrap file needs at most one replacement file at a time.
+  static boolean reusablePayload(File dir) {
+    return new File(dir,"ready").isFile() && payload(dir);
+  }
+
+  private static boolean payload(File dir) {
+    for (String name : new String[]{"android/android.jar",
         "android/d8.jar","compiler/plugin.jar","packages.txt","libs.zip","resources.jar"})
       if (new File(dir,name).length()<=0) return false;
     for (String name : new String[]{"runtime","api"}) {
@@ -142,12 +147,14 @@ final class Engine {
     if (!id.matches("[0-9a-f]{64}")) throw new IOException("Invalid compiler tool ID");
     kit = new File(home, "kit-" + id);
     directory(home);
+    if (Files.isSymbolicLink(kit.toPath())) throw new IOException("Invalid compiler cache");
     removeTools(home, kit);
-    if (new File(kit, "ready").isFile()
-        && complete(kit)) return;
-    remove(kit);
-    progress.show(1, "Preparing compiler cache", "正在初始化编译缓存");
-    if (home.getUsableSpace() < 450L * 1024 * 1024)
+    boolean repair = reusablePayload(kit);
+    if (repair && RuntimeCache.current(kit)) return;
+    if (!repair) remove(kit);
+    progress.show(1, repair ? "Checking compiler runtime" : "Preparing compiler cache",
+        repair ? "正在检查编译运行环境" : "正在初始化编译缓存");
+    if (!repair && home.getUsableSpace() < 450L * 1024 * 1024)
       throw new IOException("Free at least 450 MiB before installing the compiler tools.");
     // Validate the signed package's compressed toolset before rebuilding an evicted cache.
     try (InputStream raw=context.getAssets().open("kit.xz")) {
@@ -169,6 +176,7 @@ final class Engine {
     } catch (IOException | UnsupportedOperationException unavailable) {
       // File systems without cache grouping still support manual cache clearing.
     }
+    Set<String> runtime = new HashSet<>(Arrays.asList(RuntimeCache.MODULES, RuntimeCache.JVM));
     try (ZipInputStream in =
         new ZipInputStream(
             new BufferedInputStream(
@@ -178,6 +186,15 @@ final class Engine {
       ZipEntry entry;
       while ((entry = in.getNextEntry()) != null) {
         String name = entry.getName();
+        check();
+        boolean bootstrap = runtime.remove(name);
+        if (repair && !bootstrap) continue;
+        File original = new File(kit, name);
+        if (repair) {
+          if (!new File(kit.getCanonicalFile(),name).equals(original.getCanonicalFile())) throw new IOException("Invalid runtime path");
+          if (RuntimeCache.matches(original,entry)) continue;
+          if (home.getUsableSpace() < entry.getSize()) throw new IOException("Insufficient space to repair compiler runtime");
+        }
         boolean flat = name.endsWith(".jar.flat");
         File next = new File(staging, flat ? name.substring(0, name.length() - 5) : name);
         if (!next.getCanonicalPath().startsWith(staging.getCanonicalPath() + "/"))
@@ -189,14 +206,29 @@ final class Engine {
           if (flat) restoreJar(in, out);
           else copy(in, out, 170000000);
         }
+        if (repair) {
+          in.closeEntry();
+          check();
+          directory(original.getParentFile());
+          Files.move(next.toPath(),original.toPath(),StandardCopyOption.ATOMIC_MOVE,
+              StandardCopyOption.REPLACE_EXISTING);
+        }
       }
+      if (!runtime.isEmpty()) throw new IOException("Missing compiler runtime");
     } catch (Exception failure) {
       remove(staging);
       throw failure;
     }
-    if (!complete(staging)) throw new IOException("Incomplete compiler extraction. Check storage and retry.");
-    Files.createFile(new File(staging, "ready").toPath());
-    Files.move(staging.toPath(), kit.toPath(), StandardCopyOption.ATOMIC_MOVE);
+    File verified = repair ? kit : staging;
+    if (!payload(verified)) throw new IOException("Incomplete compiler extraction. Check storage and retry.");
+    check();
+    Path ready = new File(staging, "ready").toPath();
+    Files.write(ready, RuntimeCache.stamp(verified), StandardOpenOption.CREATE_NEW);
+    if (repair) {
+      Files.move(ready,new File(kit,"ready").toPath(),StandardCopyOption.ATOMIC_MOVE,
+          StandardCopyOption.REPLACE_EXISTING);
+      remove(staging);
+    } else Files.move(staging.toPath(),kit.toPath(),StandardCopyOption.ATOMIC_MOVE);
   }
 
   static String jars(File folder) throws IOException {

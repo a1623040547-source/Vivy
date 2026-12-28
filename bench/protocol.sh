@@ -35,3 +35,5 @@ javac -cp "$1" -d "$out" android/compiler/MavenGraph.java android/compiler/Proje
 java -cp "$1:$out" app.vivy.android.ProjectLibrariesTest "$out/locks"
 javac -d "$out" android/features/AnswerBlocks.java bench/AnswerBlocksTest.java
 java -cp "$out" app.vivy.android.AnswerBlocksTest
+javac -d "$out" android/compiler/RuntimeCache.java bench/RuntimeCacheTest.java
+java -cp "$out" app.vivy.android.RuntimeCacheTest
