@@ -84,8 +84,15 @@ function checkSkillContract(m,actions,root,source,asset,fail) {
 }
 
 // Icons are inert, package-local assets. Native rendering checks geometry.
-// Keep SVG out of the JSON loader used for executable recipes.
-function validSkillIcon(source,root,file) {
+// Keep artwork out of the JSON loader used for executable recipes.
+function validSkillIcon(source,root,file,sampling) {
+  if (typeof file === "string" && /^[\w-]{1,48}\.png$/.test(file)) {
+    const png = source[root + file];
+    return (sampling === undefined || sampling === "smooth" || sampling === "nearest") &&
+      typeof png === "string" && png.length <= 96000 && png.length % 4 === 3 &&
+      /^base64:iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]+={0,2}$/.test(png);
+  }
+  if (sampling !== undefined) return false;
   if (typeof file !== "string" || !/^[\w-]{1,48}\.svg$/.test(file)) return false;
   const value = source[root + file];
   if (typeof value !== "string" || value.length > 16384 || !/<\/svg>\s*$/.test(value) ||
@@ -136,8 +143,8 @@ function skillPackage(source, id) {
       actions.length > 24 || !actions.every(skillName) || new Set(actions).size !== actions.length)
     fail("Check the schema, id, version, name, description and actions.");
   checkSkillContract(m,actions,root,source,asset,fail);
-  if (m.icon !== undefined && !validSkillIcon(source,root,m.icon))
-    fail("Use a local SVG icon with a viewBox and static shapes.");
+  if ((m.icon !== undefined || m.iconSampling !== undefined) && !validSkillIcon(source,root,m.icon,m.iconSampling))
+    fail("Use a local static SVG or PNG. Only PNG accepts smooth or nearest iconSampling.");
   if (m.projectRootOnly !== undefined && typeof m.projectRootOnly !== "boolean") fail("Invalid directory requirement.");
   if (m.minApi !== undefined && (!Number.isInteger(m.minApi) || m.minApi < 1)) fail("Invalid Android API requirement.");
   if (m.scope !== undefined && !["host","project"].includes(m.scope)) fail("Invalid skill scope.");

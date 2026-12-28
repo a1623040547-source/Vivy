@@ -210,6 +210,18 @@ final class ProjectVerifier {
               "Invalid JSON, duplicate key or nesting over 48",
               "Write one complete JSON value with unique keys.");
         }
+      } else if (path.startsWith("application/skills/") && path.endsWith(".png")) {
+        String root = path.substring(0,path.lastIndexOf('/')+1);
+        try {
+          JSONObject manifest = new JSONObject(src.getString(root+"skill.json"));
+          if (!path.equals(root+manifest.getString("icon"))) throw new IOException();
+          byte[] png=SkillPng.bytes(text);
+          android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(png,0,png.length);
+          if (bitmap==null) throw new IOException();
+          bitmap.recycle();
+        } catch (IOException | JSONException bad) {
+          issue(errors,path,"Invalid skill PNG","Declare a local static PNG up to 512 px and 71994 bytes as icon.");
+        }
       } else if (path.endsWith(".svg")) {
         String root = path.substring(0,path.lastIndexOf('/')+1);
         JSONObject manifest = null;

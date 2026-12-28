@@ -45,7 +45,10 @@ internal fun SkillDetail(item: InstalledSkill, ink: Color, zh: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun t(en: String, cn: String) = if (zh) cn else en
     Column {
-        if (item.description.isNotBlank()) Text(item.description, color = ink)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (item.icon != null) SkillIcon(item.icon, item.name, Modifier.size(34.dp))
+            if (item.description.isNotBlank()) Text(item.description, color = ink, modifier = Modifier.weight(1f))
+        }
         if (item.extensions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {

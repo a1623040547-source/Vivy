@@ -812,6 +812,13 @@ function replayCandidate(snapshot) {
   delete branded.actions;
   const packaged = {[bundle+"skill.json"]:JSON.stringify(branded),[bundle+"icon.svg"]:previewIcon};
   const brandedInfo = worker.skillCatalog({...files,...packaged})[0];
+  const pixelSpec = {...branded,icon:"icon.png",iconSampling:"nearest"};
+  const pixelPackage = {[bundle+"skill.json"]:JSON.stringify(pixelSpec),[bundle+"icon.png"]:"base64:iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGMQVDJmAGEAA8EAzSvquIYAAAAASUVORK5CYII="};
+  expect(worker.skillCatalog({...files,...pixelPackage})[0].id==="demo" &&
+    !JSON.stringify(worker.skillCatalog({...files,...pixelPackage})).includes("base64:") &&
+    rejects({...pixelPackage,[bundle+"skill.json"]:JSON.stringify({...pixelSpec,iconSampling:"unknown"})}) &&
+    rejects({...pixelPackage,[bundle+"icon.png"]:previewIcon}),"static PNG stays outside tools and agent context");
+
   expect(brandedInfo.id === "demo" && !brandedInfo.actions.length &&
     !JSON.stringify(brandedInfo).includes("<svg") && !JSON.stringify(brandedInfo).includes(branded.starter),
     "an optional icon and composer suggestion stay outside the model catalog");

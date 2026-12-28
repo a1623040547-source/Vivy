@@ -28,7 +28,6 @@ internal fun interface SkillSource {
 }
 
 internal class LiveSkillSource(private val host: Main) : SkillSource {
-    private val svg = Regex("[a-zA-Z0-9_-]{1,48}[.]svg")
     private var revision: JSONObject? = null
     private var installedData: RuntimePackages? = null
     private var chinese = false
@@ -66,7 +65,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                 }
                 val name = label("name")
                 require(name.isNotEmpty())
-                val icon = entry.optString("icon").takeIf(svg::matches)?.let { source.optString(root + it) }
+                val icon = skillArtwork(root) { source.optString(it) }
                 val binding = digest(source, root)
                 val native = if (schema == 2 && entry.optString("runtime") == "compiled") {
                     requireNotNull(host.skills.module(id))

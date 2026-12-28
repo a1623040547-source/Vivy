@@ -142,6 +142,18 @@ public final class SkillImportTest {
   }
 
   public static void main(String[] args)throws Exception{
+    String pixels="base64:iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGMQVDJmAGEAA8EAzSvquIYAAAAASUVORK5CYII=", asset=MANIFEST.replace("skill.json","sample.png");
+    String marked=new JSONObject(TEXT).put("icon","sample.png").put("iconSampling","nearest").toString();
+    check(SourceTree.editable(asset));
+    check(new SkillImport(new JSONObject(),ORIGIN,"png",Map.of(MANIFEST,marked,asset,pixels)).dataOnly);
+    reject(()->new SkillImport(new JSONObject(),ORIGIN,"png",Map.of(MANIFEST,marked)));
+    reject(()->new SkillImport(new JSONObject(),ORIGIN,"png",Map.of(MANIFEST,marked.replace("nearest","cubic"),asset,pixels)));
+    reject(()->new SkillImport(new JSONObject(),ORIGIN,"png",Map.of(MANIFEST,marked.replace("sample.png","../sample.png"),asset,pixels)));
+    reject(()->SkillPng.bytes("base64:iVBORw0KGgoAAAANSUhEUgAAAgEAAAABCAYAAABHeX1IAAAAGklEQVR4nGMQVDJmGMWjeBSP4lE8ikfxyMMA8RLMZyPJE0oAAAAASUVORK5CYII="));
+    reject(()->SkillPng.bytes(pixels.substring(0,pixels.length()-4)));
+    reject(()->SkillPng.bytes(pixels.substring(0,50)+"xx"+pixels.substring(52)));
+    System.out.println("Skill PNG: binary, bounds, integrity, path and sampling passed");
+
     publicRead();
     check("rate_limited".equals(SkillRepository.failure(403,"0",null)));
     check("rate_limited".equals(SkillRepository.failure(429,null,null)));

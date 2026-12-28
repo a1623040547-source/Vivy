@@ -138,9 +138,11 @@ Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当
 
 ## 目录与图标
 
-`icon` 可指向同目录的静态 SVG，例如 `icon.svg`。文件名主体由 1 至 48 个英文字母、数字、下划线或连字符组成。图标缺省时显示名称首字。
+`icon` 可指向同目录的静态 SVG 或 PNG，例如 `icon.svg`、`icon.png`。文件名主体由 1 至 48 个英文字母、数字、下划线或连字符组成。图标缺省时显示名称首字。
 
-使用正方形 viewBox，边长 1 至 8192。支持 g、path、rect、circle、ellipse、line、polyline、polygon，建议使用纯色填充或描边。限制为 16384 字符和 64 个图形。禁用外链、脚本、实体、变换和嵌入图片。Android 使用同一个解码器校验和绘制。
+PNG 在 Git 中保存原始二进制，使用 Git binary literal 补丁或仓库直接导入。源码快照沿用 `base64:` 加标准无换行编码。只允许本包声明的静态图标，最长边 512 px、文件至多 71,994 字节。透明通道保留，等比居中，不随设备密度重复放大。建议透明 192 × 192 px、留足边距。普通 PNG 默认平滑缩放，可选 `"iconSampling":"smooth"`。像素画在 skill.json 同级明确写 `"icon":"icon.png","iconSampling":"nearest"`。组合与成员各自声明，原生页面经 `SkillIcon(host.skills.artwork(id,"icon"), label, modifier)` 绘制，不另设读取器。图标不改变页面可见性或执行能力。
+
+SVG 使用正方形 viewBox，边长 1 至 8192。支持 g、path、rect、circle、ellipse、line、polyline、polygon，建议使用纯色填充或描边。限制为 16384 字符和 64 个图形。禁用外链、脚本、实体、变换和嵌入图片。Android 使用同一个解码器校验和绘制。
 
 ## 构建、安装与继续工作
 

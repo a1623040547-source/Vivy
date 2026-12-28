@@ -88,7 +88,12 @@ import kotlinx.coroutines.*
     }
     Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (item != null) {
-            SkillTitle(item.name)
+            val artwork = remember(item) { skillArtwork("application/skills/${item.id}/", item.files::get) }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (artwork != null) SkillIcon(artwork, item.name, Modifier.size(34.dp))
+                SkillTitle(item.name)
+            }
             val prior = review.previous(item)
             val document = item.source.endsWith("SKILL.md")
             if (item.dataOnly) {
@@ -127,7 +132,9 @@ import kotlinx.coroutines.*
                 for(path in item.removals) Text(t("Remove ","删除 ")+path)
                 for ((path, content) in item.files) key(path) {
                     Disclosure(path.removePrefix("application/skills/${item.id}/")) {
-                        SelectionContainer {
+                        if (path.endsWith(".png") && path.startsWith("application/skills/")) {
+                            SkillIcon(artwork, item.name, Modifier.size(96.dp))
+                        } else SelectionContainer {
                             Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                                 style = MaterialTheme.typography.bodySmall)
                         }
@@ -199,6 +206,14 @@ import kotlinx.coroutines.*
                     var removing by remember(snapshot) { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        val artwork = remember(row) {
+                            val files = row.getJSONObject("files")
+                            skillArtwork("application/skills/$id/") { files.optString(it) }
+                        }
+                        if (artwork != null) {
+                            SkillIcon(artwork, row.getString("name"), Modifier.size(28.dp))
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(row.getString("name"), style = MaterialTheme.typography.titleMedium)
                             SkillNote(row.getString("version") + " · " +

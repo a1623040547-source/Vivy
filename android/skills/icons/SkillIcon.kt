@@ -1,5 +1,17 @@
 package app.vivy.android
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.RectF
+import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -9,9 +21,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 
+// Keep the String artwork API used by native modules. The sampling tag never enters source or tool output.
+private const val PIXEL = "nearest:"
+private val filename = Regex("[a-zA-Z0-9_-]{1,48}[.](svg|png)")
+
+internal fun skillArtwork(root: String, read: (String) -> String?): String? {
+    val manifest = read(root+"skill.json")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+    val name = manifest.optString("icon").takeIf(filename::matches) ?: return null
+    val body = read(root+name)?.takeIf { it.isNotEmpty() } ?: return null
+    if (name.endsWith(".svg")) return body.takeUnless { it.startsWith("base64:") || it.startsWith(PIXEL) }
+    if (!body.startsWith("base64:")) return null
+    return if (manifest.optString("iconSampling") == "nearest") PIXEL+body else body
+}
+
+private object SkillBitmaps : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount + 2 * key.length
+    private val decoder = Dispatchers.Default.limitedParallelism(2)
+    suspend fun load(source: String): Bitmap? = withContext(decoder) {
+        get(source) ?: try {
+            val bytes = SkillPng.bytes(source)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            })?.also { put(source, it) }
+        } catch (_: java.io.IOException) { null }
+    }
+}
+
 @Composable
 internal fun SkillIcon(svg: String?, fallback: String, modifier: Modifier) {
-    val icon = remember(svg) { SkillSvg.decode(svg) }
+    val nearest = svg?.startsWith(PIXEL) == true
+    val png = remember(svg) { svg?.removePrefix(PIXEL)?.takeIf { it.startsWith("base64:") } }
+    val icon = remember(svg) { if (png == null) SkillSvg.decode(svg) else null }
+    var failed by remember(png) { mutableStateOf(false) }
+    val pixels = if (png != null) key(png) {
+        val cached = remember { SkillBitmaps.get(png) }
+        val loaded by produceState(cached) { if (cached == null) { value = SkillBitmaps.load(png); failed = value == null } }
+        loaded
+    } else null
+    val paint = remember(nearest) { Paint().apply { isFilterBitmap = !nearest } }
     val initial = remember(fallback) {
         val name = fallback.trim().ifEmpty { "?" }
         String(Character.toChars(name.codePointAt(0))).uppercase()
@@ -32,7 +80,14 @@ internal fun SkillIcon(svg: String?, fallback: String, modifier: Modifier) {
             try {
                 canvas.translate((size.width - side) / 2, (size.height - side) / 2)
                 canvas.clipRect(0f, 0f, side, side)
-                if (icon == null || !icon.draw(canvas, side)) {
+                if (pixels != null) {
+                    val scale = side / maxOf(pixels.width, pixels.height)
+                    val w = pixels.width * scale
+                    val h = pixels.height * scale
+                    val x = (side-w)/2
+                    val y = (side-h)/2
+                    canvas.drawBitmap(pixels, null, RectF(x, y, x+w, y+h), paint)
+                } else if ((png == null || failed) && (icon == null || !icon.draw(canvas, side))) {
                     lettering.textSize = side * .68f
                     val y = (side - lettering.ascent() - lettering.descent()) / 2
                     canvas.drawText(initial, side / 2, y, lettering)

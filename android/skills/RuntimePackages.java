@@ -24,7 +24,7 @@ public final class RuntimePackages {
       for(Iterator<String> names=files.keys();names.hasNext();){
         String path=names.next();
         SkillImport.check(path.startsWith(dir) && !path.startsWith(dir+"native/") &&
-            (path.endsWith(".json") || path.endsWith(".svg") || path.endsWith("/AGENTS.md")));
+            (path.endsWith(".json") || path.endsWith(".svg") || (path.endsWith(".png") && path.equals(dir+spec.optString("icon")) && SourceTree.editable(path)) || path.endsWith("/AGENTS.md")));
         if(enabled)active.put(path,files.getString(path));
       }
     }

@@ -109,7 +109,7 @@ def main():
         manifest.write_bytes(raw)
         sources = ['android/compiler/SkillAssembly.java', 'android/kernel/SourceTree.java',
                    'android/kernel/SkillScope.java', 'android/skills/SkillImport.java',
-                   'android/skills/RuntimePackages.java', 'bench/SkillReleaseCheck.java']
+                   'android/skills/RuntimePackages.java', 'android/skills/icons/SkillPng.java', 'bench/SkillReleaseCheck.java']
         subprocess.run(['javac', '-proc:none', '-cp', args.jar, '-d', root,
                         *(ROOT / p for p in sources)], check=True)
         cmd = ['java', '-cp', f'{root}:{args.jar}', 'app.vivy.android.SkillReleaseCheck',

@@ -124,7 +124,7 @@ def sources = fileTree('.') {
     include 'build.gradle', 'settings.gradle', 'gradle.properties'
     include 'application/skills/*/native/*.kt', 'application/skills/*/native/*.java',
             'application/skills/*/native/AndroidManifest.xml'
-    include 'application/skills/*/*.svg', 'application/**/*.js', 'application/**/*.json', 'application/presentation/*.compose'
+    include 'application/skills/*/*.svg', 'application/skills/*/*.png', 'application/**/*.js', 'application/**/*.json', 'application/presentation/*.compose'
     include 'android/**/*.java', 'android/**/*.kt', 'android/app/AndroidManifest.xml'
     include 'android/app/res/**/*.xml', 'android/app/res/**/*.png',
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'

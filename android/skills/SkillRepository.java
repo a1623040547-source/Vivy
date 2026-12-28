@@ -215,7 +215,7 @@ public final class SkillRepository {
       byte[] bytes=blob(entry.getValue());
       total+=bytes.length;
       SkillImport.check(total<=SkillImport.LIMIT && bytes.length<=384000);
-      files.put(path,SkillImport.text(bytes));
+      files.put(path,SourceTree.image(path) ? "base64:"+Base64.getEncoder().encodeToString(bytes) : SkillImport.text(bytes));
     }
     String release=blobs.get("dist/"+id+".patch.txt");
     if(release==null)return new SkillImport(live,origin,

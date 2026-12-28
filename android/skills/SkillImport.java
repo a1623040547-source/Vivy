@@ -152,6 +152,9 @@ public final class SkillImport {
       String entry=dir+"native/"+spec.getString("nativeEntry");
       check(incoming.containsKey(entry+".kt") || incoming.containsKey(entry+".java"));
     } else check("runtime".equals(spec.getString("runtime")) && !spec.has("nativeEntry"));
+    String icon=spec.optString("icon");
+    if(spec.has("icon"))check(icon.matches("[a-zA-Z0-9_-]{1,48}[.](svg|png)") && incoming.containsKey(dir+icon));
+    if(spec.has("iconSampling"))check(icon.endsWith(".png") && Set.of("nearest","smooth").contains(spec.optString("iconSampling")));
     for(Iterator<String> keys=live.keys();keys.hasNext();){
       if(keys.next().startsWith(dir))throw new Conflict("existing");
     }
@@ -160,6 +163,10 @@ public final class SkillImport {
     for(Map.Entry<String,String> file:incoming.entrySet()){
       String path=file.getKey(), value=file.getValue();
       check(SourceTree.editable(path) && !value.trim().isEmpty() && value.length()<=96000);
+      if(path.startsWith(ROOT) && path.endsWith(".png")){
+        check(path.equals(dir+icon));
+        SkillPng.bytes(value);
+      }
       if(SkillScope.FILE.equals(path)){
         JSONObject declared=new JSONObject(value);
         check(declared.length()==1 && version.equals(declared.get(id)));
@@ -196,13 +203,10 @@ public final class SkillImport {
     files=Collections.unmodifiableMap(changes);
   }
 
-  private static boolean image(String path){
-    return path.matches("android/app/res/[^/]+/[^/]+[.](webp|jpg|png)");
-  }
 
   private static boolean visual(String path){
     return path.matches("android/(app|features|skills/ui)/[A-Za-z0-9_]+[.]kt")
-        || image(path)
+        || (path.startsWith("android/app/res/") && SourceTree.image(path))
         || path.matches("android/app/res/[^/]+/[^/]+[.]xml")
         || path.matches("application/presentation/(screen|dialogs)[.]json");
   }
@@ -226,7 +230,7 @@ public final class SkillImport {
       } else {
         check(current!=null);
         if(line.equals("GIT binary patch")){
-          check(image(current));
+          check(SourceTree.image(current));
           if(live.has(current))throw new Conflict("existing");
           binary=true;
         } else if(binary){
@@ -275,7 +279,7 @@ public final class SkillImport {
         Path file=tree.resolve(path);
         check(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)&&Files.size(file)<=384000);
         byte[] raw=Files.readAllBytes(file);
-        edits.put(path,image(path) ? "base64:"+Base64.getEncoder().encodeToString(raw) : text(raw));
+        edits.put(path,SourceTree.image(path) ? "base64:"+Base64.getEncoder().encodeToString(raw) : text(raw));
       }
       return new SkillImport(live,origin,sha(bytes),edits);
     }finally {

@@ -9,8 +9,8 @@ import org.json.*;
 // The checkout also contains tests, scratch files and tool output. Only the
 // product source set crosses into Versions. Git still sees the entire checkout.
 final class SourceTree {
-  private static boolean image(String key) {
-    return key.matches("android/app/res/[^/]+/[^/]+[.](png|webp|jpg)");
+  static boolean image(String key) {
+    return key.startsWith("application/skills/") && key.endsWith(".png") || key.matches("android/app/res/[^/]+/[^/]+[.](png|webp|jpg)");
   }
 
   static void write(Path path,String key,String value) throws IOException {
@@ -93,7 +93,7 @@ final class SourceTree {
         || k.equals("android/app/AndroidManifest.xml")
         || k.matches(
             "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)")
-        || k.matches("application/skills/[a-z][a-z0-9_]{0,30}/[a-zA-Z0-9_-]{1,48}[.]svg")
+        || k.matches("application/skills/[a-z][a-z0-9_]{0,30}/[a-zA-Z0-9_-]{1,48}[.](svg|png)")
         || k.matches("application/presentation/[a-zA-Z0-9_-]{1,48}\\.compose")
         || k.matches("application/(?:[A-Za-z0-9_-]{1,48}/){0,5}[A-Za-z0-9_-]{1,48}\\.(js|json)");
   }
