@@ -43,7 +43,7 @@ internal class PreviewModule: SkillModule, SkillPages {
             run.start(guide,request,guide::current){ result->
                 val image=run.image
                 run.image=null
-                if(observe && result.optBoolean("ok") && image!=null) guide.offerFrame(image){attached->
+                if(observe && image!=null) guide.offerFrame(image){attached->
                     result.getJSONObject("data").put("attached",attached)
                     guide.finish(result)
                 } else guide.finish(result)

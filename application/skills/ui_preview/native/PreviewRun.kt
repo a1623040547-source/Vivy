@@ -84,7 +84,9 @@ internal class PreviewRun {
                                     else SkillSpace.failure("render_failed").put("data",JSONObject().put("stale",true))
                                 File(dir,"input").delete()
                                 val png=File(dir,"frame.png")
-                                if(answer.optBoolean("ok")){
+                                val captured=!logic && answer.optString("code")=="check_failed" &&
+                                    answer.optJSONObject("data")?.has("failedStep")==true
+                                if(answer.optBoolean("ok") || captured){
                                     check(sameTarget()) { "Project changed" }
                                     val now=host.skills.workspace.workingSource()
                                     if(path.root.isEmpty())check(now.has(MavenGraph.PATH)==selected.has(MavenGraph.PATH)) { "Libraries changed" }
@@ -92,11 +94,13 @@ internal class PreviewRun {
                                     for(name in selected.keys())check(now.getString(name.removePrefix(path.root))==selected.getString(name)){"Stale preview"}
                                     val data=answer.getJSONObject("data").put("total_ms",elapsedRealtime()-start)
                                     if(!logic){
-                                        image=checkNotNull(BitmapFactory.decodeFile(png.path))
+                                        check(png.length()>0) { "Missing preview frame" }
+                                        if(q.optString("observe")=="true")
+                                            image=checkNotNull(BitmapFactory.decodeFile(png.path))
                                         data.put("file",png.path)
                                     }
                                 }
-                                if(logic || !answer.optBoolean("ok")) dir.deleteRecursively()
+                                if(logic || (!answer.optBoolean("ok") && !captured)) dir.deleteRecursively()
                                 host.runOnUiThread receipt@{
                                     busy=false
                                     if (!current()) {
@@ -105,7 +109,7 @@ internal class PreviewRun {
                                         return@receipt
                                     }
                                     // Only the latest observed render belongs to the turn. Never log full paths or pixels.
-                                    if (answer.optBoolean("ok") && q.optString("observe")=="true") {
+                                    if (image!=null && q.optString("observe")=="true") {
                                         guide.presentRender(token)
                                     }
                                     done(answer)

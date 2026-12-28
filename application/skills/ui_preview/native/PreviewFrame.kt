@@ -29,6 +29,14 @@ internal object PreviewFrame {
         val count=steps?.length() ?: 0
         require(count<=16)
         val receipts=JSONArray()
+        fun snapshot(nodes:JSONArray) {
+            metrics.put("width",view.width).put("height",view.height).put("density",density.toDouble())
+                .put("font",config.fontScale.toDouble()).put("nodes",nodes).put("steps",receipts)
+                .put("renderer","private_display")
+            val image=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            capture(image)
+        }
         fun frame(index:Int) {
             try {
                 check(view.width==width && view.height==height) { "Unexpected preview bounds" }
@@ -63,6 +71,14 @@ internal object PreviewFrame {
                         return
                     }
                     require(op in listOf("tap","input","scroll","expect")) { "Use tap, input, scroll, drag or expect" }
+                    if(op=="expect" && (tag.isNotEmpty() || label.isNotEmpty()) && targets.size!=1) {
+                        // Stop at the first failed assertion, before subsequent actions can obscure it.
+                        receipts.put(JSONObject().put("action",op).put("accepted",false)
+                            .put("target",tag.ifEmpty{label}.take(96)).put("matches",targets.size))
+                        metrics.put("diagnostic","Step $index needs one visible tag or label; found ${targets.size}. Visible: ${nodes.toString().take(720)}")
+                            .put("failedStep",index)
+                        return snapshot(nodes)
+                    }
                     val target=targets.singleOrNull() ?: error("Step $index needs one visible tag or label; found ${targets.size}. Visible: ${nodes.toString().take(720)}")
                     val c=target.config
                     require(op=="expect" || !c.contains(SemanticsProperties.Disabled)) { "Disabled target at step $index" }
@@ -80,12 +96,7 @@ internal object PreviewFrame {
                     settle(view,metrics) { frame(index+1) }
                     return
                 }
-                metrics.put("width",view.width).put("height",view.height).put("density",density.toDouble())
-                    .put("font",config.fontScale.toDouble()).put("nodes",nodes).put("steps",receipts)
-                    .put("renderer","private_display")
-                val image=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
-                view.draw(Canvas(image))
-                capture(image)
+                snapshot(nodes)
             } catch(t:Throwable) { fail(t) }
         }
         view.doOnPreDraw { settle(view,metrics) { frame(0) } }

@@ -102,7 +102,9 @@ class PreviewService : Service() {
                             File(working,"frame.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
 
                             meta.put("capture_ms",elapsedRealtime()-begin-meta.getLong("render_ms"))
-                            complete(JSONObject().put("ok",true).put("data",meta))
+                            val receipt=JSONObject().put("ok",!meta.has("failedStep")).put("data",meta)
+                            if(meta.has("failedStep")) receipt.put("code","check_failed").put("error","check_failed")
+                            complete(receipt)
                         } catch(t:Throwable){ failed(t) } finally { bitmap.recycle() }
                     }
                 }
