@@ -26,7 +26,7 @@ final class ProjectBuild {
       if(!validId(id))return null;
       SharedPreferences prefs=context.getSharedPreferences("project.signing",0);
       JSONObject row=new JSONObject(prefs.getString("install:"+id,""));
-      if(!chat.equals(row.getString("chat")) || !workspace.getString("revision").equals(row.getString("revision"))
+      if(!id.equals(row.getString("packageId")) || !chat.equals(row.getString("chat")) || !workspace.getString("revision").equals(row.getString("revision"))
           || !row.getString("sha256").equals(prefs.getString("export:"+id,""))
           || row.getInt("versionCode")!=prefs.getInt("saved:"+id,0))return null;
       row.remove("chat");
@@ -35,7 +35,7 @@ final class ProjectBuild {
       // A previous attempt may already have installed identical bytes. Package
       // presence says nothing about the result of this particular confirmation.
       if ("pending".equals(row.optString("status")) &&
-          context.getPackageManager().getPackageInstaller().getSessionInfo(session)==null)
+          !Updates.projectPending(context,id,session,false))
         row.put("status","unconfirmed");
       return row;
     } catch(Exception missing){return null;}
@@ -136,7 +136,7 @@ final class ProjectBuild {
       JSONObject prior=new JSONObject(prefs.getString("install:"+target,"{}"));
       int priorId=prior.optInt("session",-1);
       boolean pending="pending".equals(prior.optString("status")) && priorId>=0 &&
-          a.getPackageManager().getPackageInstaller().getSessionInfo(priorId)!=null;
+          Updates.projectPending(a,target,priorId,true);
       String refusal=ProjectInstall.refusal(prior,installRecord,pending);
       if(refusal!=null){fail(refusal);return;}
       if(!a.getPackageManager().canRequestPackageInstalls()){
@@ -154,6 +154,11 @@ final class ProjectBuild {
       }
       session=Updates.installProject(a,target,saved(a,target),digest,installRecord);
     }catch(Exception failed){fail("Android could not start installation.");}
+  }
+
+  void stopInstall() {
+    if(session>=0 && a.thread.equals(chat) && task.equals(a.task.optString("taskId")))
+      Updates.stopProject(a,session);
   }
 
   void installed(int id,String state,String detail) {

@@ -39,6 +39,25 @@ final class ProjectInstallTest {
     check(!AppIdentity.acceptsProjectResult(PKG,101,PKG,102,"pending"),"late A affected B");
     check(AppIdentity.acceptsProjectResult(PKG,102,PKG,102,"pending"),"live B");
     check(!AppIdentity.acceptsProjectResult(PKG,102,PKG,102,"installed"),"duplicate B");
+    ProjectInstall.Attempt writing=new ProjectInstall.Attempt(101,PKG);
+    check(!ProjectInstall.orphan(101,writing,false,PKG,PKG),"live writer abandoned");
+    check(ProjectInstall.orphan(101,null,false,PKG,PKG),"dead writer blocks explicit retry");
+    check(!ProjectInstall.orphan(101,null,true,PKG,PKG),"real Android confirmation abandoned");
+    check(!ProjectInstall.orphan(101,null,false,PKG,"other"),"foreign session abandoned");
+    writing.stop();
+    check(!writing.submitOnce() && !writing.showOnce(),"submitted after stop");
+    ProjectInstall.Attempt deferred=new ProjectInstall.Attempt(102,PKG);
+    check(deferred.submitOnce() && !deferred.submitOnce(),"duplicate submit");
+    deferred.stop();
+    check(!deferred.showOnce(),"showed deferred confirmation after stop");
+    ProjectInstall.Attempt shown=new ProjectInstall.Attempt(103,PKG);
+    check(shown.submitOnce() && shown.showOnce() && !shown.showOnce(),"duplicate confirmation");
+    shown.stop();
+    check(!shown.stopped(),"assumed cancellation after real Android confirmation");
+    check(ProjectInstall.refusal(a.put("status","pending"),retry,false)==null,
+        "explicit retry blocked after process death");
+    check(ProjectInstall.refusal(a,b,false)!=null,"replayed pending task after process death");
+    System.out.println("Standalone installation: orphan cleanup, stop at write/defer/show and single submission passed");
     System.out.println("Standalone installation: task ownership, changed APK, holds, cancellation and stale Android sessions passed");
   }
 }

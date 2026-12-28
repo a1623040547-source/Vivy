@@ -95,6 +95,7 @@ final class Tasks {
     a.images.cancel();
     a.knowledge.cancel();
     a.generation++;
+    a.projectBuild.stopInstall();
     if (a.running) {
       try { a.task.put("userStopped", true); } catch (JSONException ignored) {}
       finishTask("Cancelled");

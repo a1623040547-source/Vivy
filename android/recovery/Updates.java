@@ -19,7 +19,36 @@ public class Updates extends BroadcastReceiver {
   private static int approvalSession = -1;
   private static Intent approval;
 
-  private static int projectSession=-1;
+  private static volatile ProjectInstall.Attempt projectAttempt;
+
+  private static boolean activeProject(int id) {
+    ProjectInstall.Attempt active=projectAttempt;
+    return active!=null && active.session==id;
+  }
+
+  static boolean projectPending(Context c,String target,int id,boolean cleanup) {
+    if(activeProject(id))return true;
+    PackageInstaller p=c.getPackageManager().getPackageInstaller();
+    PackageInstaller.SessionInfo info=p.getSessionInfo(id);
+    if(info==null)return false;
+    if(!ProjectInstall.orphan(id,projectAttempt,info.isSealed(),target,info.getAppPackageName()))return true;
+    if(cleanup)abandon(p,id);
+    return false;
+  }
+
+  static void stopProject(Main a,int id) {
+    if(!activeProject(id) || project.get()!=a.projectBuild)return;
+    projectAttempt.stop();
+    if(approvalSession==id && projectAttempt.stopped())endPrompt(a,id,"cancelled");
+  }
+
+  private static void endPrompt(Context c,int id,String state) {
+    if(!activeProject(id))return;
+    abandon(c.getPackageManager().getPackageInstaller(),id);
+    projectStatus(c,projectAttempt.target,id,state);
+    complete(c,id,state,"Installation "+state+".");
+  }
+
   private static WeakReference<ProjectBuild> project=new WeakReference<>(null);
 
   static void watch(Main a) {
@@ -42,8 +71,8 @@ public class Updates extends BroadcastReceiver {
       approval = null;
       approvalSession = -1;
     }
-    if(session>=0 && session==projectSession){
-      projectSession=-1;
+    if(activeProject(session)){
+      projectAttempt=null;
       ProjectBuild owner=project.get();
       project.clear();
       if(owner!=null)owner.installed(session,state,detail);
@@ -200,22 +229,23 @@ public class Updates extends BroadcastReceiver {
   }
 
   static int installProject(Main a,String target,File file,String digest,JSONObject record) throws Exception {
-    if(!ProjectBuild.validId(target) || target.equals(a.getPackageName()) || projectSession>=0)
+    if(!ProjectBuild.validId(target) || target.equals(a.getPackageName()) || projectAttempt!=null)
       throw new SecurityException();
     Context context=a.getApplicationContext();
     PackageInstaller p=context.getPackageManager().getPackageInstaller();
     int id=createSession(p,target,file,false);
-    projectSession=id;
+    ProjectInstall.Attempt attempt=projectAttempt=new ProjectInstall.Attempt(id,target);
     project=new WeakReference<>(a.projectBuild);
     record.put("session",id);
-    a.io.execute(()->{
+    // Main.shutdown() drops queued UI I/O. Always finish or abandon this Android session.
+    new Thread(()->{
       if(context.getSharedPreferences("project.signing",0).edit().putString("install:"+target,record.toString()).commit())
-        submit(context,p,id,file,digest,target);
+        submit(context,p,id,file,digest,attempt);
       else {
         abandon(p,id);
         new Handler(Looper.getMainLooper()).post(()->complete(context,id,"failed","Could not save installation receipt."));
       }
-    });
+    },"Vivy-project-install").start();
     return id;
   }
 
@@ -249,8 +279,10 @@ public class Updates extends BroadcastReceiver {
     } catch (RuntimeException alreadyClosed) {}
   }
 
-  private static void submit(Context context, PackageInstaller p, int id, File file, String expected, String target) {
+  private static void submit(Context context, PackageInstaller p, int id, File file, String expected, ProjectInstall.Attempt attempt) {
+    String target=attempt==null ? null : attempt.target;
     try (PackageInstaller.Session s = p.openSession(id)) {
+      if(attempt!=null && attempt.stopped())throw new InterruptedIOException();
       try (InputStream in = new FileInputStream(file);
           OutputStream out = s.openWrite("base.apk", 0, file.length())) {
         if (!expected.equals(transfer(in, out))) throw new SecurityException("APK changed");
@@ -260,6 +292,7 @@ public class Updates extends BroadcastReceiver {
       if(target==null)BuildArtifacts.releaseCandidate(context.getCacheDir(),file);
       Intent i = new Intent(context, Updates.class).putExtra("vivySession", id);
       if(target!=null)i.putExtra("projectTarget",target);
+      if(attempt!=null && !attempt.submitOnce())throw new InterruptedIOException();
       s.commit(
           PendingIntent.getBroadcast(
                   context, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE)
@@ -267,6 +300,11 @@ public class Updates extends BroadcastReceiver {
     } catch (Exception error) {
       abandon(p, id);
       new Handler(Looper.getMainLooper()).post(() -> {
+        if(attempt!=null && attempt.stopped()){
+          projectStatus(context,target,id,"cancelled");
+          complete(context,id,"cancelled","Installation cancelled.");
+          return;
+        }
         if(target!=null)projectStatus(context,target,id,"failed");
         complete(context,id,"failed","Could not submit the APK to Android.");
       });
@@ -283,13 +321,17 @@ public class Updates extends BroadcastReceiver {
     approval = null;
     approvalSession = -1;
     try {
-      if(id!=projectSession){
+      if(activeProject(id)){
+        if(projectAttempt.stopped()){endPrompt(a,id,"cancelled");return;}
+        if(!projectAttempt.showOnce())return;
+      }else{
         if (!UpgradeJournal.status(a, id, "confirming")) return;
         progress(a, true);
       }
       a.startActivity(request);
     } catch (RuntimeException unavailable) {
-      complete(a, id, "failed");
+      if(activeProject(id))endPrompt(a,id,"failed");
+      else complete(a, id, "failed");
     }
   }
 
@@ -322,6 +364,7 @@ public class Updates extends BroadcastReceiver {
     if (id < 0 || id != i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, id)) return;
     int result = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
     String target=i.getStringExtra("projectTarget");
+    if(activeProject(id) && !projectAttempt.target.equals(target))return;
     if(target!=null) {
       String state=switch(result) {
         case PackageInstaller.STATUS_PENDING_USER_ACTION -> "pending";
@@ -330,7 +373,7 @@ public class Updates extends BroadcastReceiver {
         default -> "failed";
       };
       if(!projectStatus(c,target,id,state))return;
-      if(id!=projectSession){
+      if(!activeProject(id)){
         // No live task owner after process death. Never redispatch a confirmation.
         if("pending".equals(state)){
           abandon(c.getPackageManager().getPackageInstaller(),id);
@@ -340,7 +383,8 @@ public class Updates extends BroadcastReceiver {
       }
     }
     if (result == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-      if (id!=projectSession && !UpgradeJournal.status(c, id, "approval")) return;
+      if (activeProject(id) && projectAttempt.stopped()){endPrompt(c,id,"cancelled");return;}
+      if (!activeProject(id) && !UpgradeJournal.status(c, id, "approval")) return;
       Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
       if (confirm != null) {
         // The Android installer owns the only confirmation. Defer while the app is backgrounded.
@@ -349,6 +393,7 @@ public class Updates extends BroadcastReceiver {
         showApproval(foreground.get());
         return;
       }
+      if(activeProject(id)){endPrompt(c,id,"failed");return;}
     } else if (result == PackageInstaller.STATUS_SUCCESS) {
       complete(c, id, "installed");
       return;
