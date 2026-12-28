@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -113,40 +114,30 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                         }
                     }.padding(horizontal=6.dp,vertical=18.dp),
                 contentAlignment=Alignment.BottomCenter){
-                // Keep bubble and composer together during reversals. Each layer
-                // draws a complete state, with controls anchored to the same baseline.
-                Crossfade(step,Modifier.fillMaxWidth(),animationSpec=tween(160),label="draft handoff"){scene->
-                    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomEnd){
-                        // Reserve the same height in every layer, even at large font scales.
-                        Column(Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}){
-                            Text(long,Modifier.padding(horizontal=26.dp,vertical=10.dp),
-                                fontSize=body,lineHeight=body*1.45f,maxLines=5,overflow=TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(80.dp))
-                        }
-                        if(scene==2){
-                            Text(long,Modifier.padding(start=20.dp,bottom=70.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
-                                RoundedCornerShape(radius-6.dp)).padding(horizontal=16.dp,vertical=10.dp),
-                                fontSize=body,lineHeight=body*1.45f,color=ink,maxLines=5,overflow=TextOverflow.Ellipsis)
-                        }
-                        val shape=RoundedCornerShape(radius)
-                        Box(Modifier.fillMaxWidth().softEdge(radius).background(paper,shape)
-                            .border(1.dp,Color(0xffd9dde2),shape).clip(shape)
-                            .padding(4.dp),
-                            contentAlignment=Alignment.BottomStart){
-                            val wide=scene==1
-                            if(wide){
-                                Text(long,Modifier.fillMaxWidth().padding(horizontal=12.dp).padding(top=12.dp,bottom=60.dp),
-                                    color=ink,fontSize=body,lineHeight=24.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
-                            }
-                            else Text(if(scene==0) short else t("Message","发消息"),
-                                Modifier.fillMaxWidth().padding(start=51.dp,
-                                    end=56.dp,top=12.dp,bottom=12.dp),
-                                color=if(scene==2)ink.copy(alpha=.65f)else ink,fontSize=body,lineHeight=24.sp,
-                                maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(48.dp))
-                        }
-                    }
+                // One text layout moves from the draft to the sent bubble. Keep its
+                // wrap width and the bottom controls stable through interrupted gestures.
+                val expanded by animateFloatAsState(if(step==1)1f else 0f,tween(160),label="composer height")
+                val sent by animateFloatAsState(if(step==2)1f else 0f,tween(160),label="message placement")
+                val shape=RoundedCornerShape(radius)
+                Box(Modifier.matchParentSize().layout { measurable, constraints ->
+                    val height=constraints.maxHeight
+                    val base=56.dp.roundToPx().coerceAtMost(height)
+                    val h=base+((height-base)*expanded).toInt()
+                    val child=measurable.measure(constraints.copy(minHeight=h,maxHeight=h))
+                    layout(child.width,height){ child.placeRelative(0,height-h) }
+                }.softEdge(radius).background(paper,shape).border(1.dp,Color(0xffd9dde2),shape))
+                val bubble=spec?.let{Color(it.bubble)} ?: colors.surfaceVariant
+                Box(Modifier.fillMaxWidth().padding(bottom=70.dp),contentAlignment=Alignment.BottomStart){
+                    Text(long,Modifier.padding(end=20.dp).offset(x=20.dp*sent,y=16.dp*(1f-sent))
+                        .alpha(if(step==0)0f else 1f)
+                        .background(bubble.copy(alpha=sent),RoundedCornerShape(radius-6.dp))
+                        .padding(horizontal=16.dp,vertical=10.dp),
+                        fontSize=body,lineHeight=body*1.45f,color=ink,maxLines=5,overflow=TextOverflow.Ellipsis)
                 }
+                if(step!=1) Text(if(step==0) short else t("Message","发消息"),
+                    Modifier.fillMaxWidth().padding(start=55.dp,end=60.dp,bottom=16.dp),
+                    color=if(step==2)ink.copy(alpha=.65f)else ink,fontSize=body,lineHeight=24.sp,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
                 Box(Modifier.fillMaxWidth().padding(4.dp)){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                         Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Glyph("add",ink,Modifier.size(20.dp))}
