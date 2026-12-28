@@ -7,12 +7,19 @@ import org.json.*;
 /** A former installed tree is evidence. A branch, import or draft alone is not.
  * Prepare a single reviewed rebuild; never put native manifests into live. */
 final class InstalledChanges {
+  final boolean historical;
   final String names;
   final SkillImport candidate;
   final JSONObject live;
   final RuntimePackages packages;
-  private InstalledChanges(String names,SkillImport candidate,JSONObject live,RuntimePackages packages) {
-    this.names=names;this.candidate=candidate;this.live=live;this.packages=packages;
+  private InstalledChanges(boolean historical,String names,SkillImport candidate,JSONObject live,RuntimePackages packages) {
+    this.historical=historical;this.names=names;this.candidate=candidate;this.live=live;this.packages=packages;
+  }
+
+  private static Set<String> paths(JSONObject tree) {
+    Set<String> keys=new HashSet<>();
+    for(Iterator<String> it=tree.keys();it.hasNext();)keys.add(it.next());
+    return keys;
   }
 
   // Called on the workspace executor. The barrier advances on a verified
@@ -22,12 +29,17 @@ final class InstalledChanges {
     long floor=Long.parseLong(v.get("installed.floor","0"));
     if(base<=floor)return null;
     JSONObject now=v.live;
+    boolean historical=false;
     try(Cursor rows=v.db.rawQuery("SELECT id FROM versions WHERE evidence='Packaged seed' AND id<? AND id>=? ORDER BY id DESC",
         new String[]{""+base,""+floor})){
       while(rows.moveToNext()) {
         String rev=v.store.ref(rows.getLong(0));
         JSONObject old=v.store.read(rev);
-        if(!old.has(SkillScope.FILE))continue;
+        if(!old.has(SkillScope.FILE)){
+          if(rows.getLong(0)==floor)return null;
+          historical=true; // Legacy empty seeds may also indicate a deliberate withdrawal.
+          continue;
+        }
         JSONObject refs=new JSONObject(old.getString(SkillScope.FILE));
         if(refs.length()==0)return null;
         List<String> names=new ArrayList<>();
@@ -50,6 +62,7 @@ final class InstalledChanges {
           JSONObject pins=new JSONObject(now.optString(SkillScope.FILE,"{}"));
           String head=v.store.history.head("state/catalog");
           JSONObject lines=head.isEmpty()?new JSONObject():new JSONObject(v.store.history.read(head).getString("editions.json")).getJSONObject("lines");
+          List<SkillImport> modules=new ArrayList<>();
           for(Map.Entry<String,String> member:versions.entrySet()) {
             String id=member.getKey(), version=member.getValue(), dir=SkillImport.ROOT+id+"/";
             if(shelf.records.has(id)||pins.has(id))throw new SkillImport.Conflict("binding");
@@ -60,9 +73,19 @@ final class InstalledChanges {
             if(pair!=null) {
               JSONObject before=v.store.history.read(pair.getString("before"));
               JSONObject after=v.store.history.read(pair.getString("after"));
-              if(!after.has(RuntimePackages.path(id)))throw new SkillImport.Conflict("binding");
-              // Replay only the recorded contribution, not unrelated old host code.
-              for(JSONObject tree:Arrays.asList(before,after))tree.remove(SkillScope.FILE);
+              if(!old.getString(RuntimePackages.path(id)).equals(after.optString(RuntimePackages.path(id))))
+                throw new SkillImport.Conflict("binding");
+              // The installed module is authoritative, including its deletions.
+              // Only replay outside changes still present in that installation.
+              for(JSONObject tree:Arrays.asList(before,after)){
+                tree.remove(SkillScope.FILE);
+                for(String key:paths(tree))if(key.startsWith(dir))tree.remove(key);
+              }
+              Set<String> paths=paths(before);
+              paths.addAll(paths(after));
+              for(String key:paths)if(!Objects.equals(before.opt(key),after.opt(key)) &&
+                  (!Objects.equals(old.opt(key),after.opt(key)) || key.startsWith(SkillImport.ROOT)))
+                throw new SkillImport.Conflict("conflict");
               JSONObject result=v.store.history.merge(before,next,after);
               if(result.getJSONArray("conflicts").length()!=0)throw new SkillImport.Conflict("conflict");
               next=result.getJSONObject("source");
@@ -74,14 +97,16 @@ final class InstalledChanges {
               String path=files.next();
               if(path.startsWith(dir))module.put(path,old.getString(path));
             }
-            new SkillImport(now,"local",rev,module);
+            for(String key:paths(now))if(key.startsWith(dir))throw new SkillImport.Conflict("existing");
+            modules.add(new SkillImport(now,"local",rev,module));
             for(Map.Entry<String,String> file:module.entrySet())next.put(file.getKey(),file.getValue());
             pins.put(id,version);
           }
           next.put(SkillScope.FILE,pins.toString()+"\n");
-          return new InstalledChanges(title,new SkillImport(now,next,title,rev),now,shelf);
+          for(SkillImport item:modules)shelf.plan(item,next,null);
+          return new InstalledChanges(historical,title,new SkillImport(now,next,title,rev),now,shelf);
         } catch(Exception conflict) {
-          return new InstalledChanges(title,null,now,shelf);
+          return new InstalledChanges(historical,title,null,now,shelf);
         }
       }
     }

@@ -253,7 +253,8 @@ final class LocalEditions {
   static synchronized boolean capture(Main host,JSONObject src,JSONObject review) throws Exception {
     LocalEditions e=new LocalEditions(host,src);
     if(!e.self || e.running.equals(e.digest))return false;
-    if(e.states.has(e.digest))return true;
+    boolean restoring=review!=null && review.getString("id").isEmpty() && "local".equals(review.getString("source"));
+    if(!restoring && e.states.has(e.digest))return true;
     JSONObject baseline=e.live;
     String after=host.versions.get("binding.after","");
     if(!after.isEmpty() && host.versions.get("draft","").equals(EnvironmentStore.PREFIX+after)){
@@ -265,7 +266,7 @@ final class LocalEditions {
       if(baseline!=e.live)current=new LocalEditions(host,baseline).members(start);
       e.remember(baseline,current,"Before update");
     }
-    if(review!=null && review.getString("id").isEmpty() && "local".equals(review.getString("source"))){
+    if(restoring){
       InstalledChanges prior=InstalledChanges.previous(host.versions,host.skills.getLibrary().getShelf().snapshot());
       if(prior==null || prior.candidate==null || !prior.candidate.digest.equals(review.getString("sha256")))return false;
       JSONObject restored=EnvironmentStore.copy(prior.live);

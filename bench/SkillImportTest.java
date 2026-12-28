@@ -113,6 +113,16 @@ public final class SkillImportTest {
     conflict("missing_dependency",()->start.plan(consumer,live,loader));
     conflict("native_dependency",()->start.plan(data("consumer",new JSONObject().put("native_app",pin(compiled))),live,(id,url,rev)->compiled));
     JSONObject installed=new JSONObject().put(manifest,spec).put(entry,"class Example");
+    JSONObject recovery=new JSONObject(installed.toString()).put(SkillScope.FILE,"{\"native_app\":\"1.0.0\"}");
+    String original=recovery.toString();
+    SkillImport batch=new SkillImport(live,recovery,"Previously installed",REV);
+    check(batch.files.size()==3 && batch.id.isEmpty() && batch.hostChanges && !batch.dataOnly);
+    reject(()->new SkillImport(recovery,live,"Unexpected removal",REV));
+    reject(()->new SkillImport(live,new JSONObject(recovery.toString()).put("../unrelated","bad"),"Invalid",REV));
+    String dependent=new JSONObject(spec).put("dependencies",shared).toString();
+    SkillImport module=new SkillImport(live,"local",REV,Map.of(manifest,dependent,entry,"class Example"));
+    conflict("disabled_dependency",()->off.plan(module,recovery,null));
+    check(original.equals(recovery.toString()) && !off.active.has(RuntimePackages.path("leaf")));
     check(start.plan(consumer,installed,null).next.active.length()==1);
     installed.put(manifest,new JSONObject(spec).put("dependencies",shared).toString());
     conflict("referenced",()->start.install(leaf).change("leaf",leaf.digest,null,installed));
