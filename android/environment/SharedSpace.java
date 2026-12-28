@@ -516,7 +516,8 @@ final class SharedSpace {
     String scope = mount.equals(WorkspacePath.HOST) ? WorkspacePath.HOST : WorkspacePath.DEVICE;
     try (Cursor c = db.rawQuery("SELECT c.id,c.title,coalesce(s.project,''),c.updated FROM chats c "
         + "LEFT JOIN space_context s ON s.thread=c.id WHERE coalesce(s.scope,?)=? "
-        + "ORDER BY c.updated DESC,c.rowid DESC",new String[]{WorkspacePath.HOST,scope})) {
+        + "AND (coalesce(nullif(s.project,''),?)=? OR substr(s.project,1,length(?)+1)=?||'/') "
+        + "ORDER BY c.updated DESC,c.rowid DESC",new String[]{WorkspacePath.HOST,scope,WorkspacePath.HOST,mount,mount,mount})) {
       while (c.moveToNext()) {
         String path = c.getString(2);
         if (path.isEmpty()) path = WorkspacePath.HOST;

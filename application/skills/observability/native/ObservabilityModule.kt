@@ -6,6 +6,9 @@ import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
@@ -97,7 +100,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else "",
                 navigate = {
                     host.pages.open(diagnostics,scroll=false) {
-                        PageTabs(listOf(t("All","全部"),t("Errors only","仅错误"))) { Diagnostics(log,zh,it==1) }
+                        PageTabs(listOf(t("All","全部"),t("Errors only","仅错误")),scrollContent=false) { Diagnostics(log,zh,it==1) }
                     }
                 }) {}
             if(sample>0) Disclosure(t("Task evaluations ($sample)","任务评价（$sample 项）")) { Evidence(evaluation,zh) }
@@ -147,27 +150,15 @@ internal class ObservabilityModule : SkillModule, SkillPages {
 
     @Composable private fun Diagnostics(log:SessionLog,zh:Boolean,errors:Boolean) {
         fun t(en:String,cn:String)=if(zh)cn else en
-        var cursor by remember { mutableLongStateOf(0L) }
-        var response by remember(cursor,errors) { mutableStateOf<JSONObject?>(null) }
-        LaunchedEffect(log,cursor,errors) {
-            response=null
-            val request=JSONObject().put("metrics",false).put("after",cursor).put("limit",16)
-            if(errors)request.put("status","error")
-            response=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { log.query(request,null) }
-                    .getOrNull() ?: JSONObject().put("error",true)
-            }
-        }
-        val data=response
-        if (data==null) { Reading(zh);return }
-        if (data.has("error")) { Text(t("Records unavailable","记录不可用"));return }
-            val rows=data.getJSONArray("rows")
-            if(rows.length()==0)Text(if(errors)t("No errors recorded","没有错误记录") else t("No events","暂无事件"),Modifier.padding(vertical=14.dp))
-            Column {
-                for(i in 0 until rows.length()) {
-                    val row=rows.getJSONObject(i)
+        val records=remember(log,errors){mutableStateListOf<JSONObject>()}
+        var cursor by remember(log,errors){mutableLongStateOf(0L)}
+        var done by remember(log,errors){mutableStateOf(false)}
+        var failed by remember(log,errors){mutableStateOf(false)}
+        var retry by remember(log,errors){mutableIntStateOf(0)}
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(records,key={it.getLong("seq")}) { row ->
                     val seq=row.getLong("seq")
-                    var expanded by remember(seq) { mutableStateOf(false) }
+                    var expanded by rememberSaveable(seq) { mutableStateOf(false) }
                     HorizontalDivider()
                     Column(Modifier.fillMaxWidth().clickable { expanded=!expanded }.padding(vertical=12.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -230,11 +221,29 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                         }
                     }
                 }
+            if(done && records.isEmpty())item {
+                Text(if(errors)t("No errors recorded","没有错误记录") else t("No events","暂无事件"),Modifier.padding(vertical=14.dp))
             }
-            Row {
-                if(cursor>0)TextButton({cursor=0}) { Text(t("First page","返回首屏")) }
-                if(data.has("next"))TextButton({cursor=data.getLong("next")}) { Text(t("Next page","下一页")) }
+            if(!done)item("next") {
+                LaunchedEffect(log,errors,cursor,retry) {
+                    if(failed)return@LaunchedEffect
+                    val request=JSONObject().put("metrics",false).put("after",cursor).put("limit",32)
+                    if(errors)request.put("status","error")
+                    val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { log.query(request,null) }.getOrNull()
+                    }
+                    if(result==null)failed=true else {
+                        val batch=result.getJSONArray("rows")
+                        for(i in 0 until batch.length())records.add(batch.getJSONObject(i))
+                        val next=result.optLong("next",-1)
+                        done=next<=cursor
+                        if(!done)cursor=next
+                    }
+                }
+                if(failed)TextButton({failed=false;retry++}) { Text(t("Retry loading events","重新加载事件")) }
+                else Reading(zh)
             }
+        }
     }
     @Composable private fun Evidence(e:JSONObject,zh:Boolean) {
         for ((key, label) in listOf("verified" to "已验证","failed" to "失败","pending" to "待核实")) {

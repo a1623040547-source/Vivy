@@ -24,13 +24,18 @@ import kotlinx.coroutines.launch
 
 /** Small sibling sets. The page supplies a bounded viewport, each pane owns its reading position. */
 @Composable internal fun PageTabs(labels:List<String>, pane:@Composable ColumnScope.(Int)->Unit) {
-    PageTabs(labels,true,null,pane)
+    PageTabs(labels,true,null,true,pane)
 }
 
-@Composable internal fun PageTabs(labels:List<String>, enabled:Boolean, onChange:((Int)->Unit)?, pane:@Composable ColumnScope.(Int)->Unit) {
+@Composable internal fun PageTabs(labels:List<String>, enabled:Boolean=true, onChange:((Int)->Unit)?=null, scrollContent:Boolean=true, pane:@Composable ColumnScope.(Int)->Unit) {
     val pager=rememberPagerState { labels.size }
     val scope=rememberCoroutineScope()
     LaunchedEffect(pager.currentPage){onChange?.invoke(pager.currentPage)}
+    // Precompose a pane when the gesture reaches it. Keep visited forms and scroll state alive.
+    val visited=remember(labels.size){ mutableStateListOf(pager.currentPage) }
+    LaunchedEffect(pager.targetPage) {
+        if(pager.targetPage !in visited) visited.add(pager.targetPage)
+    }
     val ink=MaterialTheme.colorScheme.onSurface
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
@@ -55,7 +60,7 @@ import kotlinx.coroutines.launch
         }
         HorizontalPager(state=pager,userScrollEnabled=enabled,modifier=Modifier.weight(1f).fillMaxWidth(),
             verticalAlignment=Alignment.Top,beyondViewportPageCount=labels.size-1) { index ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp),
+            if(index in visited || index==pager.currentPage || index==pager.targetPage) Column(Modifier.fillMaxSize().then(if(scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(vertical=16.dp),
                 verticalArrangement=Arrangement.spacedBy(16.dp)) { pane(index) }
         }
     }

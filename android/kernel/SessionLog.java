@@ -284,7 +284,15 @@ final class SessionLog {
     JSONArray rows=new JSONArray();long cursor=after;int total=0;
     Map<File,Long> retained=snapshot();
     boolean rolled=!retained.isEmpty()&&!retained.keySet().iterator().next().getName().equals("0000000000000000001.jsonl");
+    // File names encode the first sequence in each retained segment.
+    long floor=Math.max(after == Long.MAX_VALUE ? after : after+1, single);
+    File start=null;
+    for(File file:retained.keySet()) {
+      if(Long.parseLong(file.getName().substring(0,19))>floor)break;
+      start=file;
+    }
     for(Map.Entry<File,Long> part:retained.entrySet()) {
+      if(start!=null && part.getKey().compareTo(start)<0)continue;
       try(BufferedReader r=new BufferedReader(new InputStreamReader(new FileInputStream(part.getKey()),StandardCharsets.UTF_8))) {
         long left=part.getValue();
         while(left>0){

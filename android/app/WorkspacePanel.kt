@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -89,13 +90,10 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     @Composable
-    private fun Section(label: String, content: @Composable ColumnScope.() -> Unit) {
-        Column(Modifier.fillMaxWidth()) {
+    private fun Section(label: String) {
             Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 6.dp).semantics { heading() })
-            content()
-        }
     }
 
     @Composable
@@ -231,7 +229,7 @@ internal class WorkspacePanel(private val host: Main) {
     fun show() {
         if (host.thread != thread) return
         if (space.connected() && !space.syncing) space.sync(false)
-        host.pages.open(t("Workspace","工作空间"), action = {
+        host.pages.open(t("Workspace","工作空间"), scroll=false, action = {
             IconButton({ create(true) },Modifier.semantics { contentDescription=t("New Android project","新建 Android 项目") }) {
                 Glyph("add",MaterialTheme.colorScheme.onSurface)
             }
@@ -243,11 +241,15 @@ internal class WorkspacePanel(private val host: Main) {
             var expanded by remember { mutableStateOf("") }
             var menu by remember { mutableStateOf<SpaceHistory.Entry?>(null) }
             var vivy by remember { mutableStateOf(false) }
-            var limit by remember { mutableIntStateOf(6) }
+            var chats by remember(expanded) { mutableStateOf<List<SharedSpace.ProjectChat>?>(null) }
+            LaunchedEffect(expanded,tick) {
+                chats=null
+                if(expanded.isNotEmpty()) chats=withContext(Dispatchers.IO){ space.projectChats(expanded) }
+            }
             var projectCount by remember { mutableIntStateOf(0) }
             val scope = rememberCoroutineScope()
             LaunchedEffect(tick) {
-                val data = withContext(dispatcher) {
+                val data = withContext(Dispatchers.IO) {
                     val mount = runCatching { space.target().takeUnless { it.optBoolean("unavailable") }
                         ?.let { WorkspacePath.resolve(it.getString("path")).mount } }.getOrNull().orEmpty()
                     mount to space.localProjects().sortedByDescending { mount=="/local/"+it.item.substringAfter('/') }
@@ -255,18 +257,30 @@ internal class WorkspacePanel(private val host: Main) {
                 active=data.first
                 projects=data.second
             }
-            Section(t("On this device","本机项目")) {
-                if (active.isEmpty() && space.currentProject().isNotEmpty())
-                    Note(t("Current chat folder unavailable","当前会话目录不可用"))
-                val rows = projects.take(limit).map<SpaceHistory.Entry,SpaceHistory.Entry?> { it }.toMutableList()
-                rows.add(if (active==WorkspacePath.HOST || rows.isEmpty() || !active.startsWith("/local/")) 0 else 1,null)
-                for (entry in rows) {
+            val rows=remember(projects,active) {
+                projects.map<SpaceHistory.Entry,SpaceHistory.Entry?> { it }.toMutableList().apply {
+                    add(if(isEmpty() || !active.startsWith("/local/")) 0 else 1,null)
+                }
+            }
+            val names=remember(projects){projects.groupingBy { it.title }.eachCount()}
+            val duplicates=remember(chats){chats.orEmpty().groupingBy { it.title().trim().take(18) }.eachCount()}
+            val date=remember { java.text.SimpleDateFormat("MM-dd HH:mm:ss",java.util.Locale.getDefault()) }
+            LazyColumn(Modifier.fillMaxSize()) {
+                item("heading"){
+                    Section(t("On this device","本机项目"))
+                    if (active.isEmpty() && space.currentProject().isNotEmpty())
+                        Note(t("Current chat folder unavailable","当前会话目录不可用"))
+                }
+                val split=rows.indexOfFirst { (it?.let { e -> "/local/"+e.item.substringAfter('/') } ?: WorkspacePath.HOST)==expanded }
+                fun androidx.compose.foundation.lazy.LazyListScope.projectsRange(from:Int,to:Int){
+                  items(to-from,key={i->rows[i+from]?.item ?: WorkspacePath.HOST}){i->
+                    val entry=rows[i+from]
                     val mount=if(entry==null) WorkspacePath.HOST else "/local/"+entry.item.substringAfter('/')
                     val title=entry?.title ?: t("Vivy source","Vivy 源码")
-                    val duplicate=entry!=null && projects.count { it.title==title }>1
+                    val duplicate=entry!=null && (names[title] ?: 0)>1
                     val hint=listOfNotNull(if(active==mount)t("✓ Current","✓ 当前") else null,
                         if(duplicate)mount.substringAfterLast('/') else null).joinToString(" · ")
-                    key(mount) {
+                    Column(Modifier.animateItem()) {
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
                                 Line(title,hint,"folder") { expanded=if(expanded==mount)"" else mount }
@@ -274,7 +288,7 @@ internal class WorkspacePanel(private val host: Main) {
                             Box {
                             IconButton({
                                 if (entry==null) vivy=true else scope.launch {
-                                    projectCount=withContext(dispatcher){space.projectChats(mount).size}
+                                    projectCount=withContext(Dispatchers.IO){space.projectChats(mount).size}
                                     menu=entry
                                 }
                             },Modifier.semantics{contentDescription=t("Options for ","管理项目 ")+title}) {
@@ -290,46 +304,45 @@ internal class WorkspacePanel(private val host: Main) {
                                 DropdownMenuItem(text={Text(t("Acceptance records","验收记录"))},leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
                                     vivy=false
                                     scope.launch {
-                                        val records=withContext(dispatcher) { runCatching {space.localAcceptance()} }
+                                        val records=withContext(Dispatchers.IO) { runCatching {space.localAcceptance()} }
                                         runAction { acceptanceRecords(records.getOrThrow()) }
                                     }
                                 })
                             } else if(menu?.item==entry.item) LocalActions(entry,projectCount,{menu=null}) { screen.dismiss() }
                             }
                         }
-                        CollapseBody(expanded==mount) { ProjectChats(mount) }
+                        CollapseBody(expanded==mount) {
+                            Column(Modifier.padding(start=18.dp)) {
+                                Line(t("New chat","新建会话"),icon="add") { runAction { host.sessions.fresh(mount) } }
+                                Line(t("Choose subfolder","选择子目录"),icon="folder",navigate=true) { folders(mount) }
+                                if(chats?.isEmpty()==true) Note(t("No chats yet","尚无会话"))
+                            }
+                        }
+                    }
+                  }
+                }
+                if(split<0)projectsRange(0,rows.size) else {
+                    projectsRange(0,split+1)
+                    items(chats.orEmpty(),key={"chat:"+it.id()}) { chat->
+                        val label=chat.title().trim()
+                        val stamp=if((duplicates[label.take(18)] ?: 0)>1 || label.length>32)
+                            date.format(java.util.Date(chat.updated())) else ""
+                        val hint=listOf(stamp,chat.folder().substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ")
+                        Box(Modifier.animateItem().padding(start=18.dp)){
+                            Line(label.ifBlank { t("Untitled chat","未命名会话") },hint,icon="file") {
+                                runAction {host.sessions.follow(chat.id())}
+                            }
+                        }
+                    }
+                    projectsRange(split+1,rows.size)
+                }
+                item("shared"){
+                    Column {
+                        HorizontalDivider()
+                        Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
+                            t("Share projects, chats and files","通过文件夹共享项目、会话和文件"),"layers",navigate=true){shared{screen.dismiss()}}
                     }
                 }
-                if (projects.size>limit) Line(t("Show more","显示更多"),icon="layers"){limit+=8}
-            }
-            HorizontalDivider()
-            Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
-                t("Share projects, chats and files","通过文件夹共享项目、会话和文件"),"layers",navigate=true){shared{screen.dismiss()}}
-
-        }
-    }
-
-    @Composable private fun ProjectChats(mount:String) {
-        var chats by remember(mount) { mutableStateOf<List<SharedSpace.ProjectChat>?>(null) }
-        var limit by remember { mutableIntStateOf(4) }
-        LaunchedEffect(mount) { chats=withContext(dispatcher) { space.projectChats(mount) } }
-        Column(Modifier.padding(start=18.dp)) {
-            Line(t("New chat","新建会话"),icon="add") { runAction { host.sessions.fresh(mount) } }
-            Line(t("Choose subfolder","选择子目录"),icon="folder",navigate=true) { folders(mount) }
-            chats?.let { list ->
-                if(list.isEmpty()) Note(t("No chats yet","尚无会话"))
-                val duplicates=remember(list) { list.groupingBy { it.title().trim().take(18) }.eachCount() }
-                val date=remember { java.text.SimpleDateFormat("MM-dd HH:mm:ss",java.util.Locale.getDefault()) }
-                for(chat in list.take(limit)) {
-                    val label=chat.title().trim()
-                    val stamp=if((duplicates[label.take(18)] ?: 0)>1 || label.length>32)
-                        date.format(java.util.Date(chat.updated())) else ""
-                    val hint=listOf(stamp,chat.folder().substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ")
-                    Line(label.ifBlank { t("Untitled chat","未命名会话") },hint,icon="file") {
-                        runAction {host.sessions.follow(chat.id())}
-                    }
-                }
-                if(list.size>limit) Line(t("More chats","更多会话")){limit+=6}
             }
         }
     }
@@ -474,7 +487,8 @@ internal class WorkspacePanel(private val host: Main) {
         host.pages.open(t("Shared workspace", "共享空间"), scroll=false) { screen ->
             val tick = space.observe()
             WatchChat(screen)
-            val heads = remember(tick) { space.rows(null, false) }
+            var heads by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
+            LaunchedEffect(tick) { heads=withContext(Dispatchers.IO){space.rows(null,false)} }
             if (!space.connected()) {
                 Note(t("Share selected projects, chats and files with other devices. Anyone with folder access can read them.",
                     "通过文件夹在设备间共享选定的项目、会话和文件。有目录权限的人都能读取这些内容。"))
@@ -495,10 +509,12 @@ internal class WorkspacePanel(private val host: Main) {
                                 "撤销本应用对目录的授权。保留已分享的内容和本机缓存。")) { space.disconnect() }
                     }, enabled = !space.syncing) { Text(t("Disconnect","断开目录")) }
                 }
-                PageTabs(listOf(t("Projects","项目"),t("Chats","会话"),t("Files","文件"))) { page ->
-                    var limit by remember { mutableIntStateOf(8) }
+                PageTabs(listOf(t("Projects","项目"),t("Chats","会话"),t("Files","文件")),scrollContent=false) { page ->
                     val prefix = listOf("app/", "chat/", "file/")[page]
-                    val rows = heads.filter { it.item.startsWith(prefix) || page == 0 && it.item == "vivy" }
+                    val rows = remember(heads,prefix){heads.filter { it.item.startsWith(prefix) || page == 0 && it.item == "vivy" }}
+                    val counts=remember(rows){rows.groupingBy { it.item }.eachCount()}
+                    LazyColumn(Modifier.fillMaxSize()){
+                    item("actions"){Column {
                     when (page) {
                         0 -> {
                             Line(t("New Android project", "新建 Android 项目"), icon = "add", navigate = true) { create(false) }
@@ -520,9 +536,10 @@ internal class WorkspacePanel(private val host: Main) {
                         }
                     }
                     if (rows.isNotEmpty()) HorizontalDivider()
-                    rows.take(limit).forEach { entry ->
+                    }}
+                    items(rows,key={it.rev}) { entry ->
                         val app = entry.item.startsWith("app/")
-                        val conflict = app && rows.count { it.item == entry.item } > 1
+                        val conflict = app && (counts[entry.item] ?: 0) > 1
                         val hint = when {
                             conflict -> t("Conflict","存在冲突") + " · " + entry.rev.take(7)
                             else -> stamp(entry)
@@ -536,7 +553,7 @@ internal class WorkspacePanel(private val host: Main) {
                             }
                         }
                     }
-                    if (rows.size > limit) TextButton({limit += 10}) { Text(t("Show more", "显示更多")) }
+                    }
                 }
             }
         }
@@ -549,32 +566,32 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun acceptanceRecords(local: List<JSONObject>) {
-        host.pages.open(t("Acceptance records", "验收记录")) { screen ->
+        host.pages.open(t("Acceptance records", "验收记录"),scroll=false) { screen ->
             WatchChat(screen)
             val tick = space.observe()
-            val shared = remember(tick) {
+            var shared by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
+            LaunchedEffect(tick){shared=withContext(Dispatchers.IO){
                 space.rows(null, false).filter { it.item.startsWith(SpaceAcceptance.PREFIX) }.distinctBy { it.item }
-            }
-            var limit by remember { mutableIntStateOf(8) }
-            Section(t("On this device", "本机记录")) {
-                if (local.isEmpty()) Note(t("No recorded builds yet.", "暂无验收记录。"))
-                local.forEach { row ->
+            }}
+            LazyColumn(Modifier.fillMaxSize()){
+                item {Section(t("On this device", "本机记录"))}
+                if (local.isEmpty()) item { Note(t("No recorded builds yet.", "暂无验收记录。")) }
+                items(local) { row ->
                     val at=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("recordedAt")))
                     Line(buildLabel(row)+" · "+at,
                         listOf(stageLabel(row),row.optString("conversation")).filter{it.isNotBlank()}.joinToString(" · "), "file", navigate = true) {
                         acceptanceDetails(row, true)
                     }
                 }
-            }
-            if (shared.isNotEmpty()) {
+            if (shared.isNotEmpty()) item {
                 HorizontalDivider()
                 Note(t("Shared snapshots are for reference only. They cannot verify a local build.",
                     "目录中的共享快照仅供参考，不会改变本机验收结果。"))
             }
-            shared.take(limit).forEach { entry ->
+            items(shared,key={it.rev}) { entry ->
                 Line(entry.title, stamp(entry), "file", navigate = true) { runAction { acceptanceDetails(space.sharedAcceptance(entry), false) } }
             }
-            if (shared.size > limit) TextButton({ limit += 8 }) { Text(t("Show more", "显示更多")) }
+            }
         }
     }
 
@@ -740,11 +757,16 @@ internal class WorkspacePanel(private val host: Main) {
                 }
                 Line(t("History", "版本历史"), icon = "layers") { history = !history }
                 if (history) {
-                    space.rows(entry.item,true).take(40).forEach { v ->
-                        Line(stamp(v),v.rev.take(12), "file") {
-                            if (!app || conflict || v.rev == entry.rev) runAction { space.export(v) }
-                            else confirm(t("Restore revision?", "恢复此版本？"),t("Create a new revision from this snapshot.", "从这份快照创建新版本，保留现有历史。")) {
-                                if (space.restore(v)) screen.dismiss()
+                    val revisions by produceState(emptyList<SpaceHistory.Entry>(),entry) {
+                        value=withContext(Dispatchers.IO){space.rows(entry.item,true)}
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max=360.dp)) {
+                        items(revisions,key={it.rev}) { v ->
+                            Line(stamp(v),v.rev.take(12), "file") {
+                                if (!app || conflict || v.rev == entry.rev) runAction { space.export(v) }
+                                else confirm(t("Restore revision?", "恢复此版本？"),t("Create a new revision from this snapshot.", "从这份快照创建新版本，保留现有历史。")) {
+                                    if (space.restore(v)) screen.dismiss()
+                                }
                             }
                         }
                     }
