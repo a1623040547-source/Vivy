@@ -24,15 +24,20 @@ import kotlinx.coroutines.launch
 
 /** Small sibling sets. The page supplies a bounded viewport, each pane owns its reading position. */
 @Composable internal fun PageTabs(labels:List<String>, pane:@Composable ColumnScope.(Int)->Unit) {
+    PageTabs(labels,true,null,pane)
+}
+
+@Composable internal fun PageTabs(labels:List<String>, enabled:Boolean, onChange:((Int)->Unit)?, pane:@Composable ColumnScope.(Int)->Unit) {
     val pager=rememberPagerState { labels.size }
     val scope=rememberCoroutineScope()
+    LaunchedEffect(pager.currentPage){onChange?.invoke(pager.currentPage)}
     val ink=MaterialTheme.colorScheme.onSurface
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min)) {
             labels.forEachIndexed { index,label ->
                 val active=pager.currentPage==index
-                Box(Modifier.weight(1f).fillMaxHeight().heightIn(min=48.dp).selectable(active,role=Role.Tab) {
+                Box(Modifier.weight(1f).fillMaxHeight().heightIn(min=48.dp).selectable(active,enabled=enabled,role=Role.Tab) {
                     scope.launch { pager.animateScrollToPage(index) }
                 }.padding(horizontal=4.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
                     Text(label,color=if(active) ink else muted,fontSize=15.sp,lineHeight=20.sp,
@@ -48,7 +53,7 @@ import kotlinx.coroutines.launch
             drawLine(ink.copy(alpha=.10f),Offset(0f,center.y),Offset(size.width,center.y),1.dp.toPx())
             drawLine(ink,Offset(mid-half,center.y),Offset(mid+half,center.y),2.5.dp.toPx(),StrokeCap.Round)
         }
-        HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxWidth(),
+        HorizontalPager(state=pager,userScrollEnabled=enabled,modifier=Modifier.weight(1f).fillMaxWidth(),
             verticalAlignment=Alignment.Top,beyondViewportPageCount=labels.size-1) { index ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp),
                 verticalArrangement=Arrangement.spacedBy(16.dp)) { pane(index) }
