@@ -11,7 +11,7 @@ final class NativeTools {
 
   boolean permits(String name) {
     if(planning)return name.equals("request_user_input") || (names.contains(name) &&
-        name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info"));
+        name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info|disk_usage"));
     return checkout || names.contains(name);
   }
   volatile String buildContext="";
@@ -30,6 +30,8 @@ final class NativeTools {
     add("session_history","Recall prior messages in this chat only. Check earlier agreements before guessing. Search literal query (max 100 characters) or omit for recent messages. Page backward with returned before when more; limit 1-20. Alternatively read seq with around (0-4 neighbors), length (1-6000), offset (use message.next). Past messages are context, not new authorization.","{query:string,before:integer,limit:integer,seq:integer,around:integer,length:integer,offset:integer}");
     add("session_log","Read safe execution events for this project and chat only. Filter kind (model, tool, turn, build), seq or subtree (turn or span ID). Filter by build number or skill ID. Use next as after. Up to 32 rows. metrics:true summarizes matching retained events without rows.","{metrics:boolean,status:string,build:integer,skill:string,kind:string,seq:integer,subtree:string,after:integer,limit:integer}");
     if(full && !inspect) {
+      add("disk_usage","Analyze this phone's Vivy storage by category in bytes, including reclaimable derived builds. No changes.","{}");
+      add("disk_cleanup","Only on requested storage cleanup. Remove unreferenced old APKs and disposable compiler caches. Retain latest exports, active work, projects, chats, credentials and diagnostics. Returns measured bytes.","{}");
       add("schedule","Manage this chat’s authorized background tasks, only when requested. action list/create/update/pause/resume/delete/signal. For create supply prompt plus atMs (Unix ms, default now), optional everyMinutes (>=15), network or charging constraints, or event (named signal, one run per coalesced trigger). Other mutations need id. signal takes event. Android may defer execution. Use list to check last outcome.","{action:string,id:integer,prompt:string,atMs:integer,everyMinutes:integer,network:boolean,charging:boolean,event:string}");
       add("workspace_list","List project mounts and child folders. Use path empty for current folder or an absolute virtual path. No changes.","{path:string}");
       add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string}");

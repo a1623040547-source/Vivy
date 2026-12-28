@@ -151,9 +151,10 @@ final class ProjectBuild {
     SharedPreferences prefs = signing();
     if (!WorkspacePath.DEVICE.equals(prefs.getString("owner:"+pkg,""))) return;
     prefs.edit().remove("export:"+pkg).remove("rev:"+pkg).remove("saved:"+pkg)
-        .remove("install:"+pkg).remove("managed:"+pkg).apply();
+        .remove("inputs:"+pkg).remove("lock:"+pkg).remove("install:"+pkg).remove("managed:"+pkg).apply();
     new File(a.getCacheDir(),"export-"+pkg+".apk").delete();
   }
+  private String buildKey;
   private int version;
 
   ProjectBuild(Main host) {
@@ -290,6 +291,26 @@ final class ProjectBuild {
       String pin = signing().getString("pin:" + packageId, "");
       if (!pin.isEmpty() && !pin.equals(DeviceSigner.fingerprint(packageId)))
         throw new IOException("Signing key mismatch");
+      String key=Gateway.hash((a.getApplicationInfo().sourceDir+"\n"+packageId+"\n"+
+          UpgradeJournal.digest(files)).getBytes(StandardCharsets.UTF_8));
+      if(!pin.isEmpty() && available(workspace,packageId,revision)
+          && key.equals(signing().getString("inputs:"+packageId,""))){
+        File existing=saved(a,packageId);
+        String sha=signing().getString("export:"+packageId,"");
+        if(existing.isFile() && sha.equals(Updates.apkDigest(existing))
+            && DeviceSigner.ownsProject(a,existing,packageId)){
+          JSONObject receipt=receipt(packageId,signing().getInt("saved:"+packageId,0),sha,
+              revision,existing.length(),signing().getString("lock:"+packageId,"")).put("reused",true);
+          a.runOnUiThread(()->{
+            if(target!=packageId || a.isDestroyed())return;
+            boolean manual=completion==null;
+            finish(receipt);
+            if(manual)a.message(text("Existing APK verified","已核验现有安装包"));
+          });
+          return;
+        }
+      }
+      buildKey=key;
       int code = signing().getInt("code:" + packageId, 0) + 1;
       byte[] input =
           new JSONObject()
@@ -342,21 +363,15 @@ final class ProjectBuild {
             if (cert.isEmpty() || !cert.equals(signing().getString("pin:"+id,cert)))
               throw new IOException("Signing key mismatch");
             String sha=Updates.apkDigest(file);
-            File output=BuildArtifacts.publish(a.getNoBackupFilesDir(),id,number,sha,file);
+            File output=BuildArtifacts.promote(a.getNoBackupFilesDir(),id,number,sha,file);
             if (job!=file || a.isDestroyed()) return;
+            String lock=data!=null && data.hasExtra("dependencyLock")?data.getStringExtra("dependencyLock"):"";
+            JSONObject receipt=receipt(id,number,sha,rev,output.length(),lock).put("reused",false);
             if (!signing().edit().putString("pin:"+id,cert).putInt("code:"+id,number)
                 .putString("export:"+id,sha).putString("rev:"+id,rev)
+                .putString("inputs:"+id,buildKey).putString("lock:"+id,lock)
                 .putBoolean("managed:"+id,true).putInt("saved:"+id,number).commit())
               throw new IOException("Could not record APK");
-            JSONObject receipt=new JSONObject().put("saved",true).put("storage","managed")
-                .put("packageId",id).put("versionCode",number).put("sha256",sha)
-                .put("revision",rev).put("bytes",output.length()).put("verified",true)
-                .put("installAvailable",true).put("installTool","project_install")
-                .put("requiresSystemConfirmation",true);
-            if(data!=null && data.hasExtra("dependencyLock")) {
-              JSONObject lock=new JSONObject(data.getStringExtra("dependencyLock"));
-              if(lock.getJSONArray("roots").length()>0)receipt.put("dependencyLock",lock);
-            }
             a.runOnUiThread(()->{
               if (job!=file || a.isDestroyed()) return;
               boolean manual=completion==null;
@@ -370,6 +385,20 @@ final class ProjectBuild {
                 });
           }
         });
+  }
+
+  private static JSONObject receipt(String id,int number,String sha,String rev,long bytes,String lock)
+      throws Exception {
+    JSONObject result=new JSONObject().put("saved",true).put("storage","managed")
+        .put("packageId",id).put("versionCode",number).put("sha256",sha)
+        .put("revision",rev).put("bytes",bytes).put("verified",true)
+        .put("installAvailable",true).put("installTool","project_install")
+        .put("requiresSystemConfirmation",true);
+    if(!lock.isEmpty()){
+      JSONObject spec=new JSONObject(lock);
+      if(spec.getJSONArray("roots").length()>0)result.put("dependencyLock",spec);
+    }
+    return result;
   }
 
   private static JSONObject problem(String error) {

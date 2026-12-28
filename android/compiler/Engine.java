@@ -227,7 +227,12 @@ final class Engine {
     active = p;
     try {
       check();
-      if (!p.waitFor(200, TimeUnit.SECONDS)) throw new IOException("Compiler time limit reached");
+      if (!p.waitFor(200, TimeUnit.SECONDS)) {
+        String stage=command.contains("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")?"Kotlin":
+            command.contains("jdk.compiler/com.sun.tools.javac.Main")?"Java":
+            command.contains("com.android.tools.r8.D8")?"D8":"resources";
+        throw new java.util.concurrent.TimeoutException(stage+" timed out after 200s. Source retained. No package produced; check load before retrying.");
+      }
       if (p.exitValue() != 0) {
         StringBuilder error = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new FileReader(log))) {
@@ -313,7 +318,12 @@ final class Engine {
     }
   }
 
-  File compile(File src, File r, String cp, String sdk, List<String> extra) throws Exception {
+  // The preview runner owns its own slice cache.
+  File compile(File src,File r,String cp,String sdk,List<String> extra) throws Exception {
+    return compile(null,src,r,cp,sdk,extra);
+  }
+
+  private File compile(String target, File src, File r, String cp, String sdk, List<String> extra) throws Exception {
       File classes = directory(new File(job, "classes"));
       List<String> kt =
           java(
@@ -338,6 +348,16 @@ final class Engine {
       if (!hasKotlin && inputs.isEmpty()) throw new IOException("Missing Java or Kotlin files");
       files(r, ".java", inputs);
       kt.addAll(inputs);
+      DexReuse reuse=null;
+      File output=new File(job,"dex");
+      if(target!=null)try {
+        reuse=new DexReuse(home,target,job,kit,kt.subList(options,kt.size()),cp,extra);
+        if(reuse.restore(output)){
+          progress.show(5,"Reused verified bytecode","已复用校验过的字节码");
+          return output;
+        }
+      } catch(Exception miss){reuse=null;}
+      check();
       if (hasKotlin) run(kt);
       progress.show(4, "Compiling Java", "编译 Java");
       List<String> javac =
@@ -376,10 +396,18 @@ final class Engine {
       files(classes, ".class", d8);
       d8.addAll(extra);
       run(d8);
+      if(reuse!=null)try{reuse.remember(dex);}catch(Exception ignored){ /* Optional cache. */ }
       return dex;
   }
 
   long build(File requestFile) throws Exception {
+    try(RandomAccessFile lock=new RandomAccessFile(new File(context.getNoBackupFilesDir(),"compile.lock"),"rw");
+        java.nio.channels.FileLock guard=lock.getChannel().lock()){
+      return buildLocked(requestFile);
+    }
+  }
+
+  private long buildLocked(File requestFile) throws Exception {
     if (!LocalBuild.supported())
       throw new IOException("This compiler needs ARM64 Android with 4 or 16 KiB memory pages.");
     progress.show(1, "Preparing the workspace", "准备构建环境");
@@ -410,6 +438,45 @@ final class Engine {
             new File(assets, "source.json").toPath(),
             source.toString().getBytes(StandardCharsets.UTF_8));
       }
+      File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "signed.apk");
+      CheckedBuild checked=update?new CheckedBuild(home,context.getApplicationInfo().sourceDir+":"+version+
+          ":"+UpgradeJournal.digest(source)):null;
+      if (checked==null || !checked.take(unsigned)) {
+        packageSource(source,update,target,version,assets,unsigned);
+      } else {
+        progress.show(6,"Reusing checked package","复用已检查的构建");
+      }
+      check();
+      // Only the compiler can reuse this private unsigned candidate.
+      if (update && request.optBoolean("compileOnly")) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(unsigned)) {
+          for (String entry : new String[]{"AndroidManifest.xml","classes.dex","assets/source.json"})
+            if (zip.getEntry(entry)==null || zip.getEntry(entry).getSize()<=0)
+              throw new IOException("Missing package entry: " + entry);
+        }
+        long size=unsigned.length();
+        checked.save(unsigned);
+        return size;
+      }
+      progress.show(7, "Signing and checking this build", "签名并核验安装包");
+      check();
+      if (update) DeviceSigner.sign(context, unsigned, signed);
+      else DeviceSigner.signProject(context, unsigned, signed, target);
+      check();
+      if (signed.length() > PersonalPackage.MAX_APK_BYTES)
+        throw new IOException("Signed APK is " + signed.length() + " bytes; limit " + PersonalPackage.MAX_APK_BYTES);
+      Files.move(signed.toPath(),requestFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+      return 0;
+    } catch (Exception problem) {
+      if (kit != null && !new File(kit, "jre/lib/server/libjvm.so").isFile()) remove(kit);
+      throw problem;
+    } finally {
+      remove(job);
+    }
+  }
+
+  private void packageSource(JSONObject source, boolean update,String target,long version,File assets,File unsigned)
+      throws Exception {
       File src = directory(new File(job, "src"));
       for (Iterator<String> keys = source.keys(); keys.hasNext(); ) {
         String path = keys.next();
@@ -485,46 +552,14 @@ final class Engine {
           cp += ":" + f;
         }
       for (String jar : libraries.jars) cp += ":" + jar;
-      File dex = compile(src, r, cp, sdk, libraries.jars);
+      File dex = compile(target, src, r, cp, sdk, libraries.jars);
       String name = update ? AppIdentity.LABEL : target;
       progress.show(6, "Packaging " + name, "打包 " + name);
-      File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "signed.apk");
       PersonalPackage.pack(
           update ? new File(context.getApplicationInfo().sourceDir) : null,
           new File(job, "linked.apk"),
           dex,
           kit,
           unsigned);
-      check();
-      // No unsigned package leaves the compiler's temporary directory.
-      if (update && request.optBoolean("compileOnly")) {
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(unsigned)) {
-          for (String entry : new String[]{"AndroidManifest.xml","classes.dex","assets/source.json"})
-            if (zip.getEntry(entry)==null || zip.getEntry(entry).getSize()<=0)
-              throw new IOException("Missing package entry: " + entry);
-        }
-        return unsigned.length();
-      }
-      progress.show(7, "Signing and checking this build", "签名并核验安装包");
-      check();
-      if (update) DeviceSigner.sign(context, unsigned, signed);
-      else DeviceSigner.signProject(context, unsigned, signed, target);
-      check();
-      if (signed.length() > PersonalPackage.MAX_APK_BYTES)
-        throw new IOException("Signed APK is " + signed.length() + " bytes; limit " + PersonalPackage.MAX_APK_BYTES);
-      if (requestFile.getUsableSpace() < signed.length() + 16L * 1024 * 1024)
-        throw new IOException("Insufficient storage for the signed APK (" + signed.length() + " bytes)");
-      try (InputStream input = new FileInputStream(signed);
-          OutputStream out = Files.newOutputStream(requestFile.toPath(), StandardOpenOption.WRITE,
-              StandardOpenOption.TRUNCATE_EXISTING)) {
-        copy(input, out, PersonalPackage.MAX_APK_BYTES);
-      }
-      return 0;
-    } catch (Exception problem) {
-      if (kit != null && !new File(kit, "jre/lib/server/libjvm.so").isFile()) remove(kit);
-      throw problem;
-    } finally {
-      remove(job);
-    }
   }
 }

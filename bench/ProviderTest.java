@@ -300,12 +300,15 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
-    for(String name:new String[]{"workspace_open","workspace_list","workspace_read","workspace_create_android"}) {
+    for(String name:new String[]{"disk_usage","disk_cleanup","workspace_open","workspace_list","workspace_read","workspace_create_android"}) {
       check(full.definitions.toString().contains(name));
       for(NativeTools scope:new NativeTools[]{limited,inspect,project})
         try { scope.action(name,new JSONObject());throw new AssertionError(); }
         catch(ModelFailure denied){check(denied.code.equals("unsupported_tool"));}
     }
+    full.planning=true;
+    check(full.permits("disk_usage") && !full.permits("disk_cleanup"));
+    full.planning=false;
     check(full.action("agent_test",new JSONObject()).getString("op").equals("agent_test"));
     check(full.action("verify_live",new JSONObject("{checks:[],liveChecks:[]}")).getBoolean("run"));
     JSONArray extension = new JSONArray("[{skill:'ui_preview',action:'render'}]");

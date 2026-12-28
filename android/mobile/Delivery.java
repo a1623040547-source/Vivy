@@ -219,7 +219,7 @@ final class Delivery {
       a.io.execute(()->{
         boolean saved=false;
         try {
-          BuildArtifacts.publish(a.getNoBackupFilesDir(),AppIdentity.VIVY,build,sha,file);
+          BuildArtifacts.promote(a.getNoBackupFilesDir(),AppIdentity.VIVY,build,sha,file);
           saved=a.getSharedPreferences("project.signing",0).edit()
               .putLong("hostBuild",build).putString("hostDigest",sha).commit();
         } catch(Exception failure) { /* Report storage failure below. */ }

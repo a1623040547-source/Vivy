@@ -755,8 +755,12 @@ final class NativeCodex {
     // Use a profile present in the pinned Core catalog so the native
     // apply_patch handler is registered. Gateway sets the selected wire model.
     String cfg="model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
+    // Vivy supplies its Skill catalog locally. The upstream curated marketplace otherwise
+    // clones an unrelated repository for every CODEX_HOME. Respect existing plugin installs.
+    cfg+="[features]\n";
+    if(!new File(store,"plugins").exists())cfg+="plugins=false\n";
     if(tools.checkout)cfg+="[features.multi_agent_v2]\nenabled=true\nmax_concurrent_threads_per_session=4\n";
-    if(!tools.checkout)cfg+="[features]\nshell_tool=false\nunified_exec=false\n";
+    if(!tools.checkout)cfg+="shell_tool=false\nunified_exec=false\n";
     java.nio.file.Path config=Files.createTempFile(store.toPath(),"config",".tmp");
     Files.write(config,cfg.getBytes("UTF-8"));
     Files.move(config,new File(store,"config.toml").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
@@ -1026,7 +1030,7 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");
@@ -1141,6 +1145,20 @@ final class NativeCodex {
             } catch(IllegalArgumentException | JSONException invalid) {
               page=new JSONObject().put("error","invalid_history_arguments_or_range");
             } catch(Exception unavailable) { page=new JSONObject().put("error","history_unavailable"); }
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",page.toString())))));
+            log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),tool,0,0,0,0);
+            continue;
+          }
+          if(tool.matches("disk_usage|disk_cleanup") && tools.checkout && host.access.full()) {
+            JSONObject page;
+            try {
+              tools.action(tool,p.getJSONObject("arguments"));
+              page=DiskUsage.run(host,tool.equals("disk_cleanup"));
+            } catch(Exception rejected) {
+              page=new JSONObject().put("error","storage_unavailable");
+            }
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text",page.toString())))));

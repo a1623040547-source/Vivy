@@ -20,7 +20,8 @@ javac -cp "$1" -d "$out" android/kernel/ConnectionBook.java bench/ConnectionBook
 java -cp "$1:$out" app.vivy.android.ConnectionBookTest
 javac -cp "$1:$out" -d "$out" android/environment/SourceReference.java android/skills/RuntimePackages.java android/skills/SkillImport.java android/skills/SkillRepository.java android/skills/SkillDocument.java bench/SkillImportTest.java
 java -cp "$1:$out" app.vivy.android.SkillImportTest
-javac -d "$out" android/mobile/BuildArtifacts.java bench/BuildArtifactsTest.java
+javac -d "$out" android/mobile/BuildArtifacts.java android/compiler/CheckedBuild.java android/compiler/DexReuse.java bench/BuildArtifactsTest.java bench/DiskReuseTest.java
+java -cp "$out" app.vivy.android.DiskReuseTest
 java -cp "$out" app.vivy.android.BuildArtifactsTest
 javac -cp "$1" -d "$out" android/compiler/MavenGraph.java android/compiler/ProjectLibraries.java bench/ProjectLibrariesTest.java
 java -cp "$1:$out" app.vivy.android.ProjectLibrariesTest "$out/locks"
