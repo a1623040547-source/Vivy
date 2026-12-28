@@ -116,8 +116,15 @@ internal class SkillReview(private val host: Main) {
         if(op in setOf("install_data","stage_skill") && !writable()) { fail("denied"); return }
         kotlin.concurrent.thread(name="SkillRepository") {
             try {
-                val contract=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
-                    .getJSONObject("importContract")
+                val manifest=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
+                val contract=manifest.getJSONObject("importContract")
+                // Continuations come from the installed capability, never the downloaded source.
+                fun hint(data:JSONObject, action:String):JSONObject {
+                    val schema=manifest.optJSONObject("actionSpecs")?.optJSONObject(action) ?: return data
+                    return data.put("availableAction",JSONObject().put("namespace",manifest.getString("id"))
+                        .put("action",action).put("required",schema.getJSONArray("required"))
+                        .put("effect",schema.getString("effect")))
+                }
                 if(contract.getString("version")!="1.0.0" || contract.getInt("schema")!=2 ||
                     contract.getInt("hostApi")!=1 ||
                     !base.getString("ARCHITECTURE.md").contains("### 验证与应用空间"))
@@ -132,7 +139,7 @@ internal class SkillReview(private val host: Main) {
                 }
                 val commit=repo.origin.substringAfterLast(" @ ")
                 val result=JSONObject().put("commit",commit)
-                if(discover) return@thread finish(result.put("contract",contract).put("keys",org.json.JSONArray(repo.ids)))
+                if(discover) return@thread finish(hint(result.put("contract",contract).put("keys",org.json.JSONArray(repo.ids)),"inspect_skill"))
                 if(commit!=ref) return@thread fail("stale")
                 val key=q.getString("key")
                 val release="dist/$key.patch.txt"
@@ -171,7 +178,7 @@ internal class SkillReview(private val host: Main) {
                         result.put("length",body.length).put("content",
                             if(body.startsWith("base64:")) "Binary" else body.substring(start,minOf(start+2400,body.length)))
                     }
-                    return@thread finish(result)
+                    return@thread finish(hint(result,if(item.dataOnly)"install_data" else "stage_skill"))
                 }
                 if(op=="install_data" && item.dataOnly) {
                     shelf.install(original,bundle) { writable() && canManage() }

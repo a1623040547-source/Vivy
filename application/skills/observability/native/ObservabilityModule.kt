@@ -342,7 +342,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     val source=result
                     if(source!=null){
                         ListItem(headlineContent={Text(source[0].orEmpty().ifBlank{if(zh)"未命名会话" else "Untitled chat"},maxLines=2)},
-                            overlineContent={Text(if(zh)"最近失败的任务" else "Latest failed call")},
+                            overlineContent={Text(if(zh)"最近失败的调用" else "Latest failed call")},
                             supportingContent={Text(if(zh)"复制轮次 ID" else "Copy Turn ID")},
                             modifier=Modifier.clickable { host.copyTraceId("Turn ID",source[1],zh) })
                     }else if(ready)SkillNote(if(zh)"原会话已不可用" else "Original chat unavailable")

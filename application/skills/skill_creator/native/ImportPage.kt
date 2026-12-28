@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
@@ -169,12 +170,16 @@ import kotlinx.coroutines.*
             TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
         } else {
             val snapshot = review.shelf.snapshot()
-            ListItem(
-                headlineContent={Text(t("Import or update in chat","在会话中导入或更新"))},
-                supportingContent={Text(t("Describe the skill, send its link or attach a file.","描述需要的技能，或发送链接、附件。"))},
-                trailingContent={Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant)},
-                modifier=Modifier.clickable { host.skills.composeInChat() }
-            )
+            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){host.skills.composeInChat()}
+                .heightIn(min=56.dp).padding(vertical=12.dp),
+                verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                Column(Modifier.weight(1f).padding(end=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(t("Import or update in chat","在会话中导入或更新"),style=MaterialTheme.typography.titleMedium)
+                    SkillNote(t("Describe the skill, send its link or attach a file.","描述需要的技能，或发送链接、附件。"))
+                }
+                val rtl=androidx.compose.ui.platform.LocalLayoutDirection.current==androidx.compose.ui.unit.LayoutDirection.Rtl
+                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(20.dp).rotate(if(rtl)90f else -90f))
+            }
             if (snapshot.records.length() > 0) {
                 SkillTitle(t("Installed in Vivy", "已安装到 Vivy"))
                 for (id in snapshot.records.keys().asSequence().sorted()) key(id) {
