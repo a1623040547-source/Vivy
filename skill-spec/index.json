@@ -1,5 +1,5 @@
 {
-  "current": "605.1",
+  "current": "606.1",
   "versions": {
     "535.1": {
       "path": "535.1.json",
@@ -48,6 +48,10 @@
     "605.1": {
       "path": "605.1.json",
       "sha256": "03f6de59bead27661e4dad024bf0ad97b33b9607a63417eb043d82c927fc48d0"
+    },
+    "606.1": {
+      "path": "606.1.json",
+      "sha256": "aa79df119d9162811b39d533f4ad31e8ee6b7776b8a4951266f152b9aead5061"
     }
   }
 }
