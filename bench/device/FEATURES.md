@@ -22,6 +22,7 @@ Use semantic device actions and read back real effects. Avoid pixel comparisons 
 
 Use a trusted local test certificate directory and an isolated Iris connection over emulator reverse HTTPS only. Never supply real credentials or user data. Run `python3 steer_provider.py CERT_DIR 38673 45`.
 
+- **Overlapping responses.** Send `OverlapTrial` and steer with `CorrectionTrial` before the first delay expires. Require both requests before either reply. Check the new answer, completed turn, no Resume, and a cancelled superseded span. A streaming preview alone can match the expected text even when delivery fails.
 - **Steer.** Add an instruction during WINDOW. Read back the native turn receipt and next model request. Require unique prior call IDs and one new intent. Finish during input and check that the draft stays out of the next turn.
 - **Queue.** Add two tasks during execution and again while awaiting a Plan answer. Reorder, withdraw, switch chats, and restart. Compare actual order, turns, and attachments. Failure must not dispatch early.
 - **Plan.** Run `python3 plan_provider.py CERT_DIR` on port 38672. Enable High and Plan. Choose Compact, enter MyChoice, leave and return. Revise plan must focus input in Plan mode. Cancel revision, reopen, then Start execution. Require one new execution turn with the final plan in the same chat. Suppress execution on interruption or incomplete output. Check effort, retained plan, and draft. Switching to undeclared levels must not carry effort over.

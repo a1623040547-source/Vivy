@@ -15,6 +15,11 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 def decide(data):
     msgs=data['messages']
     users=[str(m.get('content','')) for m in msgs if m['role']=='user']
+    if any("OverlapTrial" in text for text in users):
+        # Both requests stay in flight. The cancelled one answers first.
+        corrected=any("CorrectionTrial" in text for text in users)
+        print("replacement" if corrected else "original",time.monotonic(),flush=True)
+        return ("Correction accepted" if corrected else "Stale reply"),1
     start=next((i for i,m in enumerate(msgs) if m['role']=='user' and 'BirchTrial' in str(m.get('content'))),None)
     tools=[t['function']['name'] for t in data.get('tools',[])]
     ids=[m['tool_call_id'] for m in msgs[start:] if m['role']=='tool']

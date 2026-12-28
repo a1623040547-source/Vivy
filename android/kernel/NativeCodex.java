@@ -44,15 +44,38 @@ final class NativeCodex {
   private volatile String recovery, requestProof;
   private volatile boolean exportSent;
   private volatile Gateway upstream;
+  // Steer can replace a root stream before the abandoned HTTPS read exits.
+  // Only the latest accepted root owns the turn. Child requests never enter here.
+  private final Object deliveryGate=new Object();
+  private volatile boolean sendingMedia;
+  private long rootOrder;
+  private synchronized boolean claimRoot(long order, Gateway transport) {
+    if(closed || order<=rootOrder)return false;
+    if(activeSpan!=null || backingOff) {
+      Gateway stale=upstream;
+      if(activeSpan!=null)log.event("model","cancelled",activeSpan,"superseded",
+          stale.responseStatus,activeAttempt,0,(System.nanoTime()-activeSince)/1000000,stale.receivedNow(),stale.retainedNow());
+      activeSpan=null;
+      backingOff=false;
+      stale.cancelled=true;
+      javax.net.ssl.HttpsURLConnection h=stale.connection;
+      if(h!=null)cleanup.execute(h::disconnect);
+      notifyAll();
+    }
+    providerFailure=null;
+    rootOrder=order;
+    upstream=transport;
+    return true;
+  }
   private String activeSpan;
   private long activeSince;
   private volatile boolean resumeWait;
   private boolean backingOff;
   private String retryKey(){return "retry:"+waitToken;}
 
-  private synchronized void pauseModel(long remaining) throws Exception {
+  private synchronized void pauseModel(Gateway owner,long remaining) throws Exception {
     long start=android.os.SystemClock.elapsedRealtime();
-    while(!closed) {
+    while(!closed && upstream==owner) {
       long left=remaining-(android.os.SystemClock.elapsedRealtime()-start);
       if(left<=0)return;
       wait(Math.min(left,3_600_000L));
@@ -80,17 +103,17 @@ final class NativeCodex {
     resumeWait=false;
     host.getSharedPreferences("native_wait",0).edit().remove(retryKey()).remove(waitToken).apply();
   }
-  private synchronized void beginRequest(String span,long started,int attempt) throws IOException {
-    check(!closed);
+  private synchronized void beginRequest(Gateway owner,String span,long started,int attempt) throws IOException {
+    check(!closed && upstream==owner);
     backingOff=false;
     activeSpan=span;
     activeSince=started;
     activeAttempt=attempt;
   }
-  private synchronized boolean endRequest(){
-    boolean active=activeSpan!=null;
+  private synchronized boolean endRequest(String span){
+    if(!span.equals(activeSpan))return false;
     activeSpan=null;
-    return active;
+    return true;
   }
   private synchronized void interruptRequest(String reason){
     if(activeSpan==null)return;
@@ -361,10 +384,12 @@ final class NativeCodex {
   }
 
   private void proxy(Gateway transport, String revision) {
+    long sequence=0;
     while(!closed) try {
       Socket socket=listener.accept();
+      long order=++sequence;
       peers.add(socket);
-      try {connections.execute(()->exchange(socket,transport,revision));}
+      try {connections.execute(()->exchange(socket,transport,revision,order));}
       catch(RejectedExecutionException stopped){socket.close();return;}
     } catch(IOException stopped){return;}
   }
@@ -407,7 +432,7 @@ final class NativeCodex {
 
   private volatile String closedPlan = "";
 
-  private void exchange(Socket socket,Gateway transport,String revision) {
+  private void exchange(Socket socket,Gateway base,String revision,long order) {
     try (Socket s=socket) {
       s.setSoTimeout(15000);
       DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
@@ -428,10 +453,22 @@ final class NativeCodex {
         childExchange(s,source,revision,id);
         return;
       }
+      Gateway transport=base.transport();
+      ChatWire codec=new ChatWire();
+      codec.state=wire.state;
+      android.content.SharedPreferences waits=host.getSharedPreferences("native_wait",0);
+      String checkpoint;
+      Images.Attachment oneShot;
+      byte[] cached;
+      synchronized(deliveryGate) {
+      if(!claimRoot(order,transport))return;
+      if(sendingMedia) {
+        providerFailure=new ModelFailure("media_interrupted");
+        throw providerFailure;
+      }
       // The native request now includes all completed tool outputs. Only this
       // network wait is resumable, never a command, install or partial reply.
       remember();
-      android.content.SharedPreferences waits=host.getSharedPreferences("native_wait",0);
       // This bridge uses standard Responses. A Lite profile instead carries
       // additional_tools inside input and requires a different execution API.
       if(source.optJSONArray("tools")==null) {
@@ -472,7 +509,7 @@ final class NativeCodex {
           recovery=proof(source,null);
         }
       }
-      String checkpoint=proof(source,null);
+      checkpoint=proof(source,null);
       requestProof=checkpoint;
       exportSent=false;
       String linkedFailure=TraceLinks.failure(host.versions.db,chat);
@@ -497,6 +534,12 @@ final class NativeCodex {
         pendingReview=false;
       }
       log.event("checkpoint","ok","","",0,0,0,0);
+      oneShot=media;
+      sendingMedia=oneShot!=null;
+      media=null;
+      cached=undelivered;
+      undelivered=null;
+      }
       // Core must not wait for HTTP headers for the entire duration of a model turn.
       // EventSource skips comments before stream.next(), so a comment cannot reset
       // the local event deadline. A transport-only event reaches the parser and
@@ -504,56 +547,55 @@ final class NativeCodex {
       try (LocalStream stream = new LocalStream(s)) {
       byte[] result;
       try {
-      if(undelivered!=null) {
+      if(cached!=null) {
         if(!requireWait)throw new ModelFailure("changed");
-        result=undelivered;
-        undelivered=null;
+        result=cached;
         log.event("recovery","ok","","reply_reused",0,0,result.length,0);
       } else {
-      Images.Attachment oneShot=media;
-      media=null;
+
       ModelFailure.Retry retry=ModelFailure.Retry.restore(waits.getString(retryKey(),null),checkpoint);
       while (true) {
         int attempt=retry.attempt;
         long delay=retry.remaining(System.currentTimeMillis());
         if(delay>0) {
-          synchronized(this){backingOff=true;}
+          synchronized(this){if(upstream!=transport)return;backingOff=true;}
           boolean zh=host.outcomes.chinese();
           long seconds=1+(delay-1)/1000;
           String why=new ModelFailure(retry.reason).describe(zh);
           updates.accept(why+(zh?" "+seconds+" 秒后自动重试。":" Retrying in "+seconds+" s."));
-          pauseModel(delay);
+          pauseModel(transport,delay);
         }
         String span=SessionLog.span();
         long sent=System.nanoTime();
-        beginRequest(span,sent,attempt);
+        beginRequest(transport,span,sent,attempt);
         log.event("model","start",span,"",0,source.getJSONArray("input").length(),length,0);
         try {
           StringBuilder publicText=new StringBuilder();
           long[] last={0};
-          result=tools.checked(transport.responses(source,revision,wire,oneShot,chunk -> {
-            if(closed)return;
+          result=tools.checked(transport.responses(source,revision,codec,oneShot,chunk -> {
+            if(closed || upstream!=transport)return;
             publicText.append(chunk);
             long now=android.os.SystemClock.elapsedRealtime();
             if(now-last[0]>=80) { preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString()); last[0]=now; }
           },sample->{
+            if(closed || upstream!=transport)return;
             samples.add(sample);
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
           }));
           synchronized(this){
-            if(!endRequest())return;
+            if(!endRequest(span))return;
             log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
             if(retainReply){
               undelivered=result;
               return;
             }
+            if (publicText.length() > 0) preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString());
           }
-          if (publicText.length() > 0) preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString());
           break;
         } catch (Exception problem) {
           synchronized(this) {
-            if(!endRequest())return;
+            if(!endRequest(span))return;
             backingOff=true;
           }
           ModelFailure failure=ModelFailure.classify(problem);
@@ -562,31 +604,45 @@ final class NativeCodex {
               failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained,failure.requestDiagnostic);
           long now=System.currentTimeMillis();
           synchronized(this) {
+            if(upstream!=transport)return;
             if (oneShot!=null || closed || !retry.schedule(failure,now)) {
               providerFailure=failure;
               throw failure;
             }
+            check(waits.edit().putString(retryKey(),retry.save(checkpoint)).commit());
+            preview.accept("");
           }
-          check(waits.edit().putString(retryKey(),retry.save(checkpoint)).commit());
-          if(closed && !resumeWait)waits.edit().remove(retryKey()).apply();
-          preview.accept("");
           log.event("retry","waiting",span,failure.code,failure.http,retry.attempt,0,retry.remaining(now));
         }
       }
       }
-      } finally {
-        synchronized(this){
-          backingOff=false;
-          if(!closed && !retainReply)discardWait();
-          if(retainReply){retainReply=false;notifyAll();}
+      // Serialize only root admission and local delivery. Never hold the
+      // cancellation monitor across socket I/O. A superseded root owns neither
+      // the final plan nor the recovery checkpoint.
+      synchronized(deliveryGate) {
+        if(closed || upstream!=transport)return;
+        if (tools.planning) {
+          closedPlan = "";
+          try { closedPlan = PlanHandoff.closedBody(ChatWire.validate(result)); }
+          catch (Exception unsupported) { /* no textual plan evidence */ }
+        }
+        try {
+          stream.finish(result);
+          sendingMedia=false;
+        } catch(IOException brokenPipe) {
+          log.event("recovery","error","","local_delivery",0,0,0,0);
+          throw brokenPipe;
         }
       }
-      if (tools.planning) {
-        closedPlan = "";
-        try { closedPlan = PlanHandoff.closedBody(ChatWire.validate(result)); }
-        catch (Exception unsupported) { /* no textual plan evidence */ }
+      } finally {
+        synchronized(this){
+          if(upstream==transport) {
+            backingOff=false;
+            if(!closed && !retainReply)discardWait();
+            if(retainReply){retainReply=false;notifyAll();}
+          }
+        }
       }
-      stream.finish(result);
       }
     } catch (Exception failure) {
       if (!closed) android.util.Log.w("VivyCore","Transport "+failure.getClass().getSimpleName()+" "+failure.getStackTrace()[0].getLineNumber());
@@ -675,7 +731,7 @@ final class NativeCodex {
   }
 
   boolean canSteer() {
-    return !closed && turnId!=null && question==null && steering.get()==null;
+    return !closed && !sendingMedia && media==null && turnId!=null && question==null && steering.get()==null;
   }
 
   boolean steer(String id,String text,java.util.function.Consumer<String> done) {
@@ -1045,10 +1101,17 @@ final class NativeCodex {
         String origin=p.optString("threadId",threadId);
         boolean worker=!threadId.equals(origin);
         if(worker && !m.has("id") && !(op.equals("item/started") || op.equals("item/completed")))continue;
+        if (!worker && op.equals("error") && p.has("error")) {
+          // No raw provider text, thread IDs, arguments or private file names.
+          String cause=ModelFailure.terminal(new JSONObject().put("status","failed").put("error",p.get("error")));
+          log.event("recovery",p.optBoolean("willRetry")?"waiting":"error","",cause,0,0,0,0);
+        }
         if (op.equals("item/completed") || op.equals("item/started")) {
           JSONObject item=p.getJSONObject("item");
           String type=item.getString("type");
           if(worker && !type.matches("fileChange|commandExecution"))continue;
+          if(type.equals("contextCompaction"))
+            log.event("recovery",op.equals("item/started")?"start":"ok","","context_compaction",0,0,0,0);
           android.util.Log.i("VivyCore",(worker?"worker ":"")+op+" "+type+" "+item.optString("status"));
           if (!worker && tools.planning) {
             // Only a new user instruction or a new plan supersedes the validated proposal.

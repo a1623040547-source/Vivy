@@ -218,6 +218,7 @@ final class ModelFailure extends IOException {
           case "network", "io", "rpc_connect", "rpc_stream_connect", "rpc_stream_lost", "rpc_stream_exhausted" ->
               zh ? "与模型服务的连接中断。" : "The connection to the model service failed.";
           case "tls" -> zh ? "模型服务的安全连接失败。" : "The secure connection to the model service failed.";
+          case "media_interrupted" -> zh ? "图片传输中断，未使用缺图的请求继续。" : "The image transfer was interrupted. The request was not sent without it.";
           case "changed" ->
               zh
                   ? "模型连接已变更，已丢弃旧结果。"
