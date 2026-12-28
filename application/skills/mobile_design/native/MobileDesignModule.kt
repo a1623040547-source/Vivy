@@ -113,43 +113,47 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                         }
                     }.padding(horizontal=6.dp,vertical=18.dp),
                 contentAlignment=Alignment.BottomCenter){
-                // Measure the longest composition once per constraints change. The guide
-                // endpoints and the action row must not move when the text reflows.
-                Column(Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}){
-                    Text(long,Modifier.padding(horizontal=26.dp,vertical=10.dp),
-                        fontSize=body,lineHeight=body*1.45f,maxLines=5,overflow=TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(80.dp))
-                }
-                Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomEnd){
-                    androidx.compose.animation.AnimatedVisibility(step==2,enter=fadeIn(tween(130,delayMillis=150)),
-                        exit=fadeOut(tween(60))){
-                        Text(long,Modifier.padding(start=20.dp,bottom=70.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
-                            RoundedCornerShape(radius-6.dp)).padding(horizontal=16.dp,vertical=10.dp),
-                            fontSize=body,lineHeight=body*1.45f,color=ink,maxLines=5,overflow=TextOverflow.Ellipsis)
-                    }
-                    val shape=RoundedCornerShape(radius)
-                    Box(Modifier.fillMaxWidth().softEdge(radius).background(paper,shape)
-                        .border(1.dp,Color(0xffd9dde2),shape).clip(shape)
-                        .animateContentSize(tween(160),alignment=Alignment.BottomCenter).padding(4.dp),
-                        contentAlignment=Alignment.BottomStart){
-                        val wide=step==1
-                        // Keep the controls pinned while the text area opens.
-                        androidx.compose.animation.AnimatedVisibility(wide,enter=fadeIn(tween(120,delayMillis=145)),exit=ExitTransition.None) {
-                            Text(long,Modifier.fillMaxWidth().padding(horizontal=12.dp).padding(top=12.dp,bottom=60.dp),
-                                color=ink,fontSize=body,lineHeight=24.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
+                // Keep bubble and composer together during reversals. Each layer
+                // draws a complete state, with controls anchored to the same baseline.
+                Crossfade(step,Modifier.fillMaxWidth(),animationSpec=tween(160),label="draft handoff"){scene->
+                    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomEnd){
+                        // Reserve the same height in every layer, even at large font scales.
+                        Column(Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}){
+                            Text(long,Modifier.padding(horizontal=26.dp,vertical=10.dp),
+                                fontSize=body,lineHeight=body*1.45f,maxLines=5,overflow=TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(80.dp))
                         }
-                        if(!wide) Text(when(step){0->short;else->t("Message","发消息")},
-                            Modifier.fillMaxWidth().padding(start=51.dp,
-                                end=56.dp,top=12.dp,bottom=12.dp),
-                            color=if(step==2)ink.copy(alpha=.65f)else ink,fontSize=body,lineHeight=24.sp,
-                            maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                            Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Glyph("add",ink,Modifier.size(20.dp))}
-                            Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
-                                Box(Modifier.size(38.dp).background(accent,CircleShape),contentAlignment=Alignment.Center){
-                                    Crossfade(step==2,animationSpec=tween(120),label="send or stop"){busy->
-                                        Glyph(if(busy)"stop" else "send",Color.White)
-                                    }
+                        if(scene==2){
+                            Text(long,Modifier.padding(start=20.dp,bottom=70.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
+                                RoundedCornerShape(radius-6.dp)).padding(horizontal=16.dp,vertical=10.dp),
+                                fontSize=body,lineHeight=body*1.45f,color=ink,maxLines=5,overflow=TextOverflow.Ellipsis)
+                        }
+                        val shape=RoundedCornerShape(radius)
+                        Box(Modifier.fillMaxWidth().softEdge(radius).background(paper,shape)
+                            .border(1.dp,Color(0xffd9dde2),shape).clip(shape)
+                            .padding(4.dp),
+                            contentAlignment=Alignment.BottomStart){
+                            val wide=scene==1
+                            if(wide){
+                                Text(long,Modifier.fillMaxWidth().padding(horizontal=12.dp).padding(top=12.dp,bottom=60.dp),
+                                    color=ink,fontSize=body,lineHeight=24.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
+                            }
+                            else Text(if(scene==0) short else t("Message","发消息"),
+                                Modifier.fillMaxWidth().padding(start=51.dp,
+                                    end=56.dp,top=12.dp,bottom=12.dp),
+                                color=if(scene==2)ink.copy(alpha=.65f)else ink,fontSize=body,lineHeight=24.sp,
+                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(48.dp))
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(4.dp)){
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Glyph("add",ink,Modifier.size(20.dp))}
+                        Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+                            Box(Modifier.size(38.dp).background(accent,CircleShape),contentAlignment=Alignment.Center){
+                                Crossfade(step==2,animationSpec=tween(120),label="send or stop"){busy->
+                                    Glyph(if(busy)"stop" else "send",Color.White)
                                 }
                             }
                         }
