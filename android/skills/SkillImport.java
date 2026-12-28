@@ -154,7 +154,7 @@ public final class SkillImport {
     } else check("runtime".equals(spec.getString("runtime")) && !spec.has("nativeEntry"));
     String icon=spec.optString("icon");
     if(spec.has("icon"))check(icon.matches("[a-zA-Z0-9_-]{1,48}[.](svg|png)") && incoming.containsKey(dir+icon));
-    if(spec.has("iconSampling"))check(icon.endsWith(".png") && Set.of("nearest","smooth").contains(spec.optString("iconSampling")));
+    if(spec.has("iconSampling"))check(icon.endsWith(".png") && Arrays.asList("nearest","smooth").contains(spec.optString("iconSampling")));
     for(Iterator<String> keys=live.keys();keys.hasNext();){
       if(keys.next().startsWith(dir))throw new Conflict("existing");
     }

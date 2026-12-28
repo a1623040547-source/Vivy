@@ -20,8 +20,11 @@ public final class SkillImportTest {
 
   // Use Git itself for the expected object ID, including non-ASCII data.
   static String oid(String content)throws Exception{
+    return oid(content.getBytes(UTF_8));
+  }
+  static String oid(byte[] content)throws Exception{
     Process git=new ProcessBuilder("git","hash-object","--stdin").start();
-    try(var input=git.getOutputStream()){input.write(content.getBytes(UTF_8));}
+    try(var input=git.getOutputStream()){input.write(content);}
     String hash=new String(git.getInputStream().readAllBytes(),UTF_8).trim();
     check(git.waitFor()==0 && hash.matches("[a-f0-9]{40}"));
     return hash;
@@ -175,6 +178,24 @@ public final class SkillImportTest {
       fetched.add(path);
       return Objects.requireNonNull(api.get(path.substring("example/test/".length())));
     };
+    byte[] rawPng=SkillPng.bytes(pixels);
+    String pngHash=oid(rawPng), markedHash=oid(marked);
+    JSONObject pngBlob=new JSONObject().put("sha",pngHash).put("size",rawPng.length)
+        .put("encoding","base64").put("content",pixels.substring(7));
+    JSONObject pngTree=new JSONObject().put("sha",tree).put("tree",
+        new JSONArray().put(entry(MANIFEST,markedHash)).put(entry(asset,pngHash)));
+    SkillRepository.Fetch withImage=path->{
+      if(path.endsWith("/"+pngHash))return pngBlob;
+      if(path.endsWith("/"+markedHash))return blob(markedHash,marked);
+      if(path.contains("/git/trees/"))return pngTree;
+      return fetch.get(path);
+    };
+    SkillImport imported=new SkillRepository(ORIGIN,"main",withImage).prepare("handoff",new JSONObject(),null,null);
+    check(imported.dataOnly && pixels.equals(imported.files.get(asset)));
+    RuntimePackages installedPng=new RuntimePackages("{}").install(imported);
+    check(installedPng.active.getString(asset).equals(pixels));
+    fetched.clear();
+    System.out.println("Repository PNG: Git blob to active package checked");
     boolean[] allowed={true};
     SkillRepository.Fetch cache=new SkillRepository.PublicObjects(path->{
       if(!allowed[0])throw new SkillImport.Conflict("auth");

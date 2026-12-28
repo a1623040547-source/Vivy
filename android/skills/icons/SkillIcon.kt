@@ -36,6 +36,7 @@ internal fun skillArtwork(root: String, read: (String) -> String?): String? {
 
 private object SkillBitmaps : LruCache<String, Bitmap>(4 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount + 2 * key.length
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val decoder = Dispatchers.Default.limitedParallelism(2)
     suspend fun load(source: String): Bitmap? = withContext(decoder) {
         get(source) ?: try {
