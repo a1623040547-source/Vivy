@@ -32,6 +32,9 @@ public class TraceTest {
     long seq=rows.getJSONObject(0).getLong("seq");
     check(a.query(new JSONObject().put("seq",seq),null).getInt("count")==1);
     check(a.query(new JSONObject().put("subtree",a.turn).put("kind","model"),null).getInt("count")==1);
+    check(a.query(new JSONObject().put("subtree",SessionLog.id(id)).put("kind","model"),null).getInt("count")==1);
+    check(a.query(new JSONObject().put("subtree",a.chat).put("kind","model"),null).getInt("count")==1);
+    check(a.query(new JSONObject().put("subtree",SessionLog.id("absent")),null).getInt("count")==0);
     check(c.query(new JSONObject(),null).getInt("count")==1);
     check(new SessionLog("p","a","second").previousFailure().contains("HTTP 400"));
     ByteArrayOutputStream tmp=new ByteArrayOutputStream();

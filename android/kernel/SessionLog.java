@@ -376,6 +376,9 @@ final class SessionLog {
     long after=args.optLong("after",0), single=args.optLong("seq",-1);
     int limit=Math.max(1,Math.min(32,args.optInt("limit",12)));
     String kind=args.optString("kind"),subtree=args.optString("subtree");
+    // Turn/span keys are ASCII UUIDs. Reject unrelated lines before parsing,
+    // retaining the exact field checks below for matches and escaped input.
+    boolean scopedId=!subtree.equals(chat) && subtree.matches("[0-9a-f-]{36}");
     JSONArray rows=new JSONArray();long cursor=after;int total=0;
     Map<File,Long> retained=snapshot(export!=null||metrics!=null?inputs:null);
     boolean rolled=!retained.isEmpty()&&!retained.keySet().iterator().next().getName().equals("0000000000000000001.jsonl");
@@ -393,6 +396,7 @@ final class SessionLog {
         while(left>0){
           String line=r.readLine();if(line==null)break;
           left-=line.getBytes(StandardCharsets.UTF_8).length+1; if(left<0)break;
+          if(scopedId && !line.contains(subtree) && !line.contains("\\u"))continue;
           if(aggregate) {
             if(!line.contains("\"app\":\""+app+"\""))continue;
           }else if(!line.contains("\"session\":\""+chat+"\"")||!line.contains("\"project\":\""+project+"\""))continue;
