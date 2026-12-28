@@ -537,24 +537,44 @@ final class Sessions {
     }
   }
 
-  // The app snapshot and the durable destination share the same SQLite write lock.
-  // Retrying a lost reply cannot choose a second package or a new destination.
-  JSONObject createAndroid(String thread,String task,JSONObject args) throws Exception {
+  // switchTo moves LOCAL between kv and chat_state atomically. Read both the
+  // owner and its link on that same transaction snapshot, never the visible chat.
+  private JSONObject sourceState(String thread,String key) throws Exception {
+    try(Cursor row=db.rawQuery("SELECT v FROM kv WHERE k=? AND coalesce((SELECT v FROM kv WHERE k='context.id'),'initial')=? "
+        +"UNION ALL SELECT v FROM chat_state WHERE thread=? AND k=?",new String[]{key,thread,thread,key})){
+      return row.moveToFirst()?new JSONObject(row.getString(0)):new JSONObject();
+    }
+  }
+
+  private void checkSource(NativeCodex core,String thread,String task,JSONObject target) throws Exception {
+    WorkspaceTransfer.requireOwner(sourceState(thread,"task"),thread,task,a.versions.id,target,
+        WorkspacePath.resolve(a.space.project(thread)).path,core.active() && !a.isDestroyed() && !a.isFinishing(),
+        core.tools.checkout && a.access.full());
+  }
+
+  JSONObject reference(NativeCodex core,String thread,String task,JSONObject target,JSONObject args) throws Exception {
+    JSONObject result;
+    checkSource(core,thread,task,target);
+    result=a.space.reference(args);
+    checkSource(core,thread,task,target);
+    return result;
+  }
+
+  // Creation and its idempotency receipt commit together. A parked call
+  // returns this receipt to the source worker, without navigating another chat.
+  JSONObject createAndroid(NativeCodex core,String thread,String task,JSONObject target,JSONObject args) throws Exception {
     db.beginTransactionNonExclusive();
     try {
-      JSONObject saved=new JSONObject(a.versions.get("task","{}"));
-      if(!thread.equals(a.versions.get("context.id","initial")) || !thread.equals(saved.optString("thread"))
-          || !task.equals(saved.getString("taskId")) || !"Running".equals(saved.optString("status"))
-          || !a.running || !a.access.automatic() || !thread.equals(a.thread) || !task.equals(a.task.optString("taskId")))
-        throw new IllegalStateException();
+      checkSource(core,thread,task,target);
       JSONObject move=creation(thread,task);
       if(move==null) {
-        JSONObject progress=WorkspaceTransfer.active(new JSONObject(a.versions.get("workspace.link","{}")),
-            thread,task,a.space.target().getString("path"));
+        JSONObject progress=WorkspaceTransfer.active(sourceState(thread,"workspace.link"),
+            thread,task,target.getString("path"));
         move=WorkspaceTransfer.creation(thread,task,args,progress);
         a.space.createLocal(args.getString("name"),args.getString("packageId"));
         db.execSQL("INSERT INTO workspace_creations VALUES(?,?,?)",new Object[]{thread,task,move.toString()});
       }
+      checkSource(core,thread,task,target);
       db.setTransactionSuccessful();
       return move;
     } finally { db.endTransaction(); }

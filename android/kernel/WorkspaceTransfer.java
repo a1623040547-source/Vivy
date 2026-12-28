@@ -7,6 +7,23 @@ import org.json.*;
 /** A creation is a logical deliverable within one request. A package chosen by the model
  * is an output, never its idempotency key. A new user task starts with no inherited steps. */
 final class WorkspaceTransfer {
+  static final class Refused extends IOException {
+    Refused(String detail) { super(detail); }
+  }
+
+  static void requireOwner(JSONObject owner,String chat,String task,long base,JSONObject target,
+      String path,boolean running,boolean full) throws Refused {
+    if(!running || !chat.equals(owner.optString("thread")) || !task.equals(owner.optString("taskId"))
+        || !"Running".equals(owner.optString("status")) || owner.optBoolean("userStopped"))
+      throw new Refused("Source task stopped or was replaced.");
+    if(!full || owner.optBoolean("readOnly") || owner.optBoolean("draftQuestion") || owner.optBoolean("planMode"))
+      throw new Refused("Source task no longer has full workspace access.");
+    if(base!=owner.optLong("base",-1) || !chat.equals(target.optString("session"))
+        || !path.equals(target.optString("path")) || !owner.optString("targetId").equals(target.optString("id"))
+        || target.optBoolean("unavailable"))
+      throw new Refused("Source workspace changed. Reopen the original project.");
+  }
+
   static JSONObject active(JSONObject link,String session,String task,String path) throws Exception {
     if(task.isEmpty() || !task.equals(link.optString("recipient")))return null;
     JSONObject progress=link.getJSONObject("progress");

@@ -14,6 +14,17 @@ final class WorkspaceTransferTest {
     return new JSONObject().put("name","Notebook").put("packageId",pkg);
   }
   public static void main(String[] args)throws Exception {
+    JSONObject source=new JSONObject().put("thread","A").put("taskId","request").put("status","Running")
+        .put("base",7).put("targetId","/vivy");
+    JSONObject mount=new JSONObject().put("session","A").put("path","/vivy").put("id","/vivy");
+    // Serialized parked state still owns the request, regardless of which chat is visible.
+    WorkspaceTransfer.requireOwner(new JSONObject(source.toString()),"A","request",7,mount,"/vivy",true,true);
+    rejected(()->WorkspaceTransfer.requireOwner(source,"B","request",7,mount,"/vivy",true,true));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","replacement",7,mount,"/vivy",true,true));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",8,mount,"/vivy",true,true));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/local/changed",true,true));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/vivy",false,true));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/vivy",true,false));
     JSONObject first=WorkspaceTransfer.creation("A","request",project("org.example.notes"),null);
     JSONObject moved=WorkspaceTransfer.advance(null,"request","/vivy",first);
     String path=first.getString("path"),chat=first.getString("session");

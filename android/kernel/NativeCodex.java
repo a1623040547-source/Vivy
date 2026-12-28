@@ -1043,23 +1043,18 @@ final class NativeCodex {
               tools.action(tool,new JSONObject(args.toString()));
               JSONObject here=tools.workspace;
               if(creating){
-                problem="The active chat must have Full access and no pending Vivy edits.";
-                if(closed||!chat.equals(host.thread)||!host.running||!host.access.automatic()||host.hasCandidate()||
-                    tools.checkout && delta().length()>0)throw new IOException();
+                problem="Current checkout has uncommitted edits. Finish them before creating a project.";
+                if(tools.checkout && delta().length()>0)throw new IOException();
                 problem="Use a new valid Android packageId and name. Omit additional on the first creation.";
                 JSONObject existing=WorkspaceTransfer.completed(here.optJSONObject("progress"),args.optString("additional").trim());
                 if(existing!=null){
                   moving=false;
                   result=new JSONObject().put("alreadyCreated",existing).put("currentPath",here.getString("path"))
                       .put("next","Creation complete. Continue the remaining work without creating or transferring again.");
-                } else result=host.sessions.createAndroid(chat,task,args);
+                } else result=host.sessions.createAndroid(this,chat,task,here,args);
               } else if(tool.equals("workspace_read")) {
                 problem="Check Full access, mount and file. List again with empty file and revision if the source changed.";
-                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full()
-                    || !task.equals(host.task.optString("taskId")))throw new IOException();
-                result=host.space.reference(args);
-                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full()
-                    || !task.equals(host.task.optString("taskId")))throw new IOException();
+                result=host.sessions.reference(this,chat,task,here,args);
               } else {
                 String requested=args.getString("path");
                 if(!host.access.full() || moving && requested.isEmpty())throw new IOException();
@@ -1086,6 +1081,7 @@ final class NativeCodex {
                 }
               }
             }catch(Exception unavailable){
+              if(unavailable instanceof WorkspaceTransfer.Refused)problem=unavailable.getMessage();
               result=new JSONObject().put("error",problem+" No navigation occurred.");
             }
             boolean ok=!result.has("error");
