@@ -11,14 +11,15 @@ import java.util.concurrent.*;
 public final class Replay extends Instrumentation implements ServiceConnection {
     private final BlockingQueue<Messenger> connections=new LinkedBlockingQueue<>();
     private Messenger service;
-    private final String job=UUID.randomUUID().toString();
+    private String recipient=UUID.randomUUID().toString();
+    private String job=UUID.randomUUID().toString();
     private Bundle args;
     private final StringBuilder report=new StringBuilder();
     public void onCreate(Bundle b){args=b;start();}
     public void onServiceConnected(ComponentName n,IBinder binder){connections.add(new Messenger(binder));}
     public void onServiceDisconnected(ComponentName n){}
     private JSONObject send(String action,String... fields)throws Exception {
-        JSONObject req=new JSONObject().put("action",action).put("job",job);
+        JSONObject req=new JSONObject().put("action",action).put("job",job).put("recipient",recipient);
         for(int i=0;i<fields.length;i+=2)req.put(fields[i],fields[i+1]);
         BlockingQueue<Bundle> responses=new LinkedBlockingQueue<>();
         ResultReceiver response=new ResultReceiver(null){
@@ -48,6 +49,31 @@ public final class Replay extends Instrumentation implements ServiceConnection {
     }
     private void check(boolean ok,String key){
         report.append(key).append(ok?" OK\n":" FAIL\n");
+    }
+    private void testGrants()throws Exception{
+        final String site="https://example.org";
+        final String original=recipient;
+        job=UUID.randomUUID().toString();
+        send("open","url",site+"/");
+        JSONObject ask=observe("read");
+        check("site".equals(ask.optString("ask")),"handoff makes site private");
+        JSONObject grant=send("read","allow",site,"permit",ask.getString("permit"),"remember","true");
+        check(grant.has("text"),"allow one profile");
+        recipient=UUID.randomUUID().toString();
+        check("stale".equals(send("read").optString("error")),"changed recipient rejects same tab");
+        send("stop");
+        job=UUID.randomUUID().toString();
+        send("open","url",site+"/");
+        check(observe("read").has("ask"),"another profile cannot inherit");
+        send("stop");
+        job=UUID.randomUUID().toString();
+        recipient=original;
+        send("open","url",site+"/");
+        check(observe("read").has("text"),"original profile remembered");
+        send("revoke","origin",site);
+        check(send("read").has("ask"),"revoke takes immediate effect");
+        check(send("sites").getJSONArray("sites").length()==0,"revoked site not listed");
+        send("stop");
     }
     public void onStart(){
         Context app=getTargetContext();
@@ -81,6 +107,7 @@ public final class Replay extends Instrumentation implements ServiceConnection {
             check(send("tabs").optInt("count")==5,"tabs");
             send("stop");
             check(send("snapshot").has("error"),"stopped");
+            testGrants();
             send("clear");
             app.unbindService(this);
         }catch(Throwable ex){report.append("FAIL ").append(ex.getClass().getSimpleName());}

@@ -24,7 +24,11 @@ internal class WebSession(private val owner:Main,val job:String){
     fun execute(guide:SkillGuide,input:JSONObject){
         val action=input.getString("action")
         // Internal protocol fields (grant, job, stamp) never come from a tool.
-        val request=command(action)
+        // The same turn-pinned opaque profile identity used by Tasks and Queue. The model
+        // cannot set it, and no connection material enters the browser process.
+        if(!owner.gateway.ready())return guide.fail("denied")
+        val recipient=owner.gateway.profileKey()
+        val request=command(action).put("recipient",recipient)
         for(field in listOf("url","brief","tab","mode","ref","revision","query","value","offset","x","y","dy","key"))
             if(input.has(field))request.put(field,input.optString(field))
         var deadline=SystemClock.elapsedRealtime()+10000
@@ -71,8 +75,11 @@ internal class WebSession(private val owner:Main,val job:String){
         }
         fun runStep(){
             if(!valid())return
+            if(!owner.gateway.ready() || owner.gateway.profileKey()!=recipient)return fail("stale")
             if(!working){working=true;show("working")}
             WebClient.send(owner,request,::valid){data,image->
+                if(!owner.gateway.ready() || owner.gateway.profileKey()!=recipient)
+                    return@send fail(if(action in WebPage.writes)"unconfirmed" else "stale")
                 if(data.has("origin"))origin=data.optString("origin")
                 val error=data.optString("error")
                 if(error=="paused"){
@@ -88,7 +95,7 @@ internal class WebSession(private val owner:Main,val job:String){
                 if(error.isNotEmpty())return@send fail(error,data.optInt("http"))
                 when(data.optString("ask")){
                     "site"->{
-                        ask("site",guide.t("Share this site's content with the current model?","允许将此站点内容发送给当前模型？")){
+                        ask("site",guide.t("Allow this chat’s model to read and interact with this site?","允许本次会话的模型读取并操作此网站？")){
                             request.put("allow",origin).put("permit",data.getString("permit")).put("remember",it=="remember")
                             runStep()
                         };return@send

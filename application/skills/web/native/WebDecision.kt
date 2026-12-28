@@ -17,13 +17,13 @@ import androidx.compose.ui.unit.dp
         Button({choose(if(kind=="guide")"take" else "once")},Modifier.fillMaxWidth().heightIn(min=48.dp),
             shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             colors=ButtonDefaults.buttonColors(containerColor=ink,contentColor=if(ink.luminance()>.45f)Color.Black else Color.White)){Text(when(kind){
-            "site"->t("Allow for this task","允许本次任务读取")
+            "site"->t("Allow for this task","仅本次任务允许")
             "guide"->t("Take over","接管网页")
             "paused"->t("Resume","恢复")
             else->t("Confirm once","确认本次操作")
         })}
         WebActionRow(buildList {
-            if(kind=="site")add(t("Always allow","始终允许") to "remember")
+            if(kind=="site")add(t("Remember for this model","记住此连接和模型") to "remember")
             add(if(kind=="guide")t("Skip this step","跳过这一步") to "skip" else t("Decline","拒绝") to "deny")
         },ink,choose)
     }

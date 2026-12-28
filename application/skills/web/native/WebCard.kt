@@ -124,7 +124,7 @@ import org.json.JSONObject
     LaunchedEffect(host){run("sites")}
     HorizontalDivider()
     SkillTitle(t("Agent browser","Agent 浏览器"))
-    SkillNote(t("Sites you allow can share page content with the model. Sign-ins here are separate from manual browsing.","授权后，模型可以读取站点内容。这里的登录状态与手动浏览分开。"))
+    SkillNote(t("Site permissions apply to the selected connection and model. Revoking removes access for all connections.","站点权限仅用于授权时的连接和模型。撤销将取消所有连接对该站点的授权。"))
     if(sites.isNotEmpty())SkillNote(t("Remembered sites","已授权站点"))
     for(site in sites)Row(verticalAlignment=Alignment.CenterVertically){
         Text(site,Modifier.weight(1f));TextButton({run("revoke",site)}){Text(t("Revoke","撤销"))}

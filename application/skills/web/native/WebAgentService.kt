@@ -41,7 +41,7 @@ private class WebDisplay(context:Context) {
     fun close(){ dialog.dismiss(); display.release(); sink.close() }
 }
 
-internal class WebTab(val job:String,context:Context) {
+internal class WebTab(val job:String,val recipient:String,context:Context) {
     val id=nonce()
     val view=WebView(context)
     val appLink=WebAppLink()
@@ -142,8 +142,9 @@ class WebAgentService:Service(){
     private val prefs by lazy { getSharedPreferences("web_agent_sites",MODE_PRIVATE) }
     private val tabs=linkedMapOf<String,WebTab>()
     private val selected=mutableMapOf<String,String>()
-    private val grants=mutableSetOf<Pair<String,String>>()
-    private val publicVisits=mutableSetOf<Pair<String,String>>()
+    private data class Access(val job:String,val site:String,val recipient:String)
+    private val grants=mutableSetOf<Access>()
+    private val publicVisits=mutableSetOf<Access>()
     private val paused=mutableSetOf<String>()
     private val stopped=linkedSetOf<String>()
     private var display:WebDisplay?=null
@@ -215,16 +216,23 @@ class WebAgentService:Service(){
             .put("ready",t?.observable()==true).put("failed",t?.failed==true)
             .put("progress",if(t==null || t.dead)0 else t.view.progress)
     }
-    private fun authorized(t:WebTab)=prefs.getBoolean("site:${t.origin}",false) || (t.job to t.origin) in grants ||
-        (t.job to t.origin) in publicVisits && !prefs.getBoolean("private:${t.origin}",false)
+    // Unscoped grants from older versions never authorize a recipient. A changed profile
+    // (including a different model on the same endpoint) needs a fresh decision.
+    private fun grantKey(t:WebTab)="grant:${t.recipient}:${t.origin}"
+    private fun remembered()=prefs.all.keys.filter { it.startsWith("grant:") }
+    private fun authorized(t:WebTab)=prefs.getBoolean(grantKey(t),false) || Access(t.job,t.origin,t.recipient) in grants ||
+        Access(t.job,t.origin,t.recipient) in publicVisits && !prefs.getBoolean("private:${t.origin}",false)
     private fun handle(q:JSONObject,r:ResultReceiver){
         val a=q.getString("action");val job=q.optString("job")
         if(clearing)return r.error("busy")
         when(a){
-            "sites" -> return r.sendData(JSONObject().put("sites",JSONArray(prefs.all.keys.filter{it.startsWith("site:")}.map{it.removePrefix("site:")})))
+            "sites" -> return r.sendData(JSONObject().put("sites",JSONArray(remembered().map{it.substringAfter(':').substringAfter(':')}.distinct())))
             "revoke" -> {
-                val origin=q.getString("origin");prefs.edit().remove("site:$origin").putBoolean("private:$origin",true).putBoolean("revoked:$origin",true).apply()
-                grants.removeAll { it.second==origin };publicVisits.removeAll {it.second==origin};tabs.values.forEach { it.invalidate() }
+                val origin=q.getString("origin")
+                val edit=prefs.edit().putBoolean("private:$origin",true).putBoolean("revoked:$origin",true)
+                remembered().filter { it.endsWith(":$origin") }.forEach { edit.remove(it) }
+                edit.apply()
+                grants.removeAll { it.site==origin };publicVisits.removeAll {it.site==origin};tabs.values.forEach { it.invalidate() }
                 return r.sendData(JSONObject())
             }
             "clear","cache","closeAll" -> {
@@ -244,7 +252,7 @@ class WebAgentService:Service(){
                 return r.sendData(JSONObject())
             }
             "stop" -> {
-                stopped.add(job);if(stopped.size>64)stopped.remove(stopped.first());grants.removeAll { it.first==job };publicVisits.removeAll { it.first==job }
+                stopped.add(job);if(stopped.size>64)stopped.remove(stopped.first());grants.removeAll { it.job==job };publicVisits.removeAll { it.job==job }
                 paused.remove(job)
                 tabs.values.filter { it.job==job }.forEach(::drop)
                 return r.sendData(info(job))
@@ -253,6 +261,9 @@ class WebAgentService:Service(){
             "pause","resume" -> { pause(job,a=="pause");viewer?.refresh();return r.sendData(info(job)) }
         }
         if(job.isEmpty() || job in stopped)return r.error("stale")
+        val recipient=q.optString("recipient")
+        if(!recipient.matches(Regex("[a-f0-9-]{36}")))return r.error("denied")
+        if(tabs.values.any { it.job==job && it.recipient!=recipient })return r.error("stale")
         if(manual(job))return r.error("paused")
         if(viewer?.let { manual(it.job) }==true)return r.error("busy")
         if(a=="tabs")return r.sendData(info(job).put("tabs",JSONArray(tabs.values.filter {it.job==job}.map {
@@ -271,11 +282,11 @@ class WebAgentService:Service(){
             if(!WebBrowser.allowed(url))return r.error("invalid")
             if(tabs.size>=8)return r.error("limit")
             if(display==null)display=WebDisplay(this)
-            val t=WebTab(job,this)
+            val t=WebTab(job,recipient,this)
             // Check before navigation: a public landing page may set analytics cookies immediately.
             val origin=webOrigin(url)
             if(!prefs.getBoolean("revoked:$origin",false) && !prefs.getBoolean("private:$origin",false) &&
-                CookieManager.getInstance().getCookie(url).isNullOrBlank())publicVisits.add(job to origin)
+                CookieManager.getInstance().getCookie(url).isNullOrBlank())publicVisits.add(Access(job,origin,recipient))
             tab(job)?.let { it.appLink.clear();it.detach();display?.box?.addView(it.view) }
             selected[job]=t.id;tabs[t.id]=t;mount(t);t.start(url)
             return r.sendData(info(job))
@@ -300,12 +311,12 @@ class WebAgentService:Service(){
             val known=prefs.getBoolean("revoked:${t.origin}",false) || prefs.getBoolean("private:${t.origin}",false) ||
                 !CookieManager.getInstance().getCookie(t.view.url ?: t.origin).isNullOrBlank()
             if(q.optString("allow")==t.origin && q.optString("permit")==t.revision){
-                if(q.optBoolean("remember"))prefs.edit().remove("revoked:${t.origin}").putBoolean("site:${t.origin}",true).apply()
+                if(q.optBoolean("remember"))prefs.edit().remove("revoked:${t.origin}").putBoolean(grantKey(t),true).apply()
             }else if(known)return r.sendData(info(job).put("ask","site").put("permit",t.revision))
             if(known){
                 prefs.edit().putBoolean("private:${t.origin}",true).apply()
-                grants.add(job to t.origin)
-            } else publicVisits.add(job to t.origin)
+                grants.add(Access(job,t.origin,recipient))
+            } else publicVisits.add(Access(job,t.origin,recipient))
         }
         observe(t,q,r)
     }
