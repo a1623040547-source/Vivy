@@ -1,6 +1,8 @@
-# 原生会话验收
+# Native chat verification
 
-从仓库根目录运行。协议测试需要 JDK 17、Node 及独立的 org.json JAR。DispatchTest 串联 Worker 与 NativeTools 并运行包内脚本，预览仅验证到 Android 桥调用，真实渲染需另测。桌面原生测试需要已安装的 codex 命令、Python 3 和 Node。每次在临时目录用隔离的 HOME 和 CODEX_HOME 启动官方 app-server，请求只到回环测试端。
+Run from the repository root with JDK 17, Node.js, and an external org.json JAR. DispatchTest runs packaged scripts through Worker and NativeTools. Its preview test stops at the Android bridge. Verify rendering separately.
+
+Desktop native checks also need Python 3 and an installed Codex CLI. Each run starts the official app-server with temporary HOME and CODEX_HOME and a loopback provider.
 
     bash bench/protocol.sh "$JSON_JAR"
     node bench/run.mjs --task=trace
@@ -8,41 +10,45 @@
     node bench/terminal.mjs
     node bench/search.cjs "$VIVY_OUT/seed/source.json"
 
-trace 检查真实 exec_command 读取两个文件后能否带回随机标记。resume 在工具产生副作用后关闭进程，按同一 thread ID 恢复并检查用户输入、工具回执和副作用次数。两者的模型端均为合成协议测试。terminal 和 search 检查 Worker 局部行为。verifyAgent 另行运行应用内回放。
+- `trace` reads two files via real exec_command and checks a random marker.
+- `resume` terminates after a side effect, resumes the same thread, and checks inputs, receipts, and effect count. Both use synthetic providers.
+- Terminal and search test Worker behavior. verifyAgent runs packaged replays separately.
 
-在隔离 AVD 上安装候选，从普通聊天输入需求。仅在全合成环境保存受信测试端收到的 Chat Completions JSON 请求体，按时间递增命名为 *.req，每个目录限定同一条对话。禁止采集 HTTP 头或用户数据。覆盖直接请求技能、只读操作、切换计划模式和后续问答。
+## Device and model evidence
+
+Install the candidate on an isolated AVD. From chat, test Skill requests, read-only operations, Plan changes, and follow-ups. Only in fully synthetic environments, save the trusted fixture’s Chat Completions request bodies as chronological `*.req` files in one directory per chat. Never capture headers or personal data.
 
     node bench/run.mjs --task=device --captures="$SYNTHETIC_CAPTURE_DIR" --skills=required
 
-该命令按真实 tool_calls 与 tool_call_id 核验已进入上下文的回执和工具可用性变化。不能据此判断模型自主完成能力。模型任务须注明实际端点类型与模型，在干净项目运行独立需求，并核验文件和编译结果。direct/desktop.sh 配合 direct/provider.py 提供本地模型的独立桌面对照。direct/verify_export.py 接受初始 APK、导出 APK 与独立预期的修改 JSON，核验整棵源码、包名、证书及版本。设备测试不得将真实凭据或工作区放在样例中。
+This matches `tool_calls` and `tool_call_id` to receipts reaching context and changes in available tools. For autonomous tasks record the actual endpoint type and model, start clean, and inspect files and builds. `direct/desktop.sh` and `direct/provider.py` provide a separate desktop baseline. `direct/verify_export.py` compares initial APK, export, and independent JSON expectations across source, identity, signer, and version.
 
-tasks.mjs 保留独立工程样本和评分函数。以其 initial 创建合成工程，prompt 是唯一任务输入。评分时传入实际读取集合、回答、编译与 javap 结果等证据。未定义自动评分的样本保留人工复核。切勿把评分函数或预期值发给模型。
+Create test projects from `tasks.mjs` initial data and supply only the prompt. Score with observed reads, replies, build and javap results. Review unscored cases manually. Keep expected values and scoring code out of model input.
 
-### Skill 发现对照
+## Skill discovery
 
-在仓库根目录运行，使用已授权的桌面 Codex CLI，每种策略每题各一轮。只使用脱敏的隔离构建快照。每轮独立临时目录。结果目录不可复用，脚本会跳过已有答案。
+Use an authorized desktop Codex CLI and sanitized build snapshots. Each strategy gets one attempt per question in a temporary directory. Use fresh output paths because existing answers are skipped.
 
     results=$(mktemp -d)
     cp bench/discovery-facts.json "$results/facts.json"
     python3 bench/discovery.py "$results"
 
-查看每题回答能否区分已编译、已安装和已恢复，区分入口清单与改动，再统计命令完成时刻、无关读取、重复读取与用量。首题可另做消融，将“引用事件号”改为仅对涉及记录的问题引用证据。CLI 统计包含桌面指令、缓存和进程启动时间。用 cat 读取按清单生成的证据文件仅衡量检索策略，手机工具的真实注册与权限另测。
+Check whether replies distinguish compilation, installation, recovery, manifests, and changes. Compare completion time, unrelated or repeated reads, and usage. For the first question, try requiring event references only for claims about records. CLI costs include startup, caching, and desktop instructions. Reading generated evidence measures retrieval only. Test real registration and permissions on Android.
 
-### 从故障点验证恢复
+## Recovery
 
-先看一条真实任务在哪个边界失去下一份回执。按后果和发生机会选测试，优先处理会重放用户操作、丢上下文或阻断开发的情形。每轮固定提交、设备、测试端和合成工作目录，记录请求次数、首末时间和已验证的磁盘或系统结果。比较原消息及调用 ID 与结果的顺序，允许核心补充新的系统环境。断言总数不能代替这些证据。
+Find the first missing receipt. Prioritize duplicated effects, lost context, and blocked development. Pin commit, device, provider, and synthetic workspace. Record request counts, timing, confirmed effects, original messages, call IDs, and order. Allow fresh system context.
 
-| 边界 | 正常与扰动 | 要核对的结果 |
-|---|---|---|
-| 模型传输 | 同一文本按不同大小和速率发送，跨 UTF-8 字节、心跳、首字延迟、EOF，分别触发事件、有效载荷与传输上限 | 公开文本一致，日志区分 HTTP、接收字节、保留字符及超限阶段。私有续接内容只回原供应商 |
-| 协议与工具 | Chat Completions、Responses，截断、拒答、混合工具，部分成功后 502、429 或 400 | 不执行半条调用。可恢复请求按退避重送，确定性参数错误不重送。核对原输入和每条已完成回执 |
-| 进程与会话 | 模型等待时终止测试子进程，另做用户停止、切换、主进程冷启、修订变化对照 | 同一 thread 的有效等待点才能自动续接。停止后不得复起，未确认副作用须查证，不能再次导出 |
-| 工程与权限 | 同名不同目录、无历史、纯草稿、运行中取消选择、来源与目标双向返回 | 比较 ID、scope、cwd、规范、可发现工具和磁盘差异。没有代发需求或跨工程写入 |
-| 构建与安装 | 故意编译失败再修复，自动保存无文件选择器、显式另存取消、旧缓存丢失、来源拒绝、系统安装取消、成功后重启 | 诊断对应相同源码。按版本、证书和摘要核对产物，保存与安装分开计。系统确认用应用真实入口验证 |
-| 持久化与界面 | 日志滚动、损坏尾段、长列表、密集输出和编译并发，停止与迟到回执交错 | 核对用户可见结果、会话隔离、落盘完整性与帧时间。区分实际请求重试、执行次数和重绘 |
+| Boundary | Perturbation and evidence |
+| --- | --- |
+| Transport | Vary chunking, pace, UTF-8 splits, heartbeats, first token, EOF, and limits. Compare public text, HTTP status, bytes, retained characters, and failure stage. Send private continuation only to its provider. |
+| Protocol | Exercise Chat Completions and Responses with truncation, refusal, mixed tools, and 502/429/400 after partial success. Reject incomplete calls, back off on transient failures, and retain completed receipts. Never retry deterministic argument errors. |
+| Process | Terminate the child while waiting. Compare stop, switch, cold start, and changed revision. Resume only matching waits. Verify uncertain writes before any repeat export. |
+| Project | Try duplicate names, missing history, drafts, cancelled selection, and return paths. Compare IDs, scope, cwd, guidance, tools, and actual differences. Detect unintended messages or writes. |
+| Build | Fail then repair, save automatically, cancel Save As, remove cache, deny source access, cancel installation, and restart after success. Match diagnostics, version, signer, digest, and actual Android prompt. |
+| Storage and UI | Rotate logs, damage tails, stream into long lists during builds, and interleave stop and late receipts. Inspect persistence, isolation, frame times, retries, executions, and redraws separately. |
 
-协议脚本以固定种子重排读取边界，并遍历工具调用的截断前缀。日志用 bash bench/trace.sh "$JSON_JAR"。手机测试使用受信隔离服务，先跑不干预的对照，再于同一已保存回执后的模型等待点注入故障。保存去敏事件、录屏及设备和服务时钟，区分协议注入、实际系统交互与真实模型自主决策。不要在用户设备注入故障。
+Protocol tests use seeded splits and every truncated tool prefix. Run `bash bench/trace.sh "$JSON_JAR"`. On an isolated device compare an untouched run with fault injection at the same wait after a durable receipt. Keep sanitized events, video, and device and service clocks. Never inject faults on a user’s phone. See [device scenarios](device/FEATURES.md).
 
-## 连接
+## Connections
 
-protocol.sh 用合成记录验证旧单条迁移、同名连接、切换与删除、密钥沿用范围、加密目录合并与生图模型归属。另在隔离设备用两个合成服务检查连接页可截图且密码不可见。切换连接后复开，逐一核对模型与生图模型，再试改地址留空密钥、折叠错误指纹后保存及窄屏键盘定位。选择独立测试目录，检查恢复、错误口令、外部记录改变、撤回授权、删除一条和删除最后一条。禁止用真实凭据、真实工作目录做破坏性样例。
+Protocol checks cover single-record migration, identical names, switching, deletion, key scope, encrypted folder merge, and image model ownership. On an isolated device use two synthetic services. Verify screenshot visibility with masked secrets, reopen after switching, and check both model selections. Test endpoint change without a key, a bad fingerprint in a collapsed section, and narrow-screen keyboard focus. Use a disposable directory for recovery, wrong passphrase, external changes, revoked access, deletion, and the empty collection.
