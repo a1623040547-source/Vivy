@@ -125,7 +125,13 @@ internal class SkillReview(private val host: Main) {
                     if (read != null) {
                         guide.finish(SkillSpace.failure(reason).put("data",JSONObject()
                             .put("object",read[0]).put("phase",read[1]).put("http",read[2].toInt())
-                            .put("attempts",read[3].toInt())))
+                            .put("attempts",read[3].toInt())
+                            .put("hint",when(reason) {
+                                "auth" -> "Access denied. Do not retry anonymously."
+                                "not_found" -> "Repository or revision not found. Check access and the revision."
+                                "rate_limited" -> "GitHub request limit reached. Wait before checking again."
+                                else -> "GitHub read failed. Report the failed step. Recheck the same source later before changing or installing anything."
+                            })))
                     } else if (reason in setOf("dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced")) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)

@@ -218,7 +218,12 @@ final class SessionLog {
     final Set<String> completedTools=new HashSet<>();
     int http,http400,noResponse,feedbackSamples,repeat,discovery;
     final Map<String,String> assessments=new HashMap<>();
-    final Map<String,Long> starts=new HashMap<>();
+    private static final class First {
+      final String run;
+      final long time;
+      First(JSONObject row){run=row.optString("run");time=row.optLong("monoNs");}
+    }
+    final Map<String,First> starts=new HashMap<>();
     void add(JSONObject row) {
       events++;
       String kind=row.optString("kind"),status=row.optString("status");
@@ -228,12 +233,17 @@ final class SessionLog {
       String task=row.optString("task"),code=row.optString("code");
       String cycle=row.optString("run")+"/"+row.optString("turn");
       if(kind.equals("assessment")&&!task.isEmpty())assessments.put(task,code);
-      // A retained feedback without a start also consumes the sample. Later
-      // tool rounds must not redefine first feedback for the same turn.
-      if(kind.equals("turn")&&status.equals("start")&&!starts.containsKey(cycle))starts.put(cycle,row.optLong("monoNs"));
+      String identity=row.optString("session")+"/"+row.optString("turn");
+      // A turn survives process replacement. A null value means its first
+      // feedback was already seen, even if retention removed the start.
+      if(kind.equals("turn")&&status.equals("start")&&!starts.containsKey(identity))
+        starts.put(identity,new First(row));
       if(kind.equals("feedback")){
-        Long start=starts.put(cycle,null);
-        if(start!=null&&row.optLong("monoNs")>=start){feedbackSamples++;firstFeedbackMs+=(row.optLong("monoNs")-start)/1000000;}
+        First start=starts.put(identity,null);
+        long now=row.optLong("monoNs");
+        if(start!=null && start.run.equals(row.optString("run")) && now>=start.time){
+          feedbackSamples++;firstFeedbackMs+=(now-start.time)/1000000;
+        }
       }
       if(kind.equals("usage")&&code.equals("input")){inputs++;inTokens+=row.optLong("count");}
       if(kind.equals("usage")&&code.equals("output")){outputs++;outTokens+=row.optLong("count");}
@@ -253,7 +263,7 @@ final class SessionLog {
       if(kind.equals("turn") && !row.optString("turn").isEmpty() &&
           (status.equals("error") || status.equals("cancelled") || status.equals("end")&&code.equals("completed"))){
         String day=java.time.Instant.ofEpochMilli(row.optLong("at")).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString();
-        endings.put(row.optString("session")+"/"+row.optString("turn"),new String[]{day,status});
+        endings.put(identity,new String[]{day,status});
       }
       if(kind.equals("install")&&status.equals("ok"))installed++;
       if(kind.equals("model") && status.equals("cancelled")) {
