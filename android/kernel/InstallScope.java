@@ -11,7 +11,7 @@ final class InstallScope {
   private InstallScope() {}
   private static final Pattern QUOTED = Pattern.compile(
       "(?s)```.*?```|`[^`]*`|“[^”]*”|「[^」]*」|\"[^\"]*\"|‘[^’]*’|(?<![a-z])'[^']*'(?![a-z])");
-  private static final String INSTALL = "(?:安装(?!包)|装上|部署)";
+  private static final String INSTALL = "(?:安装(?!包)|装上|装(?=$|[，。！,!.\\s])|部署)";
   private static final Pattern HOLD = Pattern.compile(
       "(?:不要|禁止|无需|不必|不用|不需要|切勿|暂不|不许|不允许|别|不)"
       + "(?:再|自动|直接|帮我|给我|现在|急着|进行|马上|立即|先|去|\\s){0,5}"+INSTALL
@@ -44,13 +44,11 @@ final class InstallScope {
 
   static boolean apply(boolean held,String message) {
     String text=QUOTED.matcher(message.toLowerCase(Locale.ROOT)).replaceAll(" ");
-    text=text.replaceAll("(确认|同意|批准|允许|授权|通知)\\s*[，,]\\s*(再|才)","$1$2");
-    for(String part:text.split("[，,。；;!！.\\n]")) {
-      String line=part.trim();
-      if(line.isEmpty() || line.startsWith("为什么") || line.startsWith("why "))continue;
-      if(HOLD.matcher(line).find())held=true;
-      else if(RELEASE.matcher(line).matches())held=false;
-    }
-    return held;
+    // Treat a user turn as one instruction. A trailing clause is never independent consent.
+    String direct=text.replaceFirst("^(?:我之前说|我说过)\\s*[，,]\\s*","")
+        .replaceFirst("[。.!！\\s]+$","").trim();
+    if(RELEASE.matcher(direct).matches())return false;
+    if(text.startsWith("为什么") || text.startsWith("why "))return held;
+    return held || HOLD.matcher(text.replaceAll("\\s+"," ")).find();
   }
 }
