@@ -47,7 +47,9 @@ public final class SkillImport {
   }
 
   static final class Conflict extends IOException {
-    Conflict(String message){super(message);}
+    final String related;
+    Conflict(String message){this(message,"");}
+    Conflict(String message,String related){super(message);this.related=related;}
   }
 
   SkillImport(JSONObject live, String origin, String hash, Map<String,String> incoming) throws Exception {

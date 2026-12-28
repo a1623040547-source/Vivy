@@ -12,15 +12,35 @@ internal class SkillReview(private val host: Main) {
     private val base = host.versions.live
     private val cache = host.cacheDir.toPath()
     private val git = host.applicationInfo.nativeLibraryDir + "/libgit.so"
-    private var reviewed: SkillImport? = null
+    private var reviewed: Pair<SkillImport, RuntimePackages.Plan>? = null
+    val dependencies: List<SkillImport> get() = reviewed?.second?.additions?.drop(1).orEmpty()
+
+    // Never extend a private Git connection to a repository named by downloaded data.
+    private fun plan(item: SkillImport, current: () -> Boolean): RuntimePackages.Plan {
+        val repos = mutableMapOf<Pair<String, String>, SkillRepository>()
+        return original.plan(item, base) { id, url, commit ->
+            val repo = repos.getOrPut(url to commit) {
+                host.skills.workspace.repository(url, commit, false, current)
+            }
+            if (repo.origin.substringAfterLast(" @ ") != commit || id !in repo.ids)
+                throw SkillImport.Conflict("dependency")
+            repo.prepare(id, base, cache, git)
+        }
+    }
+
+    private suspend fun review(item: SkillImport): Pair<SkillImport, RuntimePackages.Plan> {
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        return item to plan(item) { job?.isActive != false && !host.isDestroyed && host.thread == owner &&
+            host.versions.live === base }
+    }
     val shelf = host.skills.library.shelf
     private var original = shelf.snapshot()
     fun previous(item: SkillImport) = original.records.optJSONObject(item.id)
     val target get() = "/vivy · r$revision"
 
     suspend fun fromRepo(repo: SkillRepository, id: String) = withContext(Dispatchers.IO) {
-        repo.prepare(id, base, cache, git)
-    }.also { reviewed = it }
+        review(repo.prepare(id, base, cache, git))
+    }.also { reviewed = it }.first
 
     suspend fun fromFile(uri: Uri) = withContext(Dispatchers.IO) {
         require(uri.scheme == "content")
@@ -28,14 +48,15 @@ internal class SkillReview(private val host: Main) {
             SkillImport.read(it, SkillImport.LIMIT)
         }
         val text = SkillImport.text(raw)
-        if (text.startsWith("---")) SkillDocument.prepare(base, "SKILL.md", raw)
+        val item = if (text.startsWith("---")) SkillDocument.prepare(base, "SKILL.md", raw)
         else if (text.trimStart().startsWith("{")) {
             val id = JSONObject(text).getString("id")
             require(id.matches(Regex(SkillImport.ID)))
             SkillImport(base, "skill.json", SkillImport.sha(raw),
                 mapOf("application/skills/$id/skill.json" to text))
         } else SkillImport.patch(base, "Git patch", raw, cache, git)
-    }.also { reviewed = it }
+        review(item)
+    }.also { reviewed = it }.first
 
     private fun canManage() = owner == host.thread && revision == host.versions.id &&
         host.access.full() && host.space.target().getString("path") == WorkspacePath.HOST &&
@@ -47,13 +68,15 @@ internal class SkillReview(private val host: Main) {
     }
 
     suspend fun install(item: SkillImport) {
-        if (owner != host.thread || revision != host.versions.id || item !== reviewed)
+        val selection = reviewed
+        if (owner != host.thread || revision != host.versions.id || selection == null || item !== selection.first)
             throw SkillImport.Conflict("stale")
         if (item.dataOnly && !canManage()) throw SkillImport.Conflict("root")
         if (item.dataOnly) withContext(Dispatchers.IO) {
-            shelf.install(original, item, ::canManage)
+            shelf.install(original, selection.second, ::canManage)
             original = shelf.snapshot()
         } else {
+            if (original !== shelf.snapshot()) throw SkillImport.Conflict("stale")
             if (previous(item) != null) throw SkillImport.Conflict("existing")
             host.tasks.installSkill(item)
         }
@@ -102,6 +125,12 @@ internal class SkillReview(private val host: Main) {
                 val item=repo.prepare(q.getString("key"),draft,cache,git)
                 result.put("digest",item.digest).put("id",item.id).put("version",item.version)
                     .put("hostChanges",item.hostChanges).put("dataOnly",item.dataOnly)
+                if(op!="inspect_skill" && q.getString("digest")!=item.digest) return@thread fail("stale")
+                val bundle=plan(item) { current() && draft===host.versions.draft }
+                val additions=org.json.JSONArray()
+                for (dep in bundle.additions.drop(1)) additions.put(JSONObject()
+                    .put("id",dep.id).put("version",dep.version).put("source",dep.source).put("digest",dep.digest))
+                if (additions.length()>0) result.put("additionalPackages", additions)
                 if(op=="inspect_skill") {
                     val path=q.optString("path")
                     if(path.isEmpty()) result.put("paths",org.json.JSONArray(item.files.keys))
@@ -113,16 +142,15 @@ internal class SkillReview(private val host: Main) {
                     }
                     return@thread finish(result)
                 }
-                if(q.getString("digest")!=item.digest) return@thread fail("stale")
                 if(op=="install_data" && item.dataOnly) {
-                    shelf.install(original,item) { writable() && canManage() }
+                    shelf.install(original,bundle) { writable() && canManage() }
                     return@thread finish(result.put("installed",true)
                         .put("enabled",shelf.snapshot().records.getJSONObject(item.id).getBoolean("enabled")))
                 }
                 if(op!="stage_skill" || item.dataOnly || previous(item)!=null) return@thread fail("conflict")
                 host.workspace.execute {
                     try {
-                        if(!writable() || guide.workspacePath!=WorkspacePath.HOST) return@execute fail("stale")
+                        if(!writable() || guide.workspacePath!=WorkspacePath.HOST || original !== shelf.snapshot()) return@execute fail("stale")
                         val edits=JSONObject(item.files)
                         host.space.checkEdits(edits)
                         host.versions.apply(edits) { writable() }
@@ -145,6 +173,7 @@ internal class SkillReview(private val host: Main) {
                 }
             } catch(e:SkillImport.Conflict) {
                 fail(when(e.message){
+                    "dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced" -> e.message!!
                     "auth" -> "auth"
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"

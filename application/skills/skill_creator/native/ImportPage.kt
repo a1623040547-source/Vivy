@@ -27,12 +27,21 @@ import kotlinx.coroutines.*
     var error by remember { mutableStateOf("") }
 
     fun report(e: Exception) {
-        error = when ((e as? SkillImport.Conflict)?.message) {
+        val conflict = e as? SkillImport.Conflict
+        error = when (conflict?.message) {
             "address" -> t("Enter a public https://github.com/owner/repo URL.", "请输入公开的 https://github.com/作者/仓库 地址。")
             "repository" -> t("Check public access, revision or GitHub rate limits.", "请检查公开访问权限、版本或 GitHub 请求限额。")
             "empty" -> t("No Vivy packages or SKILL.md files found.", "未发现 Vivy 技能包或 SKILL.md。")
             "patch" -> t("Patch does not apply to this version. Use a matching release.", "此补丁无法应用到当前版本。请选择匹配的发行件。")
             "existing" -> t("Already present. Open its workspace to maintain it.", "已有同名技能。请进入其源码工作区维护，未覆盖。")
+            "dependency" -> t("A dependency version or source does not match. Nothing was changed.", "依赖版本或来源不匹配，未更改已装技能。")
+            "missing_dependency" -> t("A required skill is missing. Install the specified version first.", "缺少所需技能，请先安装对应版本。")
+            "disabled_dependency" -> t("A required skill is off. Enable it first if intended.", "依赖的技能已停用。如需使用，可先启用它。")
+            "native_dependency" -> t("A dependency needs an app update. Review its source separately.", "依赖涉及应用更新，请单独审阅其源码。")
+            "cycle" -> t("Circular dependency. No skills were installed.", "存在循环依赖，未安装任何技能。")
+            "referenced" -> if (conflict.related.isNotBlank())
+                t("Needed by ${conflict.related}. Update the reference first.", "${conflict.related} 仍依赖此版本，请先调整引用。")
+                else t("A project or skill needs this version. Update its reference first.", "仍有工程或技能依赖此版本，请先调整引用。")
             "binding" -> t("Review existing project pins or exclusions first.", "请先检查工程已有的版本引用或禁用项。")
             "root" -> t("Open the Vivy root with full access first.", "请在完全访问的 Vivy 根目录中导入。")
             "busy" -> t("Use an idle Vivy chat in execution mode without a draft or attachments.", "请在执行模式下使用空闲的 Vivy 会话，先处理草稿及附件。")
@@ -70,6 +79,21 @@ import kotlinx.coroutines.*
                 "新任务可按需查阅此文档，不安装代码。")
                 else t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
         } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
+        val additions = review.dependencies
+        if (additions.isNotEmpty()) {
+            SkillTitle(t("Also installs", "同时安装"))
+            for (dep in additions) key(dep.id) {
+                Text(dep.name + " · " + dep.version)
+                SkillNote(dep.source.substringBefore(" @ "))
+                Disclosure(t("Review contents", "查看内容")) {
+                    SelectionContainer { SkillNote(dep.source + "\nSHA-256 · " + dep.digest) }
+                    for ((path, content) in dep.files) Disclosure(path.substringAfter("/${dep.id}/")) {
+                        SelectionContainer { Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
         if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
             "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
         Text(item.source.substringBefore(" @ ") + " · " + item.version, style = MaterialTheme.typography.labelLarge)
@@ -92,6 +116,7 @@ import kotlinx.coroutines.*
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(trusted, onCheckedChange=null, modifier=Modifier.padding(12.dp))
             Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主界面")
+                 else if (additions.isNotEmpty()) t("I trust these sources", "我信任上述来源")
                  else t("I trust this source", "我信任此来源"))
         }
         Button(onClick = { load {

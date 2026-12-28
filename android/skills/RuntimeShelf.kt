@@ -45,22 +45,29 @@ internal class RuntimeShelf(private val host: Main) {
 
     fun change(expected: RuntimePackages, id: String, enabled: Boolean?, current: () -> Boolean) {
         val digest = expected.records.getJSONObject(id).getString("digest")
-        publish(expected, expected.change(id, digest, enabled), current)
+        val live = host.versions.live
+        val next = expected.change(id, digest, enabled, live)
+        if (enabled != true) host.checkProjectPins(id, null)
+        publish(expected, next) { current() && live === host.versions.live }
     }
 
-    fun install(expected: RuntimePackages, item: SkillImport, current: () -> Boolean) {
+    fun install(expected: RuntimePackages, plan: RuntimePackages.Plan, current: () -> Boolean) {
         require(current())
-        val next = expected.install(item)
         val live = host.versions.live
-        val root = SkillImport.ROOT + item.id + "/"
-        require(live.keys().asSequence().none { it.startsWith(root) })
+        require(plan.belongsTo(expected) && plan.additions.isNotEmpty())
         // Only trusted, installed verifier source is evaluated. The package is a JSON value.
         val script = listOf("workspace", "extensions", "operations", "toolkit", "skills").joinToString("\n") {
             live.getString("application/evolution/$it.js")
         }
-        val input = JSONObject.quote(JSONObject(item.files).toString())
-        val program = "(()=>{const environment={register(){},catalog(){return []}};\n$script\n;skillPackage(JSON.parse($input),'${item.id}').validate();return 'ok'})()"
-        require(host.local.evaluate(program) == "ok")
-        publish(expected, next) { current() && live === host.versions.live }
+        for (item in plan.additions) {
+            if (!current()) throw SkillImport.Conflict("stale")
+            val root = SkillImport.ROOT + item.id + "/"
+            require(live.keys().asSequence().none { it.startsWith(root) })
+            val input = JSONObject.quote(JSONObject(item.files).toString())
+            val program = "(()=>{const environment={register(){},catalog(){return []}};\n$script\n;skillPackage(JSON.parse($input),'${item.id}').validate();return 'ok'})()"
+            require(host.local.evaluate(program) == "ok")
+        }
+        host.checkProjectPins(plan.additions.associate { it.id to it.version })
+        publish(expected, plan.next) { current() && live === host.versions.live }
     }
 }

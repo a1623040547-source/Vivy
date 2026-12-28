@@ -34,7 +34,82 @@ public final class SkillImportTest {
   static JSONObject entry(String name,String hash)throws Exception{
     return new JSONObject().put("type","blob").put("mode","100644").put("sha",hash).put("path",name);
   }
+  static final String REV="1".repeat(40);
+  static SkillImport data(String id,JSONObject deps)throws Exception{
+    String spec=new JSONObject(TEXT).put("id",id).put("dependencies",deps).toString();
+    Map<String,String> files=Map.of(RuntimePackages.path(id),spec);
+    return new SkillImport(new JSONObject(),"example/"+id+" @ "+REV,
+        SkillImport.sha(new JSONObject(files).toString().getBytes(UTF_8)),files);
+  }
+  static JSONObject pin(SkillImport item)throws Exception {
+    return new JSONObject().put("version",item.version).put("repository","https://github.com/example/"+item.id)
+        .put("commit",REV).put("digest",item.digest);
+  }
+  static void conflict(String reason,Throwing action)throws Exception{
+    try {action.run();throw new AssertionError("expected "+reason);}
+    catch(SkillImport.Conflict e){check(reason.equals(e.getMessage()));}
+  }
+  static void dependencies()throws Exception{
+    JSONObject live=new JSONObject(), local=new JSONObject().put("version","1.0.0");
+    SkillImport leaf=data("leaf",new JSONObject());
+    JSONObject shared=new JSONObject().put("leaf",pin(leaf));
+    SkillImport left=data("left",shared),right=data("right",shared);
+    SkillImport root=data("root",new JSONObject().put("left",pin(left)).put("right",pin(right)));
+    Map<String,SkillImport> sources=Map.of("left",left,"right",right,"leaf",leaf);
+    List<String> pulls=new ArrayList<>();
+    RuntimePackages.Loader loader=(id,url,rev)->{
+      check(url.equals("https://github.com/example/"+id) && REV.equals(rev));
+      pulls.add(id);
+      String path=RuntimePackages.path(id),content=sources.get(id).files.get(path),hash=oid(content),tree="2".repeat(40);
+      Map<String,JSONObject> api=Map.of(
+          "commits/"+rev,new JSONObject().put("sha",rev).put("commit",new JSONObject().put("tree",new JSONObject().put("sha",tree))),
+          "git/trees/"+tree+"?recursive=1",new JSONObject().put("sha",tree).put("tree",new JSONArray().put(entry(path,hash))),
+          "git/blobs/"+hash,blob(hash,content));
+      return new SkillRepository(url,rev,key->Objects.requireNonNull(api.get(key.substring(("example/"+id+"/").length()))))
+          .prepare(id,live,null,null);
+    };
+    RuntimePackages start=new RuntimePackages("{}");
+    RuntimePackages.Plan plan=start.plan(root,live,loader);
+    check(pulls.size()==3 && new HashSet<>(pulls).equals(sources.keySet()) && plan.additions.size()==4);
+    RuntimePackages restored=new RuntimePackages(plan.next.records.toString());
+    check(start.records.length()==0 && restored.active.length()==4 && restored.install(root).active.length()==4);
+    conflict("referenced",()->restored.change("leaf",leaf.digest,null));
+    conflict("referenced",()->restored.change("leaf",leaf.digest,false));
+    conflict("referenced",()->restored.install(data("leaf",null)));
+    RuntimePackages disabled=restored.change("root",root.digest,false);
+    conflict("referenced",()->disabled.change("left",left.digest,null));
+    check(!disabled.install(root).records.getJSONObject("root").getBoolean("enabled"));
+    check(disabled.change("root",root.digest,true).active.length()==4);
+    check(disabled.change("root",root.digest,null).active.length()==3);
+    RuntimePackages off=start.install(leaf).change("leaf",leaf.digest,false);
+    conflict("disabled_dependency",()->off.plan(left,live,loader));
+    conflict("dependency",()->start.plan(data("bad",new JSONObject().put("leaf",pin(leaf).put("digest","0".repeat(64)))),live,loader));
+    conflict("dependency",()->start.plan(data("bad",new JSONObject().put("leaf",pin(leaf).put("commit","main"))),live,loader));
+    conflict("binding",()->start.plan(left,new JSONObject().put(SkillScope.FILE,"{\"leaf\":false}"),loader));
+    reject(()->start.plan(root,live,(id,url,rev)->{
+      if(id.equals("leaf"))throw new java.io.IOException("offline");
+      return sources.get(id);
+    }));
+    check(start.records.length()==0);
+    SkillImport back=data("back",new JSONObject().put("loop",local));
+    SkillImport loop=data("loop",new JSONObject().put("back",pin(back)));
+    conflict("cycle",()->start.plan(loop,live,(id,url,rev)->back));
+    String manifest=RuntimePackages.path("native_app"), entry=SkillImport.ROOT+"native_app/native/Example.kt";
+    String spec=new JSONObject(TEXT).put("id","native_app").put("runtime","compiled").put("nativeEntry","Example").toString();
+    SkillImport compiled=new SkillImport(live,"example/native_app @ "+REV,"5".repeat(64),Map.of(manifest,spec,entry,"class Example"));
+    SkillImport consumer=data("consumer",new JSONObject().put("native_app",local));
+    conflict("missing_dependency",()->start.plan(consumer,live,loader));
+    conflict("native_dependency",()->start.plan(data("consumer",new JSONObject().put("native_app",pin(compiled))),live,(id,url,rev)->compiled));
+    JSONObject installed=new JSONObject().put(manifest,spec).put(entry,"class Example");
+    check(start.plan(consumer,installed,null).next.active.length()==1);
+    installed.put(manifest,new JSONObject(spec).put("dependencies",shared).toString());
+    conflict("referenced",()->start.install(leaf).change("leaf",leaf.digest,null,installed));
+    installed.put(manifest,new JSONObject(spec).put("version","1.1.0").toString());
+    conflict("dependency",()->start.plan(consumer,installed,null));
+    System.out.println("Pinned cross-repository dependencies: diamond, rollback, lifecycle and native boundary passed");
+  }
   public static void main(String[] args)throws Exception{
+    dependencies();
     String rev="1".repeat(40),tree="2".repeat(40),hash=oid(TEXT),doc=oid(DOC),patch=oid(PATCH);
     JSONArray rows=new JSONArray().put(entry(MANIFEST,hash)).put(entry("skills/hand/SKILL.md",doc))
         .put(entry("skills/hand/scripts/do.sh","6".repeat(40)));
