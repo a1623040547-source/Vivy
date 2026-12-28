@@ -198,9 +198,16 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
             if(query.isBlank()) item(key="destinations") {
-                for (entry in sidebarSkills(s.host)) {
+                if (!s.trial) for (entry in s.host.skills.library.installed()) {
+                    if (!entry.visible || !entry.application || entry.portable) continue
+                    val room = s.host.skills.module(entry.id) as? SideRoom ?: continue
                     MenuRow(null, entry.name, ink, entry.icon) {
-                        dismiss { openSkillLibrary(s, direct = entry) }
+                        dismiss {
+                            if (s.current() && !s.trial && s.host.skills.module(entry.id) === room) {
+                                val port = RoomPort(s)
+                                s.host.pages.open(entry.name, scroll = false) { room.Content(s.host, port, zh) }
+                            }
+                        }
                     }
                 }
                 MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {

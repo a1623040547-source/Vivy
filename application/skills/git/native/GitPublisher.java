@@ -85,6 +85,12 @@ final class GitPublisher {
     if (!repo.equalsIgnoreCase(metadata.getString("full_name"))) throw new Failure("conflict");
     if (!(metadata.opt("private") instanceof Boolean)) throw new Failure("api");
     privateRepo = metadata.getBoolean("private");
+    // A private module is mounted as editable source, never as a public Git blob.
+    if (!privateRepo) for (Map.Entry<String, byte[]> file : files.entrySet()) {
+      if ((file.getKey().equals("skill.json") || file.getKey().endsWith("/skill.json"))
+          && new JSONObject(new String(file.getValue(), java.nio.charset.StandardCharsets.UTF_8))
+              .has("sourceModule")) throw new Failure("private_module");
+    }
     if (expectedPrivate != null && privateRepo != expectedPrivate) throw new Failure("conflict");
     JSONObject permissions = metadata.optJSONObject("permissions");
     if (permissions != null && !Boolean.TRUE.equals(permissions.opt("push"))) throw new Failure("denied");

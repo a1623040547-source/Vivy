@@ -1,0 +1,39 @@
+package app.vivy.android
+
+import androidx.compose.runtime.Composable
+
+/** Optional destination implemented by an installed native application. */
+internal interface SideRoom {
+    @Composable fun Content(host: Main, port: RoomPort, zh: Boolean)
+}
+
+/** Borrow the current Core turn without consuming another screen's draft or attachments. */
+internal class RoomPort(private val screen: ChatScreen) {
+    private val host = screen.host
+    val thread = host.thread
+    private val target = host.space.observe()
+
+    fun current() = screen.current() && !screen.trial &&
+        thread == host.thread && target == host.space.observe()
+
+    fun submit(text: String): Int {
+        if (!current() || !host.pages.active || !screen.checked || !host.agent.checked() ||
+            host.agent.fault().isNotEmpty() || !host.gateway.ready() || host.tasks.busyForMessage() ||
+            screen.draft.isNotBlank() || host.attachments.hasPending() || host.attachments.awaitingRequest() ||
+            host.tasks.queue.entries().isNotEmpty() || text.isBlank() || text.length > 4000 ||
+            text.trimStart().startsWith("/")) return -1
+        val cursor = host.sessions.count()
+        host.tasks.begin(text)
+        return cursor
+    }
+
+    fun reply(start: Int, text: String): String? {
+        if (start < 0 || !current()) return null
+        val window = host.conversation
+        val index = start - (host.sessions.count() - window.length())
+        val sent = window.optJSONObject(index) ?: return null
+        if (sent.optString("role") != "user" || sent.optString("text") != text) return null
+        val answer = window.optJSONObject(index + 1) ?: return null
+        return answer.optString("text").takeIf { it.isNotBlank() && answer.optString("role") == "assistant" }
+    }
+}

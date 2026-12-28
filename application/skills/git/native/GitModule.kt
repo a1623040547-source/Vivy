@@ -154,6 +154,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
                 if(!r.optBoolean("ok")) {
                     val message = when (r.optString("code")) {
                         "declined" -> t("Publication cancelled","已取消发布")
+                        "private_module" -> t("This snapshot contains a restricted module. Choose a private repository.","此快照含受限模块，请选择私有仓库。")
                         "stale" -> t("The project or account changed. Reopen Git.","项目或账号已变更，请重新打开 Git 管理。")
                         "unconfirmed" -> t("Check remote status before retrying","请先核对远端状态，避免重复发布。")
                         else -> t("Check the repository, branch and permissions.","请核对仓库、分支和访问权限。")

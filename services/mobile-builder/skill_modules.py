@@ -26,7 +26,7 @@ def read_modules(root, names):
         rev = link[2].decode()
         if (Path(git(module, 'rev-parse', '--show-toplevel').decode().strip()).resolve() != module.resolve()
                 or git(module, 'rev-parse', 'HEAD').decode().strip() != rev
-                or git(module, 'status', '--porcelain', '--untracked-files=no', '--', 'application/skills')):
+                or git(module, 'status', '--porcelain', '--untracked-files=no', '--', 'application/skills', 'integration/android')):
             raise ValueError('Checkout must match the pinned module: ' + rel)
         ids = set()
         for row in git(module, 'ls-tree', '-rz', rev, '--', 'application/skills').split(b'\0'):
@@ -42,10 +42,27 @@ def read_modules(root, names):
             files[path] = 'base64:' + base64.b64encode(raw).decode() if path.endswith('.png') else raw.decode()
         if not ids:
             raise ValueError('No Skills in ' + rel)
+        overlay = git(module, 'ls-tree', '-rz', rev, '--', 'integration/android')
+        for row in overlay.split(b'\0'):
+            if not row:
+                continue
+            meta, filename = row.split(b'\t', 1)
+            source = filename.decode().removeprefix('integration/android/')
+            target = f'application/skills/{name}/native/{source}'
+            if (name not in ids or not re.fullmatch(r'[A-Za-z_]\w{0,63}\.kt', source, re.ASCII)
+                    or not meta.startswith(b'100644 blob ') or target in files):
+                raise ValueError('Invalid native room source')
+            files[target] = git(module, 'cat-file', 'blob', meta.split()[2].decode()).decode()
         for key in ids:
             entry = json.loads(files[f'application/skills/{key}/skill.json'])
             if key in pins or entry['id'] != key or entry.get('scope','project') != 'project':
                 raise ValueError('Invalid module identity or scope: ' + key)
+            if overlay and key == name:
+                entry['nativeEntry'] = ''.join(x.capitalize() for x in name.split('_')) + 'RoomModule'
+                if f"application/skills/{key}/native/{entry['nativeEntry']}.kt" not in files:
+                    raise ValueError('Missing native room entry')
+            entry['sourceModule'] = name
+            files[f'application/skills/{key}/skill.json'] = json.dumps(entry, ensure_ascii=False, indent=2) + '\n'
             pins[key] = entry['version']
     return files, pins
 

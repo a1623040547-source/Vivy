@@ -63,8 +63,6 @@ function checkSkillContract(m,actions,root,source,asset,fail) {
   for(const key of ["members","hostTools"]) if(m[key]!==undefined &&
       (!Array.isArray(m[key]) || !m[key].length || !m[key].every(skillName) || new Set(m[key]).size!==m[key].length))
     fail("Invalid or duplicate "+key);
-  if(m.ui?.sidebar!==undefined && (m.runtime!=="compiled" || !skillName(m.ui.sidebar) ||
-    !Array.isArray(m.ui.pages) || !m.ui.pages.includes(m.ui.sidebar))) fail("Sidebar needs a declared native route");
   if(m.ui!==undefined && m.ui!==false && (!skillPlain(m.ui)||!Array.isArray(m.ui.pages)||!m.ui.pages.every(skillName)||
     new Set(m.ui.pages).size!==m.ui.pages.length||!m.ui.pages.includes(m.ui.home))) fail("Invalid UI routes");
   if (m.extensions === undefined) return;
