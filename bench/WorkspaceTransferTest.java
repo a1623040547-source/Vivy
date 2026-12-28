@@ -18,13 +18,18 @@ final class WorkspaceTransferTest {
         .put("base",7).put("targetId","/vivy");
     JSONObject mount=new JSONObject().put("session","A").put("path","/vivy").put("id","/vivy");
     // Serialized parked state still owns the request, regardless of which chat is visible.
-    WorkspaceTransfer.requireOwner(new JSONObject(source.toString()),"A","request",7,mount,"/vivy",true,true);
-    rejected(()->WorkspaceTransfer.requireOwner(source,"B","request",7,mount,"/vivy",true,true));
-    rejected(()->WorkspaceTransfer.requireOwner(source,"A","replacement",7,mount,"/vivy",true,true));
-    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",8,mount,"/vivy",true,true));
-    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/local/changed",true,true));
-    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/vivy",false,true));
-    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/vivy",true,false));
+    JSONObject planning=new JSONObject(source.toString()).put("planMode",true);
+    WorkspaceTransfer.requireOwner(planning,"A","request",7,mount,"/vivy",true,true,WorkspaceTransfer.Operation.READ_SOURCE);
+    rejected(()->WorkspaceTransfer.requireOwner(planning,"A","request",7,mount,"/vivy",true,true,WorkspaceTransfer.Operation.CREATE_PROJECT));
+    rejected(()->WorkspaceTransfer.requireOwner(planning,"A","request",7,mount,"/vivy",true,false,WorkspaceTransfer.Operation.READ_SOURCE));
+    rejected(()->WorkspaceTransfer.requireOwner(planning,"B","request",7,mount,"/vivy",true,true,WorkspaceTransfer.Operation.READ_SOURCE));
+    WorkspaceTransfer.requireOwner(new JSONObject(source.toString()),"A","request",7,mount,"/vivy",true,true,WorkspaceTransfer.Operation.CREATE_PROJECT);
+    rejected(()->WorkspaceTransfer.requireOwner(source,"B","request",7,mount,"/vivy",true,true,WorkspaceTransfer.Operation.CREATE_PROJECT));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","replacement",7,mount,"/vivy",true,true,WorkspaceTransfer.Operation.CREATE_PROJECT));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",8,mount,"/vivy",true,true,WorkspaceTransfer.Operation.CREATE_PROJECT));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/local/changed",true,true,WorkspaceTransfer.Operation.CREATE_PROJECT));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/vivy",false,true,WorkspaceTransfer.Operation.CREATE_PROJECT));
+    rejected(()->WorkspaceTransfer.requireOwner(source,"A","request",7,mount,"/vivy",true,false,WorkspaceTransfer.Operation.CREATE_PROJECT));
     JSONObject first=WorkspaceTransfer.creation("A","request",project("org.example.notes"),null);
     JSONObject moved=WorkspaceTransfer.advance(null,"request","/vivy",first);
     String path=first.getString("path"),chat=first.getString("session");

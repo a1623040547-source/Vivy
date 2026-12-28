@@ -11,13 +11,17 @@ final class WorkspaceTransfer {
     Refused(String detail) { super(detail); }
   }
 
+  enum Operation { READ_SOURCE, CREATE_PROJECT }
+
   static void requireOwner(JSONObject owner,String chat,String task,long base,JSONObject target,
-      String path,boolean running,boolean full) throws Refused {
+      String path,boolean running,boolean full,Operation operation) throws Refused {
     if(!running || !chat.equals(owner.optString("thread")) || !task.equals(owner.optString("taskId"))
         || !"Running".equals(owner.optString("status")) || owner.optBoolean("userStopped"))
       throw new Refused("Source task stopped or was replaced.");
-    if(!full || owner.optBoolean("readOnly") || owner.optBoolean("draftQuestion") || owner.optBoolean("planMode"))
+    if(!full || owner.optBoolean("readOnly") || owner.optBoolean("draftQuestion"))
       throw new Refused("Source task no longer has full workspace access.");
+    if(operation!=Operation.READ_SOURCE && owner.optBoolean("planMode"))
+      throw new Refused("Planning can inspect existing projects. Create a project only during execution.");
     if(base!=owner.optLong("base",-1) || !chat.equals(target.optString("session"))
         || !path.equals(target.optString("path")) || !owner.optString("targetId").equals(target.optString("id"))
         || target.optBoolean("unavailable"))

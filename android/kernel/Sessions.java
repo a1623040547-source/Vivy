@@ -567,17 +567,17 @@ final class Sessions {
     return next;
   }
 
-  private void checkSource(NativeCodex core,String thread,String task,JSONObject target) throws Exception {
+  private void checkSource(NativeCodex core,String thread,String task,JSONObject target,WorkspaceTransfer.Operation operation) throws Exception {
     WorkspaceTransfer.requireOwner(sourceState(thread,"task"),thread,task,a.versions.id,target,
         WorkspacePath.resolve(a.space.project(thread)).path,core.active() && !a.isDestroyed() && !a.isFinishing(),
-        core.tools.checkout && a.access.full());
+        core.tools.checkout && a.access.full(),operation);
   }
 
   JSONObject reference(NativeCodex core,String thread,String task,JSONObject target,JSONObject args) throws Exception {
     JSONObject result;
-    checkSource(core,thread,task,target);
+    checkSource(core,thread,task,target,WorkspaceTransfer.Operation.READ_SOURCE);
     result=a.space.reference(args);
-    checkSource(core,thread,task,target);
+    checkSource(core,thread,task,target,WorkspaceTransfer.Operation.READ_SOURCE);
     return result;
   }
 
@@ -586,7 +586,7 @@ final class Sessions {
   JSONObject createAndroid(NativeCodex core,String thread,String task,JSONObject target,JSONObject args) throws Exception {
     db.beginTransactionNonExclusive();
     try {
-      checkSource(core,thread,task,target);
+      checkSource(core,thread,task,target,WorkspaceTransfer.Operation.CREATE_PROJECT);
       JSONObject move=creation(thread,task);
       if(move==null) {
         JSONObject progress=WorkspaceTransfer.active(sourceState(thread,"workspace.link"),
@@ -595,7 +595,7 @@ final class Sessions {
         a.space.createLocal(args.getString("name"),args.getString("packageId"));
         db.execSQL("INSERT INTO workspace_creations VALUES(?,?,?)",new Object[]{thread,task,move.toString()});
       }
-      checkSource(core,thread,task,target);
+      checkSource(core,thread,task,target,WorkspaceTransfer.Operation.CREATE_PROJECT);
       db.setTransactionSuccessful();
       return move;
     } finally { db.endTransaction(); }

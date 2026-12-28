@@ -134,7 +134,7 @@ final class SharedSpace {
   JSONObject reference(JSONObject request) throws Exception {
     String mount=request.getString("path");
     WorkspacePath path=WorkspacePath.resolve(mount);
-    if(!mount.equals(path.mount))throw new IOException("Expected a project mount");
+    if(!mount.equals(path.mount))throw new WorkspaceTransfer.Refused("Use workspace_list.mount for path, with a project-relative file. A folder is not a project root.");
     if(path.host()){
       JSONObject live=a.versions.live;
       String revision=String.valueOf(a.versions.id);
@@ -165,7 +165,7 @@ final class SharedSpace {
       names.put(mount,e.title);
     }
     String scope=path.host()?WorkspacePath.HOST:historyFor(path).scope;
-    return new JSONObject().put("path",path.path).put("scope",scope)
+    return new JSONObject().put("path",path.path).put("mount",path.mount).put("scope",scope)
         .put("projects",mounts).put("projectNames",names).put("folders",new JSONArray(path.folders(files)));
   }
 
