@@ -13,10 +13,10 @@ from zipfile import ZipFile
 import argparse, json, shutil, subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '624.1'
-PIN = '1d38085f561561b4cf9d0d49aea7a2da48af901caa9a830b8a6ff75234d4cd23'
+VERSION = '626.1'
+PIN = '6727f4c5acbb3d9e450137dc726a98dbbaa9a71f47bed3ae9bfc1b03d5146558'
 INDEX = '/skill-spec/index.json'
-FILES = (INDEX, '/skill-spec/624.1.json', '/ARCHITECTURE.md',
+FILES = (INDEX, '/skill-spec/626.1.json', '/ARCHITECTURE.md',
          '/android/kernel/SkillScope.java', '/android/skills/SkillImport.java',
          '/android/skills/SkillRepository.java', '/android/skills/SkillModule.kt',
          '/android/compiler/SkillAssembly.java', '/application/skills/git/skill.json', '/application/skills/skill_creator/skill.json')
@@ -88,7 +88,7 @@ def main():
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            for path in ('/skill-spec/624.1.json', '/ARCHITECTURE.md'):
+            for path in ('/skill-spec/626.1.json', '/ARCHITECTURE.md'):
                 server.corrupt = path
                 try:
                     discover(server)
