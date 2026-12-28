@@ -667,7 +667,7 @@ final class Sessions {
       if(reader!=null && exists(reader)){open(reader);return;}
       if(reader==null){
         reader=UUID.randomUUID().toString();
-        db.execSQL("INSERT INTO repair_link SELECT r.thread,r.seq,r.job,?,?,r.base,a.project,a.nativeThread,a.nativeTurn FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND r.job=? ORDER BY a.rowid DESC LIMIT 1",new Object[]{reader,through,source,seq,job});
+        db.execSQL("INSERT INTO repair_link(source,seq,job,reader,through,base,project,nativeThread,nativeTurn) SELECT r.thread,r.seq,r.job,?,?,r.base,a.project,a.nativeThread,a.nativeTurn FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND r.job=? ORDER BY a.rowid DESC LIMIT 1",new Object[]{reader,through,source,seq,job});
       }
       switchTo(reader,false);
       a.restart();

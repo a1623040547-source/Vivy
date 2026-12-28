@@ -11,12 +11,12 @@ final class TraceLinks {
   static void open(SQLiteDatabase db) {
     db.execSQL("CREATE TABLE IF NOT EXISTS trace_alias(thread TEXT,seq INTEGER,job TEXT,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(thread,seq,job,nativeTurn))");
     db.execSQL("CREATE TABLE IF NOT EXISTS repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,through INTEGER,base INTEGER,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(source,seq,job))");
-    try(Cursor schema=db.rawQuery("SELECT * FROM repair_link LIMIT 0",null)){
-      if(schema.getColumnIndex("through")<0){
-        for(String column:new String[]{"through INTEGER DEFAULT 0","base INTEGER","project TEXT","nativeThread TEXT","nativeTurn TEXT"})
-          db.execSQL("ALTER TABLE repair_link ADD COLUMN "+column);
-      }
+    java.util.Set<String> columns=new java.util.HashSet<>();
+    try(Cursor schema=db.rawQuery("PRAGMA table_info(repair_link)",null)){
+      while(schema.moveToNext())columns.add(schema.getString(1));
     }
+    for(String column:new String[]{"through INTEGER DEFAULT 0","base INTEGER","project TEXT","nativeThread TEXT","nativeTurn TEXT"})
+      if(!columns.contains(column.split(" ")[0]))db.execSQL("ALTER TABLE repair_link ADD COLUMN "+column);
     db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_trace AFTER DELETE ON chats BEGIN DELETE FROM trace_alias WHERE thread=OLD.id; DELETE FROM repair_link WHERE source=OLD.id OR reader=OLD.id; END");
   }
 
