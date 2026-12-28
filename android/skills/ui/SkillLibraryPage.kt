@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 
 
 
-internal fun openSkillLibrary(s: ChatScreen) {
+internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
     val host = s.host
     val library = host.skills.library
     val zh = host.resources.configuration.locales[0].language == "zh"
@@ -30,7 +30,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
     val ink = Color(s.spec.ink)
     val all = library.installed().filter { it.visible && !it.portable }
     val members = all.flatMap { it.members }.toSet()
-    val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
+    val entries = all.filter { it.id !in members && it.application==applications }.sortedBy { it.id != CoreCatalog.ID }
 
     fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
@@ -72,12 +72,28 @@ internal fun openSkillLibrary(s: ChatScreen) {
         }
     }
 
-    host.pages.open(t("Skills", "技能空间"), scroll = false) { root ->
+    host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
+        if(applications && entries.isEmpty()){
+            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=48.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Glyph("layers",ink,Modifier.size(36.dp))
+                Text(t("No apps yet","还没有应用"),fontWeight=FontWeight.SemiBold,fontSize=20.sp)
+                Text(t("Ask Vivy to create an app in chat, or import one from a repository.",
+                    "在对话中让 Vivy 创建应用，或从仓库导入。"),
+                    textAlign=androidx.compose.ui.text.style.TextAlign.Center,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                all.find { it.id=="skill_creator" }?.let { creator ->
+                    Button(onClick={visit(root,creator,"import_skill")},modifier=Modifier.heightIn(min=48.dp)){
+                        Text(t("Import an app","导入应用"))
+                    }
+                }
+            }
+            return@open
+        }
         var query by remember { mutableStateOf("") }
-        SearchBox(zh, query, ink, t("Search skills", "搜索技能")) { query = it }
+        SearchBox(zh, query, ink, if(applications)t("Search apps","搜索应用") else t("Search skills", "搜索技能")) { query = it }
         val needle = query.trim()
         val items = remember(needle) {
-            if (needle.isEmpty()) entries else all.filter {
+            if (needle.isEmpty()) entries else (if(applications) entries else all.filterNot { it.application }).filter {
                 it.name.contains(needle, true) || it.id.contains(needle, true) ||
                     it.description.contains(needle, true)
             }

@@ -202,11 +202,8 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     dismiss { WorkspacePanel(s.host).show() }
                 }
                 MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
-                MenuRow("schedule",if(zh)"定时任务" else "Scheduled tasks",ink) {
-                    dismiss { openSchedules(s.host) }
-                }
-                MenuRow("standby",if(zh)"驻机 · 降低亮度" else "Standby · Dim screen",ink) {
-                    dismiss { s.host.standby.enter() }
+                MenuRow("layers", if (zh) "应用" else "Applications", ink) {
+                    dismiss { openSkillLibrary(s, applications = true) }
                 }
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }

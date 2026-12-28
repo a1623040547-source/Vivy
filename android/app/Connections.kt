@@ -803,7 +803,7 @@ internal class Connections(private val host: Main) {
                 }
                 return@Column
             }
-            if(cfg==null && accounts.isNotEmpty()){
+            if(accounts.isNotEmpty()){
                 Column(Modifier.selectableGroup()){
                     Text(t("Sign in again","重新登录"),color=colors.onSurfaceVariant)
                     (accounts+listOf<JSONObject?>(null)).forEach { account->

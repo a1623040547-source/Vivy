@@ -13,7 +13,7 @@ internal data class InstalledSkill(
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
     val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
     val entrySpecs:JSONObject=JSONObject(), val portable:Boolean=false,
-    val dependencies:Map<String,String> = emptyMap()
+    val dependencies:Map<String,String> = emptyMap(), val application:Boolean=false
 ) {
     val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
@@ -110,7 +110,8 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
                     entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
-                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live,dependencies)
+                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live,dependencies,
+                    entry.optString("placement") == "applications")
             }.getOrNull()
         }.toList()
         cached = next
