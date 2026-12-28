@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.qa.vivy.oauth">
+<uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
+<application android:label="Vivy oauth checks" android:testOnly="true"/>
+<instrumentation android:name=".Replay" android:targetPackage="app.vivy.android.dev" />
+</manifest>
