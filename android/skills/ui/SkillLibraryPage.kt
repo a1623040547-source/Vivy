@@ -1,5 +1,7 @@
 package app.vivy.android
 
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
@@ -73,6 +75,30 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
     }
 
     host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
+        var restore by remember { mutableStateOf<InstalledChanges?>(null) }
+        var issue by remember { mutableStateOf(false) }
+        LaunchedEffect(host.versions.live) {
+            withContext(host.workspace.asCoroutineDispatcher()) {
+                runCatching { InstalledChanges.previous(host.versions,library.shelf.snapshot()) }
+            }.onSuccess { restore=it }.onFailure { issue=true }
+        }
+        restore?.let { prior ->
+            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp)) {
+                Text(prior.names,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                Text(if(prior.candidate==null) t("Previous version saved. Changes need review.","旧版本已保留，部分改动需要合并。")
+                    else t("Rebuild with your saved apps and skills.","将已保存的应用和技能合并到当前版本。"),fontSize=14.sp)
+                if(prior.candidate!=null) Button(onClick={
+                    if(s.current() && root.isShowing) runCatching {
+                        check(prior.live===host.versions.live && prior.packages===library.shelf.snapshot())
+                        host.tasks.installSkill(prior.candidate)
+                    }.onFailure { issue=true }
+                },modifier=Modifier.padding(top=8.dp).fillMaxWidth()){
+                    Text(t("Restore together","一并恢复"))
+                }
+            }
+        }
+        if(issue) Text(t("Could not start recovery. Your saved versions are unchanged.","无法开始恢复，已保存的版本未改动。"),Modifier.padding(horizontal=20.dp))
+        if(applications && entries.isEmpty() && restore!=null)return@open
         if(applications && entries.isEmpty()){
             Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=48.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){

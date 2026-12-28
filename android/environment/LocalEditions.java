@@ -265,6 +265,17 @@ final class LocalEditions {
       if(baseline!=e.live)current=new LocalEditions(host,baseline).members(start);
       e.remember(baseline,current,"Before update");
     }
+    if(review!=null && review.getString("id").isEmpty() && "local".equals(review.getString("source"))){
+      InstalledChanges prior=InstalledChanges.previous(host.versions,host.skills.getLibrary().getShelf().snapshot());
+      if(prior==null || prior.candidate==null || !prior.candidate.digest.equals(review.getString("sha256")))return false;
+      JSONObject restored=EnvironmentStore.copy(prior.live);
+      for(Map.Entry<String,String> file:prior.candidate.files.entrySet())restored.put(file.getKey(),file.getValue());
+      if(!EnvironmentStore.same(restored,src))return false;
+      // Keep the original per-package refs and origins. Never index a bundle as one new Skill.
+      e.remember(src,e.members(e.digest),"Restore installed modules");
+      e.store();
+      return true;
+    }
     String found="";
     JSONObject refs=new JSONObject(src.optString(SkillScope.FILE,"{}"));
     JSONObject old=new JSONObject(baseline.optString(SkillScope.FILE,"{}"));

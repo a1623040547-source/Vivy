@@ -63,6 +63,7 @@ final class Versions {
         long oldBase = id;
         JSONObject carried = replacing ? null : recoveryOverlay(id, incoming);
         save(incoming, data, "Native build " + code, "Packaged seed", true);
+        if (replacing) put("installed.floor", Long.toString(id));
         if (carried != null)
           save(
               carried,

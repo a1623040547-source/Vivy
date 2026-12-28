@@ -127,6 +127,23 @@ public final class SkillImport {
     Conflict(String message,String related){super(message);this.related=related;}
   }
 
+  // One local rebuild based on previously installed Git objects. No network input.
+  SkillImport(JSONObject live,JSONObject next,String names,String revision) throws Exception {
+    id="";name=names;version="";source="local";digest=revision;
+    dataOnly=false;hostChanges=true;replaces="";removals=Collections.emptySet();
+    Map<String,String> changes=new TreeMap<>();
+    for(Iterator<String> keys=live.keys();keys.hasNext();)check(next.has(keys.next()));
+    for(Iterator<String> keys=next.keys();keys.hasNext();){
+      String path=keys.next();
+      if(!Objects.equals(next.opt(path),live.opt(path))){
+        check(SourceTree.editable(path) && (path.startsWith(ROOT)||path.equals(SkillScope.FILE)||visual(path)));
+        changes.put(path,next.getString(path));
+      }
+    }
+    check(!changes.isEmpty() && next.length()<=512 && next.toString().getBytes(StandardCharsets.UTF_8).length<=LIMIT);
+    files=Collections.unmodifiableMap(changes);
+  }
+
   SkillImport(JSONObject live, String origin, String hash, Map<String,String> incoming) throws Exception {
     removals=Collections.emptySet();
     replaces="";
