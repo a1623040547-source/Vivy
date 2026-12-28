@@ -1,6 +1,12 @@
 package app.vivy.android
 
 import org.json.JSONObject
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
@@ -17,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -249,7 +254,8 @@ internal class Connections(private val host: Main) {
             }
             Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(t("Current connection","当前连接"),color=colors.onSurfaceVariant,fontSize=14.sp,fontWeight=FontWeight.Medium)
-                Text(service,fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
+                if(plan) Account(service)
+                else Text(service,fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
                 if(model.isNotBlank() && model!=service)Text(model,color=colors.onSurfaceVariant,fontSize=16.sp)
                 if(host.running)Text(t("Changes apply to new requests.","更改将在新请求中生效。"),color=colors.onSurfaceVariant,fontSize=14.sp)
             }
@@ -258,7 +264,6 @@ internal class Connections(private val host: Main) {
                 confirming=false
                 edit(change,cfg,page,next,expected)
             }
-            if(plan) Usage()
             if(!plan && cfg.optBoolean("manualAllowed") && model.isNotBlank()){
                 val saved=cfg.getJSONArray("efforts")
                 EffortFallback(model,List(saved.length()){saved.getString(it)},!switching){levels->
@@ -287,7 +292,7 @@ internal class Connections(private val host: Main) {
             Folder(page,next,!switching)
             HorizontalDivider()
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val disconnect = t("Delete current connection", "删除当前连接")
+                val disconnect = if(plan)t("Sign out and remove connection","退出并移除连接") else t("Delete current connection", "删除当前连接")
                 if (!confirming) {
                     Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
                 } else {
@@ -458,11 +463,79 @@ internal class Connections(private val host: Main) {
             host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage")))
         } catch(_:Exception) { host.message(t("Open ChatGPT settings to manage usage.","请到 ChatGPT 设置管理用量。")) }
     }
-    @Composable private fun Usage() {
+    @Composable private fun Account(label:String) {
         val colors=MaterialTheme.colorScheme
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text(t("Using ChatGPT plan","使用 ChatGPT 套餐"), Modifier.weight(1f), color=colors.onSurfaceVariant)
-            TextButton(onClick=::manageUsage) { Text(t("Manage usage","管理用量")) }
+        val name=label.removePrefix("ChatGPT · ").takeUnless { it=="ChatGPT" }.orEmpty()
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text(t("ChatGPT plan","ChatGPT 套餐"),Modifier.weight(1f),fontSize=17.sp,
+                    lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
+                TextButton(onClick=::manageUsage,contentPadding=PaddingValues(horizontal=6.dp)){
+                    Text(t("Manage usage","管理用量"),color=colors.onSurface)
+                }
+            }
+            if(name.isNotEmpty())Text(name.substringBeforeLast(" · ").ifBlank{name},fontSize=14.sp,lineHeight=20.sp,
+                color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
+        }
+    }
+
+    private fun catalogMessage(code:String)=when(code){
+        "auth"->t("Sign in again to load models.","登录已失效，请重新授权以获取模型。")
+        "permission"->t("This account can’t access the model list.","当前账号无权访问模型列表。")
+        "plan_unavailable"->t("This account isn’t eligible for plan access.","此账号暂不支持套餐授权。")
+        "plan_limit"->t("Plan limit reached. Check usage before retrying.","套餐用量已达上限，请查看用量后再试。")
+        "rate_limit"->t("Too many requests. Try again later.","请求过于频繁，请稍后重试。")
+        "network"->t("Can’t reach OpenAI. Check your network.","无法连接 OpenAI，请检查网络。")
+        "timeout"->t("The model request timed out.","获取模型超时。")
+        "tls"->t("Couldn’t verify the connection. Check your network and device clock.","无法验证安全连接，请检查网络和系统时间。")
+        "format"->t("The model list couldn’t be read.","无法解析服务返回的模型列表。")
+        "too_large"->t("The model list exceeded the size limit.","模型列表超出读取上限。")
+        "empty"->t("No models were returned for this account.","服务没有为此账号返回可用模型。")
+        "foreground"->t("Keep Vivy open and retry.","请保持 Vivy 在前台并重试。")
+        else->t("Model service unavailable. Try again later.","模型服务暂不可用，请稍后重试。")
+    }
+
+    @Composable private fun Pending(label:String){
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).semantics{liveRegion=LiveRegionMode.Polite},
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp,color=MaterialTheme.colorScheme.onSurface)
+            Text(label,fontSize=15.sp,lineHeight=21.sp)
+        }
+    }
+
+    @Composable private fun ModelPicker(choices:List<Pair<String,String>>,model:String,enabled:Boolean,choose:(String)->Unit){
+        val colors=MaterialTheme.colorScheme
+        var expanded by remember(choices){mutableStateOf(false)}
+        val selected=choices.find{it.first==model}
+        fun title(item:Pair<String,String>)=if(choices.count{it.second==item.second}>1)
+            item.second+" · "+item.first else item.second
+        Column {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled=enabled,
+                role=Role.Button){expanded=!expanded}.heightIn(min=58.dp).padding(vertical=6.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Glyph("layers",colors.onSurface,Modifier.size(20.dp))
+                Column(Modifier.weight(1f)){
+                    Text(t("Model","模型"),color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
+                    Text(selected?.let(::title)?:t("Choose a model","选择模型"),fontSize=16.sp,
+                        lineHeight=22.sp,fontWeight=FontWeight.Medium)
+                }
+                Glyph("arrow",colors.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(expanded))
+            }
+            CollapseBody(expanded){
+                Column(Modifier.fillMaxWidth().selectableGroup()){
+                    choices.forEach { item->
+                        val on=item.first==model
+                        Row(Modifier.fillMaxWidth().selectable(on,enabled=enabled,role=Role.RadioButton){
+                            choose(item.first);expanded=false
+                        }.heightIn(min=48.dp).padding(start=32.dp,end=4.dp,top=8.dp,bottom=8.dp),
+                            verticalAlignment=Alignment.CenterVertically){
+                            Text(title(item),Modifier.weight(1f),fontSize=15.sp,lineHeight=21.sp,
+                                fontWeight=if(on)FontWeight.SemiBold else FontWeight.Normal)
+                            if(on)Glyph("check",colors.onSurface,Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -491,11 +564,12 @@ internal class Connections(private val host: Main) {
         var model by remember { mutableStateOf(cfg?.optString("model").orEmpty()) }
         var choices by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
         var refresh by remember { mutableIntStateOf(0) }
-        var loading by remember { mutableStateOf(false) }
+        var loading by remember { mutableStateOf(cfg!=null) }
+        var failure by remember { mutableStateOf("") }
+        var status by remember { mutableIntStateOf(0) }
         var identifying by remember { mutableStateOf(false) }
         val linked=cfg!=null || draft!=null
         val busy=login!=null || saving || identifying
-        val unavailableModels=t("No models available. Retry or sign in again.","无法获取可用模型，请重试或重新登录。")
         DisposableEffect(page) {
             onDispose {
                 login?.cancel()
@@ -512,6 +586,7 @@ internal class Connections(private val host: Main) {
             if(!linked)return@LaunchedEffect
             val current=draft
             loading=true
+            failure="";status=0
             choices=emptyList()
             try {
                 // The loopback callback can arrive while the browser is still on top.
@@ -525,10 +600,10 @@ internal class Connections(private val host: Main) {
                     }.filter{it.first.isNotBlank()}.distinctBy{it.first}
                 }
                 choices=items
-                if(items.isEmpty())error=unavailableModels
+                if(items.isEmpty())failure="empty"
                 else if(items.none{it.first==model})model=if(cfg==null)items.first().first else ""
             }catch(cancel:CancellationException){throw cancel}
-            catch(_:Exception){error=unavailableModels}
+            catch(e:Exception){failure=PlanCatalog.failure(e);status=PlanCatalog.status(e)}
             finally {loading=false}
         }
         fun signIn() {
@@ -536,8 +611,8 @@ internal class Connections(private val host: Main) {
             val activity=host.baseContext as? android.app.Activity ?: return
             error=""
             try {
-                val registration=chosen ?: host.gateway.planRegistration(expected,add)
-                login=ChatGptOAuth.start(activity,registration,consent || cfg!=null){record,reason->
+                val registration=draft ?: chosen ?: host.gateway.planRegistration(expected,add)
+                login=ChatGptOAuth.start(activity,registration,consent || linked){record,reason->
                     login=null
                     if(!page.isShowing || !visible){revoke(record);return@start}
                     if(record==null){
@@ -557,6 +632,7 @@ internal class Connections(private val host: Main) {
                                 withContext(Dispatchers.IO){host.gateway.planIdentity(record)}
                                 if(!page.isShowing)return@launch
                                 if(ChatGptOAuth.canUsePlan(record)){
+                                    loading=true
                                     draft=record
                                     retained=true
                                 } else {
@@ -620,45 +696,102 @@ internal class Connections(private val host: Main) {
                 }
             }
         }
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text(if(linked)cfg?.optString("displayName").orEmpty().ifBlank{draft?.optString("email").orEmpty().ifBlank{"ChatGPT"}}
-                else t("Use your ChatGPT plan","使用 ChatGPT 套餐"),fontSize=23.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
-            if(!linked)Text(t("Eligible Plus and Pro accounts can use plan allowances or credits.",
-                "符合条件的 Plus 和 Pro 账号可使用套餐额度或点数。"),color=colors.onSurfaceVariant)
-        }
-        if(linked) {
-            Usage()
-            if(loading)Text(t("Loading models…","正在获取模型…"),color=colors.onSurfaceVariant)
-            else if(choices.isEmpty())TextButton(onClick={error="";refresh++},enabled=!busy){Text(t("Retry loading models","重新获取模型"))}
-            else {
-                Column(Modifier.fillMaxWidth().selectableGroup()){
-                    Text(t("Model","模型"),color=colors.onSurfaceVariant,fontWeight=FontWeight.Medium)
-                    choices.forEach { (id,label)->
-                        Row(Modifier.fillMaxWidth().selectable(model==id,enabled=!busy,role=Role.RadioButton){model=id}
-                            .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
-                            Text(label,Modifier.weight(1f))
-                            RadioButton(model==id,null,enabled=!busy)
-                        }
+        val authorizing=login!=null || identifying
+        val needsGrant=failure in setOf("auth","permission","plan_unavailable")
+        val reauthorize=t("Reauthorize ChatGPT","重新授权 ChatGPT")
+        val ink=colors.onSurface
+        val muted=colors.onSurfaceVariant
+        val primary=ButtonDefaults.buttonColors(containerColor=ink,contentColor=colors.surface)
+        Column(Modifier.fillMaxWidth().animateContentSize(tween(175)),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            if(linked){
+                Account(draft?.optString("email").orEmpty().ifBlank{cfg?.optString("displayName").orEmpty()})
+                HorizontalDivider()
+            } else {
+                Column(Modifier.padding(top=6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Text(t("Use your ChatGPT plan","使用 ChatGPT 套餐"),fontSize=20.sp,
+                        lineHeight=26.sp,fontWeight=FontWeight.SemiBold)
+                    Text(t("Eligible Plus and Pro accounts can use their plan or credits in Vivy.",
+                        "符合条件的 Plus 和 Pro 账号可在 Vivy 中使用套餐额度或点数。"),
+                        color=muted,fontSize=15.sp,lineHeight=21.sp)
+                }
+            }
+            if(authorizing){
+                if(identifying)Pending(t("Checking account…","正在核对账号…"))
+                else {
+                    Pending(t("Complete sign-in in your browser.","请在浏览器完成登录。"))
+                    OutlinedButton(onClick={login?.cancel()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+                        Text(t("Cancel sign-in","取消登录"))
                     }
                 }
+                return@Column
             }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().toggleable(background,enabled=!busy,role=Role.Switch){background=it}
-                .heightIn(min=56.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text(t("Background and scheduled tasks","后台和定时任务"),fontWeight=FontWeight.Medium)
-                    Text(t("Allow Vivy to use your plan while you’re away. Turn off and save to withdraw.",
-                        "允许 Vivy 在你离开后使用套餐。关闭并保存即可撤回。"),color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
+            if(linked){
+                when{
+                    loading->Pending(t("Loading models…","正在获取模型…"))
+                    failure.isNotEmpty()->Column(Modifier.fillMaxWidth().semantics{liveRegion=LiveRegionMode.Polite},
+                        verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            Glyph("layers",ink,Modifier.size(20.dp))
+                            Text(t("Models unavailable","暂时无法获取模型"),Modifier.weight(1f),
+                                fontWeight=FontWeight.Medium,fontSize=16.sp,lineHeight=22.sp)
+                            if(status>0)Text("HTTP $status",color=muted,fontSize=13.sp)
+                        }
+                        Text(catalogMessage(failure),Modifier.padding(start=32.dp),color=muted,
+                            fontSize=14.sp,lineHeight=20.sp)
+                        if(cfg!=null && model.isNotBlank())Text(t("Saved model: $model","已保存的模型：$model"),
+                            Modifier.padding(start=32.dp),color=muted,fontSize=14.sp,lineHeight=20.sp)
+                        if(needsGrant)Button(onClick=::signIn,enabled=!busy,colors=primary,
+                            modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=48.dp)){Text(reauthorize)}
+                        else Button(onClick={
+                            if(!loading){error="";loading=true;refresh++}
+                        },enabled=!busy,colors=primary,modifier=Modifier.fillMaxWidth().padding(top=6.dp)
+                            .heightIn(min=48.dp).testTag("retryPlanModels")){
+                            Text(t("Retry loading models","重新获取模型"))
+                        }
+                    }
+                    choices.isNotEmpty()->ModelPicker(choices,model,!busy){model=it;error=""}
                 }
-                Switch(background,null,enabled=!busy)
+                if(choices.isNotEmpty() || (cfg?.optBoolean("background")==true && draft==null)){
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth().toggleable(background,enabled=!busy,role=Role.Switch){background=it}
+                        .heightIn(min=56.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),
+                        verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                            Text(t("Background access","后台授权"),fontWeight=FontWeight.Medium,fontSize=16.sp,lineHeight=22.sp)
+                            Text(t("Allow background and scheduled tasks to use your plan.",
+                                "允许后台和定时任务使用套餐额度。"),color=muted,fontSize=14.sp,lineHeight=20.sp)
+                        }
+                        Switch(background,null,enabled=!busy,colors=SwitchDefaults.colors(checkedTrackColor=ink,
+                            checkedThumbColor=colors.surface,uncheckedTrackColor=colors.surfaceVariant,
+                            uncheckedThumbColor=muted,uncheckedBorderColor=colors.outline))
+                    }
+                }
+                if(error.isNotBlank())Text(error,Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+                    color=colors.error,fontSize=14.sp,lineHeight=20.sp)
+                if(validChoice || withdrawing)Button(onClick=::save,enabled=!busy,
+                    colors=if(validChoice)primary else ButtonDefaults.buttonColors(containerColor=colors.surfaceVariant,contentColor=ink),
+                    modifier=Modifier.fillMaxWidth().heightIn(min=50.dp).testTag("saveConnection")){
+                    Text(if(saving)t("Saving…","保存中…") else if(!validChoice)t("Withdraw background access","撤回后台授权")
+                        else t("Save connection","保存连接"))
+                }
+                if(!needsGrant && !loading && cfg!=null && draft==null){
+                    TextButton(onClick=::signIn,enabled=!busy,modifier=Modifier.align(Alignment.CenterHorizontally)){
+                        Text(reauthorize,color=ink)
+                    }
+                }
+                if(draft!=null)TextButton(onClick={
+                    val old=draft
+                    draft=null
+                    choices=emptyList();failure="";status=0;error=""
+                    model=cfg?.optString("model").orEmpty()
+                    background=cfg?.optBoolean("background")==true
+                    loading=cfg!=null
+                    revoke(old)
+                },enabled=!busy,modifier=Modifier.align(Alignment.CenterHorizontally)){
+                    Text(if(cfg==null)t("Sign out","退出登录") else t("Discard changes","放弃更改"),color=ink)
+                }
+                return@Column
             }
-            Button(onClick=::save,enabled=!busy && (validChoice || withdrawing),
-                modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){
-                Text(if(saving)t("Saving…","保存中…") else t("Save connection","保存连接"))
-            }
-        }
-        if(error.isNotBlank())Text(error,color=colors.error)
-        if(draft==null){
             if(cfg==null && accounts.isNotEmpty()){
                 Column(Modifier.selectableGroup()){
                     Text(t("Sign in again","重新登录"),color=colors.onSurfaceVariant)
@@ -667,27 +800,20 @@ internal class Connections(private val host: Main) {
                             chosen=account;consent=false;error=""
                         }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
                             Text(if(account==null)t("Another account","其他账号") else
-                                account.optString("label").ifBlank{account.optString("email").ifBlank{"ChatGPT "+(accounts.indexOf(account)+1)}},
-                                Modifier.weight(1f))
+                                account.optString("email").ifBlank{account.optString("label").ifBlank{"ChatGPT "+(accounts.indexOf(account)+1)}},
+                                Modifier.weight(1f),maxLines=1,overflow=TextOverflow.MiddleEllipsis)
                             RadioButton(account===chosen,null,enabled=!busy)
                         }
                     }
                 }
             }
-            if(login!=null){
-                Text(t("Finish in your browser, then return here.","请在浏览器完成登录，然后返回。"),color=colors.onSurfaceVariant)
-                OutlinedButton(onClick={login?.cancel()},modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){
-                    Text(t("Cancel sign-in","取消登录"))
-                }
-            } else {
-                if(cfg!=null)HorizontalDivider()
-                Text(t("OpenAI receives prompts and relevant project content. Credentials stay on this device. Delete the connection to sign out.",
-                    "请求内容和相关工程资料会发给 OpenAI。登录凭据仅存于本机，删除连接即可退出。"),
-                    color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
-                Button(onClick=::signIn,enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=50.dp),
-                    colors=ButtonDefaults.buttonColors(containerColor=Color.Black,contentColor=Color.White)){
-                    Text(if(consent || cfg!=null)t("Reauthorize ChatGPT","重新授权 ChatGPT") else "Continue with ChatGPT")
-                }
+            Text(t("OpenAI receives prompts and relevant project content. Sign-in credentials stay on this device.",
+                "请求和相关工程内容将发给 OpenAI。登录凭据仅保存在本机。"),
+                color=muted,fontSize=14.sp,lineHeight=20.sp)
+            if(error.isNotBlank())Text(error,Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+                color=colors.error,fontSize=14.sp,lineHeight=20.sp)
+            Button(onClick=::signIn,enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=50.dp),colors=primary){
+                Text(if(consent)reauthorize else "Continue with ChatGPT")
             }
         }
     }

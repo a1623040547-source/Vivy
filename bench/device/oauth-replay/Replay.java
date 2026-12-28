@@ -71,7 +71,7 @@ public final class Replay extends Instrumentation {
         data="{\"expires_in\":3600,\"access_token\":\"second\",\"refresh_token\":\"replacement\",\"token_type\":\"Bearer\"}";
       }else if(endpoint.equals(BASE+"/models")){
         check(method.equals("GET")&&sent.isEmpty(),"model list");
-        data="{\"models\":[{\"visibility\":\"hide\"},"
+        data="{\"models\":[{\"visibility\":\"hide\",\"base_instructions\":\"" + "x".repeat(740000) + "\"},"
             +"{\"slug\":\"fixture-first\",\"display_name\":\"First\",\"visibility\":\"list\"},"
             +"{\"slug\":\"fixture-last\",\"display_name\":\"Last\",\"visibility\":\"list\"}]}";
       }else if(endpoint.equals(BASE+"/responses")){

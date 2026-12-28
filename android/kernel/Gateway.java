@@ -162,22 +162,29 @@ final class Gateway {
       if(!active.optBoolean("chatgpt"))throw new ModelFailure("auth");
       return models(active).getJSONArray("data");
     }
-    if(!ChatGptOAuth.canUsePlan(auth)||!foreground.getAsBoolean())throw new ModelFailure("auth");
+    if(!ChatGptOAuth.canUsePlan(auth))throw new ModelFailure("auth");
+    if(!foreground.getAsBoolean())throw new ModelFailure("foreground");
+    JSONObject cfg=new JSONObject().put("pin","").put("token",auth.getString("access_token"));
     HttpsURLConnection h=(HttpsURLConnection)new URL(PlanTransport.MODELS).openConnection();
     try {
-      configureTransport(h,new JSONObject().put("pin","").put("token",auth.getString("access_token")),null,false);
+      configureTransport(h,cfg,null,false);
       int status=h.getResponseCode();
-      if(status!=200)throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
-      try(InputStream in=h.getInputStream();ByteArrayOutputStream buf=new ByteArrayOutputStream()) {
-        byte[] b=new byte[8192];
-        int n;
-        while((n=in.read(b))!=-1) {
-          if(buf.size()+n>512000)throw new ModelFailure("too_large");
-          buf.write(b,0,n);
-        }
-        return PlanTransport.visible(new JSONObject(buf.toString("UTF-8")));
-      }
+      if(status!=200)throw catalogError(h,status);
+      return PlanCatalog.read(h.getInputStream());
     } finally {h.disconnect();}
+  }
+
+  private static ModelFailure catalogError(HttpsURLConnection h,int status) {
+    String reason="";
+    try(InputStream error=h.getErrorStream()){
+      if(error!=null){
+        byte[] sample=new byte[8192];
+        int n=0,count;
+        while(n<sample.length && (count=error.read(sample,n,sample.length-n))>0)n+=count;
+        reason=new String(sample,0,n,java.nio.charset.StandardCharsets.UTF_8);
+      }
+    }catch(IOException ignored){}
+    return ModelFailure.planService(status,reason,h.getHeaderField("Retry-After"));
   }
 
   String seal(JSONObject obj) throws Exception {
@@ -320,7 +327,7 @@ final class Gateway {
       url = catalog.toString();
     }
     JSONObject result=new JSONObject(new String(exchange(url,cfg,null,gemini),"UTF-8"));
-    return cfg.optBoolean("chatgpt")?new JSONObject().put("data",PlanTransport.visible(result)):result;
+    return result;
   }
 
   private static boolean usesResponses(String url) throws MalformedURLException {
@@ -492,6 +499,7 @@ final class Gateway {
         }
       int status = h.getResponseCode();
       if (status != 200) {
+        if(plan && obj==null)throw catalogError(h,status);
         if (obj == null) throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
         String reason = "";
         if (plan || status == 400 || status == 422) {
@@ -511,6 +519,7 @@ final class Gateway {
         throw ModelFailure.service(status, reason, h.getHeaderField("Retry-After"));
       }
       responseStatus=status;
+      if(plan && obj==null)return new JSONObject().put("data",PlanCatalog.read(h.getInputStream())).toString().getBytes("UTF-8");
       boolean sse=obj!=null && String.valueOf(h.getContentType()).toLowerCase(java.util.Locale.ROOT)
           .startsWith("text/event-stream");
       BufferedInputStream raw=new BufferedInputStream(h.getInputStream());

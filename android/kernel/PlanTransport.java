@@ -19,9 +19,11 @@ final class PlanTransport {
     for(int i=0;i<rows.length();i++) {
       JSONObject row=rows.getJSONObject(i);
       if(!"list".equals(row.optString("visibility")))continue;
-      String slug=row.getString("slug");
+      String slug=row.optString("slug");
       if(!slug.matches("[A-Za-z0-9._:/-]{1,120}"))continue;
-      out.put(new JSONObject(row.toString()).put("id",slug).put("name",row.getString("display_name")));
+      String title=row.optString("display_name").trim();
+      if(title.isEmpty())title=slug;
+      out.put(row.put("display_name",title).put("id",slug).put("name",title));
     }
     return out;
   }
