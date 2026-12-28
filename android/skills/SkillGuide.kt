@@ -8,6 +8,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     private val worker = host.agent
     val messageSeq get() = TurnStore.seq(host.task)
     val workspacePath get() = host.space.target().getString("path")
+    val automaticAccess get() = current() && host.access.automatic()
     inner class ImageRequest {
         private val gateway=host.gateway.transport()
         val cancelled get()=gateway.cancelled

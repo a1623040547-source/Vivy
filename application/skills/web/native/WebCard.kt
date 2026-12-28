@@ -189,12 +189,18 @@ import org.json.JSONObject
         HorizontalDivider()
         Text(t("Agent browser","Agent 浏览器"),Modifier.padding(top=20.dp,bottom=4.dp).semantics{heading()},
             fontSize=17.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
-        if(sites.isNotEmpty()){
-            Text(t("Site access is specific to the connection and model.","站点授权仅对当时的连接和模型生效。"),
+        if(host.skills.fullAccess){
+            Text(t("With Full Access, tasks can use signed-in sites across models. Revoked sites still ask.",
+                "完全访问下，切换模型后任务也能使用已登录的网站。已撤销授权的网站仍会询问。"),
                 fontSize=14.sp,lineHeight=20.sp,color=muted)
+        }else if(sites.isNotEmpty()){
+            Text(t("Saved permissions apply to one connection and model.","记住的授权仅适用于当时的连接和模型。"),
+                fontSize=14.sp,lineHeight=20.sp,color=muted)
+        }
+        if(sites.isNotEmpty()){
             for(site in sites)key(site){
                 action("revoke","access",site.removePrefix("https://"),
-                    confirmation=t("All connections will lose access to this site.","所有连接都将失去对此站点的授权。"),origin=site)
+                    confirmation=t("All connections will ask before using this site again.","所有连接再次访问此站点时都会先询问。"),origin=site)
             }
         }
         if(last=="sites" && failed)TextButton({run("sites")},enabled=ready){

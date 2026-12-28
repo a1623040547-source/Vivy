@@ -35,6 +35,13 @@ const script = fs.readFileSync(path.join(__dirname, "../../../application/skills
     assert.equal((await request({action:"read"})).text,"Save");
     await page.setContent('<input type="password"><button>Save</button>');
     for(const action of ["read","screenshot","click"])assert.equal((await request({action})).error,"manual");
+    // A local, zero-cost simulation. No account, billing endpoint or real transaction.
+    await page.setContent(`<p>Fixture total $0.00</p><button onclick="this.replaceWith('Order recorded')">Place order</button>`);
+    const order = await request({action:"find",query:"Place order"});
+    const click = {action:"click",ref:order.elements[0].ref,stamp:order.stamp};
+    assert.equal((await request(click)).dispatched,true);
+    assert.match((await request({action:"read"})).text,/Order recorded/);
+    assert.notEqual((await request(click)).dispatched,true);
     console.log("Web targets, replay identity, pagination and sensitive elements passed");
   } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

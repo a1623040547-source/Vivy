@@ -65,6 +65,8 @@ public final class Replay extends Instrumentation implements ServiceConnection {
         job=UUID.randomUUID().toString();
         send("open","url",site+"/");
         check(observe("read").has("ask"),"another profile cannot inherit");
+        check(send("read","automatic","true").has("text"),"authorized task continues without a site prompt");
+        check(send("read").has("ask"),"automatic read never stores a grant");
         send("stop");
         job=UUID.randomUUID().toString();
         recipient=original;
@@ -72,6 +74,7 @@ public final class Replay extends Instrumentation implements ServiceConnection {
         check(observe("read").has("text"),"original profile remembered");
         send("revoke","origin",site);
         check(send("read").has("ask"),"revoke takes immediate effect");
+        check(send("read","automatic","true").has("ask"),"explicit revocation overrides automatic access");
         check(send("sites").getJSONArray("sites").length()==0,"revoked site not listed");
         send("stop");
     }

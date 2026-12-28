@@ -508,7 +508,7 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                         val access=s.host.access
                         var full by remember(access){mutableStateOf(access.full())}
                         OptionSwitch("access",if(zh)"完全访问" else "Full Access",
-                            if(full)(if(zh)"可自动执行命令与写入远端" else "Run commands and write remotely")
+                            if(full)(if(zh)"可自动执行命令、写入远端及操作已登录的网站" else "Run commands, write remotely and use signed-in sites")
                             else (if(zh)"运行命令或写入远端前询问" else "Ask before commands and remote writes"),
                             ink,full){if(s.current()){access.setFull(it);full=access.full()}}
                         HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))

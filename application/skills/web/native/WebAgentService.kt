@@ -233,7 +233,9 @@ class WebAgentService:Service(){
     // (including a different model on the same endpoint) needs a fresh decision.
     private fun grantKey(t:WebTab)="grant:${t.recipient}:${t.origin}"
     private fun remembered()=prefs.all.keys.filter { it.startsWith("grant:") }
-    private fun authorized(t:WebTab)=prefs.getBoolean(grantKey(t),false) || Access(t.job,t.origin,t.recipient) in grants ||
+    private fun authorized(t:WebTab,q:JSONObject)=
+        (q.optBoolean("automatic") && !prefs.getBoolean("revoked:${t.origin}",false)) ||
+       prefs.getBoolean(grantKey(t),false) || Access(t.job,t.origin,t.recipient) in grants ||
         Access(t.job,t.origin,t.recipient) in publicVisits && !prefs.getBoolean("private:${t.origin}",false)
     private fun handle(q:JSONObject,r:ResultReceiver){
         val a=q.getString("action");val job=q.optString("job")
@@ -323,8 +325,8 @@ class WebAgentService:Service(){
             if(t.transport!=0)put("webViewCode",t.transport)
         })
         if(!t.observable() || t.origin!=webOrigin(t.view.url))return r.error("loading")
-        if(!authorized(t)){
-            // Only fresh public profiles may be read without a user decision.
+        if(!authorized(t,q)){
+            // A site-specific revocation takes precedence over automatic access.
             val known=prefs.getBoolean("revoked:${t.origin}",false) || prefs.getBoolean("private:${t.origin}",false) ||
                 !CookieManager.getInstance().getCookie(t.view.url ?: t.origin).isNullOrBlank()
             if(q.optString("allow")==t.origin && q.optString("permit")==t.revision){
@@ -357,7 +359,7 @@ class WebAgentService:Service(){
             if(job in stopped)return@evaluateJavascript r.error(if(write)"unconfirmed" else "cancelled")
             if(!write && manual(job))return@evaluateJavascript r.error("paused")
             if(!write && t.dead)return@evaluateJavascript r.error("renderer")
-            if(tab(job)!==t || t.dead || !write && !t.observable() || rev!=t.revision || manual(job) || !authorized(t) || t.origin!=webOrigin(t.view.url))
+            if(tab(job)!==t || t.dead || !write && !t.observable() || rev!=t.revision || manual(job) || !authorized(t,q) || t.origin!=webOrigin(t.view.url))
                 return@evaluateJavascript r.error(if(write)"unconfirmed" else "stale")
             runCatching {
                 if(raw==null || raw=="null")return@evaluateJavascript r.error(if(write)"unconfirmed" else "unsupported")

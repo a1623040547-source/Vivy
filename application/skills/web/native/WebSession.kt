@@ -86,8 +86,11 @@ internal class WebSession(private val owner:Main,val job:String){
             if(!valid())return
             if(!owner.gateway.ready() || owner.gateway.profileKey()!=recipient)return fail("stale")
             if(!working){working=true;show("working")}
+            // The task's live authority is host-only. Never accept it from tool arguments.
+            val automatic=guide.automaticAccess
+            request.put("automatic",automatic)
             WebClient.send(owner,request,::valid){data,image->
-                if(!owner.gateway.ready() || owner.gateway.profileKey()!=recipient)
+                if(!owner.gateway.ready() || owner.gateway.profileKey()!=recipient || automatic && !guide.automaticAccess)
                     return@send fail(if(action in WebPage.writes)"unconfirmed" else "stale")
                 if(data.has("origin"))origin=data.optString("origin")
                 val error=data.optString("error")
