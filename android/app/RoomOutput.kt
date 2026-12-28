@@ -81,10 +81,8 @@ internal object RoomReceipts {
         check(head.rev==row[3])
         val before=h.data(h.find(row[2]))
         val files=h.data(head)
-        val key=files.keys().asSequence().filter {
-            it.startsWith("files/") && (it.endsWith(".md") || it.endsWith(".txt")) &&
-            ProjectFiles.safe(it) && files.getString(it)!=before.opt(it)
-        }.single()
+        val key=NoteScope.added(before,files)
+        check(ProjectFiles.safe(key))
         val doc=files.getString(key)
         path.check(key)
         check(doc.isNotBlank() && doc.length in 1..12000 && doc.indexOf(0.toChar())<0)

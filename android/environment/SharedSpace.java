@@ -316,6 +316,16 @@ final class SharedSpace {
     JSONObject reply;
     try {
       SpaceHistory.Entry prior=h.one("app/" + pkg);
+      if (command && "edit".equals(q.optString("action")) && NoteScope.applies(a.task)) {
+        RoomOrders.Order order = new RoomOrders(db).byJob(a.task.getString("taskId"));
+        if (order == null || !"accepted".equals(order.state) || !a.thread.equals(order.thread)
+            || !path.local() || !path.root.isEmpty() || !new JSONObject(order.source).optBoolean("note"))
+          throw new IOException("Note assignment unavailable.");
+        JSONObject target = new JSONObject(order.target);
+        if (!(h.scope + "/" + pkg).equals(target.getString("id")))
+          throw new IOException("Note project changed.");
+        NoteScope.beforeWrite(h.data(prior), q.getJSONArray("changes"), target.getString("revision"), prior.rev);
+      }
       reply = ProjectFiles.run(h, prior, q);
       if(command && reply.optBoolean("saved"))
         RoomReceipts.saved(a,h,path,prior.rev,reply.getString("revision"));

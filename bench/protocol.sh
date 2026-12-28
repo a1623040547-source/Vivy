@@ -11,6 +11,8 @@ javac -cp "$1" -d "$out" "$out/Gateway.java" android/mobile/DraftExport.java and
 java -cp "$1:$out" app.vivy.android.ProviderTest
 javac -cp "$1:$out" -d "$out" android/environment/RoutineFiles.java bench/RoutineTest.java
 java -cp "$1:$out" app.vivy.android.RoutineTest
+javac -cp "$1:$out" -d "$out" android/environment/NoteScope.java bench/NoteScopeTest.java
+java -cp "$1:$out" app.vivy.android.NoteScopeTest
 javac -cp "$1" -d "$out" android/bridge/PublicSource.java bench/PublicSourceTest.java
 java -cp "$1:$out" app.vivy.android.PublicSourceTest
 javac -cp "$1:$out" -d "$out" android/kernel/GitDraft.java bench/GitDraftTest.java
