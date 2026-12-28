@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -275,19 +276,22 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
     var choosing by remember(s) { mutableStateOf(false) }
     val (name, directory) = panel?.currentTitle(s.spec.title,s.arrivingName) ?: (s.spec.title to "")
     val title = if (directory.isEmpty()) name else "$name · $directory"
+    val sidebarLabel = stringResource(R.string.vi_chat_sidebar)
+    val workspaceLabel = stringResource(R.string.vi_chat_workspace, title)
+    val newLabel = stringResource(R.string.vi_chat_new)
     Row(Modifier.fillMaxWidth().heightIn(min=58.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         for (slot in s.spec.header) when (slot) {
             "sidebar" -> IconButton(
                 onClick = { if (s.interactivePreview) s.previewRestriction() else openSidebar() },
                 modifier = Modifier.control(s, "@sidebar").semantics {
-                    contentDescription = if (zh) "打开侧边栏" else "Open sidebar"
+                    contentDescription = sidebarLabel
                 }
             ) { Glyph("sidebar", ink) }
             "title" -> Box(Modifier.weight(1f)) {
                 if (choosing) panel?.Choose { choosing = false }
                 Row(Modifier.control(s,"workspace").clip(RoundedCornerShape(12.dp))
-                    .semantics { contentDescription = if (zh) "切换工作空间，当前 $title" else "Switch workspace, current $title" }
+                    .semantics { contentDescription = workspaceLabel }
                     .clickable(role=Role.Button) {
                         focus.clearFocus()
                         if (s.interactivePreview) s.previewRestriction() else choosing = true
@@ -312,7 +316,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                     s.click("new")
                 },
                 modifier = Modifier.control(s, "new").semantics {
-                    contentDescription = if (zh) "新对话" else "New chat"
+                    contentDescription = newLabel
                 }
             ) { Glyph("new", ink, Modifier.size(23.dp)) }
             }
@@ -328,14 +332,14 @@ internal fun ActionMenu(visible:Boolean,close:()->Unit,paper:Color,width:Int,
 }
 
 @Composable
-private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtensions, visible:Boolean,
+private fun AttachmentMenu(s: ChatScreen, extensions: TextExtensions, visible:Boolean,
                            close: () -> Unit, choose: (Boolean) -> Unit) {
     val ink = Color(s.spec.ink)
     val drafts=extensions.drafts.isNotEmpty() && s.draft.isNotBlank()
     ActionMenu(visible,close,Color(s.spec.paper),if(drafts) 286 else 200) {
         for(photo in listOf(true,false)) {
             DropdownMenuItem(
-                text={ Text(if(photo)(if(zh)"照片" else "Photos") else (if(zh)"文件" else "Files")) },
+                text={ Text(stringResource(if(photo) R.string.vi_chat_photos else R.string.vi_chat_files)) },
                 leadingIcon={ Glyph(if(photo)"photo" else "file",ink,Modifier.size(21.dp)) },
                 onClick={ choose(photo) })
         }
@@ -919,7 +923,7 @@ private fun Composer(
                         },modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
                             contentDescription=if(zh) "添加附件" else "Add attachments"
                         }) { Glyph("add", ink,Modifier.size(20.dp)) }
-                        if (!s.trial) AttachmentMenu(s,zh,extensions,add,{add=false}) { image ->
+                        if (!s.trial) AttachmentMenu(s,extensions,add,{add=false}) { image ->
                             add=false
                             focus.clearFocus()
                             if(s.current()) {
@@ -1087,7 +1091,7 @@ internal fun showRecovery(host:Main, owner:Main, thread:String) {
                 }
             }
         } else if(live==null || owner.thread!=thread) {
-            Text(if(zh)"正在恢复会话…" else "Resuming conversation…")
+            Text(stringResource(R.string.vi_chat_resuming))
         } else {
             val messages=live.messages
             val count=messages.length()
@@ -1115,14 +1119,14 @@ internal fun showRecovery(host:Main, owner:Main, thread:String) {
             if(running && job.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     val queued=owner.tasks.queue.entries().size
-                    Text(if(queued>0) { if(zh)"排队中 · $queued" else "Queued · $queued" }
-                         else if(zh)"执行中" else "Running",Modifier.weight(1f),
+                    Text(if(queued>0) stringResource(R.string.vi_chat_queued, queued)
+                         else stringResource(R.string.vi_chat_running),Modifier.weight(1f),
                          color=MaterialTheme.colorScheme.onSurfaceVariant)
                     FilledTonalButton(onClick={
                         if(host.ownsRecovery(owner,thread) && !owner.isDestroyed && owner.thread==thread &&
                             owner.live===live && owner.running && owner.task.optString("taskId")==job)
                             owner.tasks.cancel()
-                    }) { Text(if(zh)"停止任务" else "Stop task") }
+                    }) { Text(stringResource(R.string.vi_chat_stop_task)) }
                 }
             }
         }

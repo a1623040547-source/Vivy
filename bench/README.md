@@ -4,6 +4,7 @@ Run from the repository root with JDK 17, Node.js, and an external org.json JAR.
 
 Desktop native checks also need Python 3 and an installed Codex CLI. Each run starts the official app-server with temporary HOME and CODEX_HOME and a loopback provider.
 
+    python3 bench/ui_strings.py
     bash bench/protocol.sh "$JSON_JAR"
     python3 bench/update_peers.py "$JSON_JAR"
     python3 bench/update_recovery.py

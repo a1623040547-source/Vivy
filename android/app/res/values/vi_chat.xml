@@ -1,0 +1,11 @@
+<resources>
+    <string name="vi_chat_sidebar">Open sidebar</string>
+    <string name="vi_chat_workspace">Switch workspace, current %1$s</string>
+    <string name="vi_chat_new">New chat</string>
+    <string name="vi_chat_photos">Photos</string>
+    <string name="vi_chat_files">Files</string>
+    <string name="vi_chat_resuming">Resuming conversation…</string>
+    <string name="vi_chat_queued">Queued · %1$d</string>
+    <string name="vi_chat_running">Running</string>
+    <string name="vi_chat_stop_task">Stop task</string>
+</resources>
