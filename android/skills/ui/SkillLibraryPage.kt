@@ -88,7 +88,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
             return@open
         }
         var query by remember { mutableStateOf("") }
-        SearchBox(zh, query, ink, if(applications)t("Search apps","搜索应用") else t("Search skills", "搜索技能")) { query = it }
+        SearchBox(zh, query, ink, if(applications)t("Search installed apps","搜索已安装应用") else t("Search skill pages", "搜索技能页面")) { query = it }
         val needle = query.trim()
         val items = remember(needle) {
             if (needle.isEmpty()) entries else (if(applications) entries else all.filterNot { it.application }).filter {
@@ -97,7 +97,22 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
             }
         }
         key(needle) {
-            SkillGrid(items, needle.isEmpty(), ink, zh) { if (root.isShowing) visit(root, it) }
+            if (items.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top=24.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(if(applications) t("No matching installed app","没有匹配的已安装应用")
+                        else t("No matching skill page","没有匹配的技能页面"), fontWeight=FontWeight.SemiBold)
+                    Text(t("Ask in chat or share a repository link.", "可以在会话里描述需求，或发送仓库链接。"),
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick={
+                        if (s.current() && root.isShowing) {
+                            if (s.draft.isBlank() && needle.isNotEmpty())
+                                s.draft=if(applications) t("Help me find an app for $needle","帮我找应用：$needle")
+                                    else t("Help me find a skill for $needle","帮我找技能：$needle")
+                            host.pages.composeInChat()
+                        }
+                    },modifier=Modifier.heightIn(min=48.dp)){Text(t("Go to chat","去会话"))}
+                }
+            } else SkillGrid(items, needle.isEmpty(), ink, zh) { if (root.isShowing) visit(root, it) }
         }
     }
 }
@@ -121,11 +136,6 @@ private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, open: 
 @Composable
 private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color, zh: Boolean,
                       open: (InstalledSkill) -> Unit) {
-    if (items.isEmpty()) {
-        Text(if (zh) "没找到匹配的技能" else "No matching skills", Modifier.padding(vertical = 32.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val core = items.firstOrNull { featured && it.id == CoreCatalog.ID }
     val tiles = if (core == null) items else items.filterNot { it == core }

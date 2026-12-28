@@ -72,6 +72,15 @@ public final class SkillImportTest {
           .prepare(id,live,null,null);
     };
     RuntimePackages start=new RuntimePackages("{}");
+    // Failure after the first child has been staged must not leak a partial install.
+    String before=live.toString();
+    int[] attempts={0};
+    conflict("missing_dependency",()->start.plan(root,live,(id,url,rev)->{
+      if(++attempts[0]==2)throw new SkillImport.Conflict("missing_dependency");
+      return loader.fetch(id,url,rev);
+    }));
+    check(attempts[0]==2 && start.records.length()==0 && start.active.length()==0 && live.toString().equals(before));
+    pulls.clear();
     RuntimePackages.Plan plan=start.plan(root,live,loader);
     check(pulls.size()==3 && new HashSet<>(pulls).equals(sources.keySet()) && plan.additions.size()==4);
     RuntimePackages restored=new RuntimePackages(plan.next.records.toString());

@@ -157,8 +157,7 @@ internal class SkillReview(private val host: Main) {
                         .put("effect",schema.getString("effect")))
                 }
                 if(contract.getString("version")!="1.0.0" || contract.getInt("schema")!=2 ||
-                    contract.getInt("hostApi")!=1 ||
-                    !base.getString("ARCHITECTURE.md").contains("### 验证与应用空间"))
+                    contract.getInt("hostApi")!=1)
                     return@thread fail("incompatible")
                 val discover=op=="discover"
                 val ref=if(discover) q.optString("ref") else q.getString("commit")
