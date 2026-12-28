@@ -16,9 +16,10 @@ internal class SkillReview(private val host: Main) {
     val dependencies: List<SkillImport> get() = reviewed?.second?.additions?.drop(1).orEmpty()
 
     // Never extend a private Git connection to a repository named by downloaded data.
-    private fun plan(item: SkillImport, current: () -> Boolean): RuntimePackages.Plan {
+    private fun plan(item: SkillImport, source: JSONObject = base, current: () -> Boolean): RuntimePackages.Plan {
         val repos = mutableMapOf<Pair<String, String>, SkillRepository>()
-        return original.plan(item, base) { id, url, commit ->
+        if(item.replaces.isNotEmpty()) host.checkProjectPins(mapOf(item.id to item.version),item)
+        return original.plan(item, if(item.replaces.isEmpty()) base else source) { id, url, commit ->
             val repo = repos.getOrPut(url to commit) {
                 host.skills.workspace.repository(url, commit, false, current)
             }
@@ -38,8 +39,17 @@ internal class SkillReview(private val host: Main) {
     fun previous(item: SkillImport) = original.records.optJSONObject(item.id)
     val target get() = "/vivy · r$revision"
 
+    private fun prepare(repo:SkillRepository,id:String,draft:JSONObject):SkillImport {
+        val clean=if(id.matches(Regex(SkillImport.ID)) && host.space.target().getString("path")==WorkspacePath.HOST)
+            LocalEditions.withoutRelease(host,draft,id,repo.origin) else draft
+        val incoming=repo.prepare(id,clean,cache,git)
+        if(clean===draft)return incoming
+        val old=JSONObject(draft.getString(SkillImport.ROOT+id+"/skill.json"))
+        return SkillImport(incoming,draft,clean,old.getString("version"))
+    }
+
     suspend fun fromRepo(repo: SkillRepository, id: String) = withContext(Dispatchers.IO) {
-        review(repo.prepare(id, base, cache, git))
+        review(prepare(repo,id,base))
     }.also { reviewed = it }.first
 
     suspend fun fromFile(uri: Uri) = withContext(Dispatchers.IO) {
@@ -78,6 +88,10 @@ internal class SkillReview(private val host: Main) {
         } else {
             if (original !== shelf.snapshot()) throw SkillImport.Conflict("stale")
             if (previous(item) != null) throw SkillImport.Conflict("existing")
+            if(item.replaces.isNotEmpty()) withContext(Dispatchers.IO) {
+                host.checkProjectPins(mapOf(item.id to item.version),item)
+            }
+            if(owner!=host.thread || base!==host.versions.live || original!==shelf.snapshot())throw SkillImport.Conflict("stale")
             host.tasks.installSkill(item)
         }
         reviewed = null
@@ -155,7 +169,7 @@ internal class SkillReview(private val host: Main) {
                     if(!current() || draft!==host.versions.draft) return@thread fail("stale")
                     if(installed!=null) return@thread finish(installed.put("commit",commit))
                 }
-                val item=try { repo.prepare(key,draft,cache,git) }
+                val item=try { prepare(repo,key,draft) }
                 catch(e:SkillImport.Conflict) {
                     if(e.message!="patch" && e.message!="existing")throw e
                     val data=result.put("reason",if(e.message=="patch")"patch_conflict" else "already_present")
@@ -169,8 +183,9 @@ internal class SkillReview(private val host: Main) {
                 }
                 result.put("digest",item.digest).put("id",item.id).put("version",item.version)
                     .put("hostChanges",item.hostChanges).put("dataOnly",item.dataOnly)
+                if(item.replaces.isNotEmpty())result.put("replaces",item.replaces).put("removals",org.json.JSONArray(item.removals))
                 if(op!="inspect_skill" && q.getString("digest")!=item.digest) return@thread fail("stale")
-                val bundle=plan(item) { current() && draft===host.versions.draft }
+                val bundle=plan(item,draft) { current() && draft===host.versions.draft }
                 val additions=org.json.JSONArray()
                 for (dep in bundle.additions.drop(1)) additions.put(JSONObject()
                     .put("id",dep.id).put("version",dep.version).put("source",dep.source).put("digest",dep.digest))
@@ -195,7 +210,7 @@ internal class SkillReview(private val host: Main) {
                 host.workspace.execute {
                     try {
                         if(!writable() || guide.workspacePath!=WorkspacePath.HOST || original !== shelf.snapshot()) return@execute fail("stale")
-                        val edits=JSONObject(item.files)
+                        val edits=item.edits()
                         host.space.checkEdits(edits)
                         host.versions.apply(edits) { writable() }
                         val written=host.versions.draft

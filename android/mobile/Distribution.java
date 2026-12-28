@@ -80,11 +80,12 @@ final class Distribution {
     if (reviewed != null) {
       if (!a.task.optBoolean("manual") || !a.access.full() || draft || export || check
           || !WorkspacePath.HOST.equals(a.space.target().getString("path"))) throw new SecurityException();
-      a.versions.apply(new JSONObject(reviewed.files));
+      JSONObject reviewedEdits=reviewed.edits();
+      a.versions.apply(reviewedEdits);
       a.task.put("skillImport", new JSONObject().put("id", reviewed.id)
           .put("draftRef", a.versions.get("draft", ""))
           .put("version", reviewed.version).put("source", reviewed.source)
-          .put("sha256", reviewed.digest).put("files", new JSONArray(reviewed.files.keySet())));
+          .put("sha256", reviewed.digest).put("files", reviewedEdits.names()));
     }
     String goal = export ? (zh ? "编译并导出 Vivy" : "Build and export Vivy")
         : (zh ? "编译并更新 Vivy" : "Build and update Vivy");

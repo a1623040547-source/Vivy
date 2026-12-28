@@ -210,6 +210,33 @@ final class LocalEditions {
         .put("sameRevision",true).put("staged",false);
   }
 
+  // Isolate exactly one tracked release, using the same inverse as remove_change.
+  // No branch, working tree or selected versions are written during inspection.
+  static synchronized JSONObject withoutRelease(Main host,JSONObject draft,String id,String origin) throws Exception {
+    String path=SkillImport.ROOT+id+"/skill.json";
+    if(!draft.has(path) || !host.versions.live.has(path))return draft;
+    LocalEditions e=new LocalEditions(host,draft);
+    if(!e.self)return draft;
+    JSONObject spec=new JSONObject(draft.getString(path));
+    String name=spec.getString("name"),version=spec.getString("version");
+    JSONObject line=e.lines.optJSONObject(name);
+    JSONObject old=line==null?null:line.optJSONObject(version);
+    if(old==null || !id.equals(spec.getString("id")) ||
+        !SkillImport.sameRepository(old.optString("origin"),origin))return draft;
+    JSONObject after=e.tree(old.getString("after")),before=e.tree(old.getString("before"));
+    if(before.has(path) || !after.has(path) || !version.equals(e.members(e.running).optString(name)))
+      throw new SkillImport.Conflict("existing");
+    JSONObject inverse=e.repo.merge(after,draft,before);
+    JSONArray conflicts=inverse.getJSONArray("conflicts");
+    if(conflicts.length()>0) {
+      StringJoiner paths=new StringJoiner("\n");
+      for(int i=0;i<conflicts.length();i++)paths.add(conflicts.getString(i));
+      throw new SkillImport.Conflict("patch",paths.toString());
+    }
+    if(!version.equals(e.members(e.digest).optString(name)))throw new SkillImport.Conflict("existing");
+    return inverse.getJSONObject("source");
+  }
+
   // Store the original pair while the exact pre-update tree is still available.
   // A rejected install only creates history. Only the source loaded on restart
   // determines which features are actually running.

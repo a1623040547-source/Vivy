@@ -117,6 +117,8 @@ import kotlinx.coroutines.*
             Text(item.source.substringBefore(" @ ") + " · " + item.version, style = MaterialTheme.typography.labelLarge)
             Disclosure(t("Source and contents", "来源与内容")) {
                 SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
+                if(item.replaces.isNotEmpty()) Text(item.replaces+" → "+item.version)
+                for(path in item.removals) Text(t("Remove ","删除 ")+path)
                 for ((path, content) in item.files) key(path) {
                     Disclosure(path.removePrefix("application/skills/${item.id}/")) {
                         SelectionContainer {

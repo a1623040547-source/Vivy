@@ -110,6 +110,21 @@ public final class RuntimePackages {
     private int bytes;
 
     Plan(SkillImport root,JSONObject live,Loader loader)throws Exception{
+      if(!root.replaces.isEmpty()){
+        // A release review contains a delta, not a complete Skill package.
+        // Resolve its requirements and incoming references on the resulting tree.
+        JSONObject nextSource=new JSONObject();
+        for(Iterator<String> it=live.keys();it.hasNext();){
+          String key=it.next();
+          if(!root.removals.contains(key))nextSource.put(key,live.get(key));
+        }
+        for(Map.Entry<String,String> edit:root.files.entrySet())nextSource.put(edit.getKey(),edit.getValue());
+        live=nextSource;
+        JSONObject release=new JSONObject().put("version",root.version).put("digest",root.digest).put("source",root.source);
+        protect(Collections.singletonMap(root.id,release),live);
+        if(SkillScope.affected(live,Collections.singletonMap(root.id,root.version)))
+          throw new SkillImport.Conflict("referenced","Vivy");
+      }
       this.live=live;
       this.scope=new SkillScope(live,"");
       this.loader=root.dataOnly?loader:null;

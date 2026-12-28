@@ -2,6 +2,10 @@
 python3 steer_provider.py /path/to/isolated/tls [port=38673] [pause_seconds=15]
 Use a new Vivy chat. Send "Inspect BirchTrial rules", then during WINDOW
 send "Prefer CedarRule" via Steer. Queue "Next WillowTrial" to verify order.
+To test background delivery, send "StreamKey marathon" in a fresh thread,
+then "StreamKey parallel" in another. After the second result, sleep the
+device until the first finishes. Reopen both and check ownership, order and
+duplicates against the monotonic ticks (60 pause intervals, default 15 min).
 Same flow supports plan mode. Reuse only test certificates and synthetic data.
 """
 import json,ssl,sys,time,uuid
@@ -57,9 +61,18 @@ class Api(BaseHTTPRequestHandler):
                 self.wfile.flush()
             try:
                 emit(dict(role="assistant"))
-                emit(dict(content="Later answer" if second and "identical" not in str(users[-1]) else "First result"))
-                if not second:time.sleep(self.server.pause)
-                emit(dict(content=" complete."))
+                if "marathon" in str(users[-1]):
+                    for tick in range(60):
+                        emit(dict(content=f"Checkpoint {tick:02d}. "))
+                        print(round(time.monotonic(), 3), "checkpoint", tick, flush=True)
+                        time.sleep(self.server.pause)
+                    emit(dict(content="Marathon complete."))
+                elif "parallel" in str(users[-1]):
+                    emit(dict(content="Parallel complete."))
+                else:
+                    emit(dict(content="Later answer" if second and "identical" not in str(users[-1]) else "First result"))
+                    if not second:time.sleep(self.server.pause)
+                    emit(dict(content=" complete."))
                 emit({},"stop")
                 self.wfile.write(b"data: [DONE]\n\n")
             except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass

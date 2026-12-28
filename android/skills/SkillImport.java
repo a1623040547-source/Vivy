@@ -17,6 +17,67 @@ public final class SkillImport {
   final String id, version, name, source, digest;
   final boolean hostChanges, dataOnly;
   final Map<String,String> files;
+  final Set<String> removals;
+  final String replaces;
+
+  JSONObject edits() throws JSONException {
+    JSONObject edits=new JSONObject(files);
+    for(String path:removals)edits.put(path,JSONObject.NULL);
+    return edits;
+  }
+
+  // Both origins use the repository reader's canonical owner/repo @ commit form.
+  // A local patch, display name or matching package ID cannot confer ownership.
+  static boolean sameRepository(String recorded,String requested) {
+    if(!requested.matches("[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+ @ [a-f0-9]{40}"))return false;
+    String prefix=requested.substring(0,requested.lastIndexOf(" @ ")+3);
+    return recorded.startsWith(prefix) &&
+        recorded.substring(prefix.length()).matches("[a-f0-9]{40} · [a-f0-9]{64}");
+  }
+
+  // The candidate has already passed normal first-install validation against
+  // the three-way withdrawal. Review and apply only the net transition.
+  SkillImport(SkillImport candidate,JSONObject current,JSONObject withdrawn,String previous) throws Exception {
+    id=candidate.id;
+    name=candidate.name;
+    version=candidate.version;
+    source=candidate.source;
+    digest=candidate.digest;
+    replaces=previous;
+    dataOnly=false;
+    if(candidate.dataOnly || version.length()>60 || !previous.matches("[0-9]+[.][0-9]+[.][0-9]+") ||
+        !previous.equals(new JSONObject(current.getString(SkillScope.FILE)).optString(id)))
+      throw new Conflict("binding");
+    String[] from=previous.split("[.]"),to=version.split("[.]");
+    int order=0;
+    for(int i=0;i<3 && order==0;i++)
+      order=new java.math.BigInteger(to[i]).compareTo(new java.math.BigInteger(from[i]));
+    if(order<=0)throw new Conflict("existing");
+    JSONObject spec=new JSONObject(current.getString(ROOT+id+"/skill.json"));
+    if(!id.equals(spec.getString("id")) || !name.equals(spec.getString("name")) ||
+        !previous.equals(spec.getString("version")))throw new Conflict("existing");
+    Set<String> paths=new TreeSet<>(candidate.files.keySet()), deleted=new TreeSet<>();
+    current.keys().forEachRemaining(paths::add);
+    withdrawn.keys().forEachRemaining(paths::add);
+    Map<String,String> writes=new TreeMap<>();
+    boolean overlay=false;
+    for(String path:paths){
+      String next=candidate.files.containsKey(path)?candidate.files.get(path):
+          withdrawn.has(path)?withdrawn.getString(path):null;
+      if(Objects.equals(current.opt(path),next))continue;
+      check(SourceTree.editable(path));
+      if(!path.startsWith(ROOT+id+"/") && !path.equals(SkillScope.FILE)){
+        if(!visual(path))throw new Conflict("patch",path);
+        overlay=true;
+      }
+      if(next==null)deleted.add(path); else writes.put(path,next);
+    }
+    check(writes.containsKey(SkillScope.FILE) && writes.containsKey(ROOT+id+"/skill.json")
+        && writes.size()+deleted.size()<=64);
+    files=Collections.unmodifiableMap(writes);
+    removals=Collections.unmodifiableSet(deleted);
+    hostChanges=overlay;
+  }
 
   static void check(boolean ok) throws IOException {
     if(!ok)throw new IOException("Invalid or conflicting Skill source");
@@ -53,6 +114,8 @@ public final class SkillImport {
   }
 
   SkillImport(JSONObject live, String origin, String hash, Map<String,String> incoming) throws Exception {
+    removals=Collections.emptySet();
+    replaces="";
     source=origin;
     digest=hash;
     check(!incoming.isEmpty() && incoming.size()<=64);

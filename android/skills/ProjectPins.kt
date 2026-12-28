@@ -6,14 +6,18 @@ import org.json.JSONObject
 internal fun Main.checkProjectPins(id: String, nextVersion: String?) =
     checkProjectPins(mapOf(id to nextVersion))
 
-internal fun Main.checkProjectPins(changes: Map<String, String?>) {
+internal fun Main.checkProjectPins(changes: Map<String, String?>, release: SkillImport? = null) {
     val affected = linkedSetOf<String>()
     val v = versions
     fun inspect(source: JSONObject) {
         if (SkillScope.affected(source, changes)) affected.add("Vivy")
     }
-    inspect(v.live)
-    v.draft?.let(::inspect)
+    // RuntimePackages already checks the composed host including nested pins.
+    // Never treat the old root declaration being replaced as another consumer.
+    if (release == null) {
+        inspect(v.live)
+        v.draft?.let(::inspect)
+    }
     SpaceHistory.affectedProjects(v.db, changes, affected)
 
     // A resumable task can pin a different checkout. Do not treat every old Git
@@ -28,7 +32,21 @@ internal fun Main.checkProjectPins(changes: Map<String, String?>) {
             while (rows.moveToNext()) rows.getString(0)?.takeIf { it.isNotEmpty() }?.let(refs::add)
         }
         for (ref in refs) {
-            inspect(v.store.read(ref))
+            val saved = v.store.read(ref)
+            // A resumable host snapshot can inherit the installed root binding
+            // verbatim. Only that exact pin is implicit. Keep all folder pins.
+            if (release != null && saved.has(SkillScope.FILE) &&
+                saved.optString(RuntimePackages.path(release.id)) == v.live.optString(RuntimePackages.path(release.id))) {
+                val refs = JSONObject(saved.getString(SkillScope.FILE))
+                if (refs.optString(release.id) == release.replaces) {
+                    refs.remove(release.id)
+                    val bindings = JSONObject().put(SkillScope.FILE, refs.toString())
+                    for (path in saved.keys()) if (path.endsWith("/"+SkillScope.FILE)) bindings.put(path,saved.get(path))
+                    inspect(bindings)
+                    continue
+                }
+            }
+            inspect(saved)
             if ("Vivy" in affected) break
         }
     }
