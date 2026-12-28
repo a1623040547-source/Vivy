@@ -278,7 +278,11 @@ internal fun ActivityTimeline(
                     Glyph("arrow", muted, Modifier.size(16.dp).rotate(angle))
                 }
             }
-            if (resume) TextButton(enabled = !s.working, onClick = {
+            if (diagnostic && failure?.optString("code")=="plan_limit") {
+                TextButton(onClick={if(s.current())s.host.connections.manageUsage()}) {
+                    Text(if(zh)"管理用量" else "Manage usage")
+                }
+            } else if (resume) TextButton(enabled = !s.working, onClick = {
                 if (!s.trial && s.current() && !s.working) {
                     focus.clearFocus()
                     s.resumeTurn(taskId)

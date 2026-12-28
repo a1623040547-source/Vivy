@@ -95,6 +95,14 @@ internal fun openSchedules(host:Main){
                     }
                     if(last.isNotEmpty())Text(t("Last run · ","最近执行 · ")+last,fontSize=14.sp)
                     if(state=="retired")Text(t("Stopped · Project removed","工程已移除，调度已停止"),fontSize=14.sp)
+                    if(state in setOf("armed","waiting","paused")){
+                        when(remember(revision,changed,state){Schedules.blocked(host,row)}){
+                            "connection"->Text(t("Waiting for the original connection. Switch back or create a new schedule.",
+                                "等待原连接。切回原连接，或用当前连接重新创建任务。"),fontSize=14.sp)
+                            "background"->Text(t("Allow background use in Connection to run this task.",
+                                "需在连接中允许后台使用，才能执行这项任务。"),fontSize=14.sp)
+                        }
+                    }
                     if(state=="paused")Text(t("Paused","已暂停"),fontSize=14.sp)
                     if(deleting)Text(t("Remove this schedule? Past messages stay in this chat.","移除定时任务？已有消息将保留。"))
                     if(deleting || editing)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){

@@ -51,6 +51,7 @@ internal class Connections(private val host: Main) {
             val result=withContext(Dispatchers.IO) { change() }
             if (stopRequests) host.requests.disconnect()
             if (stopRequests || !host.running) host.authorized=false
+            runCatching { Schedules.restore(host) }
             result
         }
 
@@ -452,15 +453,16 @@ internal class Connections(private val host: Main) {
             }
     }
 
+    internal fun manageUsage() {
+        try {
+            host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage")))
+        } catch(_:Exception) { host.message(t("Open ChatGPT settings to manage usage.","请到 ChatGPT 设置管理用量。")) }
+    }
     @Composable private fun Usage() {
         val colors=MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Text(t("Using ChatGPT plan","使用 ChatGPT 套餐"), Modifier.weight(1f), color=colors.onSurfaceVariant)
-            TextButton(onClick={
-                try {
-                    host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage")))
-                } catch(_:Exception) { host.message(t("Open ChatGPT settings to manage usage.","请到 ChatGPT 设置管理用量。")) }
-            }) { Text(t("Manage usage","管理用量")) }
+            TextButton(onClick=::manageUsage) { Text(t("Manage usage","管理用量")) }
         }
     }
 

@@ -153,6 +153,9 @@ final class ProviderTest {
     check(req.getJSONArray("input").getJSONObject(1).getString("type").equals("additional_tools")&&req.getJSONArray("tools").length()==1);
     try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:tool_search}]}"));throw new AssertionError();}
     catch(ModelFailure e){check(e.code.equals("unsupported_tool"));}
+    check(ModelFailure.planService(429,"{error:{code:subscription_sharing_usage_limit_exceeded}}",null).code.equals("plan_limit"));
+    check(ModelFailure.planService(429,"{}",null).code.equals("rate_limit"));
+    check(ModelFailure.planService(403,"{error:{code:subscription_sharing_user_not_eligible}}",null).code.equals("plan_unavailable"));
     String limit="data: {type:'response.failed',response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}}\n\n";
     try {ChatWire.receive(new ByteArrayInputStream(limit.getBytes(StandardCharsets.UTF_8)),null);throw new AssertionError();}
     catch(ModelFailure e){check(e.code.equals("plan_limit"));}

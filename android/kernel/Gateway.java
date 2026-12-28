@@ -475,7 +475,8 @@ final class Gateway {
     connection = h;
     try {
       if (cancelled) throw new InterruptedIOException();
-      if(cfg.optBoolean("chatgpt")) {
+      boolean plan=cfg.optBoolean("chatgpt");
+      if(plan) {
         if(gemini)throw new ModelFailure("auth");
         if(obj!=null)PlanTransport.prepare(obj);
         cfg=new PlanSessions(this).credentials(cfg,url,obj!=null,foreground.getAsBoolean());
@@ -493,7 +494,7 @@ final class Gateway {
       if (status != 200) {
         if (obj == null) throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
         String reason = "";
-        if (status == 400 || status == 422) {
+        if (plan || status == 400 || status == 422) {
           try (InputStream error = h.getErrorStream()) {
             byte[] sample = new byte[8192];
             int n = 0;
@@ -506,6 +507,7 @@ final class Gateway {
           } catch (IOException ignored) {
           }
         }
+        if(plan)throw ModelFailure.planService(status,reason,h.getHeaderField("Retry-After"));
         throw ModelFailure.service(status, reason, h.getHeaderField("Retry-After"));
       }
       responseStatus=status;

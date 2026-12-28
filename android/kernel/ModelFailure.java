@@ -52,6 +52,18 @@ final class ModelFailure extends IOException {
     return code.equals("rpc_connect") || code.startsWith("rpc_stream_");
   }
 
+  static ModelFailure planService(int http,String body,String retryHeader) {
+    String code="";
+    try {code=new org.json.JSONObject(body).getJSONObject("error").getString("code");}
+    catch(Exception ignored) {}
+    return switch(code) {
+      case "subscription_sharing_usage_limit_exceeded" -> new ModelFailure("plan_limit",http,0);
+      case "subscription_sharing_user_not_eligible" -> new ModelFailure("plan_unavailable",http,0);
+      case "subscription_sharing_usage_unavailable" -> new ModelFailure("unavailable",http,0);
+      default -> service(http,body,retryHeader);
+    };
+  }
+
   static ModelFailure service(int http, String body, String retryHeader) {
     String code =
         switch (http) {

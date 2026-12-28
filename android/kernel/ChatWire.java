@@ -13,7 +13,8 @@ final class ChatWire {
     String code=(error==null?event:error).optString("code");
     return new ModelFailure(switch(code) {
       case "subscription_sharing_usage_limit_exceeded" -> "plan_limit";
-      case "subscription_sharing_usage_unavailable" -> "plan_unavailable";
+      case "subscription_sharing_usage_unavailable" -> "unavailable";
+      case "subscription_sharing_user_not_eligible" -> "plan_unavailable";
       default -> "protocol";
     });
   }
