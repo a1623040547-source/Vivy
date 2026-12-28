@@ -105,6 +105,10 @@ internal object Schedules {
         var id=input.optInt("id",-1)
         val prior=list.find{it.getInt("id")==id}
         if(op!="create" && op!="signal")require(prior!=null){"Unknown task in this chat"}
+        // Keep rule writes provisional until Android accepts the corresponding
+        // wakeup. A rejected job must not become runnable on the next restore.
+        db.beginTransaction()
+        try {
         when(op){
             "delete"->{
                 db.delete(TABLE,"id=?", arrayOf(id.toString()))
@@ -160,12 +164,17 @@ internal object Schedules {
                 rows(db,thread).filter { it.optString("event")==event && it.optString("state")=="armed" }.forEach {
                     if(scheduler(a).getPendingJob(OFFSET+it.getInt("id"))==null)arm(a,it)
                 }
+                db.setTransactionSuccessful()
                 return summary()
             }
             else->error("Unknown action")
         }
         rows(db,thread).find{it.getInt("id")==id}?.let{arm(a,it)}
+        db.setTransactionSuccessful()
         return summary()
+        } finally {
+            db.endTransaction()
+        }
     }
     fun row(a:Main,p:JobParameters)=rows(a.versions.db).find {
         it.getInt("id")+OFFSET==p.jobId && it.getInt("revision")==p.extras.getInt("revision") && it.getString("state")=="armed"

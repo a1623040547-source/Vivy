@@ -29,7 +29,10 @@ class AgentJob : JobService() {
             jobFinished(p,retry)
             if(!a.isDestroyed){
                 if(!retry && claimed && !watch)runCatching{Schedules.restore(a)}
-                if(active.isEmpty())a.releaseIdle()
+                if(active.isEmpty()){
+                    if(a.gateway!=null && !a.running && !a.busy)a.sessions.restoreVisit()
+                    a.releaseIdle()
+                }
             }
         }
         private fun later()=ui.postDelayed(this,1000)
@@ -47,8 +50,7 @@ class AgentJob : JobService() {
                     if(!Schedules.satisfied(a,row))return finish(true)
                     if(row.getString("thread")!=a.thread) {
                         // Never navigate away from an open window to fulfil a job.
-                        if(a.hasWindow() || a.running || a.busy || waits++>10)return finish(true)
-                        a.sessions.open(row.getString("thread"))
+                        if(waits++>10 || !a.visitScheduled(row.getString("thread")))return finish(true)
                         later();return
                     }
                     claimed=Schedules.start(a,row)

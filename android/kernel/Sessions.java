@@ -445,6 +445,28 @@ final class Sessions {
     db.delete("chat_state", "thread=?", new String[] {id});
   }
 
+  // A scheduled visit has no navigation authority. Persist the original chat in
+  // the same transaction that stores its composer and mounts the destination.
+  private String scheduledReturn;
+  boolean visit(String id) throws Exception {
+    if (!exists(id) || !switchable() || !a.versions.get("job.return","").isEmpty())return false;
+    scheduledReturn=a.thread;
+    try {switchTo(id,false);} finally {scheduledReturn=null;}
+    a.restart();
+    return true;
+  }
+
+  boolean restoreVisit() {
+    if(db==null || !db.isOpen())return false;
+    String prior=a.versions.get("job.return","");
+    if(prior.isEmpty() || !switchable())return false;
+    try {
+      switchTo(prior,false);
+      a.restart();
+      return true;
+    } catch(Exception unavailable){return false;}
+  }
+
   private void switchTo(String id, boolean eraseCurrent) throws Exception {
     switchTo(id,eraseCurrent,null);
   }
@@ -481,6 +503,8 @@ final class Sessions {
           new Object[] {id});
       db.delete("chat_state", "thread=? AND k<>'pin'", new String[] {id});
       v.put("context.id", id);
+      if(scheduledReturn!=null)v.put("job.return",scheduledReturn);
+      else db.delete("kv","k='job.return'",null);
       JSONObject task = new JSONObject(v.get("task", "{}"));
       if (task.optLong("base", -1) != v.id) {
         WorkspaceLedger.preserve(v, id);

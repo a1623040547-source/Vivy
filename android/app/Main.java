@@ -37,6 +37,30 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   }
   void runDetached(){
     if(screen!=null || display!=null)return;
+    mountJobFrame();
+  }
+  boolean visitScheduled(String target) throws Exception {
+    if (foreground || running || busy || pages.getActive() || !sessions.available()
+        || (screen!=null && screen.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)))
+      return false;
+    if(display==null){
+      // A stopped Activity cannot produce Compose frames. Move only the render
+      // root while the private display drives the existing workspace engine.
+      releaseFrame();
+      try {mountJobFrame();} catch(Exception failure){restoreWindow();throw failure;}
+    }
+    return sessions.visit(target);
+  }
+  void restoreWindow(){
+    if(screen==null)return;
+    if(display!=null || frame.getParent()==null){
+      releaseFrame();
+      setBaseContext(screen);
+      screen.setContentView(frame);
+    }
+    if(gateway!=null) sessions.restoreVisit();
+  }
+  private void mountJobFrame(){
     SessionLog.start(getNoBackupFilesDir());
     display=new PreviewDisplay();
     android.content.res.Configuration config=new android.content.res.Configuration(getResources().getConfiguration());
@@ -506,6 +530,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           if (versions.id == healthy) versions.put("healthy", Long.toString(healthy));
         });
         tasks.ready();
+        if(foreground && !running && !busy) sessions.restoreVisit();
       }
       return;
     }
@@ -648,6 +673,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   protected void onResume() {
 
     foreground = true;
+    restoreWindow();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
   }
