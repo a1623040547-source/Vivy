@@ -94,6 +94,52 @@ final class ProviderTest {
         +", truncation/refusal, HTTP classes and idle timeout OK");
   }
 
+  static void effortCatalog() throws Exception {
+    ChatWire.EffortCatalog cache=new ChatWire.EffortCatalog();
+    ChatWire.EffortOptions both=new ChatWire.EffortOptions(new String[]{"low","high"},false);
+    ChatWire.EffortOptions empty=new ChatWire.EffortOptions(new String[0],false);
+    var hits=new java.util.concurrent.atomic.AtomicInteger();
+    var pool=java.util.concurrent.Executors.newFixedThreadPool(4);
+    try {
+      var jobs=new ArrayList<java.util.concurrent.Future<ChatWire.EffortOptions>>();
+      for(int i=0;i<8;i++)jobs.add(pool.submit(()->cache.get("a",false,()->{
+        hits.incrementAndGet();return both;
+      })));
+      for(var job:jobs)job.get().require("low");
+      check(hits.get()==1);
+    } finally {pool.shutdownNow();}
+    check(cache.get("b",false,()->empty)==empty);
+    check(cache.get("a",false,()->empty)==both);
+    check(cache.get("a",true,()->empty)==empty);
+    try {cache.get("a",false,()->both).require("low");throw new AssertionError();}
+    catch(ModelFailure failure){check(failure.code.equals("effort_unavailable")&&!failure.temporary());}
+    // A process restart cannot restore a cached catalogue from the saved chat preference.
+    try {new ChatWire.EffortCatalog().get("a",false,()->empty).require("low");throw new AssertionError();}
+    catch(ModelFailure failure){check(failure.code.equals("effort_unavailable"));}
+    try {cache.get("a",true,()->{throw new ModelFailure("auth");});throw new AssertionError();}
+    catch(ModelFailure failure){check(failure.code.equals("auth"));}
+    check(cache.get("a",false,()->both)==both);
+    cache.reject("a","low");
+    check(Arrays.equals(cache.get("a",false,()->both).levels,new String[]{"high"}));
+    cache.get("b",true,()->both).require("low");
+    for(int status:new int[]{400,422}){
+      for(String param:new String[]{"reasoning_effort","reasoning.effort"}){
+        JSONObject err=new JSONObject().put("param",param).put("code","unsupported_value");
+        JSONObject body=new JSONObject().put("error",err);
+        ModelFailure refusal=ModelFailure.service(status,body.toString(),null);
+        check(refusal.code.equals("effort_unavailable") && !refusal.temporary());
+        check(!ModelFailure.service(403,body.toString(),null).code.equals("effort_unavailable"));
+        err.put("code","invalid_request_error").put("message","Bad request");
+        check(ModelFailure.service(status,body.toString(),null).code.equals("service"));
+        err.put("message","This value is not supported");
+        check(ModelFailure.service(status,body.toString(),null).code.equals("effort_unavailable"));
+        err.put("param","temperature");
+        check(!ModelFailure.service(status,body.toString(),null).code.equals("effort_unavailable"));
+      }
+      check(!ModelFailure.service(status,"reasoning_effort is not supported",null).code.equals("effort_unavailable"));
+    }
+  }
+
   static void planHandoff() throws Exception {
     String finalBody = "# Spacing\n保持标题可读";
     String envelope = "<proposed_plan>\n" + finalBody + "\n</proposed_plan>";
@@ -180,6 +226,7 @@ final class ProviderTest {
   public static void main(String[] ignored) throws Exception {
     planTransport();
     planHandoff();
+    effortCatalog();
     for(String tag:new String[]{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected","responseTooManyFailedAttempts","contextWindowExceeded","unauthorized","invalidPrompt","badRequest","other","unknown"}) {
       JSONObject failed=new JSONObject().put("status","failed").put("error",new JSONObject().put("message","not public")
           .put("codexErrorInfo",new JSONObject().put(tag,new JSONObject())));

@@ -176,6 +176,57 @@ final class ChatWire {
     body.put("thinking",new JSONObject().put("type",off?"disabled":"enabled"));
   }
 
+  static final class EffortOptions {
+    final String[] levels;
+    final boolean fallback;
+    EffortOptions(String[] levels,boolean fallback) {
+      this.levels=levels;
+      this.fallback=fallback;
+    }
+    void require(String effort) throws ModelFailure {
+      if(!Arrays.asList(levels).contains(effort))throw new ModelFailure("effort_unavailable");
+    }
+  }
+
+  // Shared only by transports of one host. No credentials or requests in the cache.
+  static final class EffortCatalog {
+    private static final long TTL=java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
+    private final Map<String,Entry> entries=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final class Entry {
+      EffortOptions options;
+      long fetched;
+      final Map<String,Long> rejected=new HashMap<>();
+    }
+
+    // Worker threads only. A menu refresh and a cold send can share the same fetch.
+    EffortOptions get(String profile,boolean refresh,java.util.concurrent.Callable<EffortOptions> load) throws Exception {
+      long entered=System.nanoTime();
+      Entry e=entries.computeIfAbsent(profile,k->new Entry());
+      synchronized(e){
+        long age=entered-e.fetched;
+        if(e.options==null || age>=TTL || (refresh && age>0)){
+          e.options=null;
+          e.options=load.call();
+          e.fetched=System.nanoTime();
+        }
+        if(e.rejected.isEmpty())return e.options;
+        long now=System.nanoTime();
+        e.rejected.values().removeIf(time->now-time>=TTL);
+        List<String> levels=new ArrayList<>(Arrays.asList(e.options.levels));
+        levels.removeAll(e.rejected.keySet());
+        return new EffortOptions(levels.toArray(new String[0]),e.options.fallback);
+      }
+    }
+
+    void reject(String profile,String level){
+      Entry e=entries.computeIfAbsent(profile,k->new Entry());
+      synchronized(e){
+        e.options=null;
+        e.rejected.put(level,System.nanoTime());
+      }
+    }
+  }
+
   static String[] officialEfforts(String host,String model) {
     if("api.deepseek.com".equalsIgnoreCase(host)) {
       if(model.matches("deepseek-(flash|v4-pro)"))return new String[]{"none","low","high","max"};

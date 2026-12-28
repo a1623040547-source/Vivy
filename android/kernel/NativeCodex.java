@@ -514,6 +514,7 @@ final class NativeCodex {
         } catch (Exception problem) {
           if(!endRequest())return;
           ModelFailure failure=ModelFailure.classify(problem);
+          if("effort_unavailable".equals(failure.code))transport.rejectEffort(revision,effort);
           log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
               failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained,failure.requestDiagnostic);
           long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
@@ -886,6 +887,18 @@ final class NativeCodex {
 
   Gateway.Reply turn(String goal,String receipt,JSONObject snapshot,Images.Attachment attachment,Gateway transport,String revision,
                      java.util.function.Consumer<String> progress,java.util.function.Consumer<String> live) throws Exception {
+    // Validate the captured task preference before starting the native turn.
+    // A tool continuation or a queued task must never adopt a later UI choice.
+    if(child==null && !effort.isEmpty()){
+      try {
+        if(!revision.equals(transport.modelRevision()))throw new ModelFailure("changed");
+        transport.effortOptions(false).require(effort);
+        if(closed || transport.cancelled)throw new ModelFailure("changed");
+      } catch(Exception unavailable) {
+        close();
+        throw unavailable;
+      }
+    }
     String terminal=null;
     try {
       updates=progress;

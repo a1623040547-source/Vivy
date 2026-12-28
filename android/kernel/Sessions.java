@@ -57,6 +57,13 @@ final class Sessions {
     preference("effort",stored);
   }
 
+  // An authoritative check may complete after the user switches chats or profiles.
+  void clearStaleEffort(String owner,String profile,String level) {
+    if(!owner.equals(a.thread) || level.isEmpty() || !profile.equals(a.gateway.profileKey()) || !level.equals(effort()))return;
+    effort.setValue("");
+    preference("effort","");
+  }
+
   private void preference(String key,String value) {
     String chat=a.thread;
     a.workspace.execute(() -> {

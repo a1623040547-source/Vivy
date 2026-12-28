@@ -370,7 +370,20 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
     val sessions=s.host.sessions
     val plan=sessions.planning()
     val chosen=sessions.effort()
-    val level=effortLabel(chosen,zh)
+    val owner=s.host.thread
+    val profile=s.host.gateway.profileKey()
+    var checked by remember(s,owner,profile,chosen){mutableStateOf(chosen.isEmpty())}
+    LaunchedEffect(s,owner,profile,chosen) {
+        if(chosen.isEmpty() || !s.current())return@LaunchedEffect
+        val provider=s.host.gateway.transport()
+        val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+            runCatching{provider.effortOptions(false)}.getOrNull()
+        }
+        if(!s.current())return@LaunchedEffect
+        if(options!=null && chosen !in options.levels)sessions.clearStaleEffort(owner,profile,chosen)
+        checked=true
+    }
+    val level=if(checked)effortLabel(chosen,zh) else if(zh)"核对中" else "Checking…"
     val name=if(zh)"会话选项" else "Chat options"
     val planning=if(zh)"计划模式" else "Plan mode"
     val reasoning=if(zh)"推理强度" else "Reasoning effort"
@@ -390,16 +403,18 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                 color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         ActionMenu(visible,{if(picking)picking=false else visible=false},Color(s.spec.paper),318) {
-            val profile=remember(s){s.host.gateway.profileKey()}
             var levels by remember(profile){mutableStateOf(emptyList<String>())}
             var fallback by remember(profile){mutableStateOf(false)}
             var effortStatus by remember(profile){mutableStateOf(if(zh)"正在读取…" else "Checking…")}
-            LaunchedEffect(profile) {
+            var unavailable by remember(profile){mutableStateOf(false)}
+            LaunchedEffect(owner,profile) {
+                val selected=sessions.effort()
                 val provider=s.host.gateway.transport()
                 val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching{provider.effortOptions()}
+                    runCatching{provider.effortOptions(true)}
                 }
                 val options=result.getOrElse { failure ->
+                    unavailable=true
                     val denied=failure is ModelFailure && failure.http in listOf(401,403)
                     effortStatus=if(denied) {
                         if(zh)"目录访问被拒绝" else "Catalogue access denied"
@@ -413,8 +428,7 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                     else->if(zh)"未提供可选档位" else "No levels reported"
                 }
                 levels=options.levels.toList()
-                if(s.current() && sessions.effort().isNotEmpty() && sessions.effort() !in levels)
-                    sessions.selectEffort(profile,"")
+                if(s.current() && selected !in levels)sessions.clearStaleEffort(owner,profile,selected)
             }
             AnimatedContent(picking,transitionSpec={
                 val dir=if(targetState)1 else -1
@@ -444,12 +458,12 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
                         OptionSwitch("plan",planning,if(zh)"先规划，暂不执行修改" else "Plan without making changes",
                             ink,plan,!s.working){if(s.current()){sessions.setPlanning(it);if(!it)s.revisingPlan=false}}
-                        if(levels.isNotEmpty()){
-                            Row(Modifier.fillMaxWidth().clickable(enabled=!s.working&&levels.isNotEmpty(),role=Role.Button){picking=true}
+                        if(levels.isNotEmpty() || (unavailable && chosen.isNotEmpty())){
+                            Row(Modifier.fillMaxWidth().clickable(enabled=!s.working,role=Role.Button){picking=true}
                                 .heightIn(min=48.dp).padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
                                 Glyph("adjust",ink,Modifier.size(20.dp))
                                 Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
-                                Text(level,color=ink.copy(alpha=.75f))
+                                Text(if(unavailable)effortStatus else level,color=ink.copy(alpha=.75f))
                                 Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
                             }
                         } else {

@@ -110,7 +110,12 @@ final class ModelFailure extends IOException {
       if(value.matches("invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request"))safe=value;
       String message=error.optString("message").toLowerCase(Locale.ROOT);
       if(http==400 || http==422) {
-        if(message.contains("reasoning_content"))code="continuation";
+        String param=error.optString("param");
+        if((param.equals("reasoning_effort") || param.equals("reasoning.effort")) &&
+            (value.equals("unsupported_value") || value.equals("unsupported_parameter") ||
+             message.contains("not supported") || message.contains("does not support") ||
+             message.contains("unsupported value") || message.contains("unsupported parameter")))code="effort_unavailable";
+        else if(message.contains("reasoning_content"))code="continuation";
         else if(message.contains("tool_call_id"))code="tool_pair";
         else if(message.contains("tool_calls")||message.contains("tool_choice"))code="tool_format";
       }
@@ -141,6 +146,7 @@ final class ModelFailure extends IOException {
   String describe(boolean zh) {
     String text =
         switch (code) {
+          case "effort_unavailable" -> zh ? "此模型不支持所选推理强度。请重新选择后发送。" : "This model doesn’t support the selected reasoning effort. Choose another level before sending.";
           case "folder" -> zh ? "连接文件夹已变化或不可用，请到模型连接重新选择并解锁。" : "Connection folder changed or unavailable. Reopen and unlock it in Connection.";
           case "auth" -> zh ? "模型服务拒绝了当前凭据或访问权限。" : "Model access was denied.";
           case "context_limit" ->

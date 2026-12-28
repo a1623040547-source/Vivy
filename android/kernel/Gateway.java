@@ -41,6 +41,7 @@ final class Gateway {
 
   void join(Gateway source) {
     foreground=source.foreground;
+    effortCatalog=source.effortCatalog;
     epoch=source.epoch;
     pinned=source.pinned;
   }
@@ -222,33 +223,42 @@ final class Gateway {
     ConnectionFolder.store(this,expected,seal(cfg));
   }
 
-  static final class EffortOptions {
-    final String[] levels;
-    final boolean fallback;
-    EffortOptions(String[] levels,boolean fallback) {
-      this.levels=levels;
-      this.fallback=fallback;
-    }
+  private ChatWire.EffortCatalog effortCatalog=new ChatWire.EffortCatalog();
+
+  ChatWire.EffortOptions effortOptions(boolean refresh) throws Exception {
+    String profile=profileKey();
+    ChatWire.EffortOptions options=effortCatalog.get(profile,refresh,()->{
+      if(!profile.equals(profileKey()))throw new ModelFailure("changed");
+      return loadEfforts();
+    });
+    if(!profile.equals(profileKey()))throw new ModelFailure("changed");
+    return options;
   }
 
-  EffortOptions effortOptions() throws Exception {
-    EffortOptions empty=new EffortOptions(new String[0],false);
+  void rejectEffort(String revision,String level){
+    if(!level.isEmpty() && revision.equals(modelRevision()))effortCatalog.reject(profileKey(),level);
+  }
+
+  private ChatWire.EffortOptions loadEfforts() throws Exception {
+    ChatWire.EffortOptions empty=new ChatWire.EffortOptions(new String[0],false);
     if(!ready())return empty;
     JSONObject cfg=config();
     String id=modelId(cfg),endpoint=cfg.optString("url");
     if(id.isEmpty() || endpoint.isEmpty())return empty;
     String[] official=ChatWire.officialEfforts(new URL(endpoint).getAuthority(),id);
-    if(official!=null)return new EffortOptions(official,false);
+    if(official!=null)return new ChatWire.EffortOptions(official,false);
     if(!canConfigureEffort(cfg))return empty;
     String[] declared;
     try {
-      declared=ChatWire.declaredEfforts(models(cfg),id);
+      JSONObject catalog=models(cfg);
+      if(catalog.optJSONArray("data")==null)throw new ModelFailure("protocol");
+      declared=ChatWire.declaredEfforts(catalog,id);
     } catch(ModelFailure e) {
       if(e.http!=404 && e.http!=405)throw e;
       declared=null;
     }
-    return declared==null ? new EffortOptions(ChatWire.manualEfforts(cfg,id),true)
-        : new EffortOptions(declared,false);
+    return declared==null ? new ChatWire.EffortOptions(ChatWire.manualEfforts(cfg,id),true)
+        : new ChatWire.EffortOptions(declared,false);
   }
 
   static String modelId(JSONObject cfg) {

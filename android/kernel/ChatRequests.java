@@ -484,6 +484,8 @@ final class ChatRequests {
     if (c.error != null) {
 
       try {
+        if("effort_unavailable".equals(c.error.code))
+          a.sessions.clearStaleEffort(c.thread,a.task.optString("effortProfile"),a.task.optString("effort"));
         a.task.put("providerError",new JSONObject().put("code",c.error.code)
             .put("http",c.error.http).put("providerCode",c.error.providerCode));
       } catch(JSONException ignored){}
