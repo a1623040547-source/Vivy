@@ -470,6 +470,17 @@ final class ProviderTest {
         catch(ModelFailure rejected){check(true);}
       }
     }
+    for(boolean granted:new boolean[]{true,false}) for(boolean restricted:new boolean[]{true,false}) {
+      NativeTools plannedApp=new NativeTools(granted,true,restricted,true,new JSONArray());
+      JSONObject offeredPlan=new JSONObject().put("tools",new JSONArray(plannedApp.definitions.toString()));
+      plannedApp.scope(offeredPlan);
+      String catalog=offeredPlan.getJSONArray("tools").toString();
+      check(!plannedApp.checkout && plannedApp.workspaceRead==(granted && !restricted));
+      for(String read:new String[]{"workspace_list","workspace_read"})
+        check(plannedApp.permits(read)==plannedApp.workspaceRead && catalog.contains(read)==plannedApp.workspaceRead);
+      for(String mutation:new String[]{"workspace_open","workspace_create_android","project_install","project_edit","skill_call"})
+        check(!plannedApp.permits(mutation) && !catalog.contains(mutation));
+    }
     for (NativeTools plan : new NativeTools[]{full,project,limited,inspect,independent}) {
       String profile=plan.definitions.toString();
       plan.planning=true;

@@ -467,7 +467,9 @@ final class NativeCodex {
       }
       log.event("checkpoint","ok","","",0,0,0,0);
       // Core must not wait for HTTP headers for the entire duration of a model turn.
-      // A comment keeps the local SSE pipe alive without inventing output or tool calls.
+      // EventSource skips comments before stream.next(), so a comment cannot reset
+      // the local event deadline. A transport-only event reaches the parser and
+      // is ignored by response dispatch. Provider deadlines remain independent.
       try (LocalStream stream = new LocalStream(s)) {
       byte[] result;
       try {
@@ -562,7 +564,7 @@ final class NativeCodex {
     }
     private synchronized void heartbeat() {
       if(ended)return;
-      try { out.write(": waiting\n\n".getBytes("US-ASCII")); out.flush(); }
+      try { out.write("event: ping\ndata: {\"type\":\"ping\"}\n\n".getBytes("US-ASCII")); out.flush(); }
       catch(IOException disconnected) { ended=true; }
     }
     synchronized void finish(byte[] validated) throws IOException {

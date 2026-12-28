@@ -570,7 +570,8 @@ final class Sessions {
   private void checkSource(NativeCodex core,String thread,String task,JSONObject target,WorkspaceTransfer.Operation operation) throws Exception {
     WorkspaceTransfer.requireOwner(sourceState(thread,"task"),thread,task,a.versions.id,target,
         WorkspacePath.resolve(a.space.project(thread)).path,core.active() && !a.isDestroyed() && !a.isFinishing(),
-        core.tools.checkout && a.access.full(),operation);
+        (operation==WorkspaceTransfer.Operation.READ_SOURCE ? core.tools.workspaceRead : core.tools.checkout)
+            && a.access.full(),operation);
   }
 
   JSONObject reference(NativeCodex core,String thread,String task,JSONObject target,JSONObject args) throws Exception {

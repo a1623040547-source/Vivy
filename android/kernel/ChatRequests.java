@@ -193,13 +193,12 @@ final class ChatRequests {
     }
     Call c = new Call(media,observation,requestGoal());
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
-        inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")
-            || a.task.has("projectId") && a.task.optBoolean("planMode"),extensions);
+        inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),
+        a.task.optBoolean("planMode"),extensions);
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
     c.tools.installExcluded=InstallScope.held(a.task);
-    c.tools.planning=a.task.optBoolean("planMode");
     c.tools.workspace=a.sessions.context();
     if(c.tools.external)c.tools.directory=c.tools.workspace.getString("root");
     String target=a.task.optString("targetId");
@@ -217,7 +216,7 @@ final class ChatRequests {
     String goal = c.goal;
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active()
-        || current.tools.checkout!=c.tools.checkout || current.tools.external!=c.tools.external
+        || current.tools.workspaceRead!=c.tools.workspaceRead || current.tools.checkout!=c.tools.checkout || current.tools.external!=c.tools.external
         || current.tools.planning!=c.tools.planning || !current.tools.directory.equals(c.tools.directory))) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     protectTransfer();
