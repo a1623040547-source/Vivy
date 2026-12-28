@@ -133,7 +133,33 @@ final class ProviderTest {
     check(!PlanHandoff.available(task.put("userStopped",false).put("planMode",false),"chat","job",6));
   }
 
+  private static void planTransport() throws Exception {
+    JSONObject cfg=new JSONObject().put("chatgpt",true).put("url",PlanTransport.RESPONSES).put("pin","");
+    PlanTransport.authorize(cfg,PlanTransport.MODELS,false,true);
+    PlanTransport.authorize(cfg,PlanTransport.RESPONSES,true,true);
+    for(String bad:new String[]{PlanTransport.RESPONSES+"/",PlanTransport.MODELS,"https://example.org/v1/responses"}) {
+      try {PlanTransport.authorize(cfg,bad,true,true);throw new AssertionError();}
+      catch(ModelFailure e){check(e.code.equals("auth"));}
+    }
+    try {PlanTransport.authorize(cfg,PlanTransport.RESPONSES,true,false);throw new AssertionError();}
+    catch(ModelFailure e){check(e.code.equals("plan_background"));}
+    PlanTransport.authorize(cfg.put("background",true),PlanTransport.RESPONSES,true,false);
+    JSONArray models=PlanTransport.visible(new JSONObject("{models:[{visibility:hide},{visibility:list,slug:two,display_name:Two},{visibility:list,slug:one,display_name:One}]}"));
+    check(models.length()==2&&models.getJSONObject(0).getString("id").equals("two")&&models.getJSONObject(1).getString("name").equals("One"));
+    JSONObject req=new JSONObject("{previous_response_id:old,temperature:1,input:[{role:system,content:test}],tools:[{type:function,name:read},{type:namespace,name:collaboration}]}");
+    PlanTransport.prepare(req);
+    check(!req.has("previous_response_id")&&!req.has("temperature")&&!req.getBoolean("store")&&req.getBoolean("stream"));
+    check(req.getJSONArray("input").getJSONObject(0).getString("role").equals("developer"));
+    check(req.getJSONArray("input").getJSONObject(1).getString("type").equals("additional_tools")&&req.getJSONArray("tools").length()==1);
+    try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:tool_search}]}"));throw new AssertionError();}
+    catch(ModelFailure e){check(e.code.equals("unsupported_tool"));}
+    String limit="data: {type:'response.failed',response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}}\n\n";
+    try {ChatWire.receive(new ByteArrayInputStream(limit.getBytes(StandardCharsets.UTF_8)),null);throw new AssertionError();}
+    catch(ModelFailure e){check(e.code.equals("plan_limit"));}
+  }
+
   public static void main(String[] ignored) throws Exception {
+    planTransport();
     planHandoff();
     for(String tag:new String[]{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected","responseTooManyFailedAttempts","contextWindowExceeded","unauthorized","invalidPrompt","badRequest","other","unknown"}) {
       JSONObject failed=new JSONObject().put("status","failed").put("error",new JSONObject().put("message","not public")

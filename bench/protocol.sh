@@ -3,7 +3,7 @@ set -eu
 out=$(mktemp -d)
 cd "$(dirname "$0")/.."
 printf '%s\n' 'package app.vivy.android; final class Gateway { static String hash(byte[] b){throw new AssertionError();} }' > "$out/Gateway.java"
-javac -cp "$1" -d "$out" "$out/Gateway.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java bench/ProviderTest.java
+javac -cp "$1" -d "$out" "$out/Gateway.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java android/kernel/PlanTransport.java bench/ProviderTest.java
 java -cp "$1:$out" app.vivy.android.ProviderTest
 javac -cp "$1:$out" -d "$out" android/kernel/GitDraft.java bench/GitDraftTest.java
 java -cp "$1:$out" app.vivy.android.GitDraftTest
