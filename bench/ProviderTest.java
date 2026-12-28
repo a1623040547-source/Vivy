@@ -371,6 +371,19 @@ final class ProviderTest {
     check(batch.length()==6 && batch.getJSONObject(3).getJSONArray("tool_calls").length()==2);
     check(batch.getJSONObject(4).getString("tool_call_id").equals("b") && batch.getJSONObject(4).getString("content").equals("second"));
     check(batch.getJSONObject(5).getString("tool_call_id").equals("a") && batch.getJSONObject(5).getString("content").equals("first"));
+    // A visual receipt must not split two outstanding calls or lose the image on a follow-up.
+    JSONArray visual=new JSONArray("[{type:input_text,text:frame},{type:input_image,image_url:'data:image/png;base64,AQ==',detail:high}]");
+    history.getJSONObject(history.length()-2).put("output",visual);
+    history.put(new JSONObject("{type:message,role:user}").put("content",visual));
+    JSONArray withImage=codec.encode(core,"synthetic").getJSONArray("messages");
+    check(withImage.length()==8 && withImage.getJSONObject(5).getString("tool_call_id").equals("a"));
+    check(!withImage.getJSONObject(4).getString("content").contains("base64"));
+    for(int index:new int[]{6,7}) {
+      JSONObject row=withImage.getJSONObject(index);
+      check(row.getString("role").equals("user"));
+      JSONObject image=row.getJSONArray("content").getJSONObject(1).getJSONObject("image_url");
+      check(image.getString("detail").equals("high") && image.getString("url").endsWith("AQ=="));
+    }
     core.put("input",new JSONArray().put(history.getJSONObject(2)));
     check(codec.encode(core,"synthetic").getJSONArray("messages").length()==1);
     NativeTools enabled=new NativeTools(true,false,false,new JSONArray(
