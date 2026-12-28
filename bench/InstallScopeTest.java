@@ -13,6 +13,8 @@ final class InstallScopeTest {
         "After tests install it","The text is \"Do not install\"","这个页面只包含标题"})
       check(!InstallScope.apply(false,text),text);
     for(String text:new String[]{"先不要安装，等我明确允许后，再安装。","先别装，交给我看",
+        "为什么没改好？修好先不要安装。","先编译，等我确定之后，安装。","Only after I approve, install.",
+        "等我说“安装”再安装",
         "Don't install now. When I say so, install."})
       for(boolean prior:new boolean[]{false,true}) check(InstallScope.apply(prior,text),text);
     JSONObject state=new JSONObject("{\"installExcluded\":true}");

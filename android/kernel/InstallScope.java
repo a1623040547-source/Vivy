@@ -15,12 +15,12 @@ final class InstallScope {
   private static final Pattern HOLD = Pattern.compile(
       "(?:不要|禁止|无需|不必|不用|不需要|切勿|暂不|不许|不允许|别|不)"
       + "(?:再|自动|直接|帮我|给我|现在|急着|进行|马上|立即|先|去|\\s){0,5}"+INSTALL
-      + "|(?:等|待|经|需|先).{0,16}(?:确认|同意|批准|允许|授权|通知).{0,12}"+INSTALL
+      + "|(?:等|待|经|需|先|如果我).{0,16}(?:说可以|确认|确定|同意|批准|允许|授权|通知|我说|我明确|我答复).{0,12}"+INSTALL
       + "|"+INSTALL+"前.{0,8}(?:确认|同意|问我|批准|授权)"
       + "|(?:只|仅)(?:需|要|想|需要)?(?:重新)?(?:编译|构建|打包|导出|保存|生成|提供|给我)?\\s*(?:安装包|apk|包(?!含|括))(?:文件)?"
       + "|(?:只|仅)(?:需|要|想|需要)?(?:重新)?(?:编译|构建|打包|导出|保存)"
       + "|\\b(?:do not|don['’]t|never|without|no|skip|hold off on)\\s+(?:auto[- ]?|automatically\\s+)?(?:install(?:ation|ing)?|deploy(?:ment|ing)?)\\b"
-      + "|\\b(?:wait for|ask|(?:after|until|before).{0,16}(?:consent|confirm|approval|i agree)).{0,32}\\b(?:install(?:ing)?|deploy(?:ing)?)\\b"
+      + "|\\b(?:wait for|ask|(?:after|until|before|when).{0,16}(?:consent|confirm|approv(?:e|al)|i agree|i say)).{0,32}\\b(?:install(?:ing)?|deploy(?:ing)?)\\b"
       + "|\\b(?:(?:build|export|apk) only|only (?:build|export))\\b");
   // Release is deliberately narrower than a hold. Mentions, questions,
   // quoted history and conditional permission never grant a release.
@@ -48,7 +48,8 @@ final class InstallScope {
     String direct=text.replaceFirst("^(?:我之前说|我说过)\\s*[，,]\\s*","")
         .replaceFirst("[。.!！\\s]+$","").trim();
     if(RELEASE.matcher(direct).matches())return false;
-    if(text.startsWith("为什么") || text.startsWith("why "))return held;
+    // Exclude only the question, never a second instruction in the same turn.
+    text=text.replaceAll("(?m)(^|[。！？!?，,;；])\\s*(?:为什么|why )[^。！？!?，,;；\\n]*","$1");
     return held || HOLD.matcher(text.replaceAll("\\s+"," ")).find();
   }
 }
