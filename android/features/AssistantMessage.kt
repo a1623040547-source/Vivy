@@ -131,11 +131,15 @@ private fun MessageBlock(block: Block, spec: ScreenSpec) {
     val count = block.rows.first().size
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxOf(maxWidth / count, 112.dp)
+        // A short row label should not consume half the line beside a paragraph.
+        val compactKey = count == 2 && block.rows.all { it.firstOrNull().orEmpty().length <= 16 }
+            && block.rows.any { it.getOrNull(1).orEmpty().length > 60 }
+        val keyWidth = maxOf(100.dp, maxWidth * .33f)
         Column(Modifier.horizontalScroll(rememberScrollState())) {
             block.rows.forEachIndexed { index, row ->
                 Row(Modifier.background(if (index == 0) Color(spec.bubble) else Color.Transparent)) {
                     repeat(count) { col ->
-                        Text(prose(row.getOrNull(col).orEmpty(), spec), Modifier.width(width).padding(9.dp),
+                        Text(prose(row.getOrNull(col).orEmpty(), spec), Modifier.width(if (!compactKey) width else if (col==0) keyWidth else maxOf(150.dp,maxWidth-keyWidth)).padding(9.dp),
                             color = ink, fontSize = (spec.body - 1).sp, lineHeight = (spec.body + 6).sp,
                             fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal)
                     }

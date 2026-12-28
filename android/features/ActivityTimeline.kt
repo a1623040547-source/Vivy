@@ -193,7 +193,7 @@ internal fun ActivityTimeline(
     }
     val note = remember(steps) {
         steps.lastOrNull()?.optString("preview")?.takeIf { it.isNotBlank() }
-            ?: steps.lastOrNull { it.optString("kind") == "note" }?.optString("note").orEmpty()
+            ?: steps.lastOrNull()?.takeIf { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
     if (steps.isEmpty() && (!running || asking) && !resume && !diagnostic) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }

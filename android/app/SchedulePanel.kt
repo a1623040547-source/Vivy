@@ -1,6 +1,7 @@
 package app.vivy.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -54,8 +55,14 @@ internal fun openSchedules(host:Main){
                     if(editing) OutlinedTextField(value=draft,onValueChange={draft=it},modifier=Modifier.fillMaxWidth())
                     else Row(Modifier.fillMaxWidth()){
                         val name=row.getString("body")
-                        Text(name,Modifier.weight(1f).padding(top=10.dp),fontSize=18.sp,lineHeight=25.sp,
-                            maxLines=3,overflow=TextOverflow.Ellipsis)
+                        var full by remember(name){mutableStateOf(false)}
+                        var clipped by remember(name){mutableStateOf(false)}
+                        val expand=if(clipped||full) Modifier.clickable(
+                            onClickLabel=if(full)t("Collapse","收起") else t("Read full task","查看完整任务")
+                        ){full=!full} else Modifier
+                        Text(name,Modifier.weight(1f).then(expand).padding(vertical=10.dp),
+                            fontSize=18.sp,lineHeight=25.sp,maxLines=if(full)Int.MAX_VALUE else 3,
+                            overflow=TextOverflow.Ellipsis,onTextLayout={if(!full)clipped=it.didOverflowHeight})
                         if(!deleting)Box{
                             var options by remember {mutableStateOf(false)}
                             val ink=LocalContentColor.current

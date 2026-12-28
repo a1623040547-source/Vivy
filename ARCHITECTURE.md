@@ -37,6 +37,11 @@ Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 a
 
 ## 模型协议、进度与可观测性
 
+本机 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/) 使用 Vivy 身份、系统浏览器、回环回调和 PKCE。OAuth 注册按账户区分，Android Keystore 加密的令牌和后台授权只在本机有效。共享目录可恢复连接条目，换设备或重装须重新登录。移除连接时先清本机会话，再尝试撤销，远端结果不明确时在 ChatGPT 设置中核对。授权和实际可用量取决于服务端，不能把订阅当作通用 API Key。
+
+模型列表与推理分别限定在官方 models 和 responses 路由。沿用已有本机 Codex 网关，仅在 HTTPS 发送前解析令牌，服务进程、脚本和 Skill 不接收令牌。后台和定时调用需单独同意。订阅连接不提供生图。离线核验使用 `bench/chatgpt-oauth.sh` 和 `bench/protocol.sh`，真实授权与推理需账户所有者在其设备上自行发起。
+
+
 [模型连接](android/app/Connections.kt) 在本机和加密目录均支持多条命名配置。连接名称可留空，编辑沿用同一 ID。变更地址或证书必须重填密钥，原密钥从不回填。此页允许系统截图，密码仍遮罩，禁止自动填充和保存输入视图。[ConnectionBook](android/kernel/ConnectionBook.java) 管理记录和活动 ID，旧单条记录首次写入时纳入集合。本机使用 Keystore 加密集合，和活动密文在同一次偏好事务中提交。运行回合保持它启动时的连接，删除会停止活动请求。
 
 「存储位置」可选择 Android 系统文件夹。首次选择会把本机已有连接与密钥合入加密目录，保留已有目录的选中项。选用后，[ConnectionFolder](android/kernel/ConnectionFolder.java) 以目录中最新的已发布记录为准，保存多条连接及当前选中项。新增时生成独立 ID，切换和编辑沿用已有 ID。删除当前项时选中剩余的一条，全部删除后写入空集合。恢复口令用 PBKDF2-HMAC-SHA256（60 万次、随机盐）派生 AES-GCM 密钥，记录头含格式、序号和盐并参与认证。私有缓存由 Android Keystore 保护。重装后重新选择目录并输入口令即可重建，不需要原设备密钥。请使用可信的专用目录并保管好口令。

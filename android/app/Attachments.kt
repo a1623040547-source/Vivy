@@ -126,7 +126,7 @@ internal class Attachments(private val host: Main) {
         consent.items.forEachIndexed { index, item ->
             db.execSQL("INSERT INTO imports VALUES(?,?,?,?,?)",arrayOf(consent.thread,seq,index,item.sha,item.metadata().toString()))
             db.execSQL("INSERT INTO chat_attachments VALUES(?,?,?,?,?,?)",
-                arrayOf(consent.thread, seq, index, item.name, item.label, item.encodedThumb))
+                arrayOf<Any?>(consent.thread, seq, index, item.name, item.label, item.encodedThumb))
         }
     }
 
