@@ -1242,6 +1242,10 @@ function replayCandidate(snapshot) {
   if (deliveries.length!==priorDeliveries+2 || deliveries.at(-1).source!=="draft" ||
       !deliveries.at(-1).install || !deliveries.at(-1).expected.sourceOnly)
     throw Error("A pinned saved draft must install without another edit");
+  emit("deliveryFailure",{draftFailed:true,installerInvoked:false,compilerTimeout:true,retrySameDraft:true});
+  choose(install);
+  if (deliveries.length!==priorDeliveries+3 || !deliveries.at(-1).install)
+    throw Error("An interrupted compiler may resume the identical pinned draft");
   expect(revalidated,"revalidated Git composition uses the existing draft installation route");
   return JSON.stringify({passed:true, cases});
 }

@@ -93,7 +93,11 @@ function deliveryFailed(payload) {
   if (payload.draftFailed && payload.installerInvoked === false) session.deliveryAttempted = false;
   recordHostFailure("deliver",payload);
   session.state = call("state");
-  next({...payload, instruction:payload.draftFailed
-    ? "Verification failed before delivery. Correct the failing source now, then repeat the requested delivery only after a new edit."
+  next({...payload, instruction:payload.compilerTimeout && payload.installerInvoked === false
+    ? (payload.retrySameDraft
+      ? "Compiler timed out before installation. Preserve this draft. Check competing work and resources; if conditions improve retry the same requested action once without editing."
+      : "Compiler timed out again. Preserve the draft and report the resource constraint. Do not edit source to trigger another attempt.")
+    : payload.draftFailed
+    ? "Verification failed before delivery. Diagnose the actual cause. Repair a source defect before repeating delivery. Never make unrelated edits to trigger another build."
     : "The host checked this route and could not deliver. Reassess available tools and alternatives now. Preserve the requested package, user data and installation scope. Do not send manual commands back to the user."},true);
 }

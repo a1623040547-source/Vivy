@@ -141,6 +141,7 @@ final class Delivery {
             .put("validation",new JSONObject().put("argument","expected")
                 .put("received",q.opt("expected")).put("changedPreviewSettings",settings)
                 .put("screenEdited",screenEdited));
+      task.remove("retryCompiler");
       task.put("deliveryRevision",revision);
     }
     TaskGoals.bind(a,goal,"delivery",resume);
@@ -171,13 +172,20 @@ final class Delivery {
         || !a.thread.equals(t.optString("thread"))) return false;
     try {
       Distribution.checkTarget(a);
-      t.put("repairIntent",t.getString("lastDelivery")).put("failedBuildRevision",t.getString("deliveryRevision")).put("status","Running");
+      String revision=t.getString("deliveryRevision");
+      boolean timedOut=t.optBoolean("retryCompiler");
+      boolean retry=timedOut && !revision.equals(t.optString("timeoutRevision"));
+      t.remove("retryCompiler");
+      if(retry)t.put("timeoutRevision",revision);
+      else t.put("failedBuildRevision",revision);
+      t.put("repairIntent",t.getString("lastDelivery")).put("status","Running");
       for (String key : new String[]{"distribution","distributionPin","distributionTarget","exportOnly",
           "deliveryRevision","deliveryStarted","lastDelivery","distribute"}) t.remove(key);
       a.busy=false;
       a.versions.put("task",t.toString());
       a.agent.event("deliveryFailure",new JSONObject().put("error",message)
-          .put("revision",t.getString("failedBuildRevision")).put("draftFailed",true).put("installerInvoked",false));
+          .put("revision",revision).put("compilerTimeout",timedOut).put("retrySameDraft",retry)
+          .put("draftFailed",true).put("installerInvoked",false));
       return true;
     } catch (Exception invalid) { return false; }
   }

@@ -223,6 +223,9 @@ final class LocalBuild {
       // A compile ticket reserves a version before the compiler starts. It
       // cannot be an installer receipt here. Only retire it on compiler error.
       if (detail != null && !compileOnly && a.task.has("deliveryRevision")) {
+        if(response.getBooleanExtra("compilerTimeout",false)) {
+          try { a.task.put("retryCompiler",true); } catch(org.json.JSONException ignored) {}
+        }
         a.task.remove("transfer");
         a.task.remove("acceptance");
       }

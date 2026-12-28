@@ -83,6 +83,7 @@ public final class CompileService extends android.app.Service {
                   result.putExtra("dependencyLock",compiler.projectLock);
               } catch (Exception | OutOfMemoryError failure) {
                 code = RESULT_FIRST_USER;
+                if(failure instanceof java.util.concurrent.TimeoutException)result.putExtra("compilerTimeout",true);
                 String message = failure.getMessage();
                 if (message == null) message = failure.getClass().getSimpleName();
                 result.putExtra(
