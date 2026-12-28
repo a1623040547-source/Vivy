@@ -1,0 +1,9 @@
+<resources>
+    <string name="vi_device_bind">Bind app</string>
+    <string name="vi_device_unbind">Remove binding</string>
+    <string name="vi_device_identity">App identity · %1$s</string>
+    <string name="vi_device_details">ID · %1$s\n%2$s\n\nBuild %3$d · SHA-256\n%4$s</string>
+    <string name="vi_device_confirm">Check the package and signing fingerprint with the publisher. Binding identifies this app across updates and grants no data access.</string>
+    <string name="vi_device_forget">Vivy will stop recognizing this identity. The app and its data stay on this device.</string>
+    <string name="vi_device_unavailable">Couldn’t verify the installed app. Check its identity again.</string>
+</resources>
