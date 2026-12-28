@@ -69,144 +69,155 @@ import kotlinx.coroutines.*
     }
     val item = selected
     val repo = repository
-    if (item != null) {
-        SkillTitle(item.name)
-        val prior = review.previous(item)
-        val document = item.source.endsWith("SKILL.md")
-        if (item.dataOnly) {
-            val manifest = org.json.JSONObject(item.files.getValue("application/skills/${item.id}/skill.json"))
-            Text(if (zh) manifest.optString("descriptionZh").ifBlank { manifest.getString("description") }
-                else manifest.getString("description"))
-            if (prior != null) SkillNote(t("Replaces ", "替换 ") + prior.getString("name") + " · " + prior.getString("version"))
-            SkillNote(if (document) t("New tasks can look up this reference. No code is installed.",
-                "新任务可按需查阅此文档，不安装代码。")
-                else t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
-        } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
-        val additions = review.dependencies
-        if (additions.isNotEmpty()) {
-            SkillTitle(t("Also installs", "同时安装"))
-            for (dep in additions) key(dep.id) {
-                Text(dep.name + " · " + dep.version)
-                SkillNote(dep.source.substringBefore(" @ "))
-                Disclosure(t("Review contents", "查看内容")) {
-                    SelectionContainer { SkillNote(dep.source + "\nSHA-256 · " + dep.digest) }
-                    for ((path, content) in dep.files) Disclosure(path.substringAfter("/${dep.id}/")) {
-                        SelectionContainer { Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp)
-                            .verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            }
-        }
-        if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
-            "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
-        Text(item.source.substringBefore(" @ ") + " · " + item.version, style = MaterialTheme.typography.labelLarge)
-        Disclosure(t("Source and contents", "来源与内容")) {
-            SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
-            for ((path, content) in item.files) key(path) {
-                Disclosure(path.removePrefix("application/skills/${item.id}/")) {
-                    SelectionContainer {
-                        Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        if (!item.dataOnly) SkillNote(t("This code runs with Vivy’s permissions. After verification, Android may install the update without another prompt.",
-            "代码将使用 Vivy 的权限。验证通过后，Android 可能直接安装更新，不再询问。"))
-        var trusted by remember(item) { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
-                .toggleable(trusted, role=Role.Checkbox) { trusted=it },
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(trusted, onCheckedChange=null, modifier=Modifier.padding(12.dp))
-            Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主源码")
-                 else if (additions.isNotEmpty()) t("I trust these sources", "我信任上述来源")
-                 else t("I trust this source", "我信任此来源"))
-        }
-        Button(onClick = { load {
-            review.install(item)
-            if (item.dataOnly) {
-                selected = null
-                repository = null
-                host.message(t("Saved ", "已保存 ") + item.name)
-            }
-        } }, enabled = trusted && !loading, modifier = Modifier.fillMaxWidth()) {
-            Text(when {
-                !item.dataOnly -> t("Verify and update Vivy", "验证并更新 Vivy")
-                prior != null -> t("Update skill", "更新技能")
-                else -> t("Install skill", "安装技能")
-            })
-        }
-        TextButton({ selected = null; error = "" }, enabled = !loading) { Text(t("Cancel import", "取消导入")) }
-    } else if (repo != null) {
-        SkillTitle(t("Choose one skill", "选择一个技能"))
-        SkillNote(repo.origin.substringBefore(" @ ") + " · " + repo.origin.substringAfter(" @ ").take(8))
-        fun title(id:String) = if (id=="SKILL.md") repo.origin.substringBefore(" @ ").substringAfterLast('/')
-            else id.removeSuffix("/SKILL.md").substringAfterLast('/')
-        val counts = remember(repo) { repo.ids.groupingBy(::title).eachCount() }
-        Column {
-            for (id in repo.ids) {
-                val name = title(id)
-                ListItem(
-                    headlineContent = { Text(name) },
-                    supportingContent = if(counts[name]==1) null else ({ Text(id) }),
-                    modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) {
-                        load { selected = review.fromRepo(repo, id) }
-                    })
-                HorizontalDivider()
-            }
-        }
-        TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
-    } else {
-        val snapshot = review.shelf.snapshot()
-        if (snapshot.records.length() > 0) {
-            SkillTitle(t("Installed in Vivy", "已安装到 Vivy"))
-            for (id in snapshot.records.keys().asSequence().sorted()) key(id) {
-                val row = snapshot.records.getJSONObject(id)
-                val enabled = row.getBoolean("enabled")
-                var removing by remember(snapshot) { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(row.getString("name"), style = MaterialTheme.typography.titleMedium)
-                        SkillNote(row.getString("version") + " · " +
-                            if (enabled) t("Enabled", "已启用") else t("Disabled", "已停用"))
-                    }
-                    Switch(enabled, { value -> load(id) { review.change(snapshot, id, value) } },
-                        colors = SwitchDefaults.colors(uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                        enabled = !loading, modifier = Modifier.semantics { contentDescription = row.getString("name") })
-                    TextButton({ error = ""; removing = !removing }, enabled = !loading) {
-                        Text(if (removing) t("Cancel", "取消") else t("Remove", "移除"))
-                    }
-                }
-                if (removing) TextButton({ load(id) { review.change(snapshot, id, null) } }, enabled = !loading) {
-                    Text(t("Remove ", "确认移除 ") + row.getString("name"), color = MaterialTheme.colorScheme.error)
-                }
-                if (errorRow == id && error.isNotEmpty()) {
-                    Text(error, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                }
-                HorizontalDivider()
-            }
-        }
-        SkillTitle(t("Import or update", "导入或更新"))
-        SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
-            "从 GitHub 公开仓库查找应用和技能，无需登录。"))
-        OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
-            placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
-            singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { load {
-            repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
-        } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            Text(t("Find apps and skills", "查找应用和技能"))
-        }
-        HorizontalDivider()
-        SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
-            "也可以选择 Git 补丁、独立的 skill.json 或说明文档 SKILL.md。"))
-        OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
-            enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
+    // Each source, result list and trust review starts at its own heading.
+    // Loading and error feedback within the same step keep the current offset.
+    val sourceScroll = rememberScrollState()
+    val resultScroll = key(repo) { rememberScrollState() }
+    val scroll = when {
+        item != null -> key(item) { rememberScrollState() }
+        repo != null -> resultScroll
+        else -> sourceScroll
     }
-    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (errorRow == null && error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+    Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (item != null) {
+            SkillTitle(item.name)
+            val prior = review.previous(item)
+            val document = item.source.endsWith("SKILL.md")
+            if (item.dataOnly) {
+                val manifest = org.json.JSONObject(item.files.getValue("application/skills/${item.id}/skill.json"))
+                Text(if (zh) manifest.optString("descriptionZh").ifBlank { manifest.getString("description") }
+                    else manifest.getString("description"))
+                if (prior != null) SkillNote(t("Replaces ", "替换 ") + prior.getString("name") + " · " + prior.getString("version"))
+                SkillNote(if (document) t("New tasks can look up this reference. No code is installed.",
+                    "新任务可按需查阅此文档，不安装代码。")
+                    else t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
+            } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
+            val additions = review.dependencies
+            if (additions.isNotEmpty()) {
+                SkillTitle(t("Also installs", "同时安装"))
+                for (dep in additions) key(dep.id) {
+                    Text(dep.name + " · " + dep.version)
+                    SkillNote(dep.source.substringBefore(" @ "))
+                    Disclosure(t("Review contents", "查看内容")) {
+                        SelectionContainer { SkillNote(dep.source + "\nSHA-256 · " + dep.digest) }
+                        for ((path, content) in dep.files) Disclosure(path.substringAfter("/${dep.id}/")) {
+                            SelectionContainer { Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                                .verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
+            }
+            if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
+                "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
+            Text(item.source.substringBefore(" @ ") + " · " + item.version, style = MaterialTheme.typography.labelLarge)
+            Disclosure(t("Source and contents", "来源与内容")) {
+                SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
+                for ((path, content) in item.files) key(path) {
+                    Disclosure(path.removePrefix("application/skills/${item.id}/")) {
+                        SelectionContainer {
+                            Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (!item.dataOnly) SkillNote(t("This code runs with Vivy’s permissions. After verification, Android may install the update without another prompt.",
+                "代码将使用 Vivy 的权限。验证通过后，Android 可能直接安装更新，不再询问。"))
+            var trusted by remember(item) { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                    .toggleable(trusted, role=Role.Checkbox) { trusted=it },
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(trusted, onCheckedChange=null, modifier=Modifier.padding(12.dp))
+                Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主源码")
+                     else if (additions.isNotEmpty()) t("I trust these sources", "我信任上述来源")
+                     else t("I trust this source", "我信任此来源"))
+            }
+            Button(onClick = { load {
+                review.install(item)
+                if (item.dataOnly) {
+                    selected = null
+                    repository = null
+                    host.message(t("Saved ", "已保存 ") + item.name)
+                }
+            } }, enabled = trusted && !loading, modifier = Modifier.fillMaxWidth()) {
+                Text(when {
+                    !item.dataOnly -> t("Verify and update Vivy", "验证并更新 Vivy")
+                    prior != null -> t("Update skill", "更新技能")
+                    else -> t("Install skill", "安装技能")
+                })
+            }
+            TextButton({ selected = null; error = "" }, enabled = !loading) { Text(t("Cancel import", "取消导入")) }
+        } else if (repo != null) {
+            SkillTitle(t("Choose one skill", "选择一个技能"))
+            SkillNote(repo.origin.substringBefore(" @ ") + " · " + repo.origin.substringAfter(" @ ").take(8))
+            fun title(id:String) = if (id=="SKILL.md") repo.origin.substringBefore(" @ ").substringAfterLast('/')
+                else id.removeSuffix("/SKILL.md").substringAfterLast('/')
+            val counts = remember(repo) { repo.ids.groupingBy(::title).eachCount() }
+            Column {
+                for (id in repo.ids) {
+                    val name = title(id)
+                    ListItem(
+                        headlineContent = { Text(name) },
+                        supportingContent = if(counts[name]==1) null else ({ Text(id) }),
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) {
+                            load { selected = review.fromRepo(repo, id) }
+                        })
+                    HorizontalDivider()
+                }
+            }
+            TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
+        } else {
+            val snapshot = review.shelf.snapshot()
+            if (snapshot.records.length() > 0) {
+                SkillTitle(t("Installed in Vivy", "已安装到 Vivy"))
+                for (id in snapshot.records.keys().asSequence().sorted()) key(id) {
+                    val row = snapshot.records.getJSONObject(id)
+                    val enabled = row.getBoolean("enabled")
+                    var removing by remember(snapshot) { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(row.getString("name"), style = MaterialTheme.typography.titleMedium)
+                            SkillNote(row.getString("version") + " · " +
+                                if (enabled) t("Enabled", "已启用") else t("Disabled", "已停用"))
+                        }
+                        Switch(enabled, { value -> load(id) { review.change(snapshot, id, value) } },
+                            colors = SwitchDefaults.colors(uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                            enabled = !loading, modifier = Modifier.semantics { contentDescription = row.getString("name") })
+                        TextButton({ error = ""; removing = !removing }, enabled = !loading) {
+                            Text(if (removing) t("Cancel", "取消") else t("Remove", "移除"))
+                        }
+                    }
+                    if (removing) TextButton({ load(id) { review.change(snapshot, id, null) } }, enabled = !loading) {
+                        Text(t("Remove ", "确认移除 ") + row.getString("name"), color = MaterialTheme.colorScheme.error)
+                    }
+                    if (errorRow == id && error.isNotEmpty()) {
+                        Text(error, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    HorizontalDivider()
+                }
+            }
+            SkillTitle(t("Import or update", "导入或更新"))
+            SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
+                "从 GitHub 公开仓库查找应用和技能，无需登录。"))
+            OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
+                placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
+                singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+            Button(onClick = { load {
+                repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
+            } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text(t("Find apps and skills", "查找应用和技能"))
+            }
+            HorizontalDivider()
+            SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
+                "也可以选择 Git 补丁、独立的 skill.json 或说明文档 SKILL.md。"))
+            OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
+                enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (errorRow == null && error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+    }
 }

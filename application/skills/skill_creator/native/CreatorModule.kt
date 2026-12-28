@@ -14,6 +14,7 @@ internal class CreatorModule : SkillModule, SkillPages {
     override val actions = setOf("discover", "inspect_skill", "stage_skill", "install_data")
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.repositorySkill(request)
     override val routes = setOf("workshop","import_skill")
+    override fun ownsScroll(route: String) = route == "import_skill"
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         if (route == "import_skill") {

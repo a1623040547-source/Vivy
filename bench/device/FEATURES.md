@@ -43,3 +43,5 @@ bash bench/device/perf-replay/run.sh "$PWD/../repeat-run"
 ```
 
 核对 apk.sha256 与发布摘要。count 分列逻辑大小及实际分配字节。detail.csv 记录操作到首个目标可见的时长、进程内存采样、缺页与帧时间；启动阶段未挂帧监听，零帧不能解释成无卡顿。保留 before/after 截图并人工检查锚点。每次运行保留机器负载、模拟器配置和失败信息，跨配置结果只用于调查。数据量压力与真实媒体解码、编译竞争须分别验证。
+
+仅用于历史完整的隔离夹具。通过观测页导出后运行 `python3 check_trace.py FILE --repair --exclude SYNTHETIC_MARKER`，核对失败轮次、跨会话修复关联、任务与工具计数和脱敏。原始导出留在本地。
