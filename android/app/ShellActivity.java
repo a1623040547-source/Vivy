@@ -15,7 +15,7 @@ public final class ShellActivity extends ComponentActivity {
   }
   protected void onActivityResult(int code,int result,Intent intent) {
     super.onActivityResult(code,result,intent);
-    host.onActivityResult(code,result,intent);
+    if(code!=ChatGptOAuth.BROWSER)host.onActivityResult(code,result,intent);
   }
   protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);

@@ -26,6 +26,19 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
   private BiConsumer<JSONObject,String> done;
   private volatile boolean ended;
   private boolean paused;
+  static final int BROWSER=8491;
+  private volatile String stage="listener";
+  String stage(){return stage;}
+  // Only the activity started for this request may be closed. Never bring
+  // another task to the foreground or send the redirect URL to an app.
+  private void returned(){
+    main.post(()->{
+      Activity a=owner.get();
+      if(!ended && a!=null && !a.isDestroyed() && !a.isFinishing()){
+        try { a.finishActivity(BROWSER); } catch(RuntimeException ignored){}
+      }
+    });
+  }
   private String waitingUrl;
   private volatile ServerSocket listener;
   private volatile Socket peer;
@@ -68,10 +81,12 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
     try {
       Attempt attempt=null;
       Code code=null;
-      ChatGptGrant grant=new ChatGptGrant((url,body)->ChatGptGrant.request(url,body,c->{
+      ChatGptGrant grant=new ChatGptGrant((url,body)->{
+        stage=TOKEN.equals(url)?"token":"identity";
+        return ChatGptGrant.request(url,body,c->{
         pending=c;
         if(ended)throw new Failure("cancelled");
-      }));
+      });});
       for(int n=0;n<2 && !ended;n++){
         try(ServerSocket socket=listen()){
           listener=socket;
@@ -80,7 +95,10 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
               :new Attempt(socket.getLocalPort(),attempt,code);
           String url=attempt.authorization(consent);
           main.post(()->open(url));
-          code=receive(socket,attempt);
+          try {code=receive(socket,attempt);}
+          catch(Failure f){if(!ended)returned();throw f;}
+          stage="token";
+          returned();
         }
         if(ended)return;
         try {
@@ -125,7 +143,8 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
       Bundle extras=new Bundle();
       extras.putBinder("android.support.customtabs.extra.SESSION",null);
       view.putExtras(extras);
-      activity.startActivity(view);
+      stage="callback";
+      activity.startActivityForResult(view,BROWSER);
     }catch(RuntimeException missing){finish(null,"browser");}
   }
 
@@ -161,11 +180,27 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
     return code;
   }
   private static void respond(Socket socket,boolean ok){
-    String message=ok?"Return to Vivy to finish signing in.":"Sign-in was not completed. Return to Vivy.";
-    String response="HTTP/1.1 "+(ok?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/plain; charset=utf-8\r\n"
-        +"Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\n"
-        +"Connection: close\r\nContent-Length: "+message.length()+"\r\n\r\n"+message;
-    try {socket.getOutputStream().write(response.getBytes(UTF_8));}catch(IOException ignored){}
+    // Never echo a callback field, including error_description. No third-party
+    // assets, script, referrer or credentials in the optional return link.
+    boolean zh="zh".equals(java.util.Locale.getDefault().getLanguage());
+    String title=zh?(ok?"已收到授权回调":"登录未完成"):(ok?"Response received":"Sign-in incomplete");
+    String text=zh?(ok?"回到 Vivy 查看登录结果。":"请返回 Vivy 检查登录状态。"):
+        (ok?"Return to Vivy to check your connection.":"Return to Vivy to check the sign-in status.");
+    String html="<!doctype html><html lang='"+(zh?"zh":"en")+"'><meta charset=utf-8>"+
+        "<meta name=viewport content='width=device-width,initial-scale=1'><title>Vivy</title>"+
+        "<style>body{font:16px/1.5 system-ui;color:#171717;margin:0}main{max-width:27rem;margin:16vh auto;padding:24px}"+
+        "b{font-size:20px;letter-spacing:-.6px}h1{font-size:25px;margin:32px 0 4px}p{color:#555;margin:0 0 28px}"+
+        "a{display:block;background:#171717;color:white;border-radius:28px;text-align:center;padding:13px;text-decoration:none}"+
+        "small{display:block;text-align:center;color:#666;margin-top:14px}</style><main><b>vivy</b><h1>"+title+"</h1><p>"+text+
+        "</p><a href='vivy-return://connection/close'>"+(zh?"返回 Vivy":"Return to Vivy")+
+        "</a><small>"+(zh?"也可以使用系统返回键":"You can also use Back")+"</small></main></html>";
+    byte[] bytes=html.getBytes(UTF_8);
+    String header="HTTP/1.1 "+(ok?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/html; charset=utf-8\r\n"
+        +"Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
+        +"Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n"
+        +"Connection: close\r\nContent-Length: "+bytes.length+"\r\n\r\n";
+    try {OutputStream out=socket.getOutputStream();out.write(header.getBytes(US_ASCII));out.write(bytes);out.flush();}
+    catch(IOException ignored){}
   }
 
   void cancel(){

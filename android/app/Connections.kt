@@ -624,6 +624,7 @@ internal class Connections(private val host: Main) {
             try {
                 val registration=draft ?: chosen ?: host.gateway.planRegistration(expected,add)
                 login=ChatGptOAuth.start(activity,registration,consent || linked){record,reason->
+                    val stage=login?.stage().orEmpty()
                     login=null
                     if(!page.isShowing || !visible){revoke(record);return@start}
                     if(record==null){
@@ -632,9 +633,12 @@ internal class Connections(private val host: Main) {
                             "identity"->t("Use the original account or add another connection.","请使用原账号，或新增一个连接。")
                             "access_denied"->t("Permission declined. No connection was changed.","未获授权，原连接未变更。")
                             "browser"->t("A browser is required to sign in.","请先安装可用的浏览器。")
-                            "timeout"->t("Sign-in timed out. Try again.","登录超时，请重试。")
+                            "timeout"->if(stage=="callback") t("No browser response received. Start sign-in again.","未收到浏览器回调，请重新登录。")
+                                else t("Sign-in timed out. Try again.","登录超时，请重试。")
                             else->t("Couldn’t sign in. Check your connection and try again.","登录失败，请检查网络后重试。")
                         }
+                        if(error.isNotEmpty() && reason.matches(Regex("[a-z_]{1,32}")))
+                            error += " · $stage/$reason"
                     } else {
                         identifying=true
                         scope.launch(start=CoroutineStart.UNDISPATCHED) {
@@ -729,7 +733,19 @@ internal class Connections(private val host: Main) {
             if(authorizing){
                 if(identifying)Pending(t("Checking account…","正在核对账号…"))
                 else {
-                    Pending(t("Complete sign-in in your browser.","请在浏览器完成登录。"))
+                    val active=login
+                    var phase by remember(active){mutableStateOf(active?.stage())}
+                    LaunchedEffect(active){
+                        while(active!=null && login===active){
+                            phase=active.stage()
+                            kotlinx.coroutines.delay(350)
+                        }
+                    }
+                    Pending(when(phase){
+                        "token" -> t("Checking authorization…","正在核验授权…")
+                        "identity" -> t("Verifying account…","正在验证账号…")
+                        else -> t("Waiting for the browser to return…","正在等待浏览器回调…")
+                    })
                     OutlinedButton(onClick={login?.cancel()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
                         Text(t("Cancel sign-in","取消登录"))
                     }

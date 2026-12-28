@@ -26,7 +26,15 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".Updates" android:exported="false"/>
-        <activity android:name=".ShellActivity" android:launchMode="singleTask" android:theme="@style/ViStart" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".ShellActivity" android:launchMode="singleTask" android:theme="@style/ViStart" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+            <!-- Navigation only. OAuth results are accepted exclusively on loopback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="vivy-return" android:host="connection" android:path="/close"/>
+            </intent-filter>
+        </activity>
         <activity-alias android:name=".Main" android:targetActivity=".ShellActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
