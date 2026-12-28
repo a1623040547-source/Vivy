@@ -109,69 +109,69 @@ internal object Schedules {
         // wakeup. A rejected job must not become runnable on the next restore.
         db.beginTransaction()
         try {
-        when(op){
-            "delete"->{
-                db.delete(TABLE,"id=?", arrayOf(id.toString()))
-                scheduler(a).cancel(id+OFFSET)
-            }
-            "pause","resume"->{
-                val previous=prior!!.getString("state")
-                if(op=="resume")require(previous=="paused"){"Only paused tasks can resume"}
-                else require(previous in listOf("armed","waiting")){"Only pending tasks can pause"}
-                val state=if(op=="pause")"paused" else if(prior.optString("event").isEmpty())"armed" else "waiting"
-                db.execSQL("UPDATE $TABLE SET state=?,revision=revision+1 WHERE id=?", arrayOf<Any>(state,id))
-            }
-            "create","update"->{
-                val previous=prior?.getString("state")
-                if(op=="update")require(previous in listOf("armed","waiting","paused")){"Create a new task for a finished run"}
-                val body=input.optString("prompt",prior?.optString("body").orEmpty()).trim()
-                require(body.length in 1..4000 && !body.startsWith("/")){"Provide a natural-language prompt"}
-                val now=System.currentTimeMillis()
-                val due=input.optLong("atMs",prior?.optLong("due")?:now)
-                require(due in 0..253402300799999L){"Invalid Unix time in milliseconds"}
-                val interval=input.optLong("everyMinutes",prior?.optLong("period")?.div(60000)?:0)
-                val event=input.optString("event",prior?.optString("event").orEmpty())
-                require(interval==0L || interval in 15L..525600L){"Repeat interval must be 15 minutes to one year"}
-                require(event.isEmpty() || (interval==0L && event.matches(Regex("[A-Za-z0-9_.-]{1,80}"))))
-                val target=a.space.target()
-                require(!target.optBoolean("unavailable"))
-                val data=ContentValues().apply{
-                    put("thread",thread)
-                    if(op=="create"){
-                        put("target",target.getString("id"))
-                        put("profile",a.gateway.profileKey())
+            when(op){
+                "delete"->{
+                    db.delete(TABLE,"id=?", arrayOf(id.toString()))
+                    scheduler(a).cancel(id+OFFSET)
+                }
+                "pause","resume"->{
+                    val previous=prior!!.getString("state")
+                    if(op=="resume")require(previous=="paused"){"Only paused tasks can resume"}
+                    else require(previous in listOf("armed","waiting")){"Only pending tasks can pause"}
+                    val state=if(op=="pause")"paused" else if(prior.optString("event").isEmpty())"armed" else "waiting"
+                    db.execSQL("UPDATE $TABLE SET state=?,revision=revision+1 WHERE id=?", arrayOf<Any>(state,id))
+                }
+                "create","update"->{
+                    val previous=prior?.getString("state")
+                    if(op=="update")require(previous in listOf("armed","waiting","paused")){"Create a new task for a finished run"}
+                    val body=input.optString("prompt",prior?.optString("body").orEmpty()).trim()
+                    require(body.length in 1..4000 && !body.startsWith("/")){"Provide a natural-language prompt"}
+                    val now=System.currentTimeMillis()
+                    val due=input.optLong("atMs",prior?.optLong("due")?:now)
+                    require(due in 0..253402300799999L){"Invalid Unix time in milliseconds"}
+                    val interval=input.optLong("everyMinutes",prior?.optLong("period")?.div(60000)?:0)
+                    val event=input.optString("event",prior?.optString("event").orEmpty())
+                    require(interval==0L || interval in 15L..525600L){"Repeat interval must be 15 minutes to one year"}
+                    require(event.isEmpty() || (interval==0L && event.matches(Regex("[A-Za-z0-9_.-]{1,80}"))))
+                    val target=a.space.target()
+                    require(!target.optBoolean("unavailable"))
+                    val data=ContentValues().apply{
+                        put("thread",thread)
+                        if(op=="create"){
+                            put("target",target.getString("id"))
+                            put("profile",a.gateway.profileKey())
+                        }
+                        put("body",body);put("due",due.coerceAtLeast(now));put("period",interval*60000)
+                        put("network",input.optBoolean("network",prior?.optInt("network")==1))
+                        put("charging",input.optBoolean("charging",prior?.optInt("charging")==1))
+                        put("event",event)
+                        put("state",when {
+                            previous=="paused"->"paused"
+                            event.isEmpty() || previous=="armed" && event==prior?.optString("event")->"armed"
+                            else->"waiting"
+                        })
+                        put("revision",(prior?.optInt("revision")?:0)+1)
                     }
-                    put("body",body);put("due",due.coerceAtLeast(now));put("period",interval*60000)
-                    put("network",input.optBoolean("network",prior?.optInt("network")==1))
-                    put("charging",input.optBoolean("charging",prior?.optInt("charging")==1))
-                    put("event",event)
-                    put("state",when {
-                        previous=="paused"->"paused"
-                        event.isEmpty() || previous=="armed" && event==prior?.optString("event")->"armed"
-                        else->"waiting"
-                    })
-                    put("revision",(prior?.optInt("revision")?:0)+1)
+                    if(op=="create"){
+                        require(!input.has("id") && !a.task.has("scheduledBy")){"Use update for existing schedules"}
+                        id=db.insertOrThrow(TABLE,null,data).toInt()
+                    } else db.update(TABLE,data,"id=?",arrayOf(id.toString()))
                 }
-                if(op=="create"){
-                    require(!input.has("id") && !a.task.has("scheduledBy")){"Use update for existing schedules"}
-                    id=db.insertOrThrow(TABLE,null,data).toInt()
-                } else db.update(TABLE,data,"id=?",arrayOf(id.toString()))
-            }
-            "signal"->{
-                val event=input.getString("event")
-                require(event.isNotEmpty())
-                db.execSQL("UPDATE $TABLE SET state='armed',revision=revision+1 WHERE thread=? AND state='waiting' AND event=?",arrayOf(thread,event))
-                rows(db,thread).filter { it.optString("event")==event && it.optString("state")=="armed" }.forEach {
-                    if(scheduler(a).getPendingJob(OFFSET+it.getInt("id"))==null)arm(a,it)
+                "signal"->{
+                    val event=input.getString("event")
+                    require(event.isNotEmpty())
+                    db.execSQL("UPDATE $TABLE SET state='armed',revision=revision+1 WHERE thread=? AND state='waiting' AND event=?",arrayOf(thread,event))
+                    rows(db,thread).filter { it.optString("event")==event && it.optString("state")=="armed" }.forEach {
+                        if(scheduler(a).getPendingJob(OFFSET+it.getInt("id"))?.extras?.getInt("revision")!=it.getInt("revision"))arm(a,it)
+                    }
+                    db.setTransactionSuccessful()
+                    return summary()
                 }
-                db.setTransactionSuccessful()
-                return summary()
+                else->error("Unknown action")
             }
-            else->error("Unknown action")
-        }
-        rows(db,thread).find{it.getInt("id")==id}?.let{arm(a,it)}
-        db.setTransactionSuccessful()
-        return summary()
+            rows(db,thread).find{it.getInt("id")==id}?.let{arm(a,it)}
+            db.setTransactionSuccessful()
+            return summary()
         } finally {
             db.endTransaction()
         }

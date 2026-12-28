@@ -93,7 +93,9 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     else shutdown();
   }
   void releaseIdle(){
-    if(screen==null && !running && !busy && !requests.hasWork() && gateway!=null) shutdown();
+    if(running || busy || requests.hasWork() || gateway==null)return;
+    if(screen==null)shutdown();
+    else if(display!=null)restoreWindow();
   }
 
   final Standby standby=new Standby(this);

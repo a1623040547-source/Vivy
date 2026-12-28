@@ -53,6 +53,12 @@ class AgentJob : JobService() {
                         if(waits++>10 || !a.visitScheduled(row.getString("thread")))return finish(true)
                         later();return
                     }
+                    // An event often arrives from the still-running turn itself.
+                    // Retain the Android lease briefly; rescheduling loses its deadline.
+                    if ((a.running || a.busy) && waits++ < 10) {
+                        later()
+                        return
+                    }
                     claimed=Schedules.start(a,row)
                     if(!claimed)return finish(true)
                 }
