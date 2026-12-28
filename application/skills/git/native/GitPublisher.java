@@ -17,15 +17,16 @@ final class GitPublisher {
 
   static JSONObject publish(String token, String repository, String branch, String prefix,
       String message, Map<String, byte[]> files, boolean dryRun, String expectedHead) {
-    return publish(token, repository, branch, prefix, message, files, dryRun, expectedHead, null);
+    return publish(token, repository, branch, prefix, message, files, dryRun, expectedHead, null, false);
   }
 
   static JSONObject publish(String token, String repository, String branch, String prefix,
-      String message, Map<String, byte[]> files, boolean dryRun, String expectedHead, Boolean expectedPrivate) {
+      String message, Map<String, byte[]> files, boolean dryRun, String expectedHead, Boolean expectedPrivate,
+      boolean restrictedSource) {
     GitPublisher run = new GitPublisher();
     try {
       return run.perform(token, repository, branch, prefix, message, files, dryRun,
-          expectedHead, expectedPrivate);
+          expectedHead, expectedPrivate, restrictedSource);
     } catch (Failure failure) {
       return run.failed(failure.code, failure.http);
     } catch (IOException transport) {
@@ -66,7 +67,7 @@ final class GitPublisher {
 
   private JSONObject perform(String token, String repository, String target, String directory,
       String description, Map<String, byte[]> files, boolean dryRun, String expected,
-      Boolean expectedPrivate) throws Exception {
+      Boolean expectedPrivate, boolean restrictedSource) throws Exception {
     GitHub.checkToken(token);
     repo = repository == null ? "" : repository.trim()
         .replaceFirst("^https://github\\.com/", "").replaceFirst("/$", "").replaceFirst("\\.git$", "");
@@ -85,12 +86,7 @@ final class GitPublisher {
     if (!repo.equalsIgnoreCase(metadata.getString("full_name"))) throw new Failure("conflict");
     if (!(metadata.opt("private") instanceof Boolean)) throw new Failure("api");
     privateRepo = metadata.getBoolean("private");
-    // A private module is mounted as editable source, never as a public Git blob.
-    if (!privateRepo) for (Map.Entry<String, byte[]> file : files.entrySet()) {
-      if ((file.getKey().equals("skill.json") || file.getKey().endsWith("/skill.json"))
-          && new JSONObject(new String(file.getValue(), java.nio.charset.StandardCharsets.UTF_8))
-              .has("sourceModule")) throw new Failure("private_module");
-    }
+    if (!privateRepo && restrictedSource) throw new Failure("private_module");
     if (expectedPrivate != null && privateRepo != expectedPrivate) throw new Failure("conflict");
     JSONObject permissions = metadata.optJSONObject("permissions");
     if (permissions != null && !Boolean.TRUE.equals(permissions.opt("push"))) throw new Failure("denied");

@@ -40,6 +40,7 @@ internal class SkillSnapshot(
     val revision: String,
     val project: Boolean,
     private val entries: Map<String, String>,
+    val restrictedSource: Boolean,
     private val valid: () -> Boolean
 ) {
     fun current() = runCatching(valid).getOrDefault(false)
@@ -122,15 +123,17 @@ internal class SkillWorkspace(private val host: Main) {
         val id = target.getString("id")
         val revision = target.getString("revision")
         val path = target.getString("path")
-        val selected = !WorkspacePath.resolve(path).host()
+        val cwd = WorkspacePath.resolve(path)
+        val selected = !cwd.host()
         val name = if (path == WorkspacePath.HOST) "Vivy · Build ${host.versions.code} · r$revision"
             else "$path · " + revision.take(9)
+        val restricted = !selected && ModuleSource.intersects(host.versions.live, cwd.root)
         val source = host.space.snapshot()
         val files = source.keys().asSequence().associateWith { path ->
             require(ProjectFiles.safe(path))
             source.getString(path)
         }
-        val snapshot = SkillSnapshot(name, revision, selected, files) {
+        val snapshot = SkillSnapshot(name, revision, selected, files, restricted) {
             val now = host.space.target()
             thread == host.thread && !now.optBoolean("unavailable") && now.optString("id") == id &&
                 now.optString("revision") == revision

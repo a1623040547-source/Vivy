@@ -97,7 +97,8 @@ internal class GitSession(private val guide: SkillGuide, private val options: JS
                     return@execute
                 }
                 val result = GitPublisher.publish(token, repo, preview?.getString("branch") ?: branch,
-                    prefix, message, payload, dry, preview?.getString("head"), preview?.getBoolean("private"))
+                    prefix, message, payload, dry, preview?.getString("head"), preview?.getBoolean("private"),
+                    requireNotNull(snapshot).restrictedSource)
                 host.runOnUiThread {
                     if (!guide.current()) return@runOnUiThread
                     when {
