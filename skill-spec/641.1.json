@@ -1,7 +1,7 @@
 {
-  "version": "640.1",
-  "hostBuild": 640,
-  "sourceCommit": "e33aa147ba1721c44781c6198556bc1b9291d175",
+  "version": "641.1",
+  "hostBuild": 641,
+  "sourceCommit": "cbe80210c2b9a7fad70b3884618a9d91d25c3b28",
   "skill": {
     "schema": 2,
     "hostApi": 1,
@@ -67,7 +67,7 @@
     },
     "native": {
       "path": "../android/skills/SkillModule.kt",
-      "sha256": "69a80e7fd8b3d8d228b65494df12652e76c2a0445ccc4dde0515179c1914a26f"
+      "sha256": "804043349313ef275f3495635216d1230cd8414b5dfbd0e889751bfada4840f1"
     },
     "assembly": {
       "path": "../android/compiler/SkillAssembly.java",

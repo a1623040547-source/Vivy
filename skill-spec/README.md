@@ -6,7 +6,7 @@
 
 ## Machine discovery
 
-Read the [index](index.json) from the trusted repository’s raw file tree. Resolve paths relative to the containing JSON file. Pin the version and manifest SHA-256. Verify the manifest against that pin and each resource against its raw bytes at `sourceCommit`. The [640.1 manifest](640.1.json) targets host build 640. Specification and Skill versions are independent. Trust comes from the reviewed repository and revision.
+Read the [index](index.json) from the trusted repository’s raw file tree. Resolve paths relative to the containing JSON file. Pin the version and manifest SHA-256. Verify the manifest against that pin and each resource against its raw bytes at `sourceCommit`. The [641.1 manifest](641.1.json) targets host build 641. Specification and Skill versions are independent. Trust comes from the reviewed repository and revision.
 
 Skill Creator uses `discover` to read the host’s `importContract` and `inspect_skill` to inspect the same commit. For `dataOnly` packages, `install_data` applies an atomic data update. Otherwise `stage_skill` prepares a source draft. Both paths verify the commit and digest. Stop on access failure, incompatibility, or mismatch. Never substitute an older release.
 
