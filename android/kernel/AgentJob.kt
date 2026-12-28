@@ -1,0 +1,71 @@
+package app.vivy.android
+
+import android.app.job.*
+import android.content.*
+import android.os.*
+
+/** Keep the JobScheduler execution lease through the turn. Never bring a window forward. */
+class AgentJob : JobService() {
+    private val ui=Handler(Looper.getMainLooper())
+    private val active=mutableMapOf<Int,Lease>()
+    override fun onStartJob(p:JobParameters):Boolean {
+        val lease=Lease(p,Main.acquire(this))
+        active[p.jobId]=lease
+        ui.post(lease)
+        return true
+    }
+    override fun onStopJob(p:JobParameters):Boolean {
+        val lease=active.remove(p.jobId) ?: return false
+        ui.removeCallbacks(lease)
+        return !lease.claimed
+    }
+    private inner class Lease(val p:JobParameters,val a:Main):Runnable {
+        var claimed=false
+        var waits=0
+        private val watch=Schedules.check(p.jobId)
+        private fun finish(retry:Boolean) {
+            active.remove(p.jobId)
+            jobFinished(p,retry)
+            if(!a.isDestroyed){
+                if(!retry && claimed && !watch)runCatching{Schedules.restore(a)}
+                if(active.isEmpty())a.releaseIdle()
+            }
+        }
+        private fun later()=ui.postDelayed(this,1000)
+        override fun run() {
+            if(active[p.jobId]!==this)return
+            try {
+                if(a.isDestroyed)return finish(!claimed)
+                a.runDetached()
+                if(a.live?.checked!=true || a.agent?.checked()!=true){
+                    if(++waits>45)return finish(!claimed)
+                    later();return
+                }
+                if(!watch && !claimed){
+                    val row=Schedules.row(a,p) ?: return finish(false)
+                    if(row.getLong("due")>System.currentTimeMillis())return finish(true)
+                    if(row.getString("thread")!=a.thread) {
+                        // Never navigate away from an open window to fulfil a job.
+                        if(a.hasWindow() || a.running || a.busy || waits++>10)return finish(true)
+                        a.sessions.open(row.getString("thread"))
+                        later();return
+                    }
+                    claimed=Schedules.start(a,row)
+                    if(!claimed)return finish(true)
+                }
+                if(a.requests.waitingForUser())return finish(false)
+                if(a.running || a.busy || a.requests.hasWork()){later();return}
+                finish(false)
+            } catch(failure:Exception){
+                android.util.Log.w("VivyJob","Deferred "+failure.javaClass.simpleName)
+                finish(!claimed)
+            }
+        }
+    }
+}
+class ResumeJobs: BroadcastReceiver() {
+    override fun onReceive(context:Context,intent:Intent) {
+        if(intent.action in listOf(Intent.ACTION_MY_PACKAGE_REPLACED,Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIME_CHANGED)) Schedules.watch(context,0)
+    }
+}

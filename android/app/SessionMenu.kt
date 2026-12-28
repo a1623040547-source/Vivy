@@ -297,6 +297,12 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                     dismiss { WorkspacePanel(s.host).show() }
                 }
                 MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
+                MenuRow("schedule",if(zh)"定时任务" else "Scheduled tasks",ink) {
+                    dismiss { openSchedules(s.host) }
+                }
+                MenuRow("standby",if(zh)"驻机 · 降低亮度" else "Standby · Dim screen",ink) {
+                    dismiss { s.host.standby.enter() }
+                }
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }
             if (loaded && matches.isEmpty()) item {

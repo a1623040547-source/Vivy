@@ -2,7 +2,7 @@ package app.vivy.android;
 
 import android.app.Activity;
 import android.content.*;
-import android.content.pm.ActivityInfo;
+import android.content.pm.ServiceInfo;
 import android.content.pm.PackageManager;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -48,7 +48,7 @@ final class LocalBuild {
         "当前工具链仅支持 4 或 16 KiB 内存页。请使用兼容设备或等待适配，不要修改系统设置。"),
     UNKNOWN_PAGE("pageSizeUnknown", "Cannot read memory page size. Restart and retry /build status.",
         "无法获取内存页大小。重启后请重试 /build status。"),
-    COMPONENT("compilerComponentUnavailable", "Private compiler activity unavailable. Check the installed build and use a complete same-signed update.",
+    COMPONENT("compilerComponentUnavailable", "Private compiler service unavailable. Check the installed build and use a complete same-signed update.",
         "编译组件未启用或隔离配置异常。请核对版本并使用完整同签更新包。"),
     PAYLOAD("compilerPayloadMissing", "Compiler payload missing or unreadable. Use a complete same-signed update.",
         "编译工具不完整或无法执行。请使用完整同签更新包，无需卸载。"),
@@ -68,8 +68,8 @@ final class LocalBuild {
   static boolean available(Context c) {
     try {
       if (!supported()) return false;
-      ActivityInfo info =
-          c.getPackageManager().getActivityInfo(new ComponentName(c, CompileActivity.class), 0);
+      ServiceInfo info =
+          c.getPackageManager().getServiceInfo(new ComponentName(c, CompileService.class), 0);
       return info.enabled
           && !info.exported
           && (c.getPackageName() + ":compiler").equals(info.processName);
@@ -178,7 +178,7 @@ final class LocalBuild {
           catch(Exception unavailable) { android.util.Log.w("Vivy","Local version could not be indexed"); }
         }
         String digest = only ? "" : UpgradeJournal.digest(source);
-        job = CompileActivity.createJob(a);
+        job = CompileService.createJob(a);
         JSONObject request = new JSONObject().put("source",source).put("code",version).put("compileOnly",only);
         Files.write(job.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
         File prepared = job;
@@ -192,7 +192,7 @@ final class LocalBuild {
             compileOnly = only;
             if (!only) UpgradeJournal.issue(a,digest,version);
             exchange = prepared;
-            a.buildTip.launch(CompileActivity.request(a,prepared),REQUEST);
+            a.buildTip.launch(CompileService.request(a,prepared),REQUEST);
           } catch (Exception stale) {
             a.workspace.execute(prepared::delete);
             a.builder.pause(zh() ? "编译器启动失败或版本已变化，草稿已保留。" : "Compiler launch failed or version changed. Draft saved.");

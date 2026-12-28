@@ -54,6 +54,7 @@ internal class TaskQueue(private val host: Main) {
     fun erase(thread: String) {
         db.delete("task_queue","thread=?",arrayOf(thread))
         waiting.remove(thread)
+        Schedules.remove(host,thread)
     }
 
     private fun notice(zh: String,en: String) = host.message(if(host.outcomes.chinese()) zh else en)
@@ -177,6 +178,13 @@ internal class TaskQueue(private val host: Main) {
         try { host.tasks.launchQueued(row) } finally { launching=null }
     }
 
+    private var trigger: org.json.JSONObject?=null
+    fun runScheduled(entry:Entry,rule:org.json.JSONObject) {
+        check(!saving && launching==null && entries().isEmpty())
+        launching=entry
+        trigger=rule
+        try { host.tasks.launchQueued(entry) } finally { launching=null; trigger=null }
+    }
     fun sending() = launching!=null
     fun refs() = launching?.let { row ->
         row.files.mapIndexed { index,name -> Attachments.Ref(index,name,row.kinds[index]) }
@@ -188,6 +196,11 @@ internal class TaskQueue(private val host: Main) {
         val row=launching ?: return
         val thread=host.thread
         check(host.task.optString("taskId")==row.id && host.task.optString("targetId")==row.target)
+        trigger?.let {
+            Schedules.claim(host,it)
+            host.versions.put("composer",host.live.draft)
+            return
+        }
         db.execSQL("INSERT INTO imports SELECT thread,?,position,sha,info FROM queue_files WHERE id=? AND thread=?",
             arrayOf(seq,row.id,thread))
         db.execSQL("INSERT INTO chat_attachments SELECT thread,?,position,name,kind,thumb FROM queue_files WHERE id=? AND thread=?",

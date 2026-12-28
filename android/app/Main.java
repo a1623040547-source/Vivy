@@ -10,7 +10,69 @@ import java.io.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-public class Main extends androidx.activity.ComponentActivity {
+public class Main extends MutableContextWrapper implements androidx.lifecycle.LifecycleOwner {
+  private static Main instance;
+  private final Context app;
+  private ShellActivity screen;
+  private final Handler ui = new Handler(Looper.getMainLooper());
+  private final androidx.lifecycle.LifecycleRegistry idle = new androidx.lifecycle.LifecycleRegistry(this);
+  private boolean started, destroyed;
+  private PreviewDisplay display;
+  static Main acquire(Context c) {
+    if(instance==null)instance=new Main(c.getApplicationContext());
+    return instance;
+  }
+  private Main(Context app){super(app);this.app=app;}
+  public androidx.lifecycle.Lifecycle getLifecycle(){return screen==null?idle:screen.getLifecycle();}
+  boolean isDestroyed(){return destroyed;}
+  boolean isFinishing(){return screen!=null && screen.isFinishing();}
+  boolean hasWindow(){return screen!=null;}
+  boolean visible(){return foreground;}
+  Window getWindow(){return screen.getWindow();}
+  View getCurrentFocus(){return screen==null?null:screen.getCurrentFocus();}
+  void runOnUiThread(Runnable r){if(Looper.myLooper()==Looper.getMainLooper())r.run();else ui.post(r);}
+  void startActivityForResult(Intent intent,int request){
+    if(screen==null)throw new ActivityNotFoundException("Requires open Vivy window");
+    screen.startActivityForResult(intent,request);
+  }
+  void runDetached(){
+    if(screen!=null || display!=null)return;
+    SessionLog.start(getNoBackupFilesDir());
+    display=new PreviewDisplay();
+    android.content.res.Configuration config=new android.content.res.Configuration(getResources().getConfiguration());
+    config.screenWidthDp=360; config.screenHeightDp=720;
+    try {
+      FrameLayout box=display.open(app,config);
+      setBaseContext(box.getContext());
+      if(frame==null)frame=new FrameLayout(this);
+      box.addView(frame);
+      start(null);
+    } catch(RuntimeException failure) {display.close();display=null;setBaseContext(app);throw failure;}
+  }
+  private void releaseFrame(){
+    if(frame!=null && frame.getParent() instanceof ViewGroup parent)parent.removeView(frame);
+    if(display!=null){display.close();display=null;}
+  }
+  void detach(ShellActivity owner){
+    if(screen!=owner)return;
+    dismissOpening();
+    pages.clear();
+    previews.close();
+    screen=null;
+    releaseFrame();
+    setBaseContext(app);
+    if(destroyed)return;
+    if(running || busy || requests.hasWork() || !started || gateway==null){
+      try { runDetached(); }
+      catch(RuntimeException failure){ shutdown(); }
+    }
+    else shutdown();
+  }
+  void releaseIdle(){
+    if(screen==null && !running && !busy && !requests.hasWork() && gateway!=null) shutdown();
+  }
+
+  final Standby standby=new Standby(this);
   final BuildTip buildTip = new BuildTip(this);
   File pending;
   Delivery.Copy apkCopy;
@@ -18,7 +80,7 @@ public class Main extends androidx.activity.ComponentActivity {
   final Features features = new Features(this);
 
   protected void onActivityResult(int code, int result, Intent intent) {
-    super.onActivityResult(code, result, intent);
+
     if (connections.returned(code,result,intent)) return;
     buildTip.returned(code);
     if(code==LogExport.SAVE){LogExport.saved(this,result,intent);return;}
@@ -143,23 +205,25 @@ public class Main extends androidx.activity.ComponentActivity {
   }, "VivyWorkspace"));
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
-  @Override protected void onSaveInstanceState(Bundle state) {
-    super.onSaveInstanceState(state);
+  void save(Bundle state) {
     state.putString("diagnostic",logTicket);
     if (gateway != null) state.putString("modelWait", requests.recreation());
   }
 
-  public void onCreate(Bundle state) {
-    super.onCreate(state);
+  void attach(ShellActivity owner,Bundle state) {
+    releaseFrame();
+    screen=owner;
+    setBaseContext(owner);
     getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.WHITE));
     SessionLog.start(getNoBackupFilesDir());
     if(state!=null)logTicket=state.getString("diagnostic");
-    getOnBackPressedDispatcher()
+    owner.getOnBackPressedDispatcher()
         .addCallback(
             this,
             new androidx.activity.OnBackPressedCallback(true) {
               @Override
               public void handleOnBackPressed() {
+                if (standby.exit())return;
                 if (previews.close()) return;
                 if (hasCandidate() && !running) {
                   if (workspaces.busy()) workspaces.abort();
@@ -167,7 +231,7 @@ public class Main extends androidx.activity.ComponentActivity {
                 } else {
                   setEnabled(false);
                   try {
-                    getOnBackPressedDispatcher().onBackPressed();
+                    owner.getOnBackPressedDispatcher().onBackPressed();
                   } finally {
                     setEnabled(true);
                   }
@@ -176,13 +240,13 @@ public class Main extends androidx.activity.ComponentActivity {
             });
     if (state == null && android.os.Build.VERSION.SDK_INT >= 31) {
       // The matching app artwork owns the exit. Leave system-only restores to Android.
-      getSplashScreen().setOnExitAnimationListener(view -> view.remove());
+      owner.getSplashScreen().setOnExitAnimationListener(view -> view.remove());
     }
-    frame = new FrameLayout(this);
+    if(frame==null)frame = new FrameLayout(this);
     frame.setBackgroundColor(Color.WHITE);
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-    if (state == null) {
-      opening = (FrameLayout) getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
+    if (!started && state == null) {
+      opening = (FrameLayout) owner.getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
       opening.setOnApplyWindowInsetsListener((v, i) -> {
         v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
             i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
@@ -222,7 +286,7 @@ public class Main extends androidx.activity.ComponentActivity {
       line.addOnLayoutChangeListener(align);
       frame.addView(opening);
     }
-    setContentView(frame);
+    owner.setContentView(frame);
     getWindow().setStatusBarColor(Color.TRANSPARENT);
     getWindow().setNavigationBarColor(Color.TRANSPARENT);
     if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
@@ -230,11 +294,18 @@ public class Main extends androidx.activity.ComponentActivity {
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), frame);
     bars.setAppearanceLightStatusBars(true);
     bars.setAppearanceLightNavigationBars(true);
+    start(state);
+  }
+  private void start(Bundle state){
+    if(started)return;
+    started=true;
     if (state != null) tasks.recreation = state.getString("modelWait");
     workspace.execute(() -> {
       try {
         versions = new Versions(this);
         scheduler.open();
+        Schedules.INSTANCE.open(versions.db);
+        Schedules.INSTANCE.restore(this);
         attachments.open();
         sessions.restore();
         space.open();
@@ -244,14 +315,15 @@ public class Main extends androidx.activity.ComponentActivity {
       } catch (Exception error) {
         runOnUiThread(() -> {
           if (isDestroyed() || isFinishing()) return;
+          if(screen==null){shutdown();return;}
           dismissOpening();
           boolean zh = outcomes.chinese();
           DialogStyle.builder(this)
               .setTitle(zh ? "暂时无法启动 Vivy" : "Vivy couldn’t start")
               .setMessage(zh ? "无法打开本地存储。" : "Couldn’t open local storage.")
-              .setPositiveButton(zh ? "重试" : "Retry", (dialog, which) -> recreate())
-              .setNegativeButton(zh ? "关闭" : "Close", (dialog, which) -> finish())
-              .setOnCancelListener(dialog -> finish())
+              .setPositiveButton(zh ? "重试" : "Retry", (dialog, which) -> {shutdown();screen.recreate();})
+              .setNegativeButton(zh ? "关闭" : "Close", (dialog, which) -> screen.finish())
+              .setOnCancelListener(dialog -> screen.finish())
               .show();
         });
       }
@@ -328,7 +400,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void message(String s) {
-    Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    if(screen!=null) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
   }
 
   void remove(ChatScreen screen) {
@@ -456,6 +528,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void dialog(String title, String detail, String action, Runnable yes, Runnable no) {
+    if(screen==null){no.run();return;}
     DialogStyle.builder(this)
         .setTitle(title)
         .setMessage(detail)
@@ -533,6 +606,7 @@ public class Main extends androidx.activity.ComponentActivity {
   }
 
   void recover() {
+    if(screen==null){shutdown();return;}
     dismissOpening();
     boolean zh = outcomes.chinese();
     try {
@@ -561,7 +635,6 @@ public class Main extends androidx.activity.ComponentActivity {
     }
   }
 
-  @Override
   public boolean onKeyDown(int code, KeyEvent e) {
     if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN
         && e.getAction() == KeyEvent.ACTION_DOWN
@@ -569,38 +642,34 @@ public class Main extends androidx.activity.ComponentActivity {
       recover();
       return true;
     }
-    return super.onKeyDown(code, e);
+    return false;
   }
 
-  @Override
   protected void onResume() {
-    super.onResume();
+
     foreground = true;
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
   }
 
-  @Override
   protected void onPause() {
+    standby.exit();
     foreground = false;
     if (openingDraw != null || openingExit != null) dismissOpening();
     Updates.unwatch(this);
-    super.onPause();
+
   }
 
-  @Override
   protected void onStop() {
     if (live != null) sessions.queueInput();
-    super.onStop();
+
   }
 
-  @Override public void onTrimMemory(int level) {
-    super.onTrimMemory(level);
-    attachments.trim();
-  }
-
-  @Override
-  protected void onDestroy() {
+  private void shutdown() {
+    if(destroyed)return;
+    destroyed=true;
+    if(instance==this)instance=null;
+    releaseFrame();
     dismissOpening();
     pages.clear();
     previews.close();
@@ -619,6 +688,6 @@ public class Main extends androidx.activity.ComponentActivity {
     workspace.execute(() -> { if (versions != null) versions.db.close(); });
     workspace.shutdown();
     io.shutdownNow();
-    super.onDestroy();
+
   }
 }

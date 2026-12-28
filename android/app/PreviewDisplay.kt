@@ -12,11 +12,13 @@ import android.os.Looper
 import android.view.WindowManager.LayoutParams
 import android.widget.FrameLayout
 import androidx.lifecycle.*
+import androidx.activity.*
 import androidx.savedstate.*
 import kotlin.math.roundToInt
 
 /** A private output sink. No projection token, display mirroring, touch routing or IME. */
-internal class PreviewDisplay : SavedStateRegistryOwner, ViewModelStoreOwner, AutoCloseable {
+internal class PreviewDisplay : SavedStateRegistryOwner, ViewModelStoreOwner, OnBackPressedDispatcherOwner, AutoCloseable {
+    override val onBackPressedDispatcher=OnBackPressedDispatcher()
     override val lifecycle = LifecycleRegistry(this)
     override val viewModelStore = ViewModelStore()
     private val state = SavedStateRegistryController.create(this)
@@ -50,6 +52,7 @@ internal class PreviewDisplay : SavedStateRegistryOwner, ViewModelStoreOwner, Au
         state.performRestore(null)
         lifecycle.currentState = Lifecycle.State.CREATED
         window.decorView.apply {
+            setViewTreeOnBackPressedDispatcherOwner(this@PreviewDisplay)
             setViewTreeLifecycleOwner(this@PreviewDisplay)
             setViewTreeSavedStateRegistryOwner(this@PreviewDisplay)
             setViewTreeViewModelStoreOwner(this@PreviewDisplay)

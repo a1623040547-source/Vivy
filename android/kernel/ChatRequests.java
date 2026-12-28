@@ -42,8 +42,14 @@ final class ChatRequests {
     lifetime.removeCallbacks(endTransfer);
     if(protectedTransfer) a.stopService(new android.content.Intent(a,ModelTransfer.class));
     protectedTransfer=false;
+    if(!a.isDestroyed() && !a.running && !hasWork() && !a.buildTip.getCompiling()) {
+      Schedules.INSTANCE.done(a);
+      a.releaseIdle();
+    }
   }
+  boolean hasWork(){return !calls.isEmpty();}
   private boolean transferring() {
+    if(a.buildTip.getCompiling())return true;
     for(Call c:calls.values()) {
       NativeCodex engine=engines.get(c.thread);
       if(!c.ready && !c.cancelled && !c.waitingForUser && engine!=null &&
@@ -54,7 +60,7 @@ final class ChatRequests {
   void protectTransfer() {
     if(!transferring()) { settleTransfer(); return; }
     lifetime.removeCallbacks(endTransfer);
-    if(engines.isEmpty()) { endTransfer(); return; }
+    Schedules.INSTANCE.watch(a,90000L);
     if((protectedTransfer && ModelTransfer.active) || !a.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return;
     try {
       // Start only while visible. A quick response may finish before onStartCommand.

@@ -1,10 +1,7 @@
 package app.vivy.android
 
-import android.content.Intent
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.ResultReceiver
+import android.content.*
+import android.os.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -25,6 +22,7 @@ internal class BuildTip(private val host: Main) {
     private val expire = Runnable { clear() }
     val compiling get() = code != 0
 
+    private var link: ServiceConnection? = null
     fun launch(intent: Intent, request: Int) {
         check(!compiling)
         clear()
@@ -38,13 +36,40 @@ internal class BuildTip(private val host: Main) {
                 label = title + " · " + data?.getString("phase").orEmpty()
             }
         }
+        val callback = object : ResultReceiver(ui) {
+            override fun onReceiveResult(result: Int, data: Bundle?) {
+                if (request != code || this !== done) return
+                host.onActivityResult(request, result, data?.let { Intent().putExtras(it) })
+            }
+        }
+        done = callback
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if(link !== this) return
+                val message = Message.obtain()
+                message.data = intent.putExtra("progress",active).putExtra("done",callback).extras!!
+                try { Messenger(binder).send(message) }
+                catch (_: RemoteException) { onServiceDisconnected(name) }
+            }
+            override fun onServiceDisconnected(name: ComponentName) {
+                callback.send(android.app.Activity.RESULT_FIRST_USER, Bundle().apply {
+                    putString("diagnostic","Compiler process disconnected")
+                })
+            }
+            override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
+            override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
+        }
         try {
-            host.startActivityForResult(intent.putExtra("progress", active), request)
+            check(host.applicationContext.bindService(Intent(host,CompileService::class.java),connection,
+                Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT))
+            link=connection
+            host.requests.protectTransfer()
         } catch (failure: Exception) {
             clear()
             throw failure
         }
     }
+    private var done: ResultReceiver? = null
 
     fun returned(request: Int) {
         if (compiling && request == code) clear()
@@ -54,14 +79,18 @@ internal class BuildTip(private val host: Main) {
         if (!compiling) return
         val request = code
         active = null
-        host.finishActivity(request)
+        done?.send(android.app.Activity.RESULT_CANCELED,null)
         if (request == LocalBuild.REQUEST && host.live?.working == true) host.tasks.cancel()
     }
 
     private fun clear() {
         ui.removeCallbacks(expire)
         active = null
+        done=null
+        link?.let { host.applicationContext.unbindService(it) }
+        link=null
         code = 0
+        host.requests.protectTransfer()
         label = ""
         step = 0
     }

@@ -73,6 +73,12 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         TaskActivity.mark(host,tag)
     }
 
+    /** Same task and chat authorization as the native schedule tool. No external broadcast. */
+    fun schedule(request: JSONObject):JSONObject {
+        require(current() && page==null && !host.task.optBoolean("readOnly"))
+        return Schedules.change(host,thread,job,request)
+    }
+
     fun repositorySkill(request: JSONObject) {
         if (page != null || !current() || workspacePath != WorkspacePath.HOST) {
             fail("denied")

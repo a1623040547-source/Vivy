@@ -32,7 +32,7 @@ public final class Replay extends Instrumentation {
    try {
      title="StreamKey twins"+args.getString("version");
      Context context=getTargetContext();
-     Activity a=startActivitySync(new Intent().setClassName(context,"app.vivy.android.Main").setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+     Activity shell=startActivitySync(new Intent().setClassName(context,"app.vivy.android.ShellActivity").setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
      SystemClock.sleep(2300);waitForIdleSync();
      try(SQLiteDatabase db=context.openOrCreateDatabase("versions",0,null)){
        String before=snapshot(db);
@@ -40,7 +40,12 @@ public final class Replay extends Instrumentation {
        try(Cursor c=db.rawQuery("select thread,seq,job,item,body from turn_public where thread=(select v from kv where k='context.id') and thread in (select id from chats where title=?)",new String[]{title})){
          check(c.moveToFirst(),"No event");
          Class<?> cl=Class.forName(args.getString("owner"),true,context.getClassLoader());
-         Method m=cl.getDeclaredMethod(args.getString("method"),a.getClass(),String.class,int.class,String.class,String.class,String.class);
+         Method m=Arrays.stream(cl.getDeclaredMethods()).filter(method->method.getName().equals(args.getString("method")) && method.getParameterCount()==6 && method.getParameterTypes()[2]==int.class).findFirst().get();
+         Class<?> host=m.getParameterTypes()[0];
+         Field binding=Arrays.stream(shell.getClass().getDeclaredFields()).filter(f->f.getType()==host).findFirst().get();
+         binding.setAccessible(true);
+         Object a=binding.get(shell);
+         m=cl.getDeclaredMethod(args.getString("method"),host,String.class,int.class,String.class,String.class,String.class);
          m.setAccessible(true);
          check(c.getString(3).startsWith("partial-"),"unexpected event");
          for(int i=0;i<3;i++)m.invoke(null,a,c.getString(0),c.getInt(1),c.getString(2),c.getString(3),c.getString(4));

@@ -1,0 +1,32 @@
+package app.vivy.android;
+
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.content.Intent;
+import androidx.activity.ComponentActivity;
+
+/** The window attaches to one process-local workspace. A job can own it without a window. */
+public final class ShellActivity extends ComponentActivity {
+  Main host;
+  public void onCreate(Bundle state) {
+    super.onCreate(state);
+    host=Main.acquire(this);
+    host.attach(this,state);
+  }
+  protected void onActivityResult(int code,int result,Intent intent) {
+    super.onActivityResult(code,result,intent);
+    host.onActivityResult(code,result,intent);
+  }
+  protected void onSaveInstanceState(Bundle state) {
+    super.onSaveInstanceState(state);
+    host.save(state);
+  }
+  public boolean onKeyDown(int code,KeyEvent event) {
+    return host.onKeyDown(code,event) || super.onKeyDown(code,event);
+  }
+  protected void onResume(){super.onResume(); host.onResume();}
+  protected void onPause(){host.onPause(); super.onPause();}
+  protected void onStop(){host.onStop(); super.onStop();}
+  public void onTrimMemory(int level){super.onTrimMemory(level); if(host!=null)host.attachments.trim();}
+  protected void onDestroy(){if(host!=null)host.detach(this); super.onDestroy();}
+}

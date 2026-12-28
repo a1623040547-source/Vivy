@@ -1026,7 +1026,7 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");
@@ -1138,6 +1138,23 @@ final class NativeCodex {
                 .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text",page.toString())))));
             log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),tool,0,0,0,0);
+            continue;
+          }
+          if(tool.equals("schedule") && tools.checkout && !tools.planning) {
+            JSONObject page;
+            try {
+              tools.action(tool,new JSONObject(p.getJSONObject("arguments").toString()));
+              FutureTask<JSONObject> operation=new FutureTask<>(()->Schedules.INSTANCE.change(host,chat,task,p.getJSONObject("arguments")));
+              host.runOnUiThread(operation);
+              page=operation.get();
+            } catch(ExecutionException | JSONException | ModelFailure rejected) {
+              page=new JSONObject().put("error","schedule_rejected").put("reason",
+                  rejected.getCause() instanceof IllegalArgumentException ? rejected.getCause().getMessage() : "Check scope, arguments and scheduler availability.");
+            }
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text",page.toString())))));
+            log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),"schedule",0,0,0,0);
             continue;
           }
           if(tool.equals("session_log")) {

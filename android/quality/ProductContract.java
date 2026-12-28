@@ -42,7 +42,7 @@ public final class ProductContract {
       if ("package".equals(tag) && id != null)
         require(!id.equals(AppIdentity.NAMESPACE) && !id.startsWith(AppIdentity.NAMESPACE + "."),
             "Vivy does not require package discovery for updates");
-      if ("activity".equals(tag) && ".CompileActivity".equals(id))
+      if ("service".equals(tag) && ".CompileService".equals(id))
         compiler = "false".equals(attrs.getValue(ANDROID, "exported"))
             && ":compiler".equals(attrs.getValue(ANDROID, "process"))
             && !"false".equals(attrs.getValue(ANDROID, "enabled"));

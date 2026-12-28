@@ -283,6 +283,7 @@ final class Sessions {
         task.getJSONArray("actions").put("answer");
       }
       task.put("status", status);
+      Schedules.INSTANCE.result(db,task,status);
       TaskActivity.detached(task, status, usage);
       TurnStore.record(a.versions,thread,task,TurnStore.draft(db,thread));
       TaskHistory.record(db, thread, task);

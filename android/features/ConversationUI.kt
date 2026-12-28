@@ -54,6 +54,14 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
             drawRoundRect(color,point(x,y),Size(width*u,height*u),CornerRadius(3*u),
                 style=if(fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(w))
         when(name) {
+            "schedule" -> {
+                drawCircle(color,9*u,point(12,12),style=Stroke(w))
+                line(12,7,12,12);line(12,12,16,14)
+            }
+            "standby" -> {
+                drawArc(color,-62f,304f,false,point(3,4),Size(18*u,18*u),style=Stroke(w,cap=StrokeCap.Round))
+                line(12,2,12,11)
+            }
             "adjust" -> {
                 for ((x,y) in listOf(9 to 5,15 to 12,9 to 19)) {
                     line(3,y,x-3,y);line(x,y-2,x,y+2);line(x+3,y,21,y)

@@ -302,14 +302,14 @@ final class ProjectBuild {
         throw new IOException(text("Project exceeds the 2.3 MB build limit.", "项目超出 2.3 MB 构建上限。"));
       if (!signing().edit().putString(owner, workspace).commit())
         throw new IOException(text("Could not bind the signing identity.", "无法保存签名归属。"));
-      inputFile = CompileActivity.createJob(a);
+      inputFile = CompileService.createJob(a);
       Files.write(inputFile.toPath(), input);
       File prepared = inputFile;
       a.runOnUiThread(() -> {
         if (target != packageId || a.isDestroyed()) { prepared.delete(); return; }
         job = prepared;
         version = code;
-        try { a.buildTip.launch(CompileActivity.request(a, prepared), BUILD); }
+        try { a.buildTip.launch(CompileService.request(a, prepared), BUILD); }
         catch (Exception failure) { fail(failure.getMessage()); }
       });
     } catch (Exception e) {

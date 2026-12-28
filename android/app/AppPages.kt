@@ -39,7 +39,7 @@ internal class AppPages(private val host: Main) {
              action: (@Composable (AppPage) -> Unit)? = null,
              privateInput: Boolean = false,
              content: @Composable ColumnScope.(AppPage) -> Unit) {
-        if (host.isDestroyed || host.isFinishing) return
+        if (host.isDestroyed || host.isFinishing || !host.hasWindow()) return
         settle()
         clearInput()
         val view = ComposeView(host)

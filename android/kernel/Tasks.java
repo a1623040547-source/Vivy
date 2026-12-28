@@ -36,6 +36,7 @@ final class Tasks {
       a.task.put("status", result).put("result", a.evidence);
       a.versions.db.beginTransaction();
       try {
+        Schedules.INSTANCE.result(a.versions.db,a.task,result);
         TurnStore.record(a.versions,a.thread,a.task,a.versions.get("draft",""));
         a.versions.put("task", a.task.toString());
         TaskGoals.save(a, result);

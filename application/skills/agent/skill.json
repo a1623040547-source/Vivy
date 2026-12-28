@@ -8,9 +8,10 @@
   "runtime": "compiled",
   "description": "View the current task and model connection",
   "descriptionZh": "查看当前任务和模型连接",
-  "agentGuide": "One native Codex thread owns the task. Only public progress belongs in chat.",
+  "agentGuide": "One native Codex thread owns the task. Only public progress belongs in chat. For requested background work use schedule with the current chat and project. Verify the recorded time, constraints and outcome. A saved schedule is not a completed task.",
   "hostTools": [
-    "core_info"
+    "core_info",
+    "schedule"
   ],
   "ui": {
     "home": "agent",

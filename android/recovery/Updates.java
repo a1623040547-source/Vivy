@@ -179,7 +179,7 @@ public class Updates extends BroadcastReceiver {
     }
     Context context = a.getApplicationContext();
     PackageInstaller p = context.getPackageManager().getPackageInstaller();
-    int id = createSession(p,a.getPackageName(),file);
+    int id = createSession(p,a.getPackageName(),file,true);
     try {
       // The system callback can outlive the activity. Freeze the task before handing off the APK.
       UpgradeJournal.prepare(a, id);
@@ -204,7 +204,7 @@ public class Updates extends BroadcastReceiver {
       throw new SecurityException();
     Context context=a.getApplicationContext();
     PackageInstaller p=context.getPackageManager().getPackageInstaller();
-    int id=createSession(p,target,file);
+    int id=createSession(p,target,file,false);
     projectSession=id;
     project=new WeakReference<>(a.projectBuild);
     record.put("session",id);
@@ -219,13 +219,14 @@ public class Updates extends BroadcastReceiver {
     return id;
   }
 
-  private static int createSession(PackageInstaller p,String target,File file) throws IOException {
+  private static int createSession(PackageInstaller p,String target,File file,boolean self) throws IOException {
     PackageInstaller.SessionParams params =
         new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
     params.setAppPackageName(target);
     params.setSize(file.length());
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-      params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+      params.setRequireUserAction(self ? PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+          : PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
     return p.createSession(params);
   }
 
