@@ -85,6 +85,7 @@ public final class Replay extends Instrumentation {
             check(!input.has("client_metadata")&&!history.getJSONObject(0).has("id")
                 &&!input.has("previous_response_id")&&!input.has("metadata")
                 &&"developer".equals(history.getJSONObject(0).getString("role"))
+                &&"developer".equals(history.getJSONObject(1).getString("role"))
                 &&"additional_tools".equals(history.getJSONObject(1).getString("type"))
                 &&history.getJSONObject(1).getJSONArray("tools").getJSONObject(0).getString("name").equals("browse"),
                 "Codex history and tools");

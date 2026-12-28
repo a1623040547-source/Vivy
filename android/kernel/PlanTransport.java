@@ -135,6 +135,6 @@ final class PlanTransport {
       }
     }
     body.put("tools",keep);
-    if(extras.length()>0)input.put(new JSONObject().put("type","additional_tools").put("tools",extras));
+    if(extras.length()>0)input.put(new JSONObject().put("type","additional_tools").put("role","developer").put("tools",extras));
   }
 }
