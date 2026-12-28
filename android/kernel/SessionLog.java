@@ -228,9 +228,11 @@ final class SessionLog {
       String task=row.optString("task"),code=row.optString("code");
       String cycle=row.optString("run")+"/"+row.optString("turn");
       if(kind.equals("assessment")&&!task.isEmpty())assessments.put(task,code);
-      if(kind.equals("turn")&&status.equals("start"))starts.putIfAbsent(cycle,row.optLong("monoNs"));
+      // A retained feedback without a start also consumes the sample. Later
+      // tool rounds must not redefine first feedback for the same turn.
+      if(kind.equals("turn")&&status.equals("start")&&!starts.containsKey(cycle))starts.put(cycle,row.optLong("monoNs"));
       if(kind.equals("feedback")){
-        Long start=starts.remove(cycle);
+        Long start=starts.put(cycle,null);
         if(start!=null&&row.optLong("monoNs")>=start){feedbackSamples++;firstFeedbackMs+=(row.optLong("monoNs")-start)/1000000;}
       }
       if(kind.equals("usage")&&code.equals("input")){inputs++;inTokens+=row.optLong("count");}

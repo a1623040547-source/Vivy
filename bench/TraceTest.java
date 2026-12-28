@@ -87,6 +87,15 @@ public class TraceTest {
     check(summaryAll.getJSONObject("metrics").getInt("failedTurns")==1);
     check(summaryAll.getJSONObject("metrics").getInt("finishedTurns")==2);
     check(all.toString("UTF-8").contains("retained_summary")&&!all.toString("UTF-8").contains("SECRET_TEST_897"));
+    SessionLog first=new SessionLog("latency","test","first");
+    SessionLog partial=new SessionLog("latency","test","partial");
+    partial.event("feedback","ok","","",0,0,0,0);
+    for(SessionLog log:List.of(first,first,partial)){
+      log.event("turn","start","","",0,0,0,0);
+      log.event("feedback","ok","","",0,0,0,0);
+    }
+    JSONObject samples=first.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
+    check(samples.getInt("firstPublicSamples")==1);
     File[] files=new File(root,"diagnostics").listFiles();
     Arrays.sort(files);check(files.length==16);
     System.out.println("16 segments, 60000 background events, 46 filtered records, scoped pages, subtree, single and export OK");
