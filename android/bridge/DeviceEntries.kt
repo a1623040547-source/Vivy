@@ -10,7 +10,8 @@ import org.json.JSONObject
 
 internal data class DeviceEntry(
     val id: String, val label: String, val component: ComponentName,
-    val revision: Long, val signer: String, val bound: Boolean = false
+    val revision: Long, val signer: String, val firstInstallTime: Long,
+    val bound: Boolean = false, val available: Boolean = true
 ) {
     val key get() = component.flattenToString() + "@" + signer
 }
@@ -36,7 +37,9 @@ internal object DeviceEntries {
                 val label = info.loadLabel(pm).toString().take(80).filterNot {
                     it.isISOControl() || it.category == CharCategory.FORMAT
                 }.trim().ifBlank { a.packageName }
-                DeviceEntry(id, label, ComponentName(a.packageName, a.name), pkg.longVersionCode, signer)
+                require(pkg.firstInstallTime > 0)
+                DeviceEntry(id, label, ComponentName(a.packageName, a.name), pkg.longVersionCode,
+                    signer, pkg.firstInstallTime)
             }.getOrNull()
         }
     }
@@ -59,15 +62,30 @@ internal object DeviceEntries {
             pins.getJSONObject(it).getString("key").substringBefore('/')
         }
         var dirty = false
-        val result = scan(host, target).groupBy { it.id }.mapNotNull { (id, candidates) ->
+        val byId = scan(host, target).groupBy { it.id }
+        val ids = if (lookup != null) setOf(lookup)
+            else byId.keys + pins.keys().asSequence().filter(validId::matches).toList()
+        val result = ids.mapNotNull { id ->
+            val candidates = byId[id].orEmpty()
             val pin = if (pins.has(id)) pins.getJSONObject(id) else null
-            val selected = if (pin == null) candidates.singleOrNull() else candidates.singleOrNull {
-                it.key == pin.getString("key") && it.revision >= pin.getLong("revision")
+            val current = if (pin == null) candidates.singleOrNull() ?: return@mapNotNull null
+            else {
+                val key = pin.getString("key")
+                val revision = pin.getLong("revision")
+                // A legacy record has no evidence that this is still the original install.
+                val installed = if (pin.has("firstInstallTime")) pin.getLong("firstInstallTime") else 0L
+                val live = candidates.singleOrNull {
+                    it.key == key && it.firstInstallTime == installed && it.revision >= revision
+                }
+                // A stale row represents only the saved identity, never a replacement's metadata.
+                live?.copy(bound = true) ?: DeviceEntry(id, id,
+                    ComponentName(key.substringBefore('/'), key.substringAfter('/').substringBeforeLast('@')),
+                    revision, key.substringAfterLast('@'), installed, bound = true, available = false)
             }
-            val current = selected?.copy(bound = pin != null) ?: return@mapNotNull null
             if (current == change) {
                 if (current.bound) pins.remove(id)
-                else pins.put(id, JSONObject().put("key", current.key).put("revision", current.revision))
+                else pins.put(id, JSONObject().put("key", current.key).put("revision", current.revision)
+                    .put("firstInstallTime", current.firstInstallTime))
                 dirty = true
             } else if (pin != null && current.revision > pin.getLong("revision")) {
                 pin.put("revision", current.revision)
@@ -99,6 +117,6 @@ internal object DeviceEntries {
     }
 
     @JvmStatic fun trusted(host: Main, id: String): DeviceEntry? = synchronized(this) {
-        runCatching { resolve(host, lookup = id).singleOrNull { it.bound && it.id == id } }.getOrNull()
+        runCatching { resolve(host, lookup = id).singleOrNull { it.available && it.bound && it.id == id } }.getOrNull()
     }
 }

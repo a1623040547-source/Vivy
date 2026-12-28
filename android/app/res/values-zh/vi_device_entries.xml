@@ -6,4 +6,6 @@
     <string name="vi_device_confirm">请与发布者核对包名和签名指纹。绑定后更新仍可识别此应用，不会授予数据访问权限。</string>
     <string name="vi_device_forget">Vivy 将停止识别此身份。应用和数据仍保留在本机。</string>
     <string name="vi_device_unavailable">未能核实已安装的应用，请重新检查应用身份。</string>
+    <string name="vi_device_stale">%1$s · 绑定已失效</string>
+    <string name="vi_device_stale_note">当前没有匹配此身份的可用应用。解除绑定不会删除应用数据。</string>
 </resources>
