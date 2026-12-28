@@ -69,7 +69,7 @@ internal class Connections(private val host: Main) {
     }
 
     @Composable private fun Action(label:String, icon:String, hint:String="", enabled:Boolean=true,
-                                   destructive:Boolean=false, run:()->Unit) {
+                                   destructive:Boolean=false, singleHint:Boolean=false, run:()->Unit) {
         val colors=MaterialTheme.colorScheme
         val ink=if(destructive) colors.error else colors.onSurface
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -80,7 +80,8 @@ internal class Connections(private val host: Main) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                 Text(label,color=if(enabled) ink else colors.onSurfaceVariant,fontSize=16.sp,
                     fontWeight=FontWeight.Medium,lineHeight=21.sp)
-                if(hint.isNotEmpty()) Text(hint,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp)
+                if(hint.isNotEmpty()) Text(hint,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp,
+                    maxLines=if(singleHint)1 else Int.MAX_VALUE,overflow=if(singleHint)TextOverflow.MiddleEllipsis else TextOverflow.Clip)
             }
             if(!destructive) Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
         }
@@ -234,6 +235,12 @@ internal class Connections(private val host: Main) {
                 if(plan) "ChatGPT" else
                 if(cfg.optBoolean("preset")) "DeepSeek" else model.ifBlank { t("Custom service","自定义服务") }
             }
+            val planLabel=Regex("""ChatGPT · (?:(.+) · )?([a-f0-9]{6})(?: · [a-f0-9]{8})?""")
+            val labels=(others.values+service).mapNotNull{planLabel.matchEntire(it)?.groupValues?.get(1)}
+            fun suffix(name:String):String{
+                val parts=planLabel.matchEntire(name)?.groupValues ?: return ""
+                return if(parts[1].isBlank() || labels.count{it==parts[1]}>1)" · "+parts[2] else ""
+            }
             var confirming by remember { mutableStateOf(false) }
             var switching by remember { mutableStateOf(false) }
             val folder = host.gateway.folderEnabled()
@@ -254,7 +261,7 @@ internal class Connections(private val host: Main) {
             }
             Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(t("Current connection","当前连接"),color=colors.onSurfaceVariant,fontSize=14.sp,fontWeight=FontWeight.Medium)
-                if(plan) Account(service)
+                if(plan) Account(service,suffix(service))
                 else Text(service,fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
                 if(model.isNotBlank() && model!=service)Text(model,color=colors.onSurfaceVariant,fontSize=16.sp)
                 if(host.running)Text(t("Changes apply to new requests.","更改将在新请求中生效。"),color=colors.onSurfaceVariant,fontSize=14.sp)
@@ -280,7 +287,9 @@ internal class Connections(private val host: Main) {
             Column {
                 if(others.isNotEmpty()) Text(t("Switch to","切换到"),fontSize=14.sp,color=colors.onSurfaceVariant,fontWeight=FontWeight.Medium)
                 others.forEach { (id,name) ->
-                    Action(name,"connection",enabled=!switching){
+                    val identity=planLabel.matchEntire(name)?.groupValues
+                    Action(if(identity==null)name else "ChatGPT"+suffix(name),"connection",
+                        hint=identity?.get(1).orEmpty(),enabled=!switching,singleHint=true){
                         update { ConnectionFolder.store(host.gateway,expected,"",false,id) }
                     }
                 }
@@ -296,8 +305,10 @@ internal class Connections(private val host: Main) {
                 if (!confirming) {
                     Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
                 } else {
-                    Text(if(plan)t("Sign out of $service and stop active requests? You can disconnect Vivy in ChatGPT settings.",
-                            "退出“$service”并停止当前请求？也可在 ChatGPT 设置中断开 Vivy。")
+                    if(plan) Text(planLabel.matchEntire(service)?.groupValues?.get(1).orEmpty().ifBlank{"ChatGPT"}+suffix(service),
+                        Modifier.fillMaxWidth(),maxLines=1,overflow=TextOverflow.MiddleEllipsis,fontWeight=FontWeight.Medium)
+                    Text(if(plan)t("Sign out and remove this connection? Active requests will stop.",
+                            "退出并移除此连接？正在进行的请求将停止。")
                         else if(folder)t("Delete $service from the encrypted folder and stop active requests?",
                             "从加密目录删除“$service”并停止正在进行的模型请求？")
                         else t("Delete $service from this device and stop active requests?",
@@ -321,7 +332,7 @@ internal class Connections(private val host: Main) {
                                 page.dismiss()
                                 show(next)
                             }
-                        }) { Text(disconnect, color = colors.error) }
+                        }) { Text(if(plan)t("Sign out","退出登录") else disconnect, color = colors.error) }
                     }
                 }
             }
@@ -463,12 +474,12 @@ internal class Connections(private val host: Main) {
             host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage")))
         } catch(_:Exception) { host.message(t("Open ChatGPT settings to manage usage.","请到 ChatGPT 设置管理用量。")) }
     }
-    @Composable private fun Account(label:String) {
+    @Composable private fun Account(label:String,suffix:String="") {
         val colors=MaterialTheme.colorScheme
         val name=label.removePrefix("ChatGPT · ").takeUnless { it=="ChatGPT" }.orEmpty()
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text(t("ChatGPT plan","ChatGPT 套餐"),Modifier.weight(1f),fontSize=17.sp,
+                Text(t("ChatGPT plan","ChatGPT 套餐")+suffix,Modifier.weight(1f),fontSize=17.sp,
                     lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
                 TextButton(onClick=::manageUsage,contentPadding=PaddingValues(horizontal=6.dp)){
                     Text(t("Manage usage","管理用量"),color=colors.onSurface)
@@ -668,23 +679,23 @@ internal class Connections(private val host: Main) {
                 withContext(NonCancellable) {
                     try {
                         commit {host.gateway.savePlan(expected,add,record,selected,allow)}
-                        draft=null
-                        if(!page.isShowing)return@withContext
-                        val welcome=withContext(Dispatchers.IO){
+                        if(!page.isShowing){draft=null;return@withContext}
+                        val welcome=record!=null && withContext(Dispatchers.IO){
                             runCatching {
                                 val first=host.versions.get("chatgpt.welcome","").isEmpty()
                                 if(first)host.versions.put("chatgpt.welcome","seen")
                                 first
                             }.getOrDefault(false)
                         }
+                        draft=null
                         if(!page.isShowing)return@withContext
-                        if(!welcome)done()
-                        else {
+                        done()
+                        if(welcome && host.hasWindow()){
                             Modal(host).setTitle(t("You’re using your ChatGPT plan","已启用 ChatGPT 套餐"))
                                 .setMessage(t("Eligible requests use your plan or credits. Manage usage in ChatGPT settings.",
                                     "符合条件的请求将消耗套餐额度或点数。可在 ChatGPT 设置中管理用量。"))
-                                .setPositiveButton(t("Got it","知道了")){_,_->done()}
-                                .setOnCancelListener{done()}.show()
+                                .setNegativeButton("",null)
+                                .setPositiveButton(t("Got it","知道了"),null).show()
                         }
                     } catch(_:Exception) {
                         if(draft==null && record!=null)done()

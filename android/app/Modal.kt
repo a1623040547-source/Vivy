@@ -159,7 +159,7 @@ internal class Modal(private val host: Main) {
         ) {
             val button = Modifier.weight(1f).heightIn(min = 48.dp)
             val inset = PaddingValues(8.dp)
-            OutlinedButton(onCancel, button, shape = shape, contentPadding = inset) {
+            if (negative.isNotEmpty()) OutlinedButton(onCancel, button, shape = shape, contentPadding = inset) {
                 Text(negative, textAlign = TextAlign.Center)
             }
             if (positive.isNotEmpty()) {
