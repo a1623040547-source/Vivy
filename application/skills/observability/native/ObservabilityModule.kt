@@ -69,11 +69,14 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         val events=m.optInt("events")
         val errors=m.optInt("errorEvents")
         val incomplete=m.optBoolean("segmentsExpired") || m.optLong("lost")>0 || m.optLong("missing")>0
-        if(events==0 && (aggregate || !running)){
+        val hasResults=listOf("finishedTurns","failedTurns","cancelledTurns","firstPublicSamples","toolResults","errorEvents")
+            .any { m.optLong(it)>0 }
+        if(!hasResults && (aggregate || !running)){
+            if(events>0)ExportRow(host,log,aggregate,zh)
             Column(Modifier.fillMaxWidth().padding(top=32.dp),horizontalAlignment=Alignment.CenterHorizontally,
                 verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SkillIcon(host.skills.artwork(id,"activity"),"Activity",Modifier.size(30.dp))
-                Text(if(incomplete)t("No retained activity","暂无留存记录") else t("No activity yet","暂无运行记录"),
+                Text(if(incomplete)t("No retained activity","暂无留存记录") else if(events>0)t("No task results yet","暂无任务结果") else t("No activity yet","暂无运行记录"),
                     fontWeight=FontWeight.SemiBold,fontSize=18.sp)
                 Text(if(aggregate)t("Run a task in chat to see its results here.","在会话中运行任务后，这里会汇总执行结果。")
                     else t("Start a task in this chat, or view Application for other chats.","可先在此会话运行任务，或切到「应用」查看其他会话。"),

@@ -89,12 +89,14 @@ internal class SkillSpace(private val host: Main) {
         host.versions.put("task",host.task.toString())
     }
 
-    private val steps = mutableStateMapOf<String, SkillStep>()
+    private val steps = mutableStateMapOf<String, SkillStep?>()
     fun step(thread: String): SkillStep? = steps[thread]
     fun cancel(thread:String) { modules.values.forEach { it.cancel(thread) } }
     fun abandon(thread: String) { steps.remove(thread) }
 
-    fun hold(step: SkillStep) {
+    // An inline provider owns its controls but shares the same worker hold.
+    fun awaiting(thread:String) = steps.containsKey(thread)
+    fun hold(step: SkillStep? = null) {
         host.requests.holdForUser()
         steps[host.thread] = step
         checkpoint("awaitUser")

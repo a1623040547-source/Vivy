@@ -74,7 +74,8 @@ internal class WebSession(private val owner:Main,val job:String){
                     if(choice=="deny")fail("declined")
                     else if(choice=="skip"){
                         show("skipped")
-                        guide.finish(SkillSpace.failure("unsupported").put("data",JSONObject().put("skipped",true)))
+                        guide.finish(SkillSpace.failure("skipped").put("data",JSONObject().put("skipped",true)
+                            .put("next","User skipped this step. Do not repeat it. Continue with available information.")))
                     }
                     else if(owner.skills.library.forTurn().none {it.id=="web"})fail("denied")
                     else { deadline=SystemClock.elapsedRealtime()+budget;next(choice) }

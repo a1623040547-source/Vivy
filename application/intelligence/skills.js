@@ -90,12 +90,12 @@ function skillObservation(namespace,action,raw) {
     if (receipt.code) return {...receipt,...details};
     const codes = ["declined","cancelled","canceled","auth","conflict","invalid","stale","unavailable",
       "unconfirmed","partial","uncertain","network","api","empty_branch","too_large","limit","empty","denied",
-      "not_found","permission","private_file","protected","redirect","no_repositories","check_failed","render_failed","timeout","rate_limit","busy","unsupported"];
+      "not_found","permission","private_file","protected","redirect","no_repositories","check_failed","render_failed","timeout","rate_limit","busy","unsupported","skipped"];
     const code = codes.includes(raw.code) ? raw.code : "unavailable";
     const stopped = ["declined","cancelled","canceled"].includes(code);
     if (!stopped && spec?.outputs?.data === "data") details.data = receiptValue("data",raw.data);
     return {namespace,action,ok:false,...details,code:stopped ? "declined" : code,error:code,
-      instruction:stopped ? "The user stopped this operation. Do not retry or switch to an alternative approval route." :
+      instruction:code === "skipped" ? "The user skipped this step. Do not retry it or assume completion. Continue with available evidence." : stopped ? "The user stopped this operation. Do not retry or switch to an alternative approval route." :
         "Inspect the evidence. Correct invalid inputs or use another supported route. For an uncertain write read back state without replaying it."};
   }
   if (receipt.userReported) return {...receipt,

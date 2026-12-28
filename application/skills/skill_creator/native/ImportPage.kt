@@ -111,14 +111,14 @@ import kotlinx.coroutines.*
                 }
             }
         }
-        if (!item.dataOnly) SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
-            "安装后的代码拥有 Vivy 的权限。仅继续处理可信来源。安装前还需在 Android 中确认。"))
+        if (!item.dataOnly) SkillNote(t("This code runs with Vivy’s permissions. After verification, Android may install the update without another prompt.",
+            "代码将使用 Vivy 的权限。验证通过后，Android 可能直接安装更新，不再询问。"))
         var trusted by remember(item) { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
                 .toggleable(trusted, role=Role.Checkbox) { trusted=it },
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(trusted, onCheckedChange=null, modifier=Modifier.padding(12.dp))
-            Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主界面")
+            Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主源码")
                  else if (additions.isNotEmpty()) t("I trust these sources", "我信任上述来源")
                  else t("I trust this source", "我信任此来源"))
         }
@@ -131,7 +131,7 @@ import kotlinx.coroutines.*
             }
         } }, enabled = trusted && !loading, modifier = Modifier.fillMaxWidth()) {
             Text(when {
-                !item.dataOnly -> t("Verify and build update", "验证并构建更新")
+                !item.dataOnly -> t("Verify and update Vivy", "验证并更新 Vivy")
                 prior != null -> t("Update skill", "更新技能")
                 else -> t("Install skill", "安装技能")
             })

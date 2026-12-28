@@ -177,7 +177,7 @@ internal fun ActivityTimeline(
     val asking = running && !s.trial && s.publicRows.values.any { items ->
         items.any { it.key.startsWith("$taskId/ask:") && s.host.requests.question(it.key)!=null }
     }
-    val waiting = asking || running && !s.trial && s.host.skills.step(s.host.thread)?.taskId == taskId
+    val waiting = asking || running && !s.trial && s.host.skills.awaiting(s.host.thread) && (turn==null || taskId==s.host.task.optString("taskId"))
     val resume = turn?.optBoolean("resumable") == true && taskId.isNotBlank() && !running
     val log = if (turn == null) s.activityLog
         else turn.optJSONArray("activity")
@@ -195,7 +195,7 @@ internal fun ActivityTimeline(
         steps.lastOrNull()?.optString("preview")?.takeIf { it.isNotBlank() }
             ?: steps.lastOrNull()?.takeIf { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
-    if (steps.isEmpty() && (!running || asking) && !resume && !diagnostic) return
+    if (steps.isEmpty() && (!running || waiting) && !resume && !diagnostic) return
     val current = steps.lastOrNull()?.takeIf { running && !it.has("ms") }
     var expanded by rememberSaveable(taskId) { mutableStateOf(false) }
     var expandedCount by rememberSaveable(taskId) { mutableIntStateOf(8) }
@@ -212,8 +212,7 @@ internal fun ActivityTimeline(
         }
     }
     val title = when {
-        expanded || asking -> if (zh) "执行记录" else "Activity"
-        waiting -> if (zh) "等你操作" else "Waiting for you"
+        expanded || waiting -> if (zh) "执行记录" else "Activity"
         running -> current?.label(zh, true)?.substringBefore(" · ") ?: (if (zh) "处理中" else "Working")
         else -> taskStatusLabel(turn?.optString("status").orEmpty(), zh)
     }

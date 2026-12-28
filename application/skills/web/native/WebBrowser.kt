@@ -94,7 +94,6 @@ class WebBrowserActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (Application.getProcessName() != "$packageName:browser") return finish()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
@@ -107,6 +106,7 @@ class WebBrowserActivity : ComponentActivity() {
                 initialized = true
             }
             guided = intent.getBooleanExtra("guided", false)
+            if (guided) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             brief = intent.getStringExtra("brief").orEmpty()
             page = createBrowser()
             setContent { Browser() }

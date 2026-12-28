@@ -143,6 +143,8 @@ final class TurnStore {
           "draftQuestion",
           "sideQuestion",
           "startedOnDraft",
+          "inheritedDraft",
+          "installExcluded",
           "selectedDraft",
           "goalId",
           "goalText",

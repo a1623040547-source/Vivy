@@ -77,7 +77,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
             Text(if(real)t("Before · This chat","原始描述 · 本会话")
                 else t("Before · Example","原始描述 · 示例"),
                 fontSize=13.sp,lineHeight=18.sp,color=muted)
-            Text(t("Of $total tool calls with results, $ok succeeded and $failed failed.",
+            Text(if(total==1) (if(ok==1)t("One tool call succeeded.","一次工具调用成功。") else t("One tool call failed.","一次工具调用失败。")) else t("Of $total tool calls with results, $ok succeeded and $failed failed.",
                 "工具共返回 $total 次结果，其中成功 $ok 次，失败 $failed 次。"),fontSize=15.sp,lineHeight=22.sp)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceVariant)
                 .padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){

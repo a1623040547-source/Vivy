@@ -405,6 +405,7 @@ final class Tasks {
       cache = manual ? new PromptCache("https://localhost", "offline") : a.gateway.promptCache();
       JSONObject dialogue = null, previous = null;
       boolean continuing = false;
+      String inheritedDraft = null;
       boolean sameChat =
           a.thread.equals(a.task.optString("thread"))
               && project.equals(a.task.optString("projectId"));
@@ -427,8 +428,12 @@ final class Tasks {
           dialogue = a.dialogue.reply(requirement);
         if (project.isEmpty() && !continuing) {
           boolean savedHere = !manual && sameChat && a.task.optLong("base",-1)==a.versions.id
-              && ("Draft saved".equals(a.task.optString("status")) || "Transferred".equals(a.task.optString("status")))
-              && a.versions.changes().length()>0;
+              && targetId.equals(a.task.optString("targetId")) && a.versions.changes().length()>0
+              && ("Draft saved".equals(a.task.optString("status")) || "Transferred".equals(a.task.optString("status"))
+                  || (a.task.has("inheritedDraft") && Distribution.revision(a).equals(a.task.optString("inheritedDraft"))));
+          // A failed question or declined action must not erase an unchanged saved draft.
+          // Carry its identity only. Every delivery still requires a new operation snapshot.
+          if (savedHere) inheritedDraft = Distribution.revision(a);
           if (!savedHere && (dialogue == null || dialogue.optBoolean("stale")))
             a.versions.resetDraftToLive();
           else a.versions.load();
@@ -441,6 +446,7 @@ final class Tasks {
         a.task =
             new JSONObject()
                 .put("installExcluded",held)
+                .put("inheritedDraft",inheritedDraft)
                 .put("gitReview",gitReview)
                 .put("thread", a.thread)
                 .put("base", a.versions.id)

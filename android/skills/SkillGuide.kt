@@ -41,9 +41,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     /** Same worker hold as SkillStep, with choices owned by the inline provider. */
     fun holdMessage():()->Boolean {
         check(current() && page==null && source is MessageSource)
-        host.requests.holdForUser()
-        host.skills.checkpoint("awaitUser")
-        TaskActivity.mark(host,"handoff")
+        host.skills.hold()
         var waiting=true
         return {
             if(!waiting || !current() || !host.requests.waitingForUser())false else {
