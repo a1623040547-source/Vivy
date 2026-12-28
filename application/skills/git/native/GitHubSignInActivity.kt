@@ -45,7 +45,6 @@ class GitHubSignInActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 30)
             window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
@@ -115,6 +114,9 @@ class GitHubSignInActivity : ComponentActivity() {
                 error = t("Enter a GitHub personal access token.", "请填写 GitHub 个人访问令牌。")
                 return
             }
+            // A device code is displayed in clear text. Secure this window before
+            // requesting it and never clear the flag on the same surface.
+            if(device) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             busy = true
             value = ""
             error = ""
@@ -150,7 +152,7 @@ class GitHubSignInActivity : ComponentActivity() {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (device) t("Device authorization", "设备授权") else t("Connect GitHub", "连接 GitHub"),
-                fontWeight = FontWeight.SemiBold, fontSize = 25.sp)
+                fontWeight = FontWeight.SemiBold, fontSize = 18.sp,lineHeight=24.sp)
             if (repo.isNotEmpty()) Text(repo, fontWeight = FontWeight.Medium, fontSize = 16.sp)
             if (!busy) {
                 if (device) {
@@ -159,17 +161,16 @@ class GitHubSignInActivity : ComponentActivity() {
                 } else {
                     Text(t("Grant only the permissions you need. Publishing requires Contents write access to the target repository.",
                         "只授予这项工作需要的权限。发布文件需要目标仓库的内容写入权限。"), color = muted)
-                    OutlinedButton(onClick = ::createToken, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text(t("Create a token on GitHub", "前往 GitHub 创建令牌"))
-                    }
                 }
-                OutlinedTextField(value, { if (it.length <= 1024) value = it; error = "" },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true,
-                    label = { Text(if (device) "Client ID" else t("Personal access token", "个人访问令牌")) },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (device) KeyboardType.Ascii else KeyboardType.Password,
-                        autoCorrectEnabled = false),
-                    visualTransformation = if (device) VisualTransformation.None else PasswordVisualTransformation())
+                key(device) {
+                    OutlinedTextField(value, { if (it.length <= 1024) value = it; error = "" },
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true,
+                        label = { Text(if (device) "Client ID" else t("Personal access token", "个人访问令牌")) },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (device) KeyboardType.Ascii else KeyboardType.Password,
+                            autoCorrectEnabled = false),
+                        visualTransformation = if (device) VisualTransformation.None else PasswordVisualTransformation())
+                }
                 if (device) Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
                     .toggleable(privateRepos, role = Role.Switch) { privateRepos=it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(t("Include private repositories", "包含私有仓库"), Modifier.weight(1f))
@@ -199,8 +200,13 @@ class GitHubSignInActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text(if (device) t("Get code", "获取设备码") else t("Connect", "连接"))
                 }
-                TextButton(onClick = { device = !device; error = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(if (device) t("Use a token", "改用访问令牌") else t("Use a device code", "改用设备授权"))
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+                    if(!device)TextButton(onClick=::createToken){
+                        Text(t("Create a token on GitHub", "前往 GitHub 创建令牌"))
+                    }
+                    TextButton(onClick = { value="";device = !device;error = "" }) {
+                        Text(if (device) t("Use a token", "改用访问令牌") else t("Use a device code", "改用设备授权"))
+                    }
                 }
             }
         }

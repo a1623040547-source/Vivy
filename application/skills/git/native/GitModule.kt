@@ -32,8 +32,8 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
             .filter{it.isNotBlank()}.joinToString(" · ")
         val colors=MaterialTheme.colorScheme
         key(target,accountChange){
-            LocalChanges(host,target,zh)
             Column {
+                LocalChanges(host,target,zh)
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().clickable(role=Role.Button){
                     host.pages.open(t("Publish to GitHub","发布到 GitHub")){page->
@@ -41,7 +41,6 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
                     }
                 }.heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    Glyph("share",colors.onSurface,Modifier.size(20.dp))
                     Column(Modifier.weight(1f)){
                         Text(t("Publish to GitHub","发布到 GitHub"),fontWeight=FontWeight.Medium)
                         Text(t("Compare before publishing","选择仓库并比较变更"),fontSize=14.sp,lineHeight=20.sp,
@@ -64,10 +63,9 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
                     when{
                         info==null->CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
                         info.first<0->SkillNote(t("Snapshot unavailable","无法读取项目快照"))
-                        else->{
+                        else->Column{
                             SkillField(t("Files","文件"),info.first.toString())
-                            Text(t("Revision","修订"),style=MaterialTheme.typography.labelLarge)
-                            Text(info.second,style=MaterialTheme.typography.bodySmall)
+                            SkillField(t("Revision","修订"),info.second)
                         }
                     }
                 }
@@ -123,7 +121,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
                     host.pages.open(t("Choose repository","选择仓库"),scroll=false){picker->
                         Repositories(host,picker,project,repo,zh){name->
                             if(name!=repo){repo=name;branch="";result=null}
-                            manual=false
+                            manual=name.isBlank()
                             picker.dismiss()
                         }
                     }
@@ -131,8 +129,8 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
                     Text(if(manual || repo.isBlank())t("Choose repository","选择仓库") else repo,Modifier.weight(1f),fontWeight=FontWeight.Medium)
                     Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
                 }
-                if(!manual)TextButton({manual=true},enabled=!busy,contentPadding=PaddingValues(0.dp)){
-                    Text(if(repo.isBlank())t("Enter repository manually","手动输入仓库") else t("Edit repository name","编辑仓库名"),color=colors.onSurfaceVariant)
+                if(!manual && repo.isBlank())TextButton({manual=true},enabled=!busy,contentPadding=PaddingValues(0.dp)){
+                    Text(t("Enter repository manually","手动输入仓库"),color=colors.onSurfaceVariant)
                 }
                 if(manual)OutlinedTextField(repo,{repo=it;branch="";result=null},modifier=Modifier.fillMaxWidth(),
                     singleLine=true,shape=MaterialTheme.shapes.medium,enabled=!busy,
@@ -212,7 +210,10 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
         val list=androidx.compose.foundation.lazy.rememberLazyListState()
         LaunchedEffect(query){list.scrollToItem(0)}
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            SkillNote(project)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text(project,Modifier.weight(1f),fontSize=15.sp,color=colors.onSurfaceVariant)
+                if(current.isNotBlank())TextButton({pick("")}){Text(t("Enter manually","手动输入"))}
+            }
             OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,
                 leadingIcon={Glyph("search",colors.onSurfaceVariant,Modifier.size(19.dp))},
                 placeholder={Text(t("Filter repositories","筛选仓库"))},shape=MaterialTheme.shapes.large)
