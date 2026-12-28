@@ -21,10 +21,15 @@ public final class SkillReleaseCheck {
     check(spec.getString("projectRefs").equals(SkillScope.FILE));
     check(meta.getInt("schema") == spec.getInt("schema") && meta.getInt("hostApi") == spec.getInt("hostApi"));
     JSONObject result = new JSONObject(live.toString());
-    item.files.forEach(result::put);
-    check(new SkillScope(result, "").reason(item.id, item.version, false).isEmpty());
+    if (item.dataOnly) {
+      RuntimePackages packages = new RuntimePackages("{}").install(item);
+      check(packages.active.has(path));
+      check(!item.files.containsKey(SkillScope.FILE));
+      check(packages.change(item.id, item.digest, null).records.length() == 0);
+    } else item.files.forEach(result::put);
+    check(new SkillScope(result, "").reason(item.id, item.version, item.dataOnly).isEmpty());
     System.out.println("Creator accepted " + item.id + " " + item.version + " " + item.digest
-        + " hostChanges=" + item.hostChanges + " files=" + item.files.size());
+        + " dataOnly=" + item.dataOnly + " hostChanges=" + item.hostChanges + " files=" + item.files.size());
     if (args.length == 6) {
       JSONObject installed = new JSONObject(Files.readString(Path.of(args[5])));
       check(result.similar(installed));
@@ -38,6 +43,7 @@ public final class SkillReleaseCheck {
     } catch (IOException expected) {
       System.out.println("Rejected incompatible hostApi " + meta.getInt("hostApi"));
     }
+    if (item.dataOnly) return; // Reinstall replaces the data record; it is not a source collision.
     try {
       new SkillImport(result, "repeat", item.digest, item.files);
       throw new AssertionError("Existing package overwritten");

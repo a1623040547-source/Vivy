@@ -13,10 +13,10 @@ from zipfile import ZipFile
 import argparse, json, shutil, subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '535.1'
-PIN = '8716f766cf0661e1c39bd6fa24eeeb36d7d67bf7c56d68d6963196a69b494ada'
+VERSION = '584.1'
+PIN = '7665779e2a26dc2d8489c9ad90c5b86fd9c601431b3c0178626e0ff9846f7ffc'
 INDEX = '/skill-spec/index.json'
-FILES = (INDEX, '/skill-spec/535.1.json', '/ARCHITECTURE.md',
+FILES = (INDEX, '/skill-spec/584.1.json', '/ARCHITECTURE.md',
          '/android/kernel/SkillScope.java', '/android/skills/SkillImport.java',
          '/android/skills/SkillRepository.java', '/android/skills/SkillModule.kt',
          '/android/compiler/SkillAssembly.java', '/application/skills/git/skill.json', '/application/skills/skill_creator/skill.json')
@@ -88,7 +88,7 @@ def main():
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            for path in ('/skill-spec/535.1.json', '/ARCHITECTURE.md'):
+            for path in ('/skill-spec/584.1.json', '/ARCHITECTURE.md'):
                 server.corrupt = path
                 try:
                     discover(server)
@@ -109,7 +109,7 @@ def main():
         manifest.write_bytes(raw)
         sources = ['android/compiler/SkillAssembly.java', 'android/kernel/SourceTree.java',
                    'android/kernel/SkillScope.java', 'android/skills/SkillImport.java',
-                   'bench/SkillReleaseCheck.java']
+                   'android/skills/RuntimePackages.java', 'bench/SkillReleaseCheck.java']
         subprocess.run(['javac', '-proc:none', '-cp', args.jar, '-d', root,
                         *(ROOT / p for p in sources)], check=True)
         cmd = ['java', '-cp', f'{root}:{args.jar}', 'app.vivy.android.SkillReleaseCheck',
