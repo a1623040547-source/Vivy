@@ -85,7 +85,7 @@ public final class Replay extends Instrumentation {
             check(!input.has("client_metadata")&&!history.getJSONObject(0).has("id")
                 &&!input.has("previous_response_id")&&!input.has("metadata")
                 &&"developer".equals(history.getJSONObject(0).getString("role"))
-                &&"developer".equals(history.getJSONObject(1).getString("role"))
+                &&"developer".equals(history.getJSONObject(1).optString("role"))
                 &&"additional_tools".equals(history.getJSONObject(1).getString("type"))
                 &&history.getJSONObject(1).getJSONArray("tools").getJSONObject(0).getString("name").equals("browse"),
                 "Codex history and tools");
@@ -108,7 +108,7 @@ public final class Replay extends Instrumentation {
     for(Method m:gateway.getClass().getDeclaredMethods())if(name.equals(m.getName())&&values.length==m.getParameterCount()){
       m.setAccessible(true);
       try{return m.invoke(gateway,values);}
-      catch(InvocationTargetException e){throw (Exception)e.getCause();}
+      catch(InvocationTargetException e){if(e.getCause() instanceof Error)throw (Error)e.getCause();throw (Exception)e.getCause();}
     }
     throw new NoSuchMethodException(name);
   }

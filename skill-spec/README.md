@@ -4,7 +4,7 @@
 
 [Git 示例](../application/skills/git/skill.json) · [原生接口](../android/skills/SkillModule.kt) · [Creator 校验](../android/skills/SkillImport.java) · [图标](../ARCHITECTURE.md#目录与图标)
 
-**供工具读取**　从可信仓库的原始文件根目录获取 [skill-spec/index.json](index.json)，按版本读取[清单](601.1.json)。相对路径以所在 JSON 为准。记录版本及清单 SHA-256，复用时先比对固定摘要，再按原始字节核对各资源。版本 601.1 对应 Build 601，清单版本与 Skill 自身版本独立。历史资源按清单的 sourceCommit 读取。摘要只能核对内容，信任来自预先确认的仓库和版本。
+**供工具读取**　从可信仓库的原始文件根目录获取 [skill-spec/index.json](index.json)，按版本读取[清单](603.1.json)。相对路径以所在 JSON 为准。记录版本及清单 SHA-256，复用时先比对固定摘要，再按原始字节核对各资源。版本 603.1 对应 Build 603，清单版本与 Skill 自身版本独立。历史资源按清单的 sourceCommit 读取。摘要只能核对内容，信任来自预先确认的仓库和版本。
 
 会话中的 Skill Creator 通过 discover 读取宿主 importContract，用 inspect_skill 在同一提交上检查候选，根据 dataOnly 选择 install_data 原子更新可拔插数据，或由 stage_skill 写入源码草稿。两者都校验提交和摘要。访问失败、规范不兼容或摘要不符时停止。不要回退到旧发行文件。
 

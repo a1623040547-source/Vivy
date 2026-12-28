@@ -51,14 +51,21 @@ public class TraceTest {
       String[] parts=entry.split(":");
       requests.event("model",parts[0],SessionLog.span(),"",0,0,0,Integer.parseInt(parts[1]));
     }
-    JSONObject stats=requests.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
-    check(stats.getInt("modelRequests")==4 && stats.getInt("cancelledModels")==1 &&
-        stats.getLong("modelMsTotal")==4848 && stats.getInt("modelResponses")==3);
+    JSONObject measurements=requests.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
+    check(measurements.getInt("modelRequests")==4 && measurements.getInt("cancelledModels")==1 &&
+        measurements.getLong("modelMsTotal")==4848 && measurements.getInt("modelResponses")==3);
     c.skill("sample").event("tool","ok",id,"skill_call",0,0,0,12);
     String skill=c.query(new JSONObject("{kind:tool}"),null).getJSONArray("rows").getJSONObject(0).getString("skill");
     check(!skill.isEmpty()&&!skill.equals("sample"));
     JSONObject filter=new JSONObject("{metrics:true}").put("skill",skill);
     check(c.query(filter,null).getInt("count")==1 && a.query(filter,null).getInt("count")==0);
+    SessionLog attempts=new SessionLog("isolated","failed-chat","failed-turn").skill("sample");
+    attempts.event("tool","error",SessionLog.span(),"skill_call",0,0,0,15);
+    attempts.event("tool","ok",SessionLog.span(),"skill_call",0,0,0,13);
+    JSONObject calls=attempts.query(filter,null).getJSONObject("metrics").getJSONArray("skills").getJSONObject(0);
+    check(calls.getInt("toolsN")==2 && calls.getInt("toolsOk")==1 &&
+        calls.getString("latestFailedSession").equals(SessionLog.id("failed-chat")) &&
+        calls.getString("latestFailedTurn").equals(SessionLog.id("failed-turn")));
     for(int i=0;i<10;i++){
       SessionLog scope=new SessionLog("eval","session","task"+i);
       for(int j=0;j<2;j++)scope.event("assessment","end","",i<6?"verified":i<8?"failed":"pending",0,0,0,0);
