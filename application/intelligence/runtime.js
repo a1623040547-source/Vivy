@@ -91,10 +91,9 @@ function describeAction(a) {
     return workNote(excerpt(diagnostic(a.commentary),180));
   const file = typeof a.path === "string" && session.files.includes(a.path)
     ? a.path.split("/").pop() : "";
-  if (op === "skill" && session.state.skills?.some(app => app.id === a.namespace &&
-      (app.actions.includes(a.action) || ["describe","resource"].includes(a.action))))
-    workNote(localText("Using ", "正在调用 ") + a.namespace + " · " + a.action);
-  else if (op === "read" && file)
+  // The activity timeline and any live Skill surface already identify this operation.
+  if (op === "skill") return;
+  if (op === "read" && file)
     workNote(localText("Reading ", "正在读取 ") + file);
   else if (op === "read" && Array.isArray(a.paths))
     workNote(localText("Reading " + a.paths.length + " files", "正在批量读取 " + a.paths.length + " 个文件"));

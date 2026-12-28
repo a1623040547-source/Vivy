@@ -222,7 +222,7 @@ internal fun ActivityTimeline(
         for (step in steps.asReversed()) {
             if (step.optString("kind") == "note" || (failure!=null && step.optString("kind")=="model")) continue
             if (!running && !step.has("code") && !step.has("reason") && (step.optString("kind")!="tool" || step.optString("op") in setOf("answer","chat","finish","clarify","blocked"))) continue
-            if (step === current) continue
+            if (step === current || step.optString("op").startsWith("skill.") && !step.has("code")) continue
             if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
             val last = groups.lastOrNull()
             if (last != null && last.first.optString("op")==step.optString("op") && last.first.label(zh, false) == step.label(zh, false)) {
@@ -322,7 +322,7 @@ internal fun ActivityTimeline(
                     testTag = "turnSummary"
                 },
                 color = ink, fontSize = 16.sp, lineHeight = 24.sp)
-            if (running && !waiting) for ((step, count) in recent)
+            if (running && !waiting && note.isBlank()) for ((step, count) in recent)
                 ActivityStep(step, false, step === recent.last().first, now, zh, ink, count)
           }
           }
