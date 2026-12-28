@@ -51,13 +51,29 @@ public class TraceTest {
     check(failure.getString("code").equals("tool_format") && failure.getLong("ms")==23);
     check(a.query(new JSONObject("{limit:16}"),null).getJSONArray("rows").length()==16);
     SessionLog requests=new SessionLog("counts","sample","only");
-    for(String entry:new String[]{"start:0","ok:17","ok:7","cancelled:4813","error:11"}){
+    requests.event("model","start",id,"",0,0,0,0);
+    requests.event("model","ok",id,"",200,0,0,17);
+    // Older or truncated logs can have terminal events without starts.
+    for(String entry:new String[]{"ok:7","cancelled:4813","error:11"}){
       String[] parts=entry.split(":");
       requests.event("model",parts[0],SessionLog.span(),"",0,0,0,Integer.parseInt(parts[1]));
     }
     JSONObject measurements=requests.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
     check(measurements.getInt("modelRequests")==4 && measurements.getInt("cancelledModels")==1 &&
         measurements.getLong("modelMsTotal")==4848 && measurements.getInt("modelResponses")==3);
+    check(measurements.getInt("modelStarts")==1 && measurements.getInt("unresolvedModels")==0);
+    // An unmatched start in the same turn cannot pair with an unrelated legacy result.
+    String lost=SessionLog.span();
+    requests.event("model","start",lost,"",0,0,0,0);
+    requests.event("model","start",lost,"",0,0,0,0);
+    requests.event("model","ok",id,"",200,0,0,17);
+    JSONObject partialRequests=requests.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
+    check(partialRequests.getInt("modelRequests")==5 && partialRequests.getInt("modelStarts")==2 &&
+        partialRequests.getInt("unresolvedModels")==1 && partialRequests.getInt("errorEvents")==1 &&
+        partialRequests.getLong("modelMsTotal")==4848);
+    JSONObject onlyStarts=requests.query(new JSONObject("{metrics:true,status:start}"),null).getJSONObject("metrics");
+    check(onlyStarts.getInt("modelRequests")==2 && onlyStarts.getInt("unresolvedModels")==2 &&
+        onlyStarts.getInt("modelResponses")==0 && onlyStarts.getLong("modelMsTotal")==0);
     c.skill("sample").event("tool","ok",id,"skill_call",0,0,0,12);
     String skill=c.query(new JSONObject("{kind:tool}"),null).getJSONArray("rows").getJSONObject(0).getString("skill");
     check(!skill.isEmpty()&&!skill.equals("sample"));
@@ -106,6 +122,18 @@ public class TraceTest {
       scope.skill("sample").event("tool","ok",id,"skill_call",0,0,0,1);
     JSONObject app=original.appMetrics().getJSONObject("metrics");
     check(app.getInt("toolResults")==2 && app.getJSONArray("skills").getJSONObject(0).getInt("toolsN")==2);
+    // Reuse a span in two chats. Only one was cancelled, the other has no end.
+    original.event("model","start",id,"",0,0,0,0);
+    SessionLog.of(host).event("model","start",id,"",0,0,0,0);
+    SessionLog.of(host).event("model","cancelled",id,"",0,0,0,19);
+    JSONObject ui=original.appMetrics().getJSONObject("metrics");
+    check(ui.getInt("modelStarts")==2 && ui.getInt("modelRequests")==3 &&
+        ui.getInt("modelResponses")==1 && ui.getInt("cancelledModels")==1 &&
+        ui.getInt("unresolvedModels")==1 && ui.getLong("modelMsTotal")==19);
+    ByteArrayOutputStream exported=new ByteArrayOutputStream();
+    original.exportAll(exported);
+    String[] records=exported.toString("UTF-8").trim().split("\n");
+    check(new JSONObject(records[records.length-1]).getJSONObject("metrics").toString().equals(ui.toString()));
     // A slow export must not lose its next segment when the live writer rolls.
     JSONObject overview=b.appMetrics().getJSONObject("metrics");
     int expected=overview.getInt("events");

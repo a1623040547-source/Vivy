@@ -64,7 +64,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         val events=m.optInt("events")
         val errors=m.optInt("errorEvents")
         val incomplete=m.optBoolean("segmentsExpired") || m.optLong("lost")>0 || m.optLong("missing")>0
-        val hasResults=listOf("finishedTurns","failedTurns","cancelledTurns","firstPublicSamples","toolResults","errorEvents")
+        val hasResults=listOf("finishedTurns","failedTurns","cancelledTurns","firstPublicSamples","toolResults","modelRequests","errorEvents")
             .any { m.optLong(it)>0 }
         if(!hasResults && (aggregate || !running)){
             if(events>0)ExportRow(host,log,aggregate,zh)
@@ -142,8 +142,12 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             Detail(host,"activity",t("Detailed statistics","详细统计"),""){
                 val requests=m.optInt("modelRequests")
                 SkillField(t("Model requests","模型请求"),requests.toString())
-                if(m.optInt("cancelledModels")>0)SkillField(t("Of which cancelled","其中已取消"),m.optInt("cancelledModels").toString())
-                if(requests>0)SkillField(t("Total request time","请求总耗时"),duration(m.optLong("modelMsTotal")))
+                val cancelled=m.optInt("cancelledModels")
+                val unresolved=m.optInt("unresolvedModels")
+                if(cancelled>0 || unresolved>0)SkillField(t("Results (incl. errors)","已返回结果（含错误）"),m.optInt("modelResponses").toString())
+                if(cancelled>0)SkillField(t("Cancelled","已取消"),cancelled.toString())
+                if(unresolved>0)SkillField(t("No end recorded","未记录结束"),unresolved.toString())
+                if(requests>unresolved)SkillField(t("Recorded request time","已记录请求耗时"),duration(m.optLong("modelMsTotal")))
                 SkillField(t("Error events","错误事件"),errors.toString())
                 val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
                     "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",

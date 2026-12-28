@@ -230,6 +230,8 @@ final class SessionLog {
     final Map<String,String[]> endings=new LinkedHashMap<>();
     final Map<String,JSONObject> lastFailure=new HashMap<>();
     final Map<String,int[]> bySkill=new TreeMap<>();
+    // One span per transport attempt. Retention may leave either endpoint alone.
+    final Set<String> modelStarts=new HashSet<>(),modelEnds=new HashSet<>();
     int events,errors,cancelledModels,modelResponses,toolResults,completed,installed;
     long modelMs,first,last,lost,firstFeedbackMs;
     long inTokens,outTokens,loadedBytes;
@@ -287,9 +289,20 @@ final class SessionLog {
         endings.put(identity,new String[]{day,status});
       }
       if(kind.equals("install")&&status.equals("ok"))installed++;
-      if(kind.equals("model") && status.equals("cancelled")) {
-        cancelledModels++;
-        modelMs+=row.optLong("ms");
+      if(kind.equals("model")){
+        String span=row.optString("span");
+        String key=cycle+"/"+row.optString("project")+"/"+(span.isEmpty()?"seq:"+row.optLong("seq"):span);
+        if(status.equals("start"))modelStarts.add(key);
+        if(status.equals("ok")||status.equals("error")||status.equals("cancelled")){
+          if(!modelEnds.add(key))return;
+          modelMs+=row.optLong("ms");
+          if(status.equals("cancelled"))cancelledModels++;
+          else {
+            modelResponses++;
+            if(row.optInt("http")>0){http++;if(row.optInt("http")==400)http400++;}else noResponse++;
+          }
+        }
+        return;
       }
       if(!status.equals("ok")&&!status.equals("error"))return;
       if(kind.equals("tool")&&completedTools.add(cycle+"/"+row.optString("span"))){
@@ -302,9 +315,6 @@ final class SessionLog {
         }
         if(status.equals("ok"))toolSuccess++;
       }
-      if(kind.equals("model")){
-        if(row.optInt("http")>0){http++;if(row.optInt("http")==400)http400++;}else noResponse++;
-        modelResponses++;modelMs+=row.optLong("ms");}
     }
     JSONObject result() throws JSONException {
       int verified=Collections.frequency(assessments.values(),"verified");
@@ -331,6 +341,8 @@ final class SessionLog {
           .put("latestFailedTurn",lastFailure.containsKey(entry.getKey())?lastFailure.get(entry.getKey()).optString("turn"):null)
           .put("latestFailedSession",lastFailure.containsKey(entry.getKey())?lastFailure.get(entry.getKey()).optString("session"):null)
           .put("toolsOk",entry.getValue()[0]).put("toolsN",entry.getValue()[1]));
+      int unresolved=0;
+      for(String key:modelStarts)if(!modelEnds.contains(key))unresolved++;
       return new JSONObject().put("definition",1)
           .put("finishedTurns",totals[0]+totals[1]).put("failedTurns",totals[1]).put("cancelledTurns",totals[2])
           .put("buckets",buckets).put("skills",skills).put("missing",lost).put("firstMs",first).put("lastMs",last).put("lost",lost)
@@ -342,7 +354,8 @@ final class SessionLog {
           .put("inputTokens",inputs==0?JSONObject.NULL:inTokens).put("inputSamples",inputs)
           .put("outputTokens",outputs==0?JSONObject.NULL:outTokens).put("outputSamples",outputs)
           .put("events",events).put("errorEvents",errors)
-          .put("modelRequests",modelResponses+cancelledModels).put("cancelledModels",cancelledModels)
+          .put("modelStarts",modelStarts.size()).put("unresolvedModels",unresolved)
+          .put("modelRequests",modelEnds.size()+unresolved).put("cancelledModels",cancelledModels)
           .put("modelResponses",modelResponses).put("modelMsTotal",modelMs)
           .put("maxGapBetweenObservedStepsMs",longestGap).put("uniqueToolSuccess",toolSuccess).put("toolResults",toolResults).put("completedTurnEvents",completed).put("installedEvents",installed);
     }
