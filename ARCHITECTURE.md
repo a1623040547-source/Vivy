@@ -71,9 +71,9 @@ TurnStore keys public commentary by chat, original user message, task, and Core 
 
 ChatScreen loads 96 messages around the reading anchor with commentary, activity, and attachment indexes. Preserve the visible key and offset across page replacement. Keep live output separate. Save thumbnails with name and type, decode only visible cards, and cache by chat, message, and attachment position. Evict under memory pressure and on chat deletion.
 
-Import originals in the background into the chat’s `imports` directory by digest, reserving 64 MiB. Deduplicate identical bytes and retain same-name files with different content. Discard picker URIs and reclaim unreferenced or deleted imports. Commit the file index with the user message. Send only name, type, size, digest, and path to the native thread. Treat names and contents as untrusted.
+Import originals in the background into the chat’s `imports` directory by digest, reserving 64 MiB. Deduplicate identical bytes and retain same-name files with different content. Discard picker URIs and reclaim unreferenced or deleted imports. Commit the file index with the user message. Send only name, type, size, digest, path and a message-slot reference to the native thread. Treat names and contents as untrusted.
 
-`attachment_read` looks up a chat-scoped SHA-256, pages UTF-8 by byte offset, extracts DOCX text, or sends one requested image or PDF page once to the current connection. Full Access native tools can process paths. Chat scope constrains tool queries but cannot isolate processes sharing an Android UID.
+`attachment_read` matches the message reference (chat identifier, sequence and attachment position) and SHA-256 within the current chat. Legacy digest-only calls work for a single metadata variant. Ambiguous calls return up to six name, format and reference choices instead of guessing. The tool pages UTF-8 by byte offset, extracts DOCX text, or sends one requested image or PDF page once to the current connection. Full Access native tools can process paths. Chat scope constrains tool queries but cannot isolate processes sharing an Android UID.
 
 ## Skills for people and agents
 

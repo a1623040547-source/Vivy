@@ -363,6 +363,16 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
+    for(NativeTools scope:new NativeTools[]{limited,inspect,project,full}){
+      JSONObject schema=null;
+      for(int i=0;i<scope.definitions.length();i++){
+        JSONObject tool=scope.definitions.getJSONObject(i);
+        if(tool.getString("name").equals("attachment_read"))schema=tool.getJSONObject("inputSchema");
+      }
+      check(schema!=null && schema.getJSONObject("properties").getJSONObject("ref").getString("type").equals("string"));
+      JSONArray required=schema.getJSONArray("required");
+      check(required.length()==2 && required.toString().contains("sha256") && required.toString().contains("mode"));
+    }
     for(String name:new String[]{"disk_usage","disk_cleanup","workspace_open","workspace_list","workspace_read","workspace_create_android"}) {
       check(full.definitions.toString().contains(name));
       for(NativeTools scope:new NativeTools[]{limited,inspect,project})
