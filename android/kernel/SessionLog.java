@@ -207,6 +207,7 @@ final class SessionLog {
   // An attempt ending is distinct from a verified installation or user acceptance.
   private static final class Metrics {
     final Map<String,String[]> endings=new LinkedHashMap<>();
+    final Map<String,JSONObject> lastFailure=new HashMap<>();
     final Map<String,int[]> bySkill=new TreeMap<>();
     int events,errors,cancelledModels,modelResponses,toolResults,completed,installed;
     long modelMs,first,last,lost,firstFeedbackMs;
@@ -264,7 +265,7 @@ final class SessionLog {
         if(!skill.isEmpty()){
           int[] stats=bySkill.computeIfAbsent(skill,k->new int[2]);
           stats[1]++;
-          if(status.equals("ok"))stats[0]++;
+          if(status.equals("ok"))stats[0]++; else lastFailure.put(skill,row);
         }
         if(status.equals("ok"))toolSuccess++;
       }
@@ -294,6 +295,8 @@ final class SessionLog {
         buckets.put(new JSONObject().put("day",entry.getKey()).put("completed",nDay[0]).put("failed",nDay[1]).put("cancelled",nDay[2]));
       }
       for(Map.Entry<String,int[]> entry:bySkill.entrySet())skills.put(new JSONObject().put("id",entry.getKey())
+          .put("latestFailedTurn",lastFailure.containsKey(entry.getKey())?lastFailure.get(entry.getKey()).optString("turn"):null)
+          .put("latestFailedSession",lastFailure.containsKey(entry.getKey())?lastFailure.get(entry.getKey()).optString("session"):null)
           .put("toolsOk",entry.getValue()[0]).put("toolsN",entry.getValue()[1]));
       return new JSONObject().put("definition",1)
           .put("finishedTurns",totals[0]+totals[1]).put("failedTurns",totals[1]).put("cancelledTurns",totals[2])

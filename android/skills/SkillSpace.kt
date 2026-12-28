@@ -13,6 +13,7 @@ internal class SkillSpace(private val host: Main) {
     }
 
     fun composeInChat() = host.pages.composeInChat()
+    fun locateEvent(row:JSONObject)=TraceLinks.locate(host.versions.db,row.optString("latestFailedSession"),row.optString("latestFailedTurn"))
     fun loggedSkill(id:String) = library.installed().firstOrNull{SessionLog.id(it.id)==id}
     val exportBusy = androidx.compose.runtime.mutableStateOf(false)
     fun exportAllLogs(share:Boolean) = LogExport.all(host,share)

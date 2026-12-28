@@ -320,13 +320,32 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 val name=skill?.name.orEmpty().ifBlank{
                     if(zh)"已移除技能" else "Removed skill"
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                val failed=row.optInt("toolsOk")<row.optInt("toolsN")
+                var expanded by remember(row){mutableStateOf(false)}
+                Row(Modifier.fillMaxWidth().then(if(failed) Modifier.clickable { expanded=!expanded }.heightIn(min=48.dp) else Modifier)
+                    .padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
                     skill?.let{host.skills.artwork(it.id,"icon")}?.let{icon->
                         SkillIcon(icon,name.take(1),Modifier.size(21.dp))
                         Spacer(Modifier.width(12.dp))
                     }
                     Text(name,Modifier.weight(1f),fontSize=15.sp,lineHeight=21.sp)
                     Text("${row.optInt("toolsOk")} / ${row.optInt("toolsN")}",fontWeight=FontWeight.Medium)
+                    if(failed)Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(expanded))
+                }
+                if(expanded){
+                    var result by remember(row){mutableStateOf<Array<String>?>(null)}
+                    var ready by remember(row){mutableStateOf(false)}
+                    LaunchedEffect(row){
+                        result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){runCatching{host.skills.locateEvent(row)}.getOrNull()}
+                        ready=true
+                    }
+                    val source=result
+                    if(source!=null){
+                        ListItem(headlineContent={Text(source[0].orEmpty().ifBlank{if(zh)"未命名会话" else "Untitled chat"},maxLines=2)},
+                            overlineContent={Text(if(zh)"最近失败的任务" else "Latest failed call")},
+                            supportingContent={Text(if(zh)"复制轮次 ID" else "Copy Turn ID")},
+                            modifier=Modifier.clickable { host.copyTraceId("Turn ID",source[1],zh) })
+                    }else if(ready)SkillNote(if(zh)"原会话已不可用" else "Original chat unavailable")
                 }
             }
             if(rows.size>3)TextButton({all=!all}){

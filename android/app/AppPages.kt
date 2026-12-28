@@ -202,6 +202,8 @@ internal fun pageScheme(text:Int,surface:Int,accent:Int):ColorScheme {
     val colors=androidx.compose.material3.MaterialTheme.colorScheme
     androidx.compose.material3.AlertDialog(
         onDismissRequest=dismiss,
+        modifier=Modifier.padding(horizontal=16.dp),
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false),
         containerColor=colors.surface,
         title={ Text(title) },
         text={ Text(consequence) },

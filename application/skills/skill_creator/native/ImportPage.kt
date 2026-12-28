@@ -169,6 +169,12 @@ import kotlinx.coroutines.*
             TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
         } else {
             val snapshot = review.shelf.snapshot()
+            ListItem(
+                headlineContent={Text(t("Import or update in chat","在会话中导入或更新"))},
+                supportingContent={Text(t("Describe the skill, send its link or attach a file.","描述需要的技能，或发送链接、附件。"))},
+                trailingContent={Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant)},
+                modifier=Modifier.clickable { host.skills.composeInChat() }
+            )
             if (snapshot.records.length() > 0) {
                 SkillTitle(t("Installed in Vivy", "已安装到 Vivy"))
                 for (id in snapshot.records.keys().asSequence().sorted()) key(id) {

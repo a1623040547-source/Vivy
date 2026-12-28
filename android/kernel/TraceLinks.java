@@ -34,6 +34,22 @@ final class TraceLinks {
     }
   }
 
+  // Resolve a retained event only when its breakdown is opened. No prompt text in analytics.
+  static String[] locate(SQLiteDatabase db,String session,String turn) {
+    if(session.isEmpty()||turn.isEmpty()) return null;
+    try(Cursor chats=db.rawQuery("SELECT id,title FROM chats",null)){
+      while(chats.moveToNext()){
+        String thread=chats.getString(0);
+        if(!SessionLog.id(thread).equals(session))continue;
+        try(Cursor jobs=db.rawQuery("SELECT seq,job FROM trace_alias WHERE thread=? UNION ALL SELECT seq,job FROM turn_runs WHERE thread=?",new String[]{thread,thread})){
+          while(jobs.moveToNext())if(SessionLog.id(jobs.getString(1)).equals(turn))
+            return new String[]{chats.getString(1),thread+"/"+jobs.getInt(0)};
+        }
+      }
+    }
+    return null;
+  }
+
   static void repair(Main a,String thread,String job) {
     a.io.execute(()->{
       try{

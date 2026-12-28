@@ -121,7 +121,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                     Spacer(Modifier.height(80.dp))
                 }
                 Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomEnd){
-                    AnimatedVisibility(step==2,enter=fadeIn(tween(130,delayMillis=150)),
+                    androidx.compose.animation.AnimatedVisibility(step==2,enter=fadeIn(tween(130,delayMillis=150)),
                         exit=fadeOut(tween(60))){
                         Text(long,Modifier.padding(start=20.dp,bottom=70.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
                             RoundedCornerShape(radius-6.dp)).padding(horizontal=16.dp,vertical=10.dp),
@@ -134,7 +134,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                         contentAlignment=Alignment.BottomStart){
                         val wide=step==1
                         // Keep the controls pinned while the text area opens.
-                        AnimatedVisibility(wide,enter=fadeIn(tween(120,delayMillis=145)),exit=ExitTransition.None) {
+                        androidx.compose.animation.AnimatedVisibility(wide,enter=fadeIn(tween(120,delayMillis=145)),exit=ExitTransition.None) {
                             Text(long,Modifier.fillMaxWidth().padding(horizontal=12.dp).padding(top=12.dp,bottom=60.dp),
                                 color=ink,fontSize=body,lineHeight=24.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
                         }
