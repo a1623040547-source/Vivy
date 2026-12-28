@@ -8,6 +8,13 @@ public final class CompositionTest {
   static void check(boolean value){if(!value)throw new AssertionError();}
   static int size(Object obj){return obj.toString().getBytes(StandardCharsets.UTF_8).length;}
   public static void main(String[] args)throws Exception{
+    JSONObject source=new JSONObject().put("module/.skill/skills.json","{shared:'2.1.1',disabled:false}")
+        .put("files/skills.json","not a project declaration");
+    check(SkillScope.affected(source,Collections.singletonMap("shared",null)));
+    check(SkillScope.affected(source,Collections.singletonMap("shared","2.1.2")));
+    check(!SkillScope.affected(source,Collections.singletonMap("shared","2.1.1")));
+    check(!SkillScope.affected(source,Collections.singletonMap("disabled",null)));
+    check(!SkillScope.affected(source,Collections.singletonMap("unrelated",null)));
     Map<String,List<String>> graph=new HashMap<>();
     JSONArray apps=new JSONArray();
     try(var dirs=Files.list(Path.of("application/skills"))){

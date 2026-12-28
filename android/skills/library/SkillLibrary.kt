@@ -12,7 +12,8 @@ internal data class InstalledSkill(
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
     val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
-    val entrySpecs:JSONObject=JSONObject(), val portable:Boolean=false
+    val entrySpecs:JSONObject=JSONObject(), val portable:Boolean=false,
+    val dependencies:Map<String,String> = emptyMap()
 ) {
     val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
@@ -93,6 +94,14 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     }
                 }
                 fun namesOf(a:JSONArray?)=List(a?.length()?:0){a!!.getString(it)}
+                // Resolve identities once per immutable catalog. A source upgrade may
+                // have replaced an originally portable provider with a different release.
+                val dependencies = RuntimePackages.pins(entry).associate { pin ->
+                    val provider = packages.records.optJSONObject(pin.id)
+                    val matches = pin.url.isEmpty() || (provider != null &&
+                        !live.has(RuntimePackages.path(pin.id)) && pin.matches(provider))
+                    pin.id to if (matches) pin.version else ""
+                }
                 InstalledSkill(id, entry.getString("version"), name, label("description"),
                     entry.optString("scope") == "host", icon, active,
                     entry.optJSONObject("tools")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
@@ -101,7 +110,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
                     entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
-                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live)
+                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live,dependencies)
             }.getOrNull()
         }.toList()
         cached = next
@@ -135,15 +144,28 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
         }
         val scope = SkillScope(source,path.root)
         val entries = installed()
-        val active = entries.filter { item ->
+        val available = entries.associateBy { it.id }
+        val evaluated = mutableMapOf<String,String>()
+        fun reasonFor(item: InstalledSkill): String {
+            evaluated[item.id]?.let { return it }
+            evaluated[item.id] = "dependency_cycle"
             val reason = scope.reason(item.id,item.version,item.global || (item.portable && path.host())).ifEmpty {
                 when {
                     task != null && task.optJSONObject("skillBindings")?.optString(item.id) != item.binding -> "not_in_turn"
                     item.rootOnly && path.root.isNotEmpty() -> "project_root_required"
                     android.os.Build.VERSION.SDK_INT < item.minApi -> "unsupported_device"
+                    item.dependencies.any { (id, version) ->
+                        val provider = available[id]
+                        provider == null || provider.version != version || reasonFor(provider).isNotEmpty()
+                    } -> "dependency_unavailable"
                     else -> ""
                 }
             }
+            evaluated[item.id] = reason
+            return reason
+        }
+        val active = entries.filter { item ->
+            val reason = reasonFor(item)
             if (directory != null && reason != "outside_project") {
                 directory.put(if (reason.isEmpty()) item.manifest() else
                     JSONObject().put("id",item.id).put("name",item.name).put("version",item.version).put("reason",reason))

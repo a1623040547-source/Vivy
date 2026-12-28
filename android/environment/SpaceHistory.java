@@ -56,6 +56,19 @@ final class SpaceHistory {
       " AND NOT EXISTS(SELECT 1 FROM space_nodes k WHERE k.scope=n.scope AND k.parent=n.rev)"
           + " AND NOT EXISTS(SELECT 1 FROM space_nodes k WHERE k.scope=n.scope AND k.merged=n.rev) ";
 
+  // All known mounts, including disconnected shared folders and unresolved heads.
+  // Never fetch media, chat bodies or the contents of retired revisions.
+  static void affectedProjects(SQLiteDatabase db, Map<String,String> changes, Set<String> titles)
+      throws JSONException {
+    try (Cursor rows=db.rawQuery("SELECT title,data FROM space_nodes n WHERE item LIKE 'app/%'"
+        + HEADS + " AND instr(data,'skills.json')>0 ORDER BY title",null)) {
+      while (rows.moveToNext()) {
+        if (SkillScope.affected(new JSONObject(rows.getString(1)),changes))
+          titles.add(rows.getString(0));
+      }
+    }
+  }
+
   // Keep both ancestry probes indexable. The drawer only needs the name of the
   // newest head for a referenced mount, never a list of unrelated nodes or data.
   String projectTitle(String id) {

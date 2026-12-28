@@ -54,5 +54,21 @@ final class SkillScope {
     return versions.get(id).equals(version)?"":"version_mismatch";
   }
 
+  // A false entry denies a capability; it is not a dependency. Check each subtree,
+  // including references outside the currently selected working directory.
+  static boolean affected(JSONObject source, Map<String,String> changes) throws JSONException {
+    for (Iterator<String> keys=source.keys(); keys.hasNext();) {
+      String path=keys.next();
+      if (!path.equals(FILE) && !path.endsWith("/"+FILE)) continue;
+      JSONObject refs=new JSONObject(source.getString(path));
+      for (Iterator<String> it=refs.keys();it.hasNext();) {
+        String id=it.next();
+        if (changes.containsKey(id) && refs.opt(id) instanceof String version &&
+            !version.equals(changes.get(id))) return true;
+      }
+    }
+    return false;
+  }
+
   Set<String> requested(){return versions.keySet();}
 }
