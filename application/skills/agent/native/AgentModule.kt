@@ -8,8 +8,24 @@ import org.json.JSONObject
 
 internal class AgentModule : SkillModule, SkillPages {
     override val id = "agent"
-    override val actions = emptySet<String>()
-    override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
+    override val actions = setOf("standby")
+    override fun execute(guide: SkillGuide, request: JSONObject) {
+        if(request.optString("action")!="standby")return guide.fail("unavailable")
+        val host=guide.host
+        fun visibleChat()=guide.current() && host.hasWindow() && host.visible() &&
+            !host.pages.active && host.frame.hasWindowFocus()
+        if(!visibleChat())return guide.fail("foreground")
+        // Even automatic tool access must not dim a window without a tap in the current chat.
+        guide.ask(guide.t("Enter standby?", "进入驻机模式？"),
+            guide.t("Dims Vivy without locking the phone. Press and hold to return.",
+                "仅调暗 Vivy，不锁定手机。长按屏幕即可返回。"),
+            guide.t("Enter standby","进入驻机")){choice->
+            if(choice!=":action")return@ask guide.fail("declined")
+            if(!visibleChat())return@ask guide.fail("foreground")
+            host.standby.enter()
+            guide.finish(JSONObject().put("ok",true).put("dimmed",true))
+        }
+    }
     override val routes = setOf("agent")
 
     @Composable override fun Page(host:Main, route:String, zh:Boolean, open:(String)->Unit) {
