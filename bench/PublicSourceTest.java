@@ -37,6 +37,21 @@ public final class PublicSourceTest {
         "100.64.0.1","::1","fd00::1","fe80::1","2001:db8::1"})
       check(!PublicSource.isPublic(InetAddress.getByName(ip)));
     check(PublicSource.isPublic(InetAddress.getByName("1.1.1.1")));
+    InetAddress publicIp = InetAddress.getByName("1.1.1.1");
+    check(PublicSource.addressFailure(new InetAddress[]{publicIp}) == null);
+    for (String address : new String[]{"198.18.0.0", "198.19.255.255"}) {
+      InetAddress reserved = InetAddress.getByName(address);
+      check(!PublicSource.isPublic(reserved));
+      for (InetAddress[] ips : new InetAddress[][]{{reserved}, {publicIp,reserved}, {reserved,publicIp}}) {
+        JSONObject denied = PublicSource.addressFailure(ips);
+        check(!denied.getBoolean("ok") && denied.getString("reason").equals("protected")
+            && denied.getString("stage").equals("dns")
+            && denied.getString("detail").equals("reserved_benchmark_address")
+            && !denied.toString().contains(address));
+      }
+      check(PublicSource.addressFailure(new InetAddress[]{reserved,InetAddress.getByName("127.0.0.1")})
+          .getString("detail").equals("non_public_address"));
+    }
     String url = "https://example.org/";
     String html = "Content-Type: text/html";
     JSONObject doc = parse(url,200,html + "\r\nCache-Control: max-age=10",

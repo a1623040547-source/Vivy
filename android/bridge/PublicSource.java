@@ -121,10 +121,32 @@ final class PublicSource {
         && !(x == 63 && y == 255 && z < 16);
   }
 
+  // Reserved answers can also come from synthetic DNS. They never prove that
+  // the upstream is public. Do not switch resolvers, follow links or try a proxy.
+  static JSONObject addressFailure(InetAddress[] ips) throws JSONException {
+    boolean reserved = false;
+    for (InetAddress ip : ips) {
+      if (isPublic(ip)) continue;
+      byte[] b = ip.getAddress();
+      if (b.length == 4 && (b[0] & 255) == 198 && (b[1] & 254) == 18) {
+        reserved = true;
+        continue;
+      }
+      return error("protected", "DNS returned a non-public address. No request was sent.")
+          .put("stage", "dns").put("detail", "non_public_address");
+    }
+    if (reserved)
+      return error("protected", "DNS returned a reserved address. No request was sent. "
+          + "Keep the original task. Retry only after public resolution is available.")
+          .put("stage", "dns").put("detail", "reserved_benchmark_address");
+    return null;
+  }
+
   JSONObject fetch(Socket sock, URI uri, boolean search) throws Exception {
     String host = uri.getHost();
     InetAddress[] ips = InetAddress.getAllByName(host);
-    for (InetAddress ip : ips) if (!isPublic(ip)) return error("protected", "Private destinations are unavailable.");
+    JSONObject failure = addressFailure(ips);
+    if (failure != null) return failure;
     // Connect directly to the checked address to prevent a second DNS lookup.
     sock.connect(new InetSocketAddress(ips[0], 443), 6000);
     sock.setSoTimeout(8000);
