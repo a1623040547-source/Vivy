@@ -16,6 +16,7 @@ final class ProjectBuild {
   private static final int BUILD = 42, SOURCE = 745;
   private String revision, digest, chat, task;
   private JSONObject installRecord;
+  private String permissionWorkspace;
 
   static JSONObject last(android.content.Context context,String chat,JSONObject workspace) {
     try {
@@ -24,7 +25,9 @@ final class ProjectBuild {
       if(!validId(id))return null;
       SharedPreferences prefs=context.getSharedPreferences("project.signing",0);
       JSONObject row=new JSONObject(prefs.getString("install:"+id,""));
-      if(!chat.equals(row.getString("chat")) || !workspace.getString("revision").equals(row.getString("revision")))return null;
+      if(!chat.equals(row.getString("chat")) || !workspace.getString("revision").equals(row.getString("revision"))
+          || !row.getString("sha256").equals(prefs.getString("export:"+id,""))
+          || row.getInt("versionCode")!=prefs.getInt("saved:"+id,0))return null;
       row.remove("chat");
       row.remove("task");
       int session=row.getInt("session");
@@ -82,9 +85,10 @@ final class ProjectBuild {
 
   void install(String workspace,String id,String rev,java.util.function.Consumer<JSONObject> done) {
     if(target!=null || !validId(id) || !a.access.automatic()){done.accept(problem("Project unavailable or busy."));return;}
+    String owner=a.thread, turn=a.task.optString("taskId");
     target=id;
-    chat=a.thread;
-    task=a.task.optString("taskId");
+    chat=owner;
+    task=turn;
     completion=done;
     a.io.execute(()->{
       try {
@@ -92,23 +96,18 @@ final class ProjectBuild {
         File apk=saved(a,id);
         if(!workspace.equals(prefs.getString("owner:"+id,"")) || !apk.isFile()
             || !rev.equals(prefs.getString("rev:"+id,"")))throw new IOException();
-        JSONObject prior=new JSONObject(prefs.getString("install:"+id,"{}"));
-        if(task.equals(prior.optString("task")) && chat.equals(prior.optString("chat"))){
-          a.runOnUiThread(()->{if(completion==done)fail("Installation already requested in this task. Check the existing result.");});
-          return;
-        }
         String sha=Updates.apkDigest(apk);
         int code=prefs.getInt("saved:"+id,0);
         if(code<=0 || !sha.equals(prefs.getString("export:"+id,"")) ||
             !DeviceSigner.ownsProject(a,apk,id))throw new IOException();
         JSONObject record=new JSONObject().put("packageId",id).put("versionCode",code).put("revision",rev)
-            .put("sha256",sha).put("chat",chat).put("task",task).put("status","pending");
+            .put("sha256",sha).put("chat",owner).put("task",turn).put("status","pending");
         a.runOnUiThread(()->{
           if(completion!=done)return;
           installRecord=record;
           version=code;
           digest=sha;
-          launch(true);
+          launch(workspace,true);
         });
       } catch(Exception stale) {
         a.runOnUiThread(()->{if(completion==done)fail("No verified export for this revision. Use project_export first.");});
@@ -116,13 +115,36 @@ final class ProjectBuild {
     });
   }
 
-  private void launch(boolean ask) {
-    if(!a.running || !a.access.automatic() || !a.thread.equals(chat) || !a.task.optString("taskId").equals(task) || a.isDestroyed()){
-      fail("Project installation interrupted.");return;
-    }
+  private void launch(String workspace,boolean ask) {
     try {
+      // Revalidate after hashing and again on return from Android source settings.
+      if(!a.access.automatic() || !a.thread.equals(chat)){
+        fail("Project installation interrupted.");return;
+      }
+      JSONObject current=a.space.target();
+      SharedPreferences prefs=signing();
+      String rev=installRecord.getString("revision");
+      if(!ProjectInstall.authorized(a.task,chat,task,workspace+"/"+target,current.getString("id"))
+          || current.optBoolean("unavailable") || !rev.equals(current.getString("revision"))
+          || !available(workspace,target,rev) || version!=prefs.getInt("saved:"+target,0)
+          || !digest.equals(prefs.getString("export:"+target,""))){
+        fail("Project, export or installation authorization changed. No installation started.");return;
+      }
+      JSONObject prior=new JSONObject(prefs.getString("install:"+target,"{}"));
+      int priorId=prior.optInt("session",-1);
+      boolean pending="pending".equals(prior.optString("status")) && priorId>=0 &&
+          a.getPackageManager().getPackageInstaller().getSessionInfo(priorId)!=null;
+      String refusal=ProjectInstall.refusal(prior,installRecord,pending);
+      if(refusal!=null){fail(refusal);return;}
       if(!a.getPackageManager().canRequestPackageInstalls()){
-        if(!ask){fail("Android source permission not granted. Do not retry automatically.");return;}
+        if(!ask){
+          // Settings returned without permission. No PackageInstaller session will
+          // deliver a cancellation, so remember the refusal for this turn here.
+          installRecord.put("session",-1).put("status","cancelled");
+          prefs.edit().putString("install:"+target,installRecord.toString()).apply();
+          fail("Android source permission not granted. Do not retry automatically.");return;
+        }
+        permissionWorkspace=workspace;
         a.startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:"+a.getPackageName())),SOURCE);
         return;
@@ -344,7 +366,12 @@ final class ProjectBuild {
   }
 
   void result(int code, int result, Intent data) {
-    if(code==SOURCE){if(target!=null && digest!=null && session<0)launch(false);return;}
+    if(code==SOURCE){
+      String workspace=permissionWorkspace;
+      permissionWorkspace=null;
+      if(workspace!=null && installRecord!=null && session<0)launch(workspace,false);
+      return;
+    }
     File file = job;
     String id = target;
     int number = version;
@@ -416,7 +443,7 @@ final class ProjectBuild {
     if (job != null) job.delete();
     job = null;
     target = null;
-    session=-1; digest=null; chat=null; revision=null; installRecord=null; task=null;
+    session=-1; digest=null; chat=null; revision=null; installRecord=null; permissionWorkspace=null; task=null;
   }
 
   private void fail(String error) {

@@ -9,6 +9,8 @@ javac -cp "$1:$out" -d "$out" android/kernel/GitDraft.java bench/GitDraftTest.ja
 java -cp "$1:$out" app.vivy.android.GitDraftTest
 javac -cp "$1:$out" -d "$out" android/kernel/InstallScope.java bench/InstallScopeTest.java
 java -cp "$1:$out" app.vivy.android.InstallScopeTest
+javac -cp "$1:$out" -d "$out" android/compiler/AppIdentity.java android/mobile/ProjectInstall.java bench/ProjectInstallTest.java
+java -cp "$1:$out" app.vivy.android.ProjectInstallTest
 javac -cp "$1:$out" -d "$out" android/kernel/WorkspaceTransfer.java bench/WorkspaceTransferTest.java
 java -cp "$1:$out" app.vivy.android.WorkspaceTransferTest
 javac -cp "$1" -d "$out" android/compiler/SkillAssembly.java android/kernel/SourceTree.java bench/CheckoutTest.java
