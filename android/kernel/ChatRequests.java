@@ -321,6 +321,21 @@ final class ChatRequests {
     calls.put(c.thread,c);
   }
 
+  // Register only after the input has been frozen. While the service runs
+  // it needs neither the visible conversation nor its workspace.
+  final class DetachedCheck {
+    private final Call owner = new Call(null,"{}","");
+    DetachedCheck() { holdBuild(owner); }
+    boolean active() {
+      return !owner.cancelled && !a.isDestroyed() && calls.get(owner.thread)==owner;
+    }
+    void finish(Runnable receipt) { completeBuild(owner,receipt); }
+  }
+
+  DetachedCheck holdCheck() {
+    return a.running && a.busy && !calls.containsKey(a.thread) ? new DetachedCheck() : null;
+  }
+
   void holdCompilation() {
     Call c=new Call(null,"{}","");
     c.local=a.builder.device;

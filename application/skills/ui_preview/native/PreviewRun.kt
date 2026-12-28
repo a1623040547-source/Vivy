@@ -72,11 +72,12 @@ internal class PreviewRun {
                         thread(name="preview-discard") { dir.deleteRecursively() }
                         return@runOnUiThread
                     }
-                    bind(host,token,current) { result->
+                    val session=host.requests.holdCheck()
+                    fun receive(result:Boolean) {
                         if (!current() || host.workspace.isShutdown) {
                             busy=false
                             thread(name="preview-discard") { dir.deleteRecursively() }
-                            return@bind
+                            return
                         }
                         host.workspace.execute {
                             try {
@@ -115,6 +116,13 @@ internal class PreviewRun {
                                     done(answer)
                                 }
                             }catch(t:Exception){fail(t)}
+                        }
+                    }
+                    bind(host,token,{session?.active() ?: current()}) { result ->
+                        when {
+                            session==null -> receive(result)
+                            !session.active() -> receive(false)
+                            else -> session.finish { receive(result) }
                         }
                     }
                 }
