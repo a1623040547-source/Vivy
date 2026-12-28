@@ -4,14 +4,14 @@ import java.util.concurrent.Executors
 import org.json.JSONObject
 
 /** One agent-selected operation with a pinned connection and optional project snapshot. */
-internal class GitSession(private val guide: SkillGuide, private val options: JSONObject) {
+internal class GitSession(private val guide: SkillGuide, private val options: JSONObject, pinned:SkillSnapshot?=null) {
     companion object {
         private val executor = Executors.newFixedThreadPool(2)
     }
 
     private val host = guide.host
     private val action = options.getString("action")
-    private val snapshot = if (action == "preview" || action == "publish") host.skills.workspace.pin() else null
+    private val snapshot = pinned ?: if (action == "preview" || action == "publish") host.skills.workspace.pin() else null
     private val name = snapshot?.label.orEmpty()
     private val requested = options.optString("repo").trim()
     private val branch = options.optString("branch")
@@ -86,14 +86,18 @@ internal class GitSession(private val guide: SkillGuide, private val options: JS
 
     private fun prepare(token: String, repo: String) {
         if (!live(token)) return
-        val files = runCatching { requireNotNull(snapshot).files() }.getOrElse { return guide.fail("invalid") }
+        val files by lazy { requireNotNull(snapshot).files() }
         fun attempt(preview: JSONObject?) {
             if (!live(token)) return
             val dry = preview == null
             if (dry) guide.phase("compare") else guide.phase("publish")
             executor.execute {
+                val payload=runCatching{files}.getOrElse{
+                    host.runOnUiThread { guide.fail("invalid") }
+                    return@execute
+                }
                 val result = GitPublisher.publish(token, repo, preview?.getString("branch") ?: branch,
-                    prefix, message, files, dry, preview?.getString("head"), preview?.getBoolean("private"))
+                    prefix, message, payload, dry, preview?.getString("head"), preview?.getBoolean("private"))
                 host.runOnUiThread {
                     if (!guide.current()) return@runOnUiThread
                     when {

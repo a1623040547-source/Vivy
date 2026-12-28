@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -16,12 +17,27 @@ import org.json.JSONObject
 @Composable
 internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
     fun t(en: String, cn: String) = if (zh) cn else en
+    val colors=MaterialTheme.colorScheme
+    val title=listOf(target.optString("projectName"),target.optString("distinguish")).filter{it.isNotBlank()}.joinToString(" · ")
+    Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        SkillIcon(host.skills.artwork("git","icon"),"Git",Modifier.size(24.dp))
+        Column(Modifier.weight(1f)){
+            Text(title,fontSize=18.sp,lineHeight=24.sp,fontWeight=FontWeight.SemiBold)
+            Text(if(target.optString("path")==WorkspacePath.HOST)t("Running build ","运行版本 ")+host.versions.code
+                else t("Current project","当前工程"),color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
+        }
+    }
     if(target.optString("root").isNotEmpty()) {
-        SkillTitle(t("Local changes","本机改动"))
         SkillNote(t("Open the project root in Workspace to manage versions.",
             "请在工作空间切回工程根目录，再管理本机版本。"))
         return
     }
+    Disclosure(t("Changes and versions","改动与版本")) { LocalHistoryRows(host,zh) }
+}
+
+@Composable private fun LocalHistoryRows(host:Main,zh:Boolean){
+    fun t(en:String,cn:String)=if(zh)cn else en
     val compose = remember(host) { host.skills.workspace.chatDraft() }
     var refresh by remember { mutableIntStateOf(0) }
     var local by remember { mutableStateOf<JSONObject?>(null) }
@@ -34,15 +50,6 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
         failed = local?.optJSONArray("items") == null
     }
     val data = local
-    val title = target.optString("projectName").ifBlank { data?.optString("project").orEmpty() }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SkillTitle(listOf(title, target.optString("distinguish")).filter { it.isNotBlank() }.joinToString(" · "))
-        if (data != null && !failed) {
-            val edition = if (data.has("build")) t("Running build ", "运行版本 ") + data.getLong("build")
-                else t("Saved project", "项目已保存")
-            SkillNote(if (data.optBoolean("draft")) edition + t(" · Draft changes", " · 有草稿") else edition)
-        }
-    }
     if (failed) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t("Local history unavailable", "无法读取本机记录"), Modifier.weight(1f))
@@ -51,13 +58,16 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
         return
     }
     if (data == null) {
-        SkillNote(t("Reading local history…", "正在读取本机记录…"))
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp,color=MaterialTheme.colorScheme.onSurface)
+            SkillNote(t("Checking local versions…","正在核对本机版本…"))
+        }
         return
     }
     val items = data.getJSONArray("items")
     Column(Modifier.fillMaxWidth()) {
-        Text(t("Local changes", "本机改动"), style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold)
+        if(data.optBoolean("draft"))SkillNote(t("Draft differs from the installed app.","草稿与当前安装的版本不同。"))
         if (items.length() == 0) {
             Spacer(Modifier.height(6.dp))
             SkillNote(t("No changes saved separately yet.",
@@ -75,7 +85,7 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
             val ink = MaterialTheme.colorScheme.onSurface
             Glyph("layers", ink, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text(t("Draft a request to organize changes", "起草整理改动的请求"), Modifier.weight(1f), color = ink,
+            Text(t("Organize changes in chat", "在会话中整理改动"), Modifier.weight(1f), color = ink,
                 style = MaterialTheme.typography.bodyLarge)
         }
     }
