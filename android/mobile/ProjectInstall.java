@@ -10,7 +10,7 @@ final class ProjectInstall {
     return owner!=null && !task.isEmpty() && task.equals(owner.optString("taskId"))
         && chat.equals(owner.optString("thread")) && project.equals(owner.optString("projectId"))
         && target.equals(owner.optString("targetId")) && !owner.optBoolean("planMode")
-        && !owner.optBoolean("readOnly") && !owner.optBoolean("draftQuestion") && !InstallScope.held(owner);
+        && !owner.optBoolean("userStopped") && !owner.optBoolean("readOnly") && !owner.optBoolean("draftQuestion") && !InstallScope.held(owner);
   }
 
   // A live Android prompt cannot be superseded, even by a different chat.

@@ -19,7 +19,7 @@ final class ProjectInstallTest {
     check(allowed(task),"authorized project");
     for(String key:new String[]{"taskId","thread","projectId","targetId"})
       check(!allowed(new JSONObject(task.toString()).put(key,"other")),"changed "+key);
-    for(String key:new String[]{"installExcluded","planMode","readOnly","draftQuestion"})
+    for(String key:new String[]{"installExcluded","planMode","readOnly","draftQuestion","userStopped"})
       check(!allowed(new JSONObject(task.toString()).put(key,true)),"blocked "+key);
 
     JSONObject a=candidate(1).put("session",101).put("status","installed"), b=candidate(2);

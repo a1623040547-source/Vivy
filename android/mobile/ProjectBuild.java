@@ -17,6 +17,7 @@ final class ProjectBuild {
   private String revision, digest, chat, task;
   private JSONObject installRecord;
   private String permissionWorkspace;
+  private int installGeneration;
 
   static JSONObject last(android.content.Context context,String chat,JSONObject workspace) {
     try {
@@ -89,6 +90,7 @@ final class ProjectBuild {
     target=id;
     chat=owner;
     task=turn;
+    installGeneration=a.generation;
     completion=done;
     a.io.execute(()->{
       try {
@@ -118,7 +120,8 @@ final class ProjectBuild {
   private void launch(String workspace,boolean ask) {
     try {
       // Revalidate after hashing and again on return from Android source settings.
-      if(!a.access.automatic() || !a.thread.equals(chat)){
+      if(!a.running || a.isFinishing() || a.isDestroyed() || a.generation!=installGeneration
+          || !a.access.automatic() || !a.thread.equals(chat)){
         fail("Project installation interrupted.");return;
       }
       JSONObject current=a.space.target();
