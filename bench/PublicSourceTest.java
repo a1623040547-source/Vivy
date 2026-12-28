@@ -1,0 +1,64 @@
+package app.vivy.android;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import org.json.*;
+
+public final class PublicSourceTest {
+  static void check(boolean condition) {
+    if (!condition) throw new AssertionError();
+  }
+
+  static JSONObject parse(String uri, int status, String headers, String text) throws Exception {
+    byte[] bytes = ("HTTP/1.1 " + status + " status\r\n" + headers + "\r\n\r\n" + text)
+        .getBytes(StandardCharsets.UTF_8);
+    return new PublicSource(s -> s.replace("&amp;", "&")).parse(
+        new ByteArrayInputStream(bytes), PublicSource.destination(uri), uri.contains("search"));
+  }
+
+  public static void main(String[] args) throws Exception {
+    for (String address : new String[]{"http://example.org/", "https://user@example.org/",
+        "https://127.0.0.1/", "https://printer.local/", "https://example.org:8080/",
+        "https://example.org/?api_key=fixture", "https://example.org/?a=b&access_%74oken=fixture"}) {
+      try { PublicSource.destination(address); throw new AssertionError(); }
+      catch (IOException expected) {}
+    }
+    try { PublicSource.search("Bearer fixture", ""); throw new AssertionError(); }
+    catch (IOException expected) {}
+    for (String ip : new String[]{"127.0.0.1","192.168.1.4","10.0.0.1","169.254.169.254",
+        "100.64.0.1","::1","fd00::1","fe80::1","2001:db8::1"})
+      check(!PublicSource.isPublic(InetAddress.getByName(ip)));
+    check(PublicSource.isPublic(InetAddress.getByName("1.1.1.1")));
+    String url = "https://example.org/";
+    String html = "Content-Type: text/html";
+    JSONObject doc = parse(url,200,html + "\r\nCache-Control: max-age=10",
+        "nav<article>Title<script>alert(1)</script><style>skip</style>body &amp; text</article>footer");
+    check(doc.getString("text").equals("Title body & text"));
+    check(PublicSource.fresh(doc,doc.getLong("fetchedAt")+9999));
+    check(!PublicSource.fresh(doc,doc.getLong("fetchedAt")+10000));
+    check(parse(url,200,html+"\r\nCache-Control: no-store","title").getLong("ttlMs")==0);
+    String payload = "x".repeat(3999) + "📖正文";
+    JSONObject raw = parse(url,200,"Content-Type: text/plain",payload);
+    JSONObject first = PublicSource.page(raw,0,false);
+    JSONObject rest = PublicSource.page(raw,first.getInt("nextOffset"),true);
+    check(rest.getBoolean("cached") && !rest.has("nextOffset"));
+    check((first.getString("text")+rest.getString("text")).equals(payload));
+    check(!PublicSource.page(raw,4000,true).getBoolean("ok"));
+    String json = "Content-Type: application/json";
+    check(parse(url,200,json+"\r\nTransfer-Encoding: chunked","2\r\n{}\r\n0\r\n\r\n").getString("text").equals("{}"));
+    check(parse(url,200,json+"\r\nContent-Length: 900000","").getString("reason").equals("too_large"));
+    String row = "<a href='https://example.org/' class='result-link'>Example</a><td class='result-snippet'>Read</td>";
+    JSONObject hits = parse(url+"search",200,html,row.repeat(6));
+    check(PublicSource.page(hits,0,false).getInt("nextOffset")==4);
+    check(PublicSource.page(hits,4,true).getJSONArray("results").length()==2);
+    JSONObject wiki = parse(PublicSource.search("API","en").toString(),200,json,
+        "{\"pages\":[{\"key\":\"API\",\"title\":\"API\",\"excerpt\":\"<span>API</span>\"}]}");
+    check(wiki.getJSONArray("results").getJSONObject(0).getString("url").equals("https://en.wikipedia.org/wiki/API"));
+    for (int status : new int[]{202,301,403,404,429,503}) {
+      JSONObject failed = parse(url,status,html,"private response");
+      check(!failed.getBoolean("ok") && failed.getInt("http")==status && !failed.has("text"));
+    }
+    System.out.println("PublicSource safeguards, HTML, API, search, continuation, cache and errors passed");
+  }
+}

@@ -1,0 +1,310 @@
+package app.vivy.android;
+
+import java.util.function.UnaryOperator;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.regex.*;
+import javax.net.ssl.*;
+import org.json.*;
+
+// Public HTTPS only. No browser session, arbitrary headers, provider
+// credentials, cookies or file access. The response crosses the bridge as untrusted data.
+final class PublicSource {
+  private static final int MAX_BYTES = 384 * 1024, MAX_TEXT = 4000;
+  private static final Pattern RESULT =
+      Pattern.compile(
+          "(?is)<a"
+              + " [^>]{0,256}?href=[\"']([^\"']{1,3000})[\"'][^>]{0,150}class=[\"']result-link[\"'][^>]*>(.{1,1200}?)</a>");
+  private static final Pattern SNIPPET =
+      Pattern.compile("(?is)<td class=[\"']result-snippet[\"'][^>]*>(.{1,3000}?)</td>");
+  private final UnaryOperator<String> decode;
+
+  PublicSource(UnaryOperator<String> decode) { this.decode = decode; }
+
+  static JSONObject error(String reason, String next) {
+    try {
+      return new JSONObject().put("ok", false).put("error", next).put("reason", reason);
+    } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+  }
+
+  static URI search(String query, String mode) throws Exception {
+    if (query.isEmpty() || query.length() > 240 || query.matches("(?s).*[\\p{Cc}\\p{Cf}].*")
+        || sensitive(query)) throw new IOException();
+    String q = URLEncoder.encode(query, "UTF-8");
+    if (mode.isEmpty()) return destination("https://lite.duckduckgo.com/lite/?q=" + q);
+    if (!mode.matches("en|zh")) throw new IOException();
+    return destination("https://" + mode + ".wikipedia.org/w/rest.php/v1/search/page?limit=12&q=" + q);
+  }
+
+  static boolean fresh(JSONObject result, long now) {
+    long age = now - result.optLong("fetchedAt");
+    return age >= 0 && age < result.optLong("ttlMs");
+  }
+
+  static JSONObject page(JSONObject source, int offset, boolean cached) {
+    if (!source.optBoolean("ok")) return source;
+    try {
+      JSONObject out = new JSONObject();
+      for (String key : new String[]{"ok","url","untrusted","fetchedAt","type"})
+        out.put(key, source.opt(key));
+      out.put("cached", cached).put("offset", offset);
+      JSONArray rows = source.optJSONArray("results");
+      if (rows != null) {
+        JSONArray items = new JSONArray();
+        if (offset < 0 || offset >= rows.length()) return error("invalid", "Use a returned nextOffset.");
+        int end = offset;
+        do {
+          items.put(rows.get(end++));
+        } while (end < rows.length() && end - offset < 4 && items.toString().length() < 2400);
+        out.put("results", items);
+        if (end < rows.length()) out.put("nextOffset", end);
+      } else {
+        String text = source.getString("text");
+        if (offset < 0 || offset >= text.length() || Character.isLowSurrogate(text.charAt(offset)))
+          return error("invalid", "Use a returned nextOffset.");
+        int end = Math.min(offset + MAX_TEXT, text.length());
+        if (Character.isHighSurrogate(text.charAt(end-1))) end--;
+        out.put("text", text.substring(offset, end)).put("truncated", end < text.length());
+        if (end < text.length()) out.put("nextOffset", end);
+      }
+      return out;
+    } catch (JSONException bad) { return error("invalid", "Unreadable response."); }
+  }
+
+  private static boolean sensitive(String value) {
+    return Pattern.compile("(?i)(?:^|[?&;\\s/])(?:[a-z0-9_-]*(?:token|key|secret|password|passwd|signature|credential|auth)|code|sig)\\s*[:=]|\\bbearer\\s+\\S+|\\bsk-[a-z0-9_-]{16,}")
+        .matcher(value).find();
+  }
+
+  static URI destination(String value) throws Exception {
+    if (value.length() > 2048) throw new IOException();
+    URI uri = new URI(value);
+    String host = uri.getHost();
+    if (!"https".equalsIgnoreCase(uri.getScheme())
+        || host == null
+        || uri.getUserInfo() != null
+        || uri.getFragment() != null
+        || (uri.getPort() != -1 && uri.getPort() != 443)
+        || !host.matches("[a-zA-Z0-9.-]+\\.[A-Za-z]{2,63}")
+        || host.length() > 253
+        || host.toLowerCase(Locale.ROOT)
+            .matches(
+                ".*\\.(local|lan|localdomain|home|localhost|invalid|test|internal|onion|arpa)"))
+      throw new IOException();
+    if (sensitive(uri.getPath()) || uri.getQuery() != null && sensitive(uri.getQuery()))
+      throw new IOException();
+    if (uri.toASCIIString().length() > 2048) throw new IOException();
+    return new URI(uri.toASCIIString());
+  }
+
+  static boolean isPublic(InetAddress ip) {
+    if (ip.isAnyLocalAddress()
+        || ip.isLoopbackAddress()
+        || ip.isLinkLocalAddress()
+        || ip.isSiteLocalAddress()
+        || ip.isMulticastAddress()) return false;
+    byte[] bytes = ip.getAddress();
+    int x = bytes[0] & 255, y = bytes[1] & 255, z = bytes[2] & 255;
+    if (bytes.length == 4)
+      return x > 0
+          && x < 224
+          && !(x == 100 && y >= 64 && y <= 127)
+          && !(x == 192 && (y == 0 || y == 88 && z == 99))
+          && !(x == 198 && (y == 18 || y == 19 || y == 51 && z == 100))
+          && !(x == 203 && y == 0 && z == 113);
+    // Global unicast only. Exclude transition mechanisms and documentation space.
+    return (x & 224) == 32
+        && !(x == 32 && y == 2)
+        && !(x == 32 && y == 1 && (z < 2 || z == 13 && (bytes[3] & 255) == 184))
+        && !(x == 63 && y == 255 && z < 16);
+  }
+
+  JSONObject fetch(Socket sock, URI uri, boolean search) throws Exception {
+    String host = uri.getHost();
+    InetAddress[] ips = InetAddress.getAllByName(host);
+    for (InetAddress ip : ips) if (!isPublic(ip)) return error("protected", "Private destinations are unavailable.");
+    // Connect directly to the checked address to prevent a second DNS lookup.
+    sock.connect(new InetSocketAddress(ips[0], 443), 6000);
+    sock.setSoTimeout(8000);
+    SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+    try (SSLSocket tls = (SSLSocket) factory.createSocket(sock, host, 443, true)) {
+      SSLParameters parameters = tls.getSSLParameters();
+      parameters.setEndpointIdentificationAlgorithm("HTTPS");
+      parameters.setServerNames(Collections.singletonList(new SNIHostName(host)));
+      tls.setSSLParameters(parameters);
+      tls.startHandshake();
+      String path = uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+      if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
+      String request =
+          "GET "
+              + path
+              + " HTTP/1.1\r\nHost: "
+              + host
+              + "\r\nUser-Agent: Vivy/1.0 (Android; public documentation reader)\r\n"
+              + "Accept-Encoding: identity\r\nConnection: close\r\n\r\n";
+      tls.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+      tls.getOutputStream().flush();
+      return parse(new BufferedInputStream(tls.getInputStream()), uri, search);
+    }
+  }
+
+  private static String line(InputStream in) throws IOException {
+    StringBuilder s = new StringBuilder();
+    for (int i = 0; i < 8192; i++) {
+      int b = in.read();
+      if (b < 0) break;
+      if (b == '\n') return s.toString().trim();
+      s.append((char) b);
+    }
+    throw new IOException();
+  }
+
+  JSONObject parse(InputStream in, URI uri, boolean search) throws Exception {
+    String status = line(in);
+    if (!status.matches("HTTP/1[.][01] [0-9]{3}( .*|)")) throw new IOException();
+    int http = Integer.parseInt(status.substring(9,12));
+    if (http != 200) {
+      String reason = http == 429 ? "rate_limit" : http == 401 || http == 403 || http == 451 ||
+          http == 202 ? "denied" : http / 100 == 3 ? "redirect" : http == 404 ? "not_found" : "api";
+      return error(reason, http == 429 || http >= 500 ? "Wait before retrying." :
+          "Stop. No redirect, challenge or access refusal may be bypassed.").put("http",http);
+    }
+    long ttl = 120000;
+    boolean chunked = false;
+    String type = "";
+    int length = -1;
+    for (int count = 0; ; ) {
+      String header = line(in).toLowerCase(Locale.ROOT);
+      if (header.isEmpty()) break;
+      if ((count += header.length()) > 32768) throw new IOException();
+      if (header.startsWith("cache-control:")) {
+        if (header.matches(".*(no-store|no-cache|private).*")) ttl = 0;
+        Matcher maxAge = Pattern.compile("max-age *= *([0-9]{1,10})").matcher(header);
+        if (maxAge.find()) ttl = Math.min(ttl, Long.parseLong(maxAge.group(1)) * 1000);
+      }
+      if (header.startsWith("content-type:"))
+        type = header.substring(13).trim().split(";", 2)[0].trim();
+      if (header.startsWith("content-length:")) {
+        length = Integer.parseInt(header.substring(15).trim());
+        if (length < 0 || length > MAX_BYTES) return error("too_large", "Use a narrower source or API page.");
+      }
+      if (header.startsWith("transfer-encoding:")) {
+        if (!header.substring(18).trim().equals("chunked")) throw new IOException();
+        chunked = true;
+      }
+      if (header.startsWith("content-encoding:") && !header.substring(17).trim().equals("identity"))
+        throw new IOException();
+    }
+    if (!type.matches("text/(html|plain|markdown|xml)|application/(json|[a-z0-9.-]+[+]json|xml|xhtml\\+xml)"))
+      return error("unsupported", "Use a public text or JSON source.");
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    byte[] buf = new byte[8192];
+    for (int chunks = 0; ; chunks++) {
+      if (chunks >= 4096) throw new IOException();
+      int n = chunked ? Integer.parseInt(line(in).split(";", 2)[0], 16) : length;
+      if (chunked && n == 0) break;
+      if (chunked && (n < 0 || n > MAX_BYTES - bytes.size())) return error("too_large", "Use a narrower source or API page.");
+      while (n != 0) {
+        int len = in.read(buf, 0, n < 0 ? buf.length : Math.min(n, buf.length));
+        if (len < 0) {
+          if (n > 0) throw new EOFException();
+          break;
+        }
+        if (bytes.size() + len > MAX_BYTES) return error("too_large", "Use a narrower source or API page.");
+        bytes.write(buf, 0, len);
+        if (n > 0) n -= len;
+      }
+      if (!chunked) break;
+      if (!line(in).isEmpty()) throw new IOException();
+    }
+    String data = bytes.toString("UTF-8");
+    JSONObject result =
+        new JSONObject()
+            .put("ok", true)
+            .put("url", uri.toASCIIString())
+            .put("untrusted", true)
+            .put("fetchedAt", System.currentTimeMillis())
+            .put("type", type).put("ttlMs",ttl);
+    if (search) {
+      JSONArray rows = new JSONArray();
+      if (uri.getHost().endsWith(".wikipedia.org")) {
+        JSONArray pages = new JSONObject(data).getJSONArray("pages");
+        for (int i = 0; i < Math.min(pages.length(), 12); i++) {
+          JSONObject article = pages.getJSONObject(i);
+          String path = URLEncoder.encode(article.getString("key"), "UTF-8").replace("+","%20");
+          rows.put(new JSONObject().put("title",clip(article.getString("title"),170))
+              .put("url","https://" + uri.getHost() + "/wiki/" + path)
+              .put("snippet",clip(plain(article.optString("excerpt")),480)));
+        }
+      } else rows = searchResults(data);
+      if (rows.length() == 0)
+        return error("not_found", "Search returned no readable results. Try an official documentation URL.");
+      return result.put("results", rows);
+    }
+    if (type.contains("html")) {
+      int article = data.indexOf("<article");
+      int end = data.indexOf("</article>", Math.max(0, article));
+      if (article >= 0 && end > article) data = data.substring(article, end);
+      data = plain(data);
+    }
+    if (data.trim().isEmpty()) return error("unavailable", "No static text. For JavaScript use web.open.");
+    return result.put("text", data);
+  }
+
+  private static String clip(String s, int limit) {
+    if (s.length() <= limit) return s;
+    return s.substring(0, Character.isHighSurrogate(s.charAt(limit - 1)) ? limit - 1 : limit);
+  }
+
+  // Strip markup in one forward pass. A page full of unterminated script tags
+  // must not trigger repeated scans of the entire document.
+  private String plain(String html) {
+    StringBuilder text = new StringBuilder();
+    String skip = null;
+    for (int i = 0; i < html.length(); ) {
+      int tag = html.indexOf('<', i);
+      if (skip == null) text.append(html, i, tag < 0 ? html.length() : tag).append(' ');
+      if (tag < 0) break;
+      int end = html.indexOf('>', tag + 1);
+      if (end < 0) break;
+      String name =
+          html.substring(tag + 1, Math.min(tag + 12, end))
+              .toLowerCase(Locale.ROOT)
+              .split("[\\s/]", 2)[0];
+      if (skip != null) {
+        if (html.regionMatches(true, tag + 1, skip, 0, skip.length())) skip = null;
+      } else if (name.equals("script") || name.equals("style") || name.equals("svg")) {
+        if (html.charAt(end - 1) != '/') skip = "/" + name;
+      }
+      i = end + 1;
+    }
+    return decode.apply(text.toString())
+        .replaceAll("\\s+", " ")
+        .trim();
+  }
+
+  private JSONArray searchResults(String data) throws Exception {
+    Matcher links = RESULT.matcher(data);
+    JSONArray results = new JSONArray();
+    while (links.find() && results.length() < 12) {
+      String href = links.group(1).replace("&amp;", "&");
+      int start = href.indexOf("uddg=");
+      try {
+        if (start >= 0) href = URLDecoder.decode(href.substring(start + 5).split("&", 2)[0], "UTF-8");
+        destination(href);
+      } catch (Exception unsafe) {
+        continue;
+      }
+      Matcher snippet =
+          SNIPPET.matcher(data).region(links.end(), Math.min(data.length(), links.end() + 3600));
+      results.put(
+          new JSONObject()
+              .put("title", clip(plain(links.group(2)), 170))
+              .put("url", href)
+              .put("snippet", snippet.find() ? clip(plain(snippet.group(1)), 480) : ""));
+    }
+    return results;
+  }
+}

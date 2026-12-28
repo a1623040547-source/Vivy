@@ -67,7 +67,7 @@ internal class WebModule : MessageProvider, BrowserService, SkillPages {
         }
     }
     override val id = "web"
-    override val actions = setOf("status","open","guide","switch","tabs","close","navigate","snapshot","read","find",
+    override val actions = setOf("search","fetch","status","open","guide","switch","tabs","close","navigate","snapshot","read","find",
         "click","fill","select","press","scroll","wait","screenshot")
 
     override fun status(host: Main): JSONObject =
@@ -82,6 +82,14 @@ internal class WebModule : MessageProvider, BrowserService, SkillPages {
         WebBrowser.guide(host, url, brief) { done(it) }
 
     override fun execute(guide: SkillGuide, request: JSONObject) {
+        if (request.optString("action") in setOf("search","fetch")) {
+            guide.host.knowledge.request(request) { result ->
+                val receipt = if (result.optBoolean("ok")) JSONObject().put("ok",true)
+                    else SkillSpace.failure(result.optString("reason","unavailable"))
+                guide.finish(receipt.put("data",result))
+            }
+            return
+        }
         val session=sessions.getOrPut(guide.taskKey){WebSession(guide.host,guide.taskKey)}
         session.execute(guide,request)
     }

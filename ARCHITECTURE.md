@@ -155,7 +155,7 @@ LiveSkillSource reads active source. Tasks pins the target and package digests f
 
 SkillSpace binds asynchronous calls to chat, task, version, and call ID. SkillGuide routes handoff through the matching chat and returns the result to the original task. A saved phase cannot recover an in-memory callback. Recheck external state after process death.
 
-[Web](application/skills/web/skill.json) owns site interactions. A user’s Done action proves feedback only. [Git](application/skills/git/skill.json) owns credentials, sign-in, fixed-service REST calls, snapshot review, and commits. Specify the repository, publish a pinned project snapshot, and read the branch back. Resolve uncertain results before retrying.
+[Web](application/skills/web/skill.json) uses the shared Knowledge reader for read-only public research. `search` returns links and snippets from DuckDuckGo Lite or an explicitly selected Wikipedia edition. `fetch` reads static HTML, text and JSON by HTTPS GET. Each task caches up to four public responses for at most two minutes. Continue with `nextOffset`. No cookies, redirects, credentials or browser state. Respect refusals and rate limits. Use browser tabs only for interactive, authenticated or JavaScript-dependent pages. A user’s Done action proves feedback only. [Git](application/skills/git/skill.json) owns credentials, sign-in, fixed-service REST calls, snapshot review, and commits. Specify the repository, publish a pinned project snapshot, and read the branch back. Resolve uncertain results before retrying.
 
 ## Directories and icons
 
