@@ -32,7 +32,21 @@ final class ChatRequests {
   }
 
   boolean steer(String messageId,String text,java.util.function.Consumer<String> done) {
-    return canSteer() && engines.get(a.thread).steer(messageId,text,done);
+    if(!canSteer())return false;
+    String owner=a.thread;
+    NativeCodex engine=engines.get(owner);
+    return engine.steer(messageId,text,status->{
+      if("accepted".equals(status) && engines.get(owner)==engine) {
+        try { engine.tools.installExcluded=a.sessions.steerDelivery(owner,engine.task,text); }
+        catch(Exception failed) {
+          if(owner.equals(a.thread))a.tasks.cancel();
+          else {a.sessions.finishDetached(owner,engine.task,"Interrupted",null); drop(owner);}
+          done.accept("uncertain");
+          return;
+        }
+      }
+      done.accept(status);
+    });
   }
 
   private boolean protectedTransfer;
@@ -184,6 +198,7 @@ final class ChatRequests {
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
+    c.tools.installExcluded=InstallScope.held(a.task);
     c.tools.planning=a.task.optBoolean("planMode");
     c.tools.workspace=a.sessions.context();
     if(c.tools.external)c.tools.directory=c.tools.workspace.getString("root");
@@ -206,6 +221,7 @@ final class ChatRequests {
         || current.tools.planning!=c.tools.planning || !current.tools.directory.equals(c.tools.directory))) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     protectTransfer();
+    core.tools.installExcluded=c.tools.installExcluded;
     core.tools.buildContext=c.tools.buildContext;
     core.tools.gitReview=c.tools.gitReview;
     core.tools.workspace=c.tools.workspace;
@@ -536,6 +552,10 @@ final class ChatRequests {
               a.agent.event("decision",decision);
             } catch(Exception invalid){a.tasks.finishTask("Interrupted");}
           };
+          if("install".equals(decision.optString("action")) && InstallScope.held(a.task)) {
+            done.accept(new JSONObject().put("error","Installation is on hold by user request. No installer invoked."));
+            return;
+          }
           try {a.space.deliverCurrent(c.tools.workspace,"install".equals(decision.optString("action")),done);}
           catch(Exception stale){done.accept(new JSONObject().put("error","Check project revision and access."));}
         } else a.agent.event("decision", decision);

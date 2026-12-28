@@ -7,7 +7,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
-import java.util.regex.Pattern;
 import org.json.*;
 
 /** One host transaction shared by the conversation and the offline command path. */
@@ -22,7 +21,7 @@ final class Delivery {
         .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.localReady())
         .put("exported", exported)
         .put("installSnapshot", a.task.has("deliverySnapshot") && "install_update".equals(a.task.optString("snapshotOp")))
-        .put("installExcluded", excludesInstall(a.task.optString("requirement")))
+        .put("installExcluded", InstallScope.held(a.task))
         .put("canBuildCurrent", cap.localReady());
   }
 
@@ -33,23 +32,6 @@ final class Delivery {
   private static boolean changesScope(JSONObject prior, String target, boolean install) {
     return prior != null && (!target.equals(prior.optString("target",target))
         || install && !prior.optBoolean("install",true));
-  }
-
-  // Match direct commands, not reported speech such as "I asked why it wasn't installed".
-  private static final Pattern NO_INSTALL = Pattern.compile(
-      "(?:^|[，,。；;!！\\n])\\s*(?:"
-          + "(?:请你?|你|帮我|给我|先|我|这次|现在|就|暂时|但(?:是)?){0,4}"
-          + "(?:(?:不要|禁止|无需|不必|不用|不需要|切勿|暂不|不许|不允许|别)"
-          + "(?:再|自动|直接|帮我|给我|现在|进行|\\s){0,4}(?:安装|装上|部署)"
-          + "(?:它|这个包|apk|vivy|了|吧)?|不安装(?:了|吧)?"
-          + "|(?:只|仅)(?:需|要|想|需要)?(?:重新)?(?:编译|构建|打包|导出|保存)(?:安装包|包|apk)?)"
-          + "|(?:please )?(?:(?:do not|don['’]t|never|without|no|skip)\\s+"
-          + "(?:auto[- ]?|automatically\\s+)?(?:install(?:ation|ing)?|deploy(?:ment|ing)?)(?: it)?"
-          + "|(?:build|export|apk) only|only (?:build|export)(?: (?:an? |the )?apk)?))"
-          + "\\s*(?:$|[，,。；;!！.\\n])", Pattern.CASE_INSENSITIVE);
-
-  static boolean excludesInstall(String text) {
-    return NO_INSTALL.matcher(text).find();
   }
 
   static JSONObject request(Main a, JSONObject q) throws Exception {
@@ -97,7 +79,7 @@ final class Delivery {
     String text = task.optString("requirement").trim();
     if (!text.matches("(?s).*[\\p{L}\\p{N}].*"))
       return error("No request in the current turn. Nothing was submitted.");
-    if (install && excludesInstall(text))
+    if (install && InstallScope.held(task))
       return error("The user excluded installation. No Android installer request was made.");
 
     JSONObject origin = task.optJSONObject("deliveryOrigin");

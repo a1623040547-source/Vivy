@@ -436,8 +436,11 @@ final class Tasks {
         JSONObject gitReview=!manual && entry==null && !continuing && sameChat && project.isEmpty()
             && WorkspacePath.HOST.equals(targetId) && !a.attachments.hasPending() && a.task.has("gitDraft")
             ? GitDraft.carry(a.task,a.thread,a.versions.id,Distribution.revision(a)) : null;
+        boolean held=InstallScope.begin(a.task,sameChat && targetId.equals(a.task.optString("targetId")),
+            a.sessions.count()==0 ? new JSONObject(a.versions.get("workspace.link","{}")) : null,manual,requirement);
         a.task =
             new JSONObject()
+                .put("installExcluded",held)
                 .put("gitReview",gitReview)
                 .put("thread", a.thread)
                 .put("base", a.versions.id)

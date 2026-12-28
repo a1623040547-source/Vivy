@@ -14,6 +14,7 @@ final class NativeTools {
         name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info|disk_usage"));
     return checkout || names.contains(name);
   }
+  volatile boolean installExcluded;
   volatile String buildContext="";
   volatile JSONObject gitReview;
   final JSONArray definitions=new JSONArray();
@@ -210,7 +211,8 @@ final class NativeTools {
         ". Paths for file tools are relative to the checkout root.");
     if(!planning && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
-          ? "This is an independent Android project. Use project_edit or native checkout tools for source changes, and project_export to save an APK. Read before replacing. Shell and Git act on a private snapshot. Up to 32 supported source changes inside the selected folder sync at the next project/Skill call or final answer. Do not edit the same file with project_edit in that call. Tool paths are project-root-relative. Build output, scratch files and local commits are private to this checkout. For project dependencies see core_info(member=build). When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
+          ? "This is an independent Android project. Use project_edit or native checkout tools for source changes, and project_export to save an APK. Read before replacing. Shell and Git act on a private snapshot. Up to 32 supported source changes inside the selected folder sync at the next project/Skill call or final answer. Do not edit the same file with project_edit in that call. Tool paths are project-root-relative. Build output, scratch files and local commits are private to this checkout. For project dependencies see core_info(member=build)."
+              + (installExcluded ? "" : " When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior.")
           : "This checkout builds Vivy itself. For existing projects use workspace_list then workspace_read for source reuse or migration without switching or asking for uploads. To run an Android app inside Vivy, adapt the source as a compiled Skill with a private in-app activity and preserve the original. Only use workspace_open to move work to another directory.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           (workspace!=null && workspace.has("progress")
@@ -221,7 +223,7 @@ final class NativeTools {
       request.put("instructions", request.optString("instructions")+
           "\nCheck a change against the user’s goal on the current revision. For Compose, core_info(member=ui_preview) describes how to exercise a screen offscreen with skill_call and compare resulting labels and bounds. Use a top-level screen and its dependencies. Choose meaningful transitions or edge cases. If a check fails, diagnose and rerun it after edits. Building proves compilation, not behavior. Explain unverified outcomes.");
     }
-    if(!planning && !buildContext.isEmpty() && names.contains("install_update"))
+    if(!planning && !installExcluded && !buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);
       JSONObject review=gitReview;
@@ -237,10 +239,13 @@ final class NativeTools {
           ", edits "+state.optInt("draftChanges")+", compiler "+state.optBoolean("canCompile")+
           ". Check relevant behavior before installing. Worker replay alone does not verify an Android screen or workflow. Inspect evidence, repair and recheck. For requested deployment use install_update even across turns, without artificial edits or asking again. No shell Gradle needed. Only installed receipts prove installation. Report outcomes and remaining limits concisely. Leave internal paths, commands and replay counts in diagnostics unless requested.");
     }
+    if(installExcluded)request.put("instructions",request.optString("instructions")+
+        "\nInstallation is on hold by user instruction. Do not deploy. Report the actual work completed within scope.");
     JSONArray offered=request.getJSONArray("tools"), scoped=new JSONArray();
     for(int i=0;i<offered.length();i++){
       JSONObject tool=offered.getJSONObject(i);
       String name=tool.optString("name");
+      if(installExcluded && name.matches("install_update|project_install"))continue;
       if(planning) {
         if(!name.equals("request_user_input") && permits(name) && "function".equals(tool.optString("type")))scoped.put(tool);
         continue;

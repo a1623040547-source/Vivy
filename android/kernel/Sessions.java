@@ -546,6 +546,18 @@ final class Sessions {
     }
   }
 
+  boolean steerDelivery(String thread,String task,String text) throws Exception {
+    boolean mounted=thread.equals(a.thread);
+    JSONObject owner=mounted?a.task:sourceState(thread,"task");
+    if(!task.equals(owner.optString("taskId")) || !"Running".equals(owner.optString("status")))return true;
+    boolean held=InstallScope.held(owner), next=InstallScope.apply(held,text);
+    if(held==next)return next;
+    owner.put("installExcluded",next);
+    if(mounted)a.versions.put("task",owner.toString());
+    else db.execSQL("UPDATE chat_state SET v=? WHERE thread=? AND k='task'",new Object[]{owner.toString(),thread});
+    return next;
+  }
+
   private void checkSource(NativeCodex core,String thread,String task,JSONObject target) throws Exception {
     WorkspaceTransfer.requireOwner(sourceState(thread,"task"),thread,task,a.versions.id,target,
         WorkspacePath.resolve(a.space.project(thread)).path,core.active() && !a.isDestroyed() && !a.isFinishing(),
@@ -606,6 +618,7 @@ final class Sessions {
       a.space.bind(id,path);
       JSONObject link=new JSONObject().put("from",a.thread).put("path",source).put("progress",progress)
           .put("task",task).put("request",a.task.getString("requirement"));
+      link.put("installExcluded",InstallScope.held(a.task));
       String plan=a.requests.acceptedPlan();
       if(!plan.isEmpty())link.put("acceptedPlan",plan);
       db.execSQL("INSERT INTO chat_state VALUES(?,'workspace.link',?)",new Object[]{id,link.toString()});
