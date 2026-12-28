@@ -248,7 +248,27 @@ private fun deviceEntries(host:Main, masked:Set<String>):List<DeviceEntry>? {
             if(e==androidx.lifecycle.Lifecycle.Event.ON_RESUME) generation++
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        // A store update need not take focus away from the open catalogue.
+        val receiver=object:android.content.BroadcastReceiver() {
+            override fun onReceive(context:android.content.Context,event:android.content.Intent) {
+                if(!event.getBooleanExtra(android.content.Intent.EXTRA_REPLACING,false)
+                    || event.action==android.content.Intent.ACTION_PACKAGE_REPLACED) generation++
+            }
+        }
+        val packages=android.content.IntentFilter().apply {
+            addDataScheme("package")
+            addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REPLACED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+            addAction(android.content.Intent.ACTION_PACKAGE_CHANGED)
+        }
+        // All actions are protected system broadcasts. Never trust a package name
+        // from the notification itself, re-query the platform instead.
+        host.registerReceiver(receiver,packages)
+        onDispose {
+            host.unregisterReceiver(receiver)
+            lifecycle.removeObserver(observer)
+        }
     }
     return produceState<List<DeviceEntry>?>(null,generation,masked) {
         value=withContext(kotlinx.coroutines.Dispatchers.IO) {
