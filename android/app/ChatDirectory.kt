@@ -63,15 +63,34 @@ internal class ChatDirectory {
             val result=withContext(Dispatchers.IO) {
                 val db=s.host.versions.db
                 val rows=previous.toMutableList()
+                fun ChatRow.matchesQuery() = query.isEmpty() || title.contains(query,true) ||
+                    directory.contains(query,true) || project.contains(query,true)
+                val seen=HashSet<String>()
+                val matchesPage=ArrayList<ChatRow>()
+                val ambiguous=mutableSetOf<String>()
+                val projects=mutableMapOf<String,String>()
+                var multi=false
+                var scanned=0
                 var end=done
                 val names=mutableMapOf(WorkspacePath.HOST to s.spec.title)
                 val shared by lazy { s.host.space.sharedScope() }
-                // In the ordinary case, stop after one screenful plus prefetch.
-                // Explicit search also scans older headers, keeping Unicode matching in Kotlin.
-                while(!end && (query.isNotEmpty() || rows.size<=count)) {
+                // Consume cached headers first. A broad search can end after its
+                // lookahead row. Grow sparse searches geometrically so repeated
+                // SQLite OFFSET scans still skip only O(n) rows in total.
+                var batch=CHAT_PAGE+1
+                while(true) {
                     coroutineContext.ensureActive()
+                    while(scanned<rows.size) {
+                        val row=rows[scanned++]
+                        if(!seen.add(row.id)) continue
+                        if(row.directory!=rows.first().directory) multi=true
+                        if(projects.getOrPut(row.project) { row.directory }!=row.directory)
+                            ambiguous.add(row.project)
+                        if(row.matchesQuery()) matchesPage.add(row)
+                        if(matchesPage.size>count) break
+                    }
+                    if(end || matchesPage.size>count) break
                     val before=rows.size
-                    val batch=if(query.isEmpty())CHAT_PAGE+1 else -1
                     db.rawQuery(CHAT_HEADERS,arrayOf(batch.toString(),before.toString())).use { c ->
                         while(c.moveToNext()) {
                             coroutineContext.ensureActive()
@@ -86,25 +105,16 @@ internal class ChatDirectory {
                                 path.path,c.getInt(6)!=0,"",c.getInt(3),name))
                         }
                     }
-                    end=batch<0 || rows.size-before<batch
+                    end=rows.size-before<batch
+                    if(query.isNotEmpty()) batch*=2
                 }
-                val distinct=rows.distinctBy { it.id }
-                val ambiguous=mutableSetOf<String>()
-                val projects=mutableMapOf<String,String>()
-                for (row in distinct) {
-                    if (projects.getOrPut(row.project) { row.directory }!=row.directory)
-                        ambiguous.add(row.project)
-                }
-                val matches=distinct.asSequence().filter {
-                    query.isEmpty() || it.title.contains(query,true) || it.directory.contains(query,true) || it.project.contains(query,true)
-                }.take(count+1).map { row ->
+                val matches=matchesPage.map { row ->
                     if(row.project !in ambiguous) row else {
                         val context=WorkspacePath.resolve(row.directory).project.substringAfterLast('.')
                         if(context.isBlank()) row else row.copy(project=row.project+" · "+context)
                     }
-                }.toList()
+                }
                 val page=matches.take(count)
-                val multi=distinct.any { it.directory!=distinct.first().directory }
                 val collisions=matches.groupBy { it.title.take(18) }.filterValues { it.size>1 }
                 val time=java.text.SimpleDateFormat("HH:mm:ss",locale)
                 val hints=collisions.mapValues { (_,group) ->

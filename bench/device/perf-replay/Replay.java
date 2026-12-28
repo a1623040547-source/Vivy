@@ -125,13 +125,16 @@ public final class Replay extends Instrumentation {
     ui.injectInputEvent(e,false);e.recycle();
   }
   void measure(String label,String source,String target)throws Exception{
+    measure(label,source,target,"Notes 9");
+  }
+  void measure(String label,String source,String target,String query)throws Exception{
     SystemClock.sleep(400);
     AccessibilityNodeInfo n=find(source,5000);
     Rect b=new Rect();n.refresh();n.getBoundsInScreen(b);
     frames.clear();timings.clear();
     long[] a=io();long t=time();
     if(source.equals("#edit")){
-      Bundle text=new Bundle();text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"Notes 9");
+      Bundle text=new Bundle();text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query);
       check(n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text),"Search rejected");
     }else{
       long down=SystemClock.uptimeMillis();touch(b.centerX(),b.centerY(),0,down);SystemClock.sleep(22);touch(b.centerX(),b.centerY(),1,down);
@@ -145,6 +148,22 @@ public final class Replay extends Instrumentation {
     note(label+" visibleMs="+latency+" pssKiB="+Debug.getPss()+" cpuMs_minor_major="+Arrays.toString(z)+" framesMs="+durations);
   }
   void back(){sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);SystemClock.sleep(700);}
+  // This workload tests header fan-out separately from the media/cache fixture.
+  void archive()throws Exception{
+    try(SQLiteDatabase db=ctx.openOrCreateDatabase("versions",0,null)){
+      db.beginTransaction();
+      try(SQLiteStatement insert=db.compileStatement("INSERT INTO chats(id,title,updated,n) VALUES(?,?,?,1)")){
+        for(int i=0;i<10000;i++){
+          insert.bindString(1,"header-"+i);
+          insert.bindString(2,i==9999?"林间旧稿":"Archive "+i);
+          insert.bindLong(3,1700000000000L-i);
+          insert.executeInsert();
+        }
+        db.setTransactionSuccessful();
+      }finally{db.endTransaction();}
+      try{exercise();}finally{db.delete("chats","id GLOB 'header-[0-9]*'",null);}
+    }
+  }
   void exercise()throws Exception{
     ui=getUiAutomation();
     long t=time();
@@ -153,6 +172,14 @@ public final class Replay extends Instrumentation {
     find("Open sidebar",20000);
     note("startup visibleMs="+(time()-t)+" pssKiB="+Debug.getPss());
     SystemClock.sleep(1200);
+    if(args.getString("op").equals("archive")){
+      measure("first","Open sidebar","Archive 0");
+      // The first result is cached, but a full page of matches is not.
+      measure("broad","#edit","More options for Archive 9","archive 9");
+      measure("rare","#edit","More options for 林间旧稿","旧稿");
+      measure("clear","#edit","Workspace","");
+      note("archive done");return;
+    }
     measure("first","Open sidebar","Long Atlas");
     measure("close","Close sidebar","Open sidebar");
     measure("repeat","Open sidebar","Long Atlas");
@@ -224,11 +251,12 @@ public final class Replay extends Instrumentation {
       ctx=getTargetContext();
       check(Build.FINGERPRINT.contains("sdk") && "Perf567".equals(args.getString("isolated")),"Requires dedicated Perf567 AVD");
       String op=args.getString("op");
-      check(Arrays.asList("detail","count","history","files","heavy","bulk","many").contains(op),"Unknown operation");
+      check(Arrays.asList("archive","detail","count","history","files","heavy","bulk","many").contains(op),"Unknown operation");
       try(SQLiteDatabase source=SQLiteDatabase.openDatabase(ctx.getDatabasePath("versions").getPath(),null,SQLiteDatabase.OPEN_READONLY)){
         check(android.database.DatabaseUtils.longForQuery(source,"SELECT count(*) FROM chats WHERE id NOT GLOB 'perf-[0-9]'",null)==0,"Requires a clean synthetic fixture");
       }
-      if(op.equals("detail"))exercise();
+      if(op.equals("archive"))archive();
+      else if(op.equals("detail"))exercise();
       else if(op.equals("count")){
         for(String name:new String[]{"bulk","many"}){
           File[] files=new File(ctx.getCacheDir(),"pressure-"+name).listFiles();
