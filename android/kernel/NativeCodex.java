@@ -27,6 +27,8 @@ final class NativeCodex {
   final NativeTools tools;
   private final SessionLog log;
   private final int userSeq;
+  private boolean replacedEmptySession;
+  private static final class EmptySession extends IOException {}
   private final String installedReceipt;
   private boolean pendingReview;
   private final CoreCatalog catalog;
@@ -149,9 +151,11 @@ final class NativeCodex {
     }
     return true;
   }
-  private void remember() throws Exception {
+  private void remember() throws Exception { remember(false); }
+
+  private void remember(boolean replace) throws Exception {
     File file=new File(store,"thread-id");
-    if(file.isFile()) return;
+    if(file.isFile() && !replace) return;
     java.nio.file.Path tmp=Files.createTempFile(store.toPath(),"thread",".tmp");
     Files.write(tmp,UUID.fromString(threadId).toString().getBytes("UTF-8"));
     Files.move(tmp,file.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
@@ -448,6 +452,8 @@ final class NativeCodex {
       requestProof=checkpoint;
       exportSent=false;
       String linkedFailure=TraceLinks.failure(host.versions.db,chat);
+      if(replacedEmptySession)source.put("instructions",source.optString("instructions")+
+          "\nThe local session file was empty. Use session_history to check prior context. Only act on the new request.");
       if(!linkedFailure.isEmpty())source.put("instructions",source.optString("instructions")+"\nRead the linked failure with session_log ref "+linkedFailure+". The reference is read-only and does not authorize replaying the original task.");
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
       if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". Use session_log for correlated tool results.");
@@ -684,11 +690,20 @@ final class NativeCodex {
     }
   }
 
+  // Pinned Codex rollout reader and metadata scanner use different diagnostics.
+  static boolean emptySession(String message) {
+    return message.endsWith("empty session file") || message.contains("empty session file: ")
+        || (message.contains("rollout at ") && message.endsWith(".jsonl is empty"));
+  }
+
   private JSONObject request(int id, String method, JSONObject args) throws Exception {
     send(new JSONObject().put("id",id).put("method",method).put("params",args));
     while (true) {
       JSONObject message=event();
       if (message.optInt("id",-1)!=id) continue;
+      JSONObject error=message.optJSONObject("error");
+      if ("thread/resume".equals(method) && error!=null && error.optInt("code")==-32603
+          && emptySession(error.optString("message"))) throw new EmptySession();
       check(!message.has("error"));
       return message.getJSONObject("result");
     }
@@ -812,14 +827,29 @@ final class NativeCodex {
     if (state.isFile()) {
       String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
       UUID.fromString(id);
-      thread=request(2,"thread/resume",params.put("threadId",id)).getJSONObject("thread");
-      check(id.equals(thread.getString("id")));
-      android.util.Log.i("VivyCore","thread/resume");
+      try {
+        thread=request(2,"thread/resume",params.put("threadId",id)).getJSONObject("thread");
+        check(id.equals(thread.getString("id")));
+        android.util.Log.i("VivyCore","thread/resume");
+      } catch(EmptySession unavailable) {
+        // Never reconstruct a submitted turn or play back previous tool calls.
+        if(recovery!=null || pendingReview || !installedReceipt.isEmpty() || userSeq<=0) throw unavailable;
+        try(android.database.Cursor bound=host.versions.db.rawQuery(
+            "SELECT 1 FROM trace_alias WHERE thread=? AND seq=? LIMIT 1",new String[]{chat,""+userSeq})){
+          if(bound.moveToFirst())throw unavailable;
+        }
+        params.remove("threadId");
+        thread=request(5,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
+        replacedEmptySession=true;
+        log.event("recovery","start","","empty_session",0,0,0,0);
+        android.util.Log.i("VivyCore","thread/start after empty session");
+      }
     } else {
       thread=request(2,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
       android.util.Log.i("VivyCore","thread/start");
     }
     threadId=thread.getString("id");
+    if(replacedEmptySession)remember(true);
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);
     JSONObject settings=new JSONObject().put("model","gpt-5.5")
@@ -829,6 +859,7 @@ final class NativeCodex {
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
     TraceLinks.bind(host.versions.db,chat,userSeq,task,log.project,threadId,turnId);
+    if(replacedEmptySession)log.event("recovery","ok","","empty_session",0,0,0,0);
     host.runOnUiThread(host.sessions::changed);
   }
 

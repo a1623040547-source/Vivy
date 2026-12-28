@@ -48,8 +48,10 @@ def request(i,method,**params):
  while True:
   m=receive()
   if m.get('id')==i:return m['result']
+def launch():
+ return subprocess.Popen([shutil.which('codex'),'app-server','--listen','stdio://'],cwd=root,env=dict(CODEX_HOME=root,HOME=root,PATH=os.environ['PATH']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
 for i in range(1 if trace else 2):
- p=subprocess.Popen([shutil.which('codex'),'app-server','--listen','stdio://'],cwd=root,env=dict(CODEX_HOME=root,HOME=root,PATH=os.environ['PATH']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+ p=launch()
  request(1,'initialize',clientInfo=dict(name='test',version='1'),capabilities=dict(experimentalApi=True));send(method='initialized')
  if i==0: tid=request(2,'thread/start',cwd=root,approvalPolicy='never',sandbox='read-only',dynamicTools=[dict(name='side_effect',description='test',inputSchema=dict(type='object',properties={}))])['thread']['id']
  else: request(2,'thread/resume',cwd=root,threadId=tid)
@@ -72,4 +74,31 @@ if trace:
  sys.exit()
 assert len(calls)==3 and json.dumps(calls[-1]['input']).count('unique-original-278')==1 and 'receipt278' in json.dumps(calls[-1]['input']) and open(root+'/count').read()=='X'
 assert calls[1]["input"]==calls[2]["input"]
+# Only the disposable rollout is damaged. A fresh thread must not execute its old tool.
+from pathlib import Path
+rollout, = Path(root,'sessions').rglob(f'*-{tid}.jsonl')
+rollout.write_bytes(b'')
+p=launch()
+try:
+ request(1,'initialize',clientInfo=dict(name='test',version='1'),capabilities=dict(experimentalApi=True))
+ send(method='initialized')
+ send(id=2,method='thread/resume',params=dict(cwd=root,threadId=tid))
+ while True:
+  reply=json.loads(p.stdout.readline())
+  if reply.get('id')==2:break
+ error=reply['error']
+ text=error['message']
+ assert error['code']==-32603 and ('empty session file' in text or 'rollout at ' in text and text.endswith('.jsonl is empty')),error
+ fresh=request(5,'thread/start',cwd=root,approvalPolicy='never',sandbox='read-only')['thread']['id']
+ assert fresh!=tid
+ request(3,'turn/start',threadId=fresh,input=[dict(type='text',text='next-message-only')])
+ while True:
+  method=receive().get('method')
+  assert method!='item/tool/call'
+  if method=='turn/completed':break
+ body=json.dumps(calls[-1]['input'])
+ assert len(calls)==4 and 'next-message-only' in body and 'receipt278' not in body and 'unique-original-278' not in body
+ assert Path(root,'count').read_text()=='X'
+finally:
+ p.kill();p.wait()
 print('PASS')
