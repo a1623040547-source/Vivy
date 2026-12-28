@@ -321,7 +321,29 @@ final class ProviderTest {
     check(delivered==1 && retry.attempt==1);
   }
 
+  static void shellBatchTest() throws Exception {
+    JSONObject a=new JSONObject("{type:function_call,name:exec_command,call_id:alpha,arguments:'first'}");
+    JSONObject b=new JSONObject("{type:function_call,name:exec_command,call_id:beta,arguments:'second'}");
+    JSONArray calls=new JSONArray().put(a).put(b);
+    JSONObject response=new JSONObject().put("id","rsp").put("status","completed").put("output",calls);
+    JSONObject ledger=NativeTools.shellBatch(ChatWire.events(utf(response.toString())));
+    check(ledger.length()==2 && !ledger.toString().contains("first"));
+    JSONArray rows=new JSONArray().put(a).put(new JSONObject("{type:function_call_output,call_id:alpha,output:aborted}")).put(b);
+    String before=rows.toString();
+    check("alpha".equals(NativeTools.shellOrigin(rows,ledger)) && before.equals(rows.toString()));
+    for(JSONArray invalid:List.of(new JSONArray().put(a),new JSONArray().put(a).put(a).put(b),
+        new JSONArray().put(a).put(new JSONObject(b.toString()).put("arguments","changed")),
+        new JSONArray().put(a).put(new JSONObject("{role:user}")).put(b))) {
+      try { NativeTools.shellOrigin(invalid,ledger); throw new AssertionError(); }
+      catch(ModelFailure expected) { check("changed".equals(expected.code)); }
+    }
+    calls.put(a);
+    try { NativeTools.shellBatch(ChatWire.events(utf(response.toString()))); throw new AssertionError(); }
+    catch(ModelFailure expected) { check("changed".equals(expected.code)); }
+  }
+
   public static void main(String[] ignored) throws Exception {
+    shellBatchTest();
     if(ignored.length>0 && ignored[0].equals("resume")){
       ModelFailure.Retry r=ModelFailure.Retry.restore(ignored[1],ignored[2]);
       check(r.remaining(Long.parseLong(ignored[3])+35_999_999L)==1);

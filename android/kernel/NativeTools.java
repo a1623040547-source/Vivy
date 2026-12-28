@@ -324,6 +324,58 @@ final class NativeTools {
     request.put("tools",scoped);
   }
 
+  // Index one validated root response. Never persist the command text.
+  static JSONObject shellBatch(byte[] stream) throws Exception {
+    JSONObject calls=new JSONObject();
+    for(String line:new String(stream,"UTF-8").split("\n")) {
+      if(!line.startsWith("data:"))continue;
+      String body=line.substring(5).trim();
+      if(body.equals("[DONE]"))break;
+      JSONObject event=new JSONObject(body);
+      if("response.output_item.done".equals(event.optString("type")))
+        recordShell(calls,event.getJSONObject("item"),false);
+      if("response.completed".equals(event.optString("type"))) {
+        JSONObject response=event.getJSONObject("response");
+        if(!"completed".equals(response.optString("status")))break;
+        JSONArray output=response.optJSONArray("output");
+        Set<String> seen=new HashSet<>();
+        for(int i=0;output!=null && i<output.length();i++) {
+          JSONObject item=output.getJSONObject(i);
+          recordShell(calls,item,seen.add(item.optString("call_id")));
+        }
+        return calls;
+      }
+    }
+    throw new ModelFailure("incomplete_stream");
+  }
+
+  private static void recordShell(JSONObject calls,JSONObject item,boolean mirror) throws Exception {
+    if(!"function_call".equals(item.optString("type")) || !"exec_command".equals(item.optString("name")))return;
+    String id=item.getString("call_id");
+    String signature=Gateway.hash(item.getString("arguments").getBytes("UTF-8"));
+    if(id.isEmpty() || (calls.has(id) && (!mirror || !signature.equals(calls.getString(id)))))
+      throw new ModelFailure("changed");
+    calls.put(id,signature);
+  }
+
+  // Original history only. Missing/aborted receipts are never promoted to successes.
+  static String shellOrigin(JSONArray history,JSONObject calls) throws Exception {
+    Set<String> found=new HashSet<>();
+    String first=null;
+    for(int i=0;i<history.length();i++) {
+      JSONObject item=history.getJSONObject(i);
+      String id=item.optString("call_id");
+      if(first!=null && "user".equals(item.optString("role")))throw new ModelFailure("changed");
+      if(!calls.has(id) || !"function_call".equals(item.optString("type")))continue;
+      if(!found.add(id) || !"exec_command".equals(item.optString("name")) ||
+          !calls.getString(id).equals(Gateway.hash(item.getString("arguments").getBytes("UTF-8"))))
+        throw new ModelFailure("changed");
+      if(first==null)first=id;
+    }
+    if(first==null || found.size()!=calls.length())throw new ModelFailure("changed");
+    return first;
+  }
+
   // A provider can emit unadvertised commands. Only forward parsed, allowed
   // output items to Core on scoped threads, never unchecked incremental calls.
   byte[] checked(byte[] stream) throws Exception {

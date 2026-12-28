@@ -491,6 +491,15 @@ final class NativeCodex {
       NativeTools.installed(source,installedReceipt);
       // Core retains "aborted" for a call whose acknowledgement never arrived.
       // Keep its correction in the existing encrypted thread state across turns.
+      if(recovery!=null && recovery.startsWith("shell:")) {
+        JSONObject marker=new JSONObject(recovery.substring(6));
+        String first=NativeTools.shellOrigin(source.getJSONArray("input"),marker.getJSONObject("calls"));
+        if(!proof(source,first).equals(marker.getString("before")))throw new ModelFailure("changed");
+        source.put("instructions",source.optString("instructions")+
+            "\nCommands were interrupted. Missing or aborted receipts do not imply failure. Inspect the effects read-only before continuing. Do not repeat an uncertain operation.");
+        recovery=proof(source,null);
+        log.event("recovery","start",first,"shell_check",0,0,0,0);
+      }
       boolean interruptedExport=recovery!=null && recovery.startsWith("{");
       String savedExport=interruptedExport ? recovery :
           tools.canExportProject() ? wire.state.read("saved-export") : null;
@@ -545,6 +554,7 @@ final class NativeCodex {
       // EventSource skips comments before stream.next(), so a comment cannot reset
       // the local event deadline. A transport-only event reaches the parser and
       // is ignored by response dispatch. Provider deadlines remain independent.
+      boolean parkedShell=false;
       try (LocalStream stream = new LocalStream(s)) {
       byte[] result;
       try {
@@ -628,6 +638,20 @@ final class NativeCodex {
           catch (Exception unsupported) { /* no textual plan evidence */ }
         }
         try {
+          // Native execution may precede item/started. Commit the batch before
+          // writing even the first executable byte, under the same delivery gate.
+          if(tools.checkout && !tools.planning && oneShot==null) {
+            JSONObject calls=NativeTools.shellBatch(result);
+            if(calls.length()!=0) {
+              String marker="shell:"+new JSONObject().put("calls",calls).put("before",checkpoint)
+                  .put("base",baseHash).put("version",installedCode).put("task",task);
+              synchronized(this) {
+                if(closed || upstream!=transport)return;
+                check(waits.edit().putString(waitToken,marker).commit());
+                parkedShell=true;
+              }
+            }
+          }
           stream.finish(result);
           sendingMedia=false;
         } catch(IOException brokenPipe) {
@@ -643,7 +667,7 @@ final class NativeCodex {
         synchronized(this){
           if(upstream==transport) {
             backingOff=false;
-            if(!closed && !retainReply && undelivered==null)discardWait();
+            if(!closed && !retainReply && !parkedShell && undelivered==null)discardWait();
             if(retainReply){retainReply=false;notifyAll();}
           }
         }
@@ -829,7 +853,17 @@ final class NativeCodex {
     File parent=new File("/data/data/"+host.getPackageName()+"/no_backup/codex/"+store.getParentFile().getName()+"/"+store.getName());
     parent=alias(store,parent);
     root=new File(parent,"project");
+    String pending=host.getSharedPreferences("native_wait",0).getString(waitToken,"");
     boolean reuse=tools.checkout && restore();
+    if(pending.startsWith("shell:")) {
+      JSONObject marker=new JSONObject(pending.substring(6));
+      if(!tools.checkout || !root.isDirectory() || Files.isSymbolicLink(root.toPath()) ||
+          !baseHash.equals(marker.getString("base")) || !task.equals(marker.getString("task")) ||
+          installedCode!=marker.getLong("version") ||
+          (!reuse && (new File(store,"completed.json").isFile() || delta().length()!=0)))
+        throw new ModelFailure("changed");
+      reuse=true;
+    }
     if (!reuse) {
       if(root.exists()) {
         if(new File(store,"completed.json").isFile())
