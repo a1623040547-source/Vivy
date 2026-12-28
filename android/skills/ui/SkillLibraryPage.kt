@@ -77,6 +77,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
     host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
         var restore by remember { mutableStateOf<InstalledChanges?>(null) }
         var issue by remember { mutableStateOf(false) }
+        var draftBlocked by remember { mutableStateOf(false) }
         LaunchedEffect(host.versions.live) {
             withContext(host.workspace.asCoroutineDispatcher()) {
                 runCatching { InstalledChanges.previous(host.versions,library.shelf.snapshot()) }
@@ -91,14 +92,16 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                 if(prior.candidate!=null) Button(onClick={
                     if(s.current() && root.isShowing) runCatching {
                         check(prior.live===host.versions.live && prior.packages===library.shelf.snapshot())
-                        host.tasks.installSkill(prior.candidate)
+                        draftBlocked = host.live?.draft?.isNotBlank() == true
+                        if(!draftBlocked) host.tasks.installSkill(prior.candidate)
                     }.onFailure { issue=true }
                 },modifier=Modifier.padding(top=8.dp).fillMaxWidth()){
                     Text(if(prior.historical)t("Restore from history","从历史版本恢复") else t("Restore together","一并恢复"))
                 }
             }
         }
-        if(issue) Text(t("Could not start recovery. Your saved versions are unchanged.","无法开始恢复，已保存的版本未改动。"),Modifier.padding(horizontal=20.dp))
+        if(draftBlocked) Text(t("Your draft is safe. Open a new Vivy chat to restore.","当前草稿已保留，请在 Vivy 新会话中恢复。"),Modifier.padding(horizontal=20.dp))
+        else if(issue) Text(t("Could not start recovery. Your saved versions are unchanged.","无法开始恢复，已保存的版本未改动。"),Modifier.padding(horizontal=20.dp))
         if(applications && entries.isEmpty() && restore!=null)return@open
         if(applications && entries.isEmpty()){
             Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=48.dp),

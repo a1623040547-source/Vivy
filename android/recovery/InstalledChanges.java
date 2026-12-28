@@ -22,8 +22,22 @@ final class InstalledChanges {
     return keys;
   }
 
-  // Called on the workspace executor. The barrier advances on a verified
-  // self-update, including an explicit uninstall. Never walk past it.
+  static boolean withdrawn(JSONObject old,JSONObject next) {
+    if(!old.has(SkillScope.FILE))return false;
+    try {
+      JSONObject refs=new JSONObject(old.getString(SkillScope.FILE));
+      for(String id:paths(refs)){
+        String path=RuntimePackages.path(id);
+        if(old.has(path) && !next.has(path) &&
+            "compiled".equals(new JSONObject(old.getString(path)).optString("runtime")))return true;
+      }
+    } catch(JSONException ignored) {
+      // Malformed history is not a withdrawal receipt.
+    }
+    return false;
+  }
+
+  // Called on the workspace executor. Only a verified withdrawal is a barrier.
   static InstalledChanges previous(Versions v,RuntimePackages shelf) throws Exception {
     long base=Long.parseLong(v.get("apk.base","0"));
     long floor=Long.parseLong(v.get("installed.floor","0"));
