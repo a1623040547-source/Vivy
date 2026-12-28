@@ -151,7 +151,11 @@ final class ProviderTest {
     check(!req.has("previous_response_id")&&!req.has("temperature")&&!req.getBoolean("store")&&req.getBoolean("stream"));
     check(req.getJSONArray("input").getJSONObject(0).getString("role").equals("developer"));
     check(req.getJSONArray("input").getJSONObject(1).getString("type").equals("additional_tools")&&req.getJSONArray("tools").length()==1);
-    try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:tool_search}]}"));throw new AssertionError();}
+    JSONObject nativeRequest=new JSONObject("{input:test,tools:[{type:tool_search,execution:client},{type:function,name:core_info,defer_loading:true},{type:custom,name:apply_patch},{type:namespace,name:collaboration,tools:[{type:function,name:spawn_agent,defer_loading:true}]},{type:web_search}]}");
+    PlanTransport.prepare(nativeRequest);
+    check(!nativeRequest.toString().contains("tool_search")&&!nativeRequest.toString().contains("defer_loading"));
+    check(nativeRequest.getJSONArray("tools").length()==2 && nativeRequest.getJSONArray("input").getJSONObject(1).getJSONArray("tools").length()==2);
+    try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:computer_use}]}"));throw new AssertionError();}
     catch(ModelFailure e){check(e.code.equals("unsupported_tool"));}
     check(ModelFailure.planService(429,"{error:{code:subscription_sharing_usage_limit_exceeded}}",null).code.equals("plan_limit"));
     check(ModelFailure.planService(429,"{}",null).code.equals("rate_limit"));
