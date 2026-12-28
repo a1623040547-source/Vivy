@@ -564,6 +564,11 @@ final class ProviderTest {
     catch(ModelFailure rejected){ check(rejected.code.equals("unsupported_tool")); }
     item.put("name","project_read");
     check(new String(project.checked(ChatWire.events(nativeResponse.toString().getBytes()))).contains("project_read"));
+    byte[] plain=ChatWire.events(new JSONObject("{id:r,status:completed,output:[{type:message,role:assistant,content:[{type:output_text,text:answer}]}]}").toString().getBytes());
+    check(ChatWire.textOnly(plain));
+    check(!ChatWire.textOnly(java.util.Arrays.copyOf(plain,plain.length/2)));
+    check(!ChatWire.textOnly(ChatWire.events(nativeResponse.toString().getBytes())));
+    check(!ChatWire.textOnly(("data: {type:'response.output_item.added',item:{type:function_call}}\n"+new String(plain)).getBytes()));
     String valid="data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n";
     try {ChatWire.validate(valid.getBytes());throw new AssertionError();}catch(ModelFailure f){check(f.code.equals("incomplete_stream"));}
     check(ChatWire.validate((valid+"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n").getBytes()).equals("ok"));

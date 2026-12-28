@@ -135,6 +135,29 @@ final class ChatWire {
     throw new ModelFailure("incomplete_stream");
   }
 
+  // A failed socket write may already have delivered some events. Reuse
+  // only a complete text-only answer, never a possible tool invocation.
+  static boolean textOnly(byte[] stream) {
+    try {
+      boolean message=false;
+      for(String line:new String(stream,"UTF-8").split("\n")) {
+        if(!line.startsWith("data:"))continue;
+        String body=line.substring(5).trim();
+        if(body.equals("[DONE]"))break;
+        JSONObject event=new JSONObject(body);
+        String type=event.getString("type");
+        if(type.equals("response.output_item.done") || type.equals("response.output_item.added")) {
+          if(!"message".equals(event.getJSONObject("item").getString("type")))return false;
+        } else if(type.equals("response.completed")) {
+          JSONArray output=event.getJSONObject("response").getJSONArray("output");
+          if(output.length()!=1 || !"message".equals(output.getJSONObject(0).getString("type")))return false;
+          message=true;
+        } else if(!type.matches("response[.](created|in_progress|content_part[.](added|done)|output_text[.](delta|done))"))return false;
+      }
+      return message && !validate(stream).isBlank();
+    } catch(Exception malformed){return false;}
+  }
+
   final Set<String> names=new HashSet<>();
   private final Set<String> collaboration=new HashSet<>();
   private final Set<String> custom=new HashSet<>();

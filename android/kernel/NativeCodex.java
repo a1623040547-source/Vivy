@@ -62,6 +62,7 @@ final class NativeCodex {
       if(h!=null)cleanup.execute(h::disconnect);
       notifyAll();
     }
+    if(rootOrder!=0)undelivered=null;
     providerFailure=null;
     rootOrder=order;
     upstream=transport;
@@ -630,6 +631,10 @@ final class NativeCodex {
           stream.finish(result);
           sendingMedia=false;
         } catch(IOException brokenPipe) {
+          synchronized(this) {
+            if(!closed && oneShot==null && !requireWait && ChatWire.textOnly(result))
+              undelivered=result;
+          }
           log.event("recovery","error","","local_delivery",0,0,0,0);
           throw brokenPipe;
         }
@@ -638,7 +643,7 @@ final class NativeCodex {
         synchronized(this){
           if(upstream==transport) {
             backingOff=false;
-            if(!closed && !retainReply)discardWait();
+            if(!closed && !retainReply && undelivered==null)discardWait();
             if(retainReply){retainReply=false;notifyAll();}
           }
         }
@@ -1391,8 +1396,8 @@ final class NativeCodex {
           // only if that same request subsequently yields a validated reply.
           boolean waiting=activeSpan!=null || backingOff;
           boolean localLoss=ModelFailure.transportLoss(reason)
-              || ("turn_failed".equals(reason) && waiting);
-          resumeWait=(waiting || exportSent) &&
+              || ("turn_failed".equals(reason) && (waiting || undelivered!=null));
+          resumeWait=(waiting || exportSent || undelivered!=null) &&
               (localLoss || terminal==null && (exited || e instanceof EOFException))
               && attachment==null && !requireWait;
           if(resumeWait && localLoss && waiting) {
