@@ -105,7 +105,11 @@ internal fun ChatNavigation(
         if (showing || !directory.loaded || directory.resetSearch) directory.refresh(s, locale, revision, space)
     }
     LaunchedEffect(drawer.isOpen) {
-        if (drawer.isOpen) focus.clearFocus()
+        if (drawer.isOpen) {
+            focus.clearFocus()
+            // An in-app destination can stay open for hours without an Activity stop.
+            if (s.current() && !s.trial) s.host.sessions.queueInput()
+        }
     }
     // A partially dragged sheet already exposes titles from other conversations.
     if (showing) DisposableEffect(s) {
