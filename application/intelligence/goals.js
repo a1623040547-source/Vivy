@@ -54,9 +54,10 @@ function deliverCurrent(a) {
     throw Error("This request cannot initiate a delivery. Preserve the current task.");
   const draft = a.source === "draft";
   if (draft) {
-    if (!a.expected || typeof a.expected !== "object" || Array.isArray(a.expected) || (a.install && !s.editedRevision) || !call("info").changes.length ||
+    if (!a.expected || typeof a.expected !== "object" || Array.isArray(a.expected) ||
+        (a.install && !live.delivery.installSnapshot && !s.editedRevision) || !call("info").changes.length ||
         s.deliveryAttempted || a.resumeId || a.fresh)
-      throw Error("Check draft changes and expected settings. Installation requires edits in this turn.");
+      throw Error("Check the current draft revision and expected settings before delivery.");
   } else if (a.source && a.source !== "current") throw Error("Unknown delivery source.");
   if (a.target !== live.delivery.target || typeof a.install !== "boolean")
     throw Error("Use the exact package in delivery.target and explicit install=true for requested installation or false to export.");

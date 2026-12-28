@@ -108,5 +108,5 @@ with tempfile.TemporaryDirectory() as d:
     j=Path(d)/'SteerCheck.java';j.write_text(java)
     jar=__import__('sys').argv[1]
     bin=Path(os.environ['JAVA_HOME'])/'bin'
-    run([bin/'javac','-cp',jar,'-d',d,j,source/'ChatWire.java',source/'ModelFailure.java',Path('android/features/ModelAdapter.java')],check=True)
+    run([bin/'javac','-cp',jar,'-d',d,j,source/'ChatHistory.java',source/'ChatWire.java',source/'ModelFailure.java',Path('android/features/ModelAdapter.java')],check=True)
     run([bin/'java','-ea','-cp',d+':'+jar,'app.vivy.android.SteerCheck'],check=True)

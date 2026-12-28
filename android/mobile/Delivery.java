@@ -21,6 +21,7 @@ final class Delivery {
         .put("nextBuild", cap.next).put("route", cap.route).put("reason", cap.local.code)
         .put("canCompile",LocalBuild.canCompile(cap.local)).put("canSignUpdate",cap.localReady()).put("source", "current").put("export", cap.localReady())
         .put("exported", exported)
+        .put("installSnapshot", a.task.has("deliverySnapshot") && "install_update".equals(a.task.optString("snapshotOp")))
         .put("installExcluded", excludesInstall(a.task.optString("requirement")))
         .put("canBuildCurrent", cap.localReady());
   }
@@ -72,7 +73,7 @@ final class Delivery {
       return error("Draft delivery cannot resume another transaction.");
     if (draft != (a.versions.changes().length() != 0) || a.workspaces.editing() != null ||
         task.has("merge") || task.has("reviewOf") || task.has("mergeHead") ||
-        task.optBoolean("startedOnDraft"))
+        task.optBoolean("startedOnDraft") && !draft)
       return error("An active draft must follow its own verification path.");
 
     String target = AppIdentity.VIVY;
@@ -119,8 +120,8 @@ final class Delivery {
       String revision = Distribution.revision(a);
       if (revision.equals(task.optString("failedBuildRevision")))
         return error("The same draft already failed verification. Repair it before submitting again.");
-      String pinned = !install && task.has("exportSnapshot")
-          ? task.getString("exportSnapshot") : task.optString("writtenRevision");
+      String pinned = (install ? "install_update" : "export_apk").equals(task.optString("snapshotOp"))
+          && task.has("deliverySnapshot") ? task.getString("deliverySnapshot") : task.optString("writtenRevision");
       if (install && task.optBoolean("gitRevalidated") && !a.access.automatic())
         return error("Full access changed. Review the draft again.");
       if (!revision.equals(pinned)) return error("Draft changed. Review the current revision before delivery.");

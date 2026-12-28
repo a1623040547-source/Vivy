@@ -1218,16 +1218,22 @@ function replayCandidate(snapshot) {
   emit("skill",{namespace:"git",action:"remove_change",ok:true,sourceRevalidated:true,
     data:{revalidated:true,installed:false}});
   choose(install);
-  expect(skillCalls[skillCalls.length-1].purpose==="install" && deliveries.length===priorDeliveries+1 &&
-    deliveries[priorDeliveries].source==="draft" && deliveries[priorDeliveries].install,
-    "revalidated Git composition uses the existing draft installation route");
+  const revalidated=skillCalls[skillCalls.length-1].purpose==="install" && deliveries.length===priorDeliveries+1 &&
+    deliveries[priorDeliveries].source==="draft" && deliveries[priorDeliveries].install;
+  state.delivery.installSnapshot=true;
+  start("Install the saved draft without editing it again");
+  choose(install);
+  if (deliveries.length!==priorDeliveries+2 || deliveries.at(-1).source!=="draft" ||
+      !deliveries.at(-1).install || !deliveries.at(-1).expected.sourceOnly)
+    throw Error("A pinned saved draft must install without another edit");
+  expect(revalidated,"revalidated Git composition uses the existing draft installation route");
   return JSON.stringify({passed:true, cases});
 }
 
 function testCandidateAgent(action) {
   if (!session.state.localPrograms) throw Error("Isolated agent replay unavailable on this device.");
   session.pendingAction = action;
-  call("program", {program: String(replayCandidate)});
+  call("program", {program: String(replayCandidate), workerReplay:true});
   return waiting;
 }
 

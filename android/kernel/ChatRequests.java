@@ -487,12 +487,12 @@ final class ChatRequests {
         a.sessions.handoff(decision);
         return;
       }
-      // A follow-up export may refer to the draft already shown to this thread.
-      // Do not extend this permission to installation or to another checkout.
-      a.task.remove("exportSnapshot");
-      if(op.equals("export_apk") && c.draft==a.versions.draft && !decision.has("workspaceEdits")
+      // Bind a follow-up delivery to this operation and the exact checkout shown to Core.
+      a.task.remove("deliverySnapshot");
+      if((op.equals("export_apk") || op.equals("install_update")) && c.draft==a.versions.draft
+          && (!decision.has("workspaceEdits") || decision.getJSONObject("workspaceEdits").length()==0)
           && !a.task.has("projectId") && a.versions.changes().length()>0)
-        a.task.put("exportSnapshot", Distribution.revision(a));
+        a.task.put("deliverySnapshot", Distribution.revision(a)).put("snapshotOp",op);
       if(op.equals("install_update")) {
         a.task.put("updateCall",decision.remove("updateCall"));
         a.task.put("updateProvider",java.util.UUID.nameUUIDFromBytes(c.revision.getBytes("UTF-8")).toString());
