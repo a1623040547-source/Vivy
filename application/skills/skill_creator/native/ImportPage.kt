@@ -190,8 +190,8 @@ import kotlinx.coroutines.*
             }
         }
         SkillTitle(t("Import or update", "导入或更新"))
-        SkillNote(t("Find Vivy packages or SKILL.md in a public GitHub repository. No sign-in required.",
-            "查找 GitHub 公开仓库中的 Vivy 技能包或 SKILL.md，无需登录。"))
+        SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
+            "从 GitHub 公开仓库查找应用和技能，无需登录。"))
         OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
             placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
@@ -199,7 +199,7 @@ import kotlinx.coroutines.*
         Button(onClick = { load {
             repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
         } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            Text(t("Find skills", "查找技能"))
+            Text(t("Find apps and skills", "查找应用和技能"))
         }
         HorizontalDivider()
         SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
