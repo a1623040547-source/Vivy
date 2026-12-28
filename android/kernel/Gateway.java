@@ -515,7 +515,11 @@ final class Gateway {
           } catch (IOException ignored) {
           }
         }
-        if(plan)throw ModelFailure.planService(status,reason,h.getHeaderField("Retry-After"));
+        if(plan){
+          ModelFailure error=ModelFailure.planService(status,reason,h.getHeaderField("Retry-After"));
+          error.requestDiagnostic=PlanTransport.diagnostic(obj,reason);
+          throw error;
+        }
         throw ModelFailure.service(status, reason, h.getHeaderField("Retry-After"));
       }
       responseStatus=status;

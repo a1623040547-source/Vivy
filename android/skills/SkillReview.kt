@@ -130,7 +130,26 @@ internal class SkillReview(private val host: Main) {
                 val result=JSONObject().put("commit",commit)
                 if(discover) return@thread finish(result.put("contract",contract).put("keys",org.json.JSONArray(repo.ids)))
                 if(commit!=ref) return@thread fail("stale")
-                val item=repo.prepare(q.getString("key"),draft,cache,git)
+                val key=q.getString("key")
+                val release="dist/$key.patch.txt"
+                if(op=="inspect_skill" && q.optString("path")==release){
+                    val raw=repo.reviewPatch(key)
+                    val start=q.optInt("offset",0).coerceIn(0,raw.length)
+                    return@thread finish(result.put("untrusted",true).put("length",raw.length)
+                        .put("content",raw.substring(start,minOf(start+2400,raw.length))))
+                }
+                val item=try { repo.prepare(key,draft,cache,git) }
+                catch(e:SkillImport.Conflict) {
+                    if(e.message!="patch" && e.message!="existing")throw e
+                    val data=result.put("reason",if(e.message=="patch")"patch_conflict" else "already_present")
+                        .put("staged",false).put("key",key)
+                    if(e.message=="patch")data.put("paths",org.json.JSONArray(e.related.lines().filter{it.isNotBlank()}))
+                        .put("reviewPath",release)
+                    host.runOnUiThread {
+                        if(guide.current())guide.finish(SkillSpace.failure("conflict").put("data",data))
+                    }
+                    return@thread
+                }
                 result.put("digest",item.digest).put("id",item.id).put("version",item.version)
                     .put("hostChanges",item.hostChanges).put("dataOnly",item.dataOnly)
                 if(op!="inspect_skill" && q.getString("digest")!=item.digest) return@thread fail("stale")

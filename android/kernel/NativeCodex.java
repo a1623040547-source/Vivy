@@ -513,7 +513,7 @@ final class NativeCodex {
           if(!endRequest())return;
           ModelFailure failure=ModelFailure.classify(problem);
           log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
-              failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
+              failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained,failure.requestDiagnostic);
           long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
           if (oneShot!=null || closed || !failure.temporary() ||
               delay>300000L-(android.os.SystemClock.elapsedRealtime()-started)) {

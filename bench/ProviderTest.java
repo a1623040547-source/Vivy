@@ -155,6 +155,17 @@ final class ProviderTest {
     PlanTransport.prepare(nativeRequest);
     check(!nativeRequest.toString().contains("tool_search")&&!nativeRequest.toString().contains("defer_loading"));
     check(nativeRequest.getJSONArray("tools").length()==2 && nativeRequest.getJSONArray("input").getJSONObject(1).getJSONArray("tools").length()==2);
+    JSONObject next=new JSONObject("{client_metadata:{local:true},input:[{type:message,id:local,role:developer,content:a},{type:message,id:local2,role:user,content:b},{type:function_call,call_id:pair},{type:function_call_output,call_id:pair}]}");
+    PlanTransport.prepare(next);
+    check(!next.has("client_metadata")&&!next.getJSONArray("input").getJSONObject(0).has("id") &&
+        !next.getJSONArray("input").getJSONObject(1).has("id") &&
+        "pair".equals(next.getJSONArray("input").getJSONObject(3).getString("call_id")));
+    JSONObject diag=PlanTransport.diagnostic(nativeRequest.put("model","gpt-6.1-sol").put("instructions","SECRET_MARK"),
+        "{error:{code:invalid_function_parameters,param:'input[1].tools[0].parameters.properties.SECRET_MARK',message:'Invalid schema SECRET_MARK'}}");
+    check(diag.getString("param").equals("input.1.tools.0.parameters.properties") &&
+        diag.getString("code").equals("invalid_function_parameters") && !diag.toString().contains("SECRET_MARK") &&
+        diag.getJSONObject("tools").getInt("function")==2 && diag.getJSONObject("items").getInt("additional_tools")==1);
+    check(!PlanTransport.diagnostic(nativeRequest.put("model","SECRET_MARK"),"SECRET_MARK").toString().contains("SECRET_MARK"));
     try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:computer_use}]}"));throw new AssertionError();}
     catch(ModelFailure e){check(e.code.equals("unsupported_tool"));}
     check(ModelFailure.planService(429,"{error:{code:subscription_sharing_usage_limit_exceeded}}",null).code.equals("plan_limit"));

@@ -82,7 +82,8 @@ public final class Replay extends Instrumentation {
               &&input.getJSONArray("input").getJSONObject(0).getString("content").equals("Ping"),"Responses shape");
           if(input.has("instructions")){
             JSONArray history=input.getJSONArray("input");
-            check(!input.has("previous_response_id")&&!input.has("metadata")
+            check(!input.has("client_metadata")&&!history.getJSONObject(0).has("id")
+                &&!input.has("previous_response_id")&&!input.has("metadata")
                 &&"developer".equals(history.getJSONObject(0).getString("role"))
                 &&"additional_tools".equals(history.getJSONObject(1).getString("type"))
                 &&history.getJSONObject(1).getJSONArray("tools").getJSONObject(0).getString("name").equals("browse"),
@@ -91,6 +92,7 @@ public final class Replay extends Instrumentation {
         }catch(JSONException e){throw new AssertionError("malformed request");}
         if(responseStatus!=200){
           data="{\"error\":{\"code\":\""+error+"\"}}";
+          if(responseStatus==400)data="{\"error\":{\"code\":\"invalid_function_parameters\",\"param\":\"input[1].tools[0].parameters\",\"message\":\"Invalid schema SECRET_TEST_897\"}}";
           return status=responseStatus;
         }
         data="data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n";
@@ -146,12 +148,25 @@ public final class Replay extends Instrumentation {
     check(!(boolean)call("canSchedule"),"consent defaults off");
     check("OK".equals(infer()),"completion");
     JSONObject request=new JSONObject().put("input",new JSONArray().put(new JSONObject()
-        .put("role","system").put("content","Ping"))).put("previous_response_id","old").put("metadata",new JSONObject())
+        .put("role","system").put("id","local-message").put("content","Ping"))).put("client_metadata",new JSONObject()).put("previous_response_id","old").put("metadata",new JSONObject())
         .put("tools",new JSONArray().put(new JSONObject().put("type","function").put("name","browse")));
     StringBuilder delta=new StringBuilder();
     byte[] stream=(byte[])call("responses",request,current(),null,null,(Consumer<String>)delta::append,
         (Consumer<JSONObject>)usage->{});
     check(delta.toString().equals("OK")&&new String(stream,UTF_8).contains("response.completed"),"Codex SSE");
+    responseStatus=400;
+    try{
+      call("responses",request,current(),null,null,(Consumer<String>)chunk->{},(Consumer<JSONObject>)usage->{});
+      throw new AssertionError("expected rejection");
+    }catch(IOException e){
+      Field f=e.getClass().getDeclaredField("requestDiagnostic");f.setAccessible(true);
+      JSONObject diagnostic=(JSONObject)f.get(e);
+      check("invalid_function_parameters".equals(diagnostic.getString("code")) &&
+          "input.1.tools.0.parameters".equals(diagnostic.getString("param")) &&
+          diagnostic.getJSONObject("tools").getInt("function")==1 &&
+          !diagnostic.toString().contains("SECRET_TEST_897"),"redacted request diagnostic");
+    }
+    responseStatus=200;
     error="eof";denied("incomplete_stream");
     error="subscription_sharing_usage_limit_exceeded";denied("plan_limit");
     error="";

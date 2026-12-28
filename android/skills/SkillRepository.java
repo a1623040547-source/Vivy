@@ -129,6 +129,15 @@ public final class SkillRepository {
     return bytes;
   }
 
+  String reviewPatch(String id) throws Exception {
+    SkillImport.check(ids.contains(id) && id.matches(SkillImport.ID));
+    String hash=blobs.get("dist/"+id+".patch.txt");
+    if(hash==null)throw new SkillImport.Conflict("repository");
+    byte[] source=blob(hash);
+    SkillImport.check(source.length<=SkillImport.LIMIT);
+    return SkillImport.text(source);
+  }
+
   SkillImport prepare(String id,JSONObject live,Path cache,String git)throws Exception {
     SkillImport.check(ids.contains(id));
     if(SkillDocument.supports(id))

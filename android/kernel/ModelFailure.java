@@ -12,6 +12,7 @@ final class ModelFailure extends IOException {
   final String code;
   final int http;
   String providerCode="";
+  JSONObject requestDiagnostic;
   final long retryAfter;
 
   ModelFailure(String code) {

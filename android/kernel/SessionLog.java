@@ -134,6 +134,9 @@ final class SessionLog {
     event(kind,status,span,code,http,count,size,ms,-1,-1);
   }
   void event(String kind,String status,String span,String code,int http,int count,int size,long ms,int received,int retained) {
+    event(kind,status,span,code,http,count,size,ms,received,retained,null);
+  }
+  void event(String kind,String status,String span,String code,int http,int count,int size,long ms,int received,int retained,JSONObject diagnostic) {
     if(dir==null || !kinds.contains(kind) ||
         !states.contains(status))return;
     if(!capacity.tryAcquire()){dropped.incrementAndGet();return;}
@@ -155,6 +158,7 @@ final class SessionLog {
           default -> "count";
         };
         if(!kind.equals("tool")||!status.equals("start"))row.put(field,count);
+        if(diagnostic!=null && kind.equals("model") && status.equals("error"))row.put("requestDiagnostic",diagnostic);
         if(received>=0)row.put("receivedBytes",received).put("retainedChars",retained);
         long loss=dropped.getAndSet(0);
         if(loss>0)row.put("lost",loss);

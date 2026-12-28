@@ -248,6 +248,8 @@ public final class SkillImportTest {
     rows.put(0,entry(MANIFEST,other));
     api.put("git/blobs/"+other,blob(other,changed));
     SkillRepository mixed=new SkillRepository(ORIGIN,"main",fetch);
+    check(release.reviewPatch("handoff").equals(PATCH));
+    reject(()->release.reviewPatch("../handoff"));
     reject(()->mixed.prepare("handoff",basis,temp,"git"));
     reject(()->SkillImport.patch(basis,"test",PATCH.replace(MANIFEST,"../skill.json").getBytes(UTF_8),temp,"git"));
     reject(()->SkillImport.patch(basis,"test",PATCH.replace("100644","120000").getBytes(UTF_8),temp,"git"));

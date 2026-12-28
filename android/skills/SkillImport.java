@@ -181,7 +181,14 @@ public final class SkillImport {
         builder.environment().put("GIT_CONFIG_NOSYSTEM","1");
         Process job=builder.start();
         try{
-          if(!job.waitFor(8,TimeUnit.SECONDS)||job.exitValue()!=0)throw new Conflict("patch");
+          if(!job.waitFor(8,TimeUnit.SECONDS))throw new Conflict("patch");
+          if(job.exitValue()!=0){
+            // Only validated paths, never raw Git diagnostics, go back to the requesting task.
+            String report=new String(Files.readAllBytes(temp.resolve("result")),StandardCharsets.UTF_8);
+            StringJoiner affected=new StringJoiner("\n");
+            for(String path:paths)if(report.contains(path+":"))affected.add(path);
+            throw new Conflict("patch",affected.toString());
+          }
         } finally {if(job.isAlive())job.destroyForcibly();}
       }
       Map<String,String> edits=new TreeMap<>();
