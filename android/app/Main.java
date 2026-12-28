@@ -92,10 +92,18 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
     else shutdown();
   }
+  private boolean idleAfterMount;
   void releaseIdle(){
+    idleAfterMount=false;
     if(running || busy || requests.hasWork() || gateway==null)return;
     if(screen==null)shutdown();
-    else if(display!=null)restoreWindow();
+    else if(display!=null){
+      // Restoring the original chat starts a new composition. A stopped Activity
+      // has no frame clock to finish its layout checks. Keep the render target
+      // alive until both workers acknowledge that particular mount.
+      if(live==null || agent==null || !live.checked || !agent.checked())idleAfterMount=true;
+      else restoreWindow();
+    }
   }
 
   final Standby standby=new Standby(this);
@@ -533,6 +541,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         });
         tasks.ready();
         if(foreground && !running && !busy) sessions.restoreVisit();
+        if(idleAfterMount)ui.post(this::releaseIdle);
       }
       return;
     }

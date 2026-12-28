@@ -84,14 +84,19 @@ internal object PreviewFrame {
     private fun settle(view:ComposeView, metrics:JSONObject, ready:()->Unit) {
         val started=uptimeMillis()
         var last=started
+        var idleFrames=0
         val observer=view.viewTreeObserver
-        val draw=ViewTreeObserver.OnDrawListener { last=uptimeMillis() }
+        val draw=ViewTreeObserver.OnDrawListener { last=uptimeMillis(); idleFrames=0 }
         observer.addOnDrawListener(draw)
         view.postOnAnimation(object:Runnable {
             override fun run() {
                 val now=uptimeMillis()
-                val quiet=now-last>=100
-                if(view.isAttachedToWindow && !quiet && now-started<1500) {
+                // One delayed vsync (common on an asleep display) is not
+                // evidence of a settled animation. Require undisturbed frame
+                // opportunities as well as elapsed time since the last draw.
+                idleFrames++
+                val quiet=idleFrames>=5 && now-last>=120 && !view.isLayoutRequested
+                if(view.isAttachedToWindow && !quiet && now-started<2500) {
                     view.postOnAnimation(this)
                     return
                 }
