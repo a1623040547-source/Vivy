@@ -1,0 +1,84 @@
+{
+  "version": "634.1",
+  "hostBuild": 634,
+  "sourceCommit": "69b6bd84fb353a11bc1f7da85ec00a218653bdcf",
+  "skill": {
+    "schema": 2,
+    "hostApi": 1,
+    "manifest": "application/skills/{id}/skill.json",
+    "optionalPatch": "dist/{id}.patch.txt",
+    "projectRefs": ".skill/skills.json",
+    "dependencies": {
+      "installed": [
+        "version"
+      ],
+      "publicData": [
+        "version",
+        "repository",
+        "commit",
+        "digest"
+      ],
+      "review": "additionalPackages",
+      "policy": "Exact versions. Public data dependencies only for automatic fetch. Never grant permissions or turn on disabled providers."
+    },
+    "icon": {
+      "formats": [
+        "svg",
+        "png"
+      ],
+      "location": "manifest directory",
+      "png": {
+        "maxBytes": 71994,
+        "maxEdge": 512,
+        "static": true,
+        "iconSampling": [
+          "smooth",
+          "nearest"
+        ],
+        "default": "smooth"
+      }
+    }
+  },
+  "resources": {
+    "guide": {
+      "path": "../ARCHITECTURE.md",
+      "sha256": "ebbda77b01e5567713cf897f2e9e3edfb1e5313fe2ba74023e222ddc7c14e783",
+      "sections": [
+        "Skill 的两个使用面",
+        "工程范围与工具",
+        "依赖、发现与撤回",
+        "验证与应用空间",
+        "调用与恢复",
+        "目录与图标"
+      ]
+    },
+    "scope": {
+      "path": "../android/kernel/SkillScope.java",
+      "sha256": "19dcf2c2a8f2d4b5a5c70b3e23bd17f996f16e2392d3b63392e8bfc33edfa763"
+    },
+    "creator": {
+      "path": "../android/skills/SkillImport.java",
+      "sha256": "c1cf0ea7cc3b13e3eb1fa6786a3b336a253a23a06b78f627d8b110e6db514fb4"
+    },
+    "repository": {
+      "path": "../android/skills/SkillRepository.java",
+      "sha256": "572332750d177a1aa3fb96f0a5b1ac340b254ac061dc339dce566606e3c5ee90"
+    },
+    "native": {
+      "path": "../android/skills/SkillModule.kt",
+      "sha256": "69a80e7fd8b3d8d228b65494df12652e76c2a0445ccc4dde0515179c1914a26f"
+    },
+    "assembly": {
+      "path": "../android/compiler/SkillAssembly.java",
+      "sha256": "759a0644e48860ef5a7603cc5a2962e91d9ff7415e048821cc3b3947b496b105"
+    },
+    "example": {
+      "path": "../application/skills/git/skill.json",
+      "sha256": "857d0338488fcd1849389237cbc61df5939160de987a0f57e114116440966a50"
+    },
+    "contract": {
+      "path": "../application/skills/skill_creator/skill.json",
+      "sha256": "379b41bb402cafb911ecddb168be49276efdcdacc4a3f2cfde2f541ee16530d2"
+    }
+  }
+}
