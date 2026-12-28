@@ -523,27 +523,6 @@ private data class MessagePart(val seq:Int, val role:String, val original:String
     val body:String, val index:Int, val last:Boolean,
     val key:String = "$seq/message/$index")
 
-private fun splitAnswer(text:String):List<String> {
-    if (text.length<=1100) return listOf(text)
-    val pieces=mutableListOf<String>()
-    var start=0
-    var fenced=false
-    var offset=0
-    val lines = text.split('\n')
-    for ((index, line) in lines.withIndex()) {
-        if (line.startsWith("```")) fenced=!fenced
-        offset=(offset+line.length+1).coerceAtMost(text.length)
-        // Keep a table header, separator and rows in the same Markdown block.
-        val continuesTable = '|' in line && lines.getOrNull(index + 1)?.contains('|') == true
-        if (!fenced && !continuesTable && offset-start>=750) {
-            pieces.add(text.substring(start,offset))
-            start=offset
-        }
-    }
-    if (start<text.length) pieces.add(text.substring(start))
-    return pieces
-}
-
 @Composable
 private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val owner=remember(s){s.host.thread}
@@ -562,7 +541,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 val row=if(seq<first) page!!.rows[seq-start] else items.getJSONObject(seq-first)
                 val role=row.optString("role")
                 val original=row.optString("text")
-                val blocks=if (role=="assistant") splitAnswer(original) else listOf(original)
+                val blocks=if (role=="assistant") AnswerBlocks().split(original) else listOf(original)
                 blocks.forEachIndexed { i,body ->
                     add(MessagePart(seq,role,original,body,i,i==blocks.lastIndex))
                 }
@@ -1027,7 +1006,8 @@ private fun LiveText(s: ChatScreen, seq: Int) {
         // Match committed lazy rows while the user is reading above the live edge.
         // Reusing the same split points keeps earlier paragraph baselines fixed.
         Column(verticalArrangement=Arrangement.spacedBy(s.spec.spacing.dp)) {
-            for (piece in remember(shown) { splitAnswer(shown) }) {
+            val blocks = remember(s, seq) { AnswerBlocks() }
+            for (piece in remember(blocks, shown) { blocks.split(shown) }) {
                 if(piece.isNotBlank()) AssistantMessage(piece, s.spec)
             }
         }

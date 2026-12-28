@@ -27,3 +27,5 @@ java -cp "$out" app.vivy.android.DiskReuseTest
 java -cp "$out" app.vivy.android.BuildArtifactsTest
 javac -cp "$1" -d "$out" android/compiler/MavenGraph.java android/compiler/ProjectLibraries.java bench/ProjectLibrariesTest.java
 java -cp "$1:$out" app.vivy.android.ProjectLibrariesTest "$out/locks"
+javac -d "$out" android/features/AnswerBlocks.java bench/AnswerBlocksTest.java
+java -cp "$out" app.vivy.android.AnswerBlocksTest
