@@ -55,3 +55,5 @@ Protocol tests use seeded splits and every truncated tool prefix. Run `bash benc
 ## Connections
 
 Protocol checks cover single-record migration, identical names, switching, deletion, key scope, encrypted folder merge, and image model ownership. On an isolated device use two synthetic services. Verify screenshot visibility with masked secrets, reopen after switching, and check both model selections. Test endpoint change without a key, a bad fingerprint in a collapsed section, and narrow-screen keyboard focus. Use a disposable directory for recovery, wrong passphrase, external changes, revoked access, deletion, and the empty collection.
+
+Run `python3 bench/turn_outcomes.py export.jsonl` on one installation’s event exports. Terminal signals and prior errors are counted separately. An end event does not prove task success.

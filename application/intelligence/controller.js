@@ -180,7 +180,11 @@ function next(result, failed = false) {
   // Track each request separately while retaining the inactivity window.
   if (result !== undefined) {
     observeStep(s,result);
-    const row = JSON.stringify(s.skillAttempt ? [s.skillAttempt,result] : result);
+    const receipt = JSON.stringify(s.skillAttempt ? [s.skillAttempt,result] : result);
+    // Project search may return identical empty receipts for different queries.
+    // Distinguish those probes without renewing the evidence budget.
+    const row = s.projectId && s.lastOp === "search" && s.lastAction ?
+      JSON.stringify(String(JSON.parse(s.lastAction).query ?? "").trim()) + receipt : receipt;
     const reading = !failed && ["read","search","list","git_diff","git_grep"].includes(s.lastOp);
     if (!reading) {
       s.repeatedReads = 0;
@@ -195,7 +199,7 @@ function next(result, failed = false) {
       reads.push(row);
       if (reads.length>5) reads.shift();
     }
-    const advanced = creditProgress(s, result, failed, row);
+    const advanced = creditProgress(s, result, failed, receipt);
     s.repeats = s.previous === row && !failed && !advanced ? (s.repeats || 0) + 1 : 0;
     s.previous = row;
     if (s.repeats || count >= 2) result = {...result, repeat:true};
