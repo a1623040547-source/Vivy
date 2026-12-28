@@ -95,7 +95,7 @@ final class SessionLog {
   private SessionLog(SessionLog source) {
     task=source.task;handoff=source.handoff;chat=source.chat;turn=source.turn;project=source.project;build=source.build;app=source.app;
   }
-  private static String id(String value) {
+  static String id(String value) {
     return value==null||value.isEmpty()?"":UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
   }
   SessionLog(String project,String chat,String turn) {
@@ -179,7 +179,7 @@ final class SessionLog {
         long left=part.getValue();
         while(left>0){
           String line=r.readLine(); if(line==null)break;
-          left-=line.length()+1;
+          left-=line.getBytes(StandardCharsets.UTF_8).length+1; if(left<0)break;
           if(!line.contains("\"session\":\""+chat+"\"")||!line.contains("\"project\":\""+project+"\"")
               ||!line.contains("\"kind\":\"model\""))continue;
           JSONObject event=new JSONObject(line);
@@ -194,6 +194,8 @@ final class SessionLog {
   // Aggregate the same filtered retained records without returning raw rows to the model.
   // An attempt ending is distinct from a verified installation or user acceptance.
   private static final class Metrics {
+    final Map<String,String[]> endings=new LinkedHashMap<>();
+    final Map<String,int[]> bySkill=new TreeMap<>();
     int events,errors,modelResponses,toolResults,completed,installed;
     long modelMs,first,last,lost,firstFeedbackMs;
     long inTokens,outTokens,loadedBytes;
@@ -233,10 +235,21 @@ final class SessionLog {
       if(kind.equals("discovery")){loadedBytes+=row.optLong("bytes");discovery++;if(code.equals("repeat"))repeat++;}
       if(status.equals("error"))errors++;
       if(kind.equals("turn")&&row.optString("code").equals("completed"))completed++;
+      if(kind.equals("turn") && !row.optString("turn").isEmpty() &&
+          (status.equals("error") || status.equals("cancelled") || status.equals("end")&&code.equals("completed"))){
+        String day=java.time.Instant.ofEpochMilli(row.optLong("at")).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString();
+        endings.put(row.optString("session")+"/"+row.optString("turn"),new String[]{day,status});
+      }
       if(kind.equals("install")&&status.equals("ok"))installed++;
       if(!status.equals("ok")&&!status.equals("error"))return;
       if(kind.equals("tool")&&completedTools.add(cycle+"/"+row.optString("span"))){
         toolResults++;
+        String skill=row.optString("skill");
+        if(!skill.isEmpty()){
+          int[] stats=bySkill.computeIfAbsent(skill,k->new int[2]);
+          stats[1]++;
+          if(status.equals("ok"))stats[0]++;
+        }
         if(status.equals("ok"))toolSuccess++;
       }
       if(kind.equals("model")){
@@ -253,7 +266,22 @@ final class SessionLog {
           .put("cancelled",Collections.frequency(assessments.values(),"cancelled"))
           .put("sample",n).put("verifiedRate",n==0?JSONObject.NULL:verified/(double)n)
           .put("coverage",n==0?JSONObject.NULL:(verified+failed)/(double)n);
-      return new JSONObject().put("definition",1).put("firstMs",first).put("lastMs",last).put("lost",lost)
+      Map<String,int[]> days=new TreeMap<>();
+      int[] totals=new int[3];
+      for(String[] event:endings.values()){
+        int i=event[1].equals("end")?0:event[1].equals("error")?1:2;
+        days.computeIfAbsent(event[0],k->new int[3])[i]++; totals[i]++;
+      }
+      JSONArray buckets=new JSONArray(),skills=new JSONArray();
+      for(Map.Entry<String,int[]> entry:days.entrySet()){
+        int[] nDay=entry.getValue();
+        buckets.put(new JSONObject().put("day",entry.getKey()).put("completed",nDay[0]).put("failed",nDay[1]).put("cancelled",nDay[2]));
+      }
+      for(Map.Entry<String,int[]> entry:bySkill.entrySet())skills.put(new JSONObject().put("id",entry.getKey())
+          .put("toolsOk",entry.getValue()[0]).put("toolsN",entry.getValue()[1]));
+      return new JSONObject().put("definition",1)
+          .put("finishedTurns",totals[0]+totals[1]).put("failedTurns",totals[1]).put("cancelledTurns",totals[2])
+          .put("buckets",buckets).put("skills",skills).put("missing",lost).put("firstMs",first).put("lastMs",last).put("lost",lost)
           .put("smallSample",events<30).put("evaluation",evaluation).put("httpResponses",http)
           .put("http400",http400).put("http400Rate",http==0?JSONObject.NULL:http400/(double)http)
           .put("withoutResponse",noResponse).put("lookups",discovery).put("repeated",repeat)
@@ -271,11 +299,19 @@ final class SessionLog {
     if(app.isEmpty())throw new IOException("Application scope unavailable");
     return scan(new JSONObject().put("metrics",true),null,true);
   }
+  JSONObject exportAll(OutputStream export) throws Exception {
+    if(app.isEmpty() || export==null)throw new IOException("Application scope unavailable");
+    JSONObject info=scan(new JSONObject().put("metrics",true),export,true);
+    JSONObject footer=new JSONObject().put("record","retained_summary").put("metrics",info.getJSONObject("metrics"))
+        .put("records",info.getInt("count"));
+    export.write((footer.toString()+"\n").getBytes(StandardCharsets.UTF_8));
+    return info;
+  }
   JSONObject query(JSONObject args,OutputStream export) throws Exception {
     return scan(args,export,false);
   }
   private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate) throws Exception {
-    Metrics metrics=export==null && args.optBoolean("metrics")?new Metrics():null;
+    Metrics metrics=args.optBoolean("metrics")?new Metrics():null;
     String selected=args.optString("skill");
     long buildFilter=args.optLong("build",-1);
     long after=args.optLong("after",0), single=args.optLong("seq",-1);
@@ -297,7 +333,7 @@ final class SessionLog {
         long left=part.getValue();
         while(left>0){
           String line=r.readLine();if(line==null)break;
-          left-=line.length()+1;
+          left-=line.getBytes(StandardCharsets.UTF_8).length+1; if(left<0)break;
           if(aggregate) {
             if(!line.contains("\"app\":\""+app+"\""))continue;
           }else if(!line.contains("\"session\":\""+chat+"\"")||!line.contains("\"project\":\""+project+"\""))continue;
@@ -310,7 +346,8 @@ final class SessionLog {
           if(!selected.isEmpty()&&!selected.equals(row.optString("skill")))continue;
           if(buildFilter>=0&&buildFilter!=row.optLong("build",-1))continue;
           if(metrics!=null)metrics.add(row);
-          else if(export!=null)export.write((line+"\n").getBytes(StandardCharsets.UTF_8));
+          if(export!=null)export.write((line+"\n").getBytes(StandardCharsets.UTF_8));
+          else if(metrics!=null){total++;cursor=n;continue;}
           else if(rows.length()>=limit)return new JSONObject().put("rows",rows).put("next",cursor);
           else rows.put(row);
           total++;cursor=n;

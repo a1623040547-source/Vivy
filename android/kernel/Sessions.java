@@ -95,6 +95,7 @@ final class Sessions {
         "CREATE TABLE IF NOT EXISTS chat_state(thread TEXT,k TEXT,v TEXT,PRIMARY KEY(thread,k))");
     db.execSQL("CREATE TABLE IF NOT EXISTS workspace_creations(thread TEXT,task TEXT,receipt TEXT NOT NULL,"
         +"PRIMARY KEY(thread,task))");
+    TraceLinks.open(db);
     db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
     db.execSQL("CREATE INDEX IF NOT EXISTS chats_recent ON chats(updated)");
     db.execSQL("CREATE INDEX IF NOT EXISTS chat_pins ON chat_state(thread) WHERE k='pin'");
@@ -643,6 +644,30 @@ final class Sessions {
           else if(!path.equals(a.space.currentProject()))fresh(path);
         } catch(Exception unavailable) { a.message("Workspace unavailable"); }
       });
+    });
+  }
+
+  void repair(String source,String job) {
+    navigate(()->{
+      if(!source.equals(a.thread))return;
+      int seq;
+      String reader;
+      try(android.database.Cursor c=db.rawQuery("SELECT r.seq,l.reader FROM turn_runs r LEFT JOIN repair_link l ON l.source=r.thread AND l.seq=r.seq AND l.job=r.job WHERE r.thread=? AND r.job=? AND r.status IN ('Failed','Provider failed','Interrupted')",new String[]{source,job})){
+        if(!c.moveToFirst()){a.message("Failure record unavailable");return;}
+        seq=c.getInt(0);reader=c.getString(1);
+      }
+      if(reader!=null && exists(reader)){open(reader);return;}
+      if(reader==null){
+        reader=UUID.randomUUID().toString();
+        db.execSQL("INSERT INTO repair_link VALUES(?,?,?,?)",new Object[]{source,seq,job,reader});
+      }
+      switchTo(reader,false);
+      a.restart();
+      a.live.created();
+      String ref=source+"/"+seq;
+      a.tasks.begin(a.outcomes.chinese()
+          ?"请用 session_log 的 ref 参数读取故障 "+ref+"，诊断并修复 Vivy，验证结果。保留原会话，不要重放原任务。"
+          :"Use session_log with ref "+ref+" to diagnose the failure. Fix Vivy and verify the result. Preserve the original chat and do not replay its task.");
     });
   }
 

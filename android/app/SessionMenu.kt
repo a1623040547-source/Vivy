@@ -440,3 +440,16 @@ private fun ChatItem(
         }
     }
 }
+
+internal fun Main.copyTraceId(label: String, id: String?, zh: Boolean) {
+    if (id.isNullOrBlank()) {
+        message(if (zh) "暂无可复制的 $label" else "$label unavailable")
+        return
+    }
+    val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+    val copied = clipboard != null && runCatching {
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, id))
+    }.isSuccess
+    if (!copied) message(if (zh) "复制失败" else "Couldn't copy $label")
+    else if (android.os.Build.VERSION.SDK_INT < 33) message(if (zh) "已复制 $label" else "$label copied")
+}

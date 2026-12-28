@@ -822,6 +822,7 @@ final class NativeCodex {
     turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
+    TraceLinks.bind(host.versions.db,chat,userSeq,task,log.project,threadId,turnId);
     host.runOnUiThread(host.sessions::changed);
   }
 
@@ -1180,7 +1181,7 @@ final class NativeCodex {
           }
           if(tool.equals("session_log")) {
             JSONObject page;
-            try { page=log.query(p.getJSONObject("arguments"),null); }
+            try { page=TraceLinks.query(host.versions.db,chat,log,p.getJSONObject("arguments")); }
             catch(Exception unavailable) { page=new JSONObject().put("rows",new JSONArray()).put("error","log_unavailable"); }
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()

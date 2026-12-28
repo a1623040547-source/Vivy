@@ -1,0 +1,69 @@
+package app.vivy.android;
+
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+
+/** Native IDs can change on continuation. A Vivy turn starts at the originating user row. */
+final class TraceLinks {
+  static void open(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS trace_alias(thread TEXT,seq INTEGER,job TEXT,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(thread,seq,job,nativeTurn))");
+    db.execSQL("CREATE TABLE IF NOT EXISTS repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,PRIMARY KEY(source,seq,job))");
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_trace AFTER DELETE ON chats BEGIN DELETE FROM trace_alias WHERE thread=OLD.id; DELETE FROM repair_link WHERE source=OLD.id OR reader=OLD.id; END");
+  }
+
+  static void bind(SQLiteDatabase db,String thread,int seq,String job,String project,String nativeThread,String nativeTurn) {
+    if(seq<=0)return;
+    if(!nativeThread.matches("[A-Za-z0-9_-]{1,100}") || !nativeTurn.matches("[A-Za-z0-9_-]{1,100}"))return;
+    db.execSQL("INSERT OR IGNORE INTO trace_alias SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM turns WHERE thread=? AND seq=?)",
+        new Object[]{thread,seq,job,project,nativeThread,nativeTurn,thread,seq});
+  }
+
+  static String turnId(Main a,String thread,int seq) {
+    try(Cursor c=a.versions.db.rawQuery("SELECT seq FROM turns WHERE thread=? AND seq<=? AND role='user' ORDER BY seq DESC LIMIT 1",
+        new String[]{thread,""+seq})) {
+      return c.moveToFirst()?thread+"/"+c.getInt(0):null;
+    }
+  }
+
+  static void repair(Main a,String thread,String job) {
+    if(thread.equals(a.thread))a.sessions.repair(thread,job);
+  }
+
+  // No titles, transcript bodies, raw arguments, paths or provider responses.
+  static void writeIndex(SQLiteDatabase db,OutputStream out) throws Exception {
+    try(Cursor c=db.rawQuery("SELECT t.thread,t.seq,r.job,r.base,a.job,a.project,a.nativeThread,a.nativeTurn,l.source,l.seq FROM turns t LEFT JOIN turn_runs r ON r.thread=t.thread AND r.seq=t.seq LEFT JOIN trace_alias a ON a.thread=t.thread AND a.seq=t.seq LEFT JOIN repair_link l ON l.reader=t.thread WHERE t.role='user'",null)){
+      while(c.moveToNext()){
+        String id=c.getString(0);
+        JSONObject row=new JSONObject().put("record","turn_ref").put("threadId",id).put("turnId",id+"/"+c.getInt(1))
+            .put("session",SessionLog.id(id)).put("turn",SessionLog.id(c.getString(c.isNull(4)?2:4)))
+            .put("base",c.getLong(3)).put("project",c.getString(5)).put("nativeThread",c.getString(6)).put("nativeTurn",c.getString(7));
+        if(!c.isNull(8))row.put("repairOf",c.getString(8)+"/"+c.getInt(9));
+        out.write((row+"\n").getBytes(StandardCharsets.UTF_8));
+      }
+    }
+  }
+
+  static JSONObject query(SQLiteDatabase db,String reader,SessionLog log,JSONObject args)throws Exception{
+    String ref=args.optString("ref");
+    if(ref.isEmpty()||ref.equals(reader))return log.query(args,null);
+    int sep=ref.lastIndexOf('/');
+    if(sep<1)throw new IllegalArgumentException();
+    String thread=ref.substring(0,sep),seq=ref.substring(sep+1);
+    boolean linked=ConversationHistory.linkedTurn(db,reader,thread,Integer.parseInt(seq));
+    try(Cursor c=db.rawQuery("SELECT r.job,r.base,a.project,a.nativeThread,a.nativeTurn FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND (r.thread=? OR EXISTS(SELECT 1 FROM repair_link l WHERE l.reader=? AND l.source=r.thread AND l.seq=r.seq AND l.job=r.job) OR ?='yes') ORDER BY a.rowid DESC LIMIT 1",new String[]{thread,seq,reader,reader,linked?"yes":"no"})){
+      if(!c.moveToFirst())throw new IllegalArgumentException();
+      String scope=c.getString(2);
+      if(scope==null){
+        try(Cursor source=db.rawQuery("SELECT project FROM space_context WHERE thread=?",new String[]{thread})){
+          scope=source.moveToFirst()?SessionLog.id(source.getString(0)):"";
+        }
+      }
+      JSONObject page=SessionLog.session(scope,thread).query(args.put("subtree",SessionLog.id(c.getString(0))),null);
+      return page.put("turnId",ref).put("base",c.getLong(1)).put("project",scope)
+          .put("nativeThread",c.getString(3)).put("nativeTurn",c.getString(4));
+    }
+  }
+}

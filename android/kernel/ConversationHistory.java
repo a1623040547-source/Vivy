@@ -119,6 +119,12 @@ final class ConversationHistory {
           + " LEFT JOIN space_context r ON r.thread=l.reader"
           + " WHERE l.reader=? AND c.n>=l.upto AND s.scope IS r.scope AND s.project IS r.project";
 
+  static boolean linkedTurn(SQLiteDatabase db,String reader,String source,int seq) {
+    try(Cursor c=db.rawQuery("SELECT 1"+LINKS+" AND l.source=? AND l.upto>=?",new String[]{reader,source,""+seq})){
+      return c.moveToFirst();
+    }
+  }
+
   private JSONObject files(JSONObject q) throws JSONException {
     int offset = Math.max(0, q.optInt("offset"));
     int limit = Math.max(1, Math.min(20, q.optInt("limit", 20)));

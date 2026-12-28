@@ -60,6 +60,18 @@ public class TraceTest {
     check(stats.getInt("sample")==10&&stats.getDouble("verifiedRate")==0.6&&stats.getDouble("coverage")==0.8);
     check(stats.getInt("verified")==6 && stats.getInt("failed")==2 && stats.getInt("pending")==2);
     System.out.println(stats);
+    Main host=new Main();host.thread="original";host.task=new JSONObject().put("taskId","job");
+    SessionLog original=SessionLog.of(host);
+    original.event("model","error","example","SECRET_TEST_897",400,0,0,0);
+    original.event("turn","error","","failed",0,0,0,0);
+    host.thread="repair";host.task.put("taskId","other");
+    SessionLog.of(host).event("turn","end","","completed",0,0,0,0);
+    ByteArrayOutputStream all=new ByteArrayOutputStream();
+    JSONObject summaryAll=original.exportAll(all);
+    check(summaryAll.getInt("count")==3);
+    check(summaryAll.getJSONObject("metrics").getInt("failedTurns")==1);
+    check(summaryAll.getJSONObject("metrics").getInt("finishedTurns")==2);
+    check(all.toString("UTF-8").contains("retained_summary")&&!all.toString("UTF-8").contains("SECRET_TEST_897"));
     File[] files=new File(root,"diagnostics").listFiles();
     Arrays.sort(files);check(files.length==16);
     System.out.println("16 segments, 60000 background events, 46 filtered records, scoped pages, subtree, single and export OK");

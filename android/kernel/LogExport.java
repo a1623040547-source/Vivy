@@ -11,9 +11,14 @@ final class LogExport {
   static final int SAVE=8314;
   private static File folder(Main a){return new File(a.getCacheDir(),"diagnostic-share");}
   static void open(Main a,String scope,boolean share) {
+    prepare(a,SessionLog.session(scope,a.thread),share,false);
+  }
+  static void all(Main a,boolean share) {
+    prepare(a,SessionLog.of(a),share,true);
+  }
+  private static void prepare(Main a,SessionLog log,boolean share,boolean all) {
     if(a.logTicket!=null)return;
     String thread=a.thread;
-    SessionLog log=SessionLog.session(scope,thread);
     String ticket="Vivy-"+UUID.randomUUID()+".jsonl";
     a.logTicket=ticket;
     a.io.execute(()->{
@@ -24,7 +29,8 @@ final class LogExport {
         if(old!=null)for(File f:old)if(f.lastModified()<System.currentTimeMillis()-86400000L)f.delete();
         File tmp=new File(dir,ticket);
         try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){
-          if(log.query(new org.json.JSONObject(),out).getInt("count")==0)throw new IOException();
+          if(all){ TraceLinks.writeIndex(a.versions.db,out); log.exportAll(out); }
+          else if(log.query(new org.json.JSONObject(),out).getInt("count")==0)throw new IOException();
         }
         Uri uri=share?FileProvider.getUriForFile(a,a.getPackageName()+".diagnostics",tmp):null;
         a.runOnUiThread(()->{
