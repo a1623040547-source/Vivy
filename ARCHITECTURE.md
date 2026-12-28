@@ -39,6 +39,8 @@ Processes, networking, and bulk work run off the UI thread. Match chat, task, an
 
 At the project root, anchor the base with `editions`, name revisions with `record_change`, and combine or withdraw them with `apply_change` and `remove_change`. Conflicts leave working files intact. Inspect sources and changes with `versions_diff`, adapt them to the current intent, retest, and save a revision. Track saved, included in draft, and running independently. Only loaded source establishes the running version. Cancellation leaves it unchanged.
 
+Self-update recovery follows the original task and installer session while the app is visible. A sealed Android session may still be waiting for the user. Never infer failure from elapsed time or replay the confirmation. If a submitted or confirming session disappears, check again before recording interruption so a queued Android result can settle. Run `python3 bench/update_recovery.py` for the deterministic callback and foreground checks. Device policy, lock-screen behavior and real package replacement need separate Android evidence.
+
 ## Connections and model transport
 
 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/) uses Vivy’s identity, the system browser, loopback, and PKCE. OAuth registrations are per account. Keystore-protected tokens and separate background consent are local. Restoring an entry on another device or after reinstall requires sign-in. Removal clears local state before attempting revocation. Check uncertain outcomes in ChatGPT settings. Service eligibility and quotas apply. A subscription cannot serve as a general API key.

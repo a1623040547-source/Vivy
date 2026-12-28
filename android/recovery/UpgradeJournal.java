@@ -230,6 +230,10 @@ final class UpgradeJournal {
 
   // The installer can finish before the activity resumes, after it resumes, or after process death.
   static void refresh(Main a) {
+    refresh(a, -1, false);
+  }
+
+  static void refresh(Main a, int expectedSession, boolean missing) {
     if (a.task == null || a.pending != null || a.isFinishing() || a.isDestroyed()) return;
     if ("Awaiting install".equals(a.task.optString("status")) && a.builder.ready == null) {
       a.evidence = "Installation was interrupted before submission.";
@@ -242,6 +246,7 @@ final class UpgradeJournal {
     Versions v = a.versions;
     try {
       JSONObject h = read(v.db, KEY);
+      if (expectedSession >= 0 && h.getInt("session") != expectedSession) return;
       if (!a.getPackageName().equals(h.optString("target"))
           || !a.task.optString("taskId").equals(h.getString("taskId"))
           || !a.thread.equals(h.getJSONObject("task").getString("thread")))
@@ -250,9 +255,14 @@ final class UpgradeJournal {
       if (state.matches("submitted|approval|confirming|permission")) {
         if (v.code >= h.getLong("version")) return; // resume() verifies the installed source.
         int session = h.getInt("session");
-        if (Updates.inProgress(a, session, "approval".equals(state))) {
+        boolean pending = Updates.inProgress(a, session, "approval".equals(state));
+        // A terminal broadcast may already be queued when Android removes the session.
+        // Never infer a timeout from a sealed session or repeat a confirmation.
+        boolean observe = state.equals("submitted") || state.equals("confirming");
+        if (pending || (observe && !missing)) {
           a.busy = true;
-          Updates.progress(a, false);
+          if (expectedSession < 0) Updates.progress(a, false);
+          if (observe) Updates.follow(a, session, !pending);
           return;
         }
         if (!status(a, session, "interrupted", "Installation was interrupted.")) return;
