@@ -150,7 +150,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",
                     "lookups" to t("Lookups","查找"),"repeated" to t("Repeated lookups","重复查找"),
                     "lookupBytes" to t("Loaded bytes","加载字节"),"sameReadResults" to t("Repeated reads","重复读取"),
-                    "lost" to t("Dropped events","丢弃事件"),"missing" to t("Missing records","缺失记录"))
+                    (if(m.has("missing"))"missing" else "lost") to t("Missing records","缺失记录"))
                 for((key,label) in counters)if(m.optLong(key)>0)SkillField(label,m.optString(key))
                 m.optJSONObject("evaluation")?.let{e->
                     val n=e.optInt("sample")
