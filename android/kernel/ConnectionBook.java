@@ -23,7 +23,7 @@ final class ConnectionBook {
   // A pinned request may finish after a label edit or image-default migration.
   static boolean sameTransport(JSONObject saved,JSONObject request) {
     if(saved.optString("url").isEmpty() || saved.optString("token").isEmpty())return false;
-    for(String field:new String[]{"url","pin","token","model"})
+    for(String field:new String[]{"url","pin","token","model","chatgpt","background"})
       if(!saved.optString(field).equals(request.optString(field)))return false;
     return true;
   }

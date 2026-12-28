@@ -152,6 +152,9 @@ final class ModelFailure extends IOException {
           case "tool_pair" -> zh ? "模型服务拒绝了工具回执关联 ID。" : "Provider rejected tool_call_id.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";
+          case "plan_background" -> zh ? "请返回 Vivy，或在连接设置中允许后台使用 ChatGPT。" : "Return to Vivy or allow background ChatGPT usage in Connection.";
+          case "plan_limit" -> zh ? "已达到 ChatGPT 用量限制。请查看 ChatGPT 设置中的用量。" : "ChatGPT limit reached. Review Usage in ChatGPT Settings.";
+          case "plan_unavailable" -> zh ? "无法使用 ChatGPT 套餐，请检查账户授权。" : "ChatGPT plan unavailable. Check your account permissions.";
           case "rate_limit" -> zh ? "模型服务已限流。" : "The model service is rate limiting requests.";
           case "response_limit" -> zh ? "模型响应过大，已停止读取。" : "The response exceeded the size limit.";
           case "truncated" -> zh ? "模型输出被截断。" : "The model stopped at its output limit.";

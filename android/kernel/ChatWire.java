@@ -7,6 +7,16 @@ import org.json.*;
 // The thread, instructions, tool definitions and call history belong to Core.
 // This codec never creates a tool call or evaluates a proposed operation.
 final class ChatWire {
+  private static ModelFailure responseError(JSONObject event) {
+    JSONObject response=event.optJSONObject("response");
+    JSONObject error=response==null?event.optJSONObject("error"):response.optJSONObject("error");
+    String code=(error==null?event:error).optString("code");
+    return new ModelFailure(switch(code) {
+      case "subscription_sharing_usage_limit_exceeded" -> "plan_limit";
+      case "subscription_sharing_usage_unavailable" -> "plan_unavailable";
+      default -> "protocol";
+    });
+  }
   // Attachment bytes belong to one approved HTTPS exchange, never the rollout.
   static void appendMedia(JSONObject request,Object content,boolean responses) throws JSONException {
     JSONArray rows=request.getJSONArray(responses?"input":"messages");
@@ -69,7 +79,7 @@ final class ChatWire {
             return result;
           }
           case "response.incomplete" -> throw incomplete(event.getJSONObject("response"));
-          case "response.failed","error" -> throw new ModelFailure("protocol");
+          case "response.failed","error" -> throw responseError(event);
         }
       }
       if(line==null)break;
@@ -109,7 +119,7 @@ final class ChatWire {
           return text.length()==0 ? items.toString() : text.toString();
         }
         case "response.incomplete" -> throw incomplete(event.getJSONObject("response"));
-          case "response.failed","error" -> throw new ModelFailure("protocol");
+          case "response.failed","error" -> throw responseError(event);
       }
     }
     throw new ModelFailure("incomplete_stream");

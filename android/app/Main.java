@@ -407,7 +407,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     opening = null;
   }
 
-  private boolean foreground;
+  private volatile boolean foreground;
 
   private void startSession() {
     if (isDestroyed() || isFinishing()) return;

@@ -21,6 +21,7 @@ final class Gateway {
 
   Gateway(Context c) {
     context = c;
+    foreground=()->c instanceof Main main && main.visible();
   }
 
   // The encrypted connection is scoped to one live turn. It never enters a checkpoint.
@@ -36,7 +37,10 @@ final class Gateway {
     pinned=defaultRevision();
   }
 
+  private java.util.function.BooleanSupplier foreground;
+
   void join(Gateway source) {
+    foreground=source.foreground;
     epoch=source.epoch;
     pinned=source.pinned;
   }
@@ -68,6 +72,7 @@ final class Gateway {
   void configure(String expected,boolean add,String endpoint, String token, String model, String pin, String displayName)
       throws Exception {
     JSONObject prior = !add && !expected.isEmpty() ? open(expected) : null;
+    if(prior!=null&&prior.optBoolean("chatgpt"))throw new ModelFailure("auth");
     if (endpoint.isEmpty()) {
       endpoint = DEEPSEEK_URL;
       if(model.isEmpty())model = DEEPSEEK_MODEL;
@@ -108,6 +113,7 @@ final class Gateway {
     JSONObject cfg=open(revision);
     String endpoint=ConnectionBook.safe(cfg,"url");
     return new JSONObject().put("displayName",ConnectionBook.safe(cfg,"displayName"))
+        .put("chatgpt",cfg.optBoolean("chatgpt")).put("background",cfg.optBoolean("background"))
         .put("url",endpoint).put("preset",DEEPSEEK_URL.equals(endpoint)&&cfg.optString("pin").isEmpty())
         .put("model",ConnectionBook.safe(cfg,"model")).put("pinned",!cfg.optString("pin").isEmpty())
         .put("imageModel",ConnectionBook.safe(cfg,"imageModel"))
@@ -129,8 +135,49 @@ final class Gateway {
 
   boolean folderEnabled() { return context.getSharedPreferences("vault",0).contains("tree"); }
 
-  void disconnect(String expected) throws IOException {
-    ConnectionFolder.store(this,expected,"");
+  boolean disconnect(String expected) throws Exception {
+    return new PlanSessions(this).disconnect(expected);
+  }
+
+  boolean canSchedule() {
+    try {
+      JSONObject cfg=config();
+      return !cfg.optBoolean("chatgpt")||cfg.optBoolean("background");
+    } catch(Exception e) { return false; }
+  }
+
+  JSONObject planRegistration(String expected,boolean add) {
+    return new PlanSessions(this).registration(expected,add);
+  }
+
+  java.util.List<JSONObject> planAccounts() { return new PlanSessions(this).accounts(); }
+  void planIdentity(JSONObject auth) throws Exception { new PlanSessions(this).identity(auth); }
+  void savePlan(String expected,boolean add,JSONObject auth,String model,boolean background) throws Exception {
+    new PlanSessions(this).save(expected,add,auth,model,background);
+  }
+
+  JSONArray planModels(JSONObject auth) throws Exception {
+    if(auth==null) {
+      JSONObject active=open(defaultRevision());
+      if(!active.optBoolean("chatgpt"))throw new ModelFailure("auth");
+      return models(active).getJSONArray("data");
+    }
+    if(!ChatGptOAuth.canUsePlan(auth)||!foreground.getAsBoolean())throw new ModelFailure("auth");
+    HttpsURLConnection h=(HttpsURLConnection)new URL(PlanTransport.MODELS).openConnection();
+    try {
+      configureTransport(h,new JSONObject().put("pin","").put("token",auth.getString("access_token")),null,false);
+      int status=h.getResponseCode();
+      if(status!=200)throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
+      try(InputStream in=h.getInputStream();ByteArrayOutputStream buf=new ByteArrayOutputStream()) {
+        byte[] b=new byte[8192];
+        int n;
+        while((n=in.read(b))!=-1) {
+          if(buf.size()+n>512000)throw new ModelFailure("too_large");
+          buf.write(b,0,n);
+        }
+        return PlanTransport.visible(new JSONObject(buf.toString("UTF-8")));
+      }
+    } finally {h.disconnect();}
   }
 
   String seal(JSONObject obj) throws Exception {
@@ -272,7 +319,8 @@ final class Gateway {
           || catalog.getUserInfo() != null) throw new IOException();
       url = catalog.toString();
     }
-    return new JSONObject(new String(exchange(url, cfg, null, gemini), "UTF-8"));
+    JSONObject result=new JSONObject(new String(exchange(url,cfg,null,gemini),"UTF-8"));
+    return cfg.optBoolean("chatgpt")?new JSONObject().put("data",PlanTransport.visible(result)):result;
   }
 
   private static boolean usesResponses(String url) throws MalformedURLException {
@@ -385,6 +433,7 @@ final class Gateway {
     JSONObject cfg=config();
     String endpoint=cfg.getString("url");
     if (!endpoint.matches("https://.+/(chat/completions|responses)/?")) throw new ModelFailure("unavailable");
+    if(cfg.optBoolean("chatgpt"))throw new ModelFailure("unsupported");
     URL url=new URL(endpoint.replaceFirst("/(chat/completions|responses)/?$","/images/generations"));
     JSONObject body=new JSONObject().put("model",model).put("prompt",prompt).put("n",1);
     byte[] payload=body.toString().getBytes("UTF-8");
@@ -426,6 +475,12 @@ final class Gateway {
     connection = h;
     try {
       if (cancelled) throw new InterruptedIOException();
+      if(cfg.optBoolean("chatgpt")) {
+        if(gemini)throw new ModelFailure("auth");
+        if(obj!=null)PlanTransport.prepare(obj);
+        cfg=new PlanSessions(this).credentials(cfg,url,obj!=null,foreground.getAsBoolean());
+        if(cancelled)throw new InterruptedIOException();
+      }
       configureTransport(h,cfg,obj,gemini);
       // A reasoning request can wait minutes before its first event. Metadata probes remain short.
       if (obj != null) h.setReadTimeout(300000);

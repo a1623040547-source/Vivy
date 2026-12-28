@@ -184,7 +184,7 @@ internal object Schedules {
         if(a.thread!=row.getString("thread") || a.tasks.queue.saving || a.sessions.planning() || a.tasks.busyForMessage() || a.tasks.queue.entries().isNotEmpty() ||
             a.attachments.hasPending() || a.workspaces.editing()!=null || a.live.pending() ||
             a.task.optString("status") in setOf("Installing","Checking update","Waiting","Review required","Interrupted") ||
-            !a.gateway.ready() || !a.access.full() || a.gateway.profileKey()!=row.getString("profile") ||
+            !a.gateway.ready() || !a.gateway.canSchedule() || !a.access.full() || a.gateway.profileKey()!=row.getString("profile") ||
             a.space.target().let{it.optBoolean("unavailable")||it.getString("id")!=target}) return false
         val entry=TaskQueue.Entry(UUID.randomUUID().toString(),row.getString("body"),emptyList(),emptyList(),
             target,"",false,a.sessions.effort(),a.gateway.profileKey())
