@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,7 +52,31 @@ internal fun openSchedules(host:Main){
                             .onFailure{host.message(t("Couldn’t change schedule","未能修改任务"))}
                     }
                     if(editing) OutlinedTextField(value=draft,onValueChange={draft=it},modifier=Modifier.fillMaxWidth())
-                    else Text(row.getString("body"),fontSize=18.sp,lineHeight=25.sp)
+                    else Row(Modifier.fillMaxWidth()){
+                        val name=row.getString("body")
+                        Text(name,Modifier.weight(1f).padding(top=10.dp),fontSize=18.sp,lineHeight=25.sp,
+                            maxLines=3,overflow=TextOverflow.Ellipsis)
+                        if(!deleting)Box{
+                            var options by remember {mutableStateOf(false)}
+                            val ink=LocalContentColor.current
+                            IconButton({options=true},Modifier.semantics{
+                                contentDescription=t("More options for ","更多选项，")+name.take(48)
+                            }){Glyph("options",ink.copy(alpha=.7f),Modifier.size(19.dp))}
+                            AnchoredMenu(options,{options=false}){
+                                if(state!="done" && state!="retired"){
+                                    DropdownMenuItem(text={Text(t("Edit task","编辑任务"))},
+                                        leadingIcon={Glyph("edit",ink,Modifier.size(20.dp))},
+                                        onClick={options=false;editing=true})
+                                    DropdownMenuItem(text={Text(if(state=="paused")t("Resume","恢复") else t("Pause","暂停"))},
+                                        leadingIcon={Glyph("schedule",ink,Modifier.size(20.dp))},
+                                        onClick={options=false;change(if(state=="paused")"resume" else "pause")})
+                                }
+                                DropdownMenuItem(text={Text(t("Remove","移除"),color=MaterialTheme.colorScheme.error)},
+                                    leadingIcon={Glyph("delete",MaterialTheme.colorScheme.error,Modifier.size(20.dp))},
+                                    onClick={options=false;deleting=true})
+                            }
+                        }
+                    }
                     Text(info.joinToString(" · "),fontSize=14.sp,color=LocalContentColor.current.copy(alpha=.68f))
                     val last=when(val outcome=row.optString("last")){
                         "Running"->t("Running","执行中")
@@ -61,21 +87,12 @@ internal fun openSchedules(host:Main){
                         else->outcome
                     }
                     if(last.isNotEmpty())Text(t("Last run · ","最近执行 · ")+last,fontSize=14.sp)
+                    if(state=="retired")Text(t("Stopped · Project removed","工程已移除，调度已停止"),fontSize=14.sp)
                     if(state=="paused")Text(t("Paused","已暂停"),fontSize=14.sp)
                     if(deleting)Text(t("Remove this schedule? Past messages stay in this chat.","移除定时任务？已有消息将保留。"))
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                        if(deleting || editing){
-                            TextButton({editing=false;deleting=false;draft=row.getString("body")}){Text(t("Cancel","取消"))}
-                            TextButton({change(if(deleting)"delete" else "update")}){Text(if(deleting)t("Remove","移除")else t("Save","保存"))}
-                        }else{
-                            if(state!="done"){
-                                TextButton({editing=true}){Text(t("Edit","编辑"))}
-                                TextButton({change(if(state=="paused")"resume" else "pause")}){
-                                    Text(if(state=="paused")t("Resume","恢复") else t("Pause","暂停"))
-                                }
-                            }
-                            TextButton({deleting=true}){Text(t("Remove","移除"))}
-                        }
+                    if(deleting || editing)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                        TextButton({editing=false;deleting=false;draft=row.getString("body")}){Text(t("Cancel","取消"))}
+                        TextButton({change(if(deleting)"delete" else "update")}){Text(if(deleting)t("Remove","移除")else t("Save","保存"))}
                     }
                 }
                 HorizontalDivider()

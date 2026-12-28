@@ -542,13 +542,17 @@ final class SharedSpace {
         // Keep transcripts, but retire the mount generation even if this package is created again.
         db.execSQL("UPDATE space_context SET scope=? WHERE scope=? AND "
             + "(project=? OR instr(project,?)=1)",new Object[]{"deleted:"+head.rev,h.scope,mount,mount+"/"});
+        Schedules.INSTANCE.retire(db,"deleted:"+head.rev);
         db.delete("space_nodes","scope=? AND item=?",new String[]{h.scope,head.item});
       }
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
     }
-    if (name==null) a.projectBuild.forgetLocalExport(pkg);
+    if (name==null) {
+      Schedules.INSTANCE.prune(a);
+      a.projectBuild.forgetLocalExport(pkg);
+    }
     a.runOnUiThread(this::changed);
   }
 

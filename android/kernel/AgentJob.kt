@@ -17,6 +17,7 @@ class AgentJob : JobService() {
     override fun onStopJob(p:JobParameters):Boolean {
         val lease=active.remove(p.jobId) ?: return false
         ui.removeCallbacks(lease)
+        if(lease.claimed) ui.post { if(!lease.a.isDestroyed) Schedules.restore(lease.a) }
         return !lease.claimed
     }
     private inner class Lease(val p:JobParameters,val a:Main):Runnable {
@@ -43,7 +44,7 @@ class AgentJob : JobService() {
                 }
                 if(!watch && !claimed){
                     val row=Schedules.row(a,p) ?: return finish(false)
-                    if(row.getLong("due")>System.currentTimeMillis())return finish(true)
+                    if(!Schedules.satisfied(a,row))return finish(true)
                     if(row.getString("thread")!=a.thread) {
                         // Never navigate away from an open window to fulfil a job.
                         if(a.hasWindow() || a.running || a.busy || waits++>10)return finish(true)

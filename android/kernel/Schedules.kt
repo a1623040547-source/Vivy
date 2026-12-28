@@ -23,7 +23,8 @@ internal object Schedules {
     fun watch(c:Context,delay:Long=90000) {
         runCatching {
             val current=scheduler(c).getPendingJob(WATCH)
-            if(current==null || delay==0L) scheduler(c).schedule(base(c,WATCH).setMinimumLatency(delay).build())
+            if(current==null || delay==0L) scheduler(c).schedule(base(c,WATCH)
+                .setMinimumLatency(delay).setOverrideDeadline(delay+10000).build())
         }
     }
     fun done(c:Context){scheduler(c).cancel(WATCH)}
@@ -45,16 +46,41 @@ internal object Schedules {
             scheduler(c).cancel(id)
             return
         }
+        val delay=(r.getLong("due")-System.currentTimeMillis()).coerceAtLeast(0)
         val job=base(c,id).setExtras(PersistableBundle().apply{ putInt("revision",r.getInt("revision")) })
-            .setMinimumLatency((r.getLong("due")-System.currentTimeMillis()).coerceAtLeast(0))
+            .setMinimumLatency(delay)
+            // Android can otherwise batch a ready one-off job for many minutes.
+            // A deadline relaxes constraints, so inspect both again on dispatch.
+            .setOverrideDeadline(delay+30000)
             .setRequiresCharging(r.getInt("charging")==1)
             .setRequiredNetworkType(if(r.getInt("network")==1)JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_NONE)
             .build()
         check(scheduler(c).schedule(job)==JobScheduler.RESULT_SUCCESS){"Android could not schedule task"}
     }
+    fun satisfied(c:Context,r:JSONObject):Boolean {
+        if(r.getInt("charging")==1 && !c.getSystemService(BatteryManager::class.java)!!.isCharging)return false
+        if(r.getInt("network")==1){
+            val net=c.getSystemService(android.net.ConnectivityManager::class.java)!!
+            val caps=net.getNetworkCapabilities(net.activeNetwork) ?: return false
+            if(!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))return false
+        }
+        return System.currentTimeMillis()>=r.getLong("due")
+    }
+    // Called inside the mount-retirement transaction. Recreating a package must never
+    // transfer an old authorization, even if the display name and path are unchanged.
+    fun retire(db:SQLiteDatabase,scope:String){
+        db.execSQL("UPDATE $TABLE SET state='retired',revision=revision+1 WHERE state IN ('armed','waiting','paused') AND thread IN (SELECT thread FROM space_context WHERE scope=?)",arrayOf(scope))
+    }
+    fun prune(a:Main) {
+        rows(a.versions.db).filter{it.optString("state")=="retired"}.forEach {
+            scheduler(a).cancel(it.getInt("id")+OFFSET)
+        }
+    }
     fun restore(a:Main) {
+        prune(a)
         rows(a.versions.db).filter{it.getString("state")=="armed"}.forEach {
-            if(scheduler(a).getPendingJob(it.getInt("id")+OFFSET)==null)runCatching{ arm(a,it) }
+            if(scheduler(a).getPendingJob(it.getInt("id")+OFFSET)?.extras?.getInt("revision")!=it.getInt("revision"))
+                runCatching{ arm(a,it) }
         }
     }
     fun remove(a:Main,thread:String) {
@@ -85,15 +111,20 @@ internal object Schedules {
                 scheduler(a).cancel(id+OFFSET)
             }
             "pause","resume"->{
-                require(prior!!.getString("state") in listOf("armed","waiting","paused"))
+                val previous=prior!!.getString("state")
+                if(op=="resume")require(previous=="paused"){"Only paused tasks can resume"}
+                else require(previous in listOf("armed","waiting")){"Only pending tasks can pause"}
                 val state=if(op=="pause")"paused" else if(prior.optString("event").isEmpty())"armed" else "waiting"
                 db.execSQL("UPDATE $TABLE SET state=?,revision=revision+1 WHERE id=?", arrayOf<Any>(state,id))
             }
             "create","update"->{
+                val previous=prior?.getString("state")
+                if(op=="update")require(previous in listOf("armed","waiting","paused")){"Create a new task for a finished run"}
                 val body=input.optString("prompt",prior?.optString("body").orEmpty()).trim()
                 require(body.length in 1..4000 && !body.startsWith("/")){"Provide a natural-language prompt"}
                 val now=System.currentTimeMillis()
                 val due=input.optLong("atMs",prior?.optLong("due")?:now)
+                require(due in 0..253402300799999L){"Invalid Unix time in milliseconds"}
                 val interval=input.optLong("everyMinutes",prior?.optLong("period")?.div(60000)?:0)
                 val event=input.optString("event",prior?.optString("event").orEmpty())
                 require(interval==0L || interval in 15L..525600L){"Repeat interval must be 15 minutes to one year"}
@@ -109,7 +140,12 @@ internal object Schedules {
                     put("body",body);put("due",due.coerceAtLeast(now));put("period",interval*60000)
                     put("network",input.optBoolean("network",prior?.optInt("network")==1))
                     put("charging",input.optBoolean("charging",prior?.optInt("charging")==1))
-                    put("event",event);put("state",if(event.isEmpty())"armed" else "waiting")
+                    put("event",event)
+                    put("state",when {
+                        previous=="paused"->"paused"
+                        event.isEmpty() || previous=="armed" && event==prior?.optString("event")->"armed"
+                        else->"waiting"
+                    })
                     put("revision",(prior?.optInt("revision")?:0)+1)
                 }
                 if(op=="create"){
@@ -136,7 +172,7 @@ internal object Schedules {
     }
     fun start(a:Main,row:JSONObject):Boolean {
         val target=row.getString("target")
-        if(a.thread!=row.getString("thread") || a.tasks.busyForMessage() || a.tasks.queue.entries().isNotEmpty() ||
+        if(a.thread!=row.getString("thread") || a.tasks.queue.saving || a.sessions.planning() || a.tasks.busyForMessage() || a.tasks.queue.entries().isNotEmpty() ||
             a.attachments.hasPending() || a.workspaces.editing()!=null || a.live.pending() ||
             a.task.optString("status") in setOf("Installing","Checking update","Waiting","Review required","Interrupted") ||
             !a.gateway.ready() || !a.access.full() || a.gateway.profileKey()!=row.getString("profile") ||
