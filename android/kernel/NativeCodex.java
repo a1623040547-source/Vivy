@@ -852,6 +852,11 @@ final class NativeCodex {
       }
       File retained=CheckpointHome.find(chatDirectory(host,chat),nativeId);
       if(retained==null)throw new ModelFailure("checkpoint_missing");
+      // A changed catalog must never turn a restricted continuation into
+      // a writable shell, or clean up a formerly writable checkout.
+      if(!retained.equals(store) && (!tools.checkout || tools.planning ||
+          !host.access.full() || !new File(retained,"project/.git/HEAD").isFile()))
+        throw new ModelFailure("checkout_changed");
       if(!retained.equals(store))log.event("recovery","start","","catalog_change",0,0,0,0);
       store=retained;
     }
