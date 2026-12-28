@@ -165,7 +165,10 @@ internal class SkillReview(private val host: Main) {
                     val offset=q.optInt("offset",0)
                     if(query.length !in 1..120 || offset !in 0..950 || offset%50!=0) return@thread fail("invalid")
                     val results=SkillRepository.SEARCH.find(query,offset) { current() }
-                    return@thread finish(if(results.getJSONArray("candidates").length()>0) hint(results,"discover") else results)
+                    val matched=results.optBoolean("keywordMatch") && results.getJSONArray("candidates").length()==1
+                    return@thread finish(if(matched && guide.workspacePath==WorkspacePath.HOST &&
+                        !host.task.optBoolean("planMode") && !host.task.optBoolean("readOnly"))
+                        hint(results,"discover") else results)
                 }
                 val discover=op=="discover"
                 val ref=if(discover) q.optString("ref") else q.getString("commit")

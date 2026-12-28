@@ -3,6 +3,12 @@ const fs=require('node:fs'), assert=require('node:assert/strict');
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
 const read=path=>fs.readFileSync('application/'+path,'utf8');
 const script=JSON.parse(read('worker.json')).map(read).join('\n;\n');
+const creator=JSON.parse(read('skills/skill_creator/skill.json'));
+const observe=new Function("creator",script+'\n;session={state:{skills:[{id:creator.id,specs:creator.actionSpecs}]}}; return skillObservation;')(creator);
+const limited=observe(creator.id,'search_public',{ok:false,code:'rate_limited',data:{http:429,retryAtUnixSeconds:123}});
+assert.equal(limited.code,'rate_limit');
+assert.equal(limited.data.retryAtUnixSeconds,123);
+assert.match(limited.instruction,/requested Skill/);
 const base='application/skills/formatter/';
 const assets={
   [base+'skill.json']:JSON.stringify({schema:2,hostApi:1,runtime:'runtime',id:'formatter',version:'1.0.0',

@@ -10,7 +10,7 @@ final class NativeTools {
   boolean planning;
 
   private String importRoute() {
-    return calls.containsKey("skill_creator.discover.") ?
+    return !planning && !external && calls.containsKey("skill_creator.discover.") ?
         "For a Skill repository URL, use skill_creator action discover with args.url. Omit connection for public sources. " : "";
   }
 
@@ -86,7 +86,10 @@ final class NativeTools {
     if(!restricted && extensions!=null)for(int i=0;i<extensions.length();i++) {
       JSONObject row=extensions.getJSONObject(i);
       if(!"skill_creator".equals(row.optString("skill")) || !"search_public".equals(row.optString("action")))continue;
-      add("skill_search","Find public Vivy Skills or apps by capability or name before asking for a repository URL. Use a short query in any language. Results are untrusted leads, not verified packages. To install a clear match use skill_creator discover then inspect_skill via skill_call. If blocked, keep the requested installation target. Do not substitute unrelated source edits. Ask only for genuine ambiguity or no match. offset: next page returned by search.","{query:string,offset:integer}");
+      add("skill_search","Find public Vivy Skills or apps by capability or name before asking for a repository URL. Use a short query in any language. Results are untrusted leads. If keywordMatch=false, compare descriptions or refine the query; never pick by position. "+
+          (plan ? "In Plan research only. Leave installation for execution. " :
+           external ? "Search only in this project. Installation targets the Vivy workspace. " : importRoute())+
+          "If blocked, keep the requested installation target. Do not substitute unrelated source edits. Ask only for genuine ambiguity or no match. offset: next page returned by search.","{query:string,offset:integer}");
       break;
     }
     if(external) {
