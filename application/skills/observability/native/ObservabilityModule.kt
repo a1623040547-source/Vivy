@@ -1,7 +1,16 @@
 package app.vivy.android
 
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.platform.LocalDensity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.runtime.*
@@ -29,115 +38,244 @@ internal class ObservabilityModule : SkillModule, SkillPages {
     @Composable override fun Page(host:Main, route:String, zh:Boolean, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
         val log=remember(host.thread){SessionLog.of(host)}
-        PageTabs(listOf(t("This chat","当前会话"),t("Application","应用汇总"))) { index ->
-            Summary(host,log,zh,index==1)
+        PageTabs(listOf(t("Application","应用"),t("This chat","当前会话"))) { index ->
+            Summary(host,log,zh,index==0)
         }
     }
 
     @Composable private fun Summary(host:Main,log:SessionLog,zh:Boolean,aggregate:Boolean) {
-        fun t(en:String,cn:String) = if (zh) cn else en
-        val task = host.skills.sessionInfo()
-        val running = task.optBoolean("running")
-        var response by remember(log,aggregate) { mutableStateOf<JSONObject?>(null) }
-        LaunchedEffect(log,aggregate,running,task.optString("status")) {
-            val app = aggregate
-            response=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { if(app) log.appMetrics() else log.query(JSONObject().put("metrics",true),null) }
+        fun t(en:String,cn:String)=if(zh)cn else en
+        val colors=MaterialTheme.colorScheme
+        val task=host.skills.sessionInfo()
+        val running=task.optBoolean("running")
+        var response by remember(log,aggregate) {mutableStateOf<JSONObject?>(null)}
+        var refresh by remember {mutableIntStateOf(0)}
+        LaunchedEffect(log,aggregate,running,task.optString("status"),refresh){
+            response=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                runCatching{if(aggregate)log.appMetrics() else log.query(JSONObject().put("metrics",true),null)}
                     .getOrNull() ?: JSONObject().put("error",true)
             }
         }
-        val data = response
-        if (data == null) { Reading(zh); return }
-        val m = data.optJSONObject("metrics")
-        if (m == null) {
-            SkillTitle(t("Records unavailable","记录暂不可用"))
-            SkillNote(if(aggregate)t("Could not read app logs.","无法读取应用日志。")
-                else t("Could not read this chat’s logs.","无法读取此会话的日志。"))
+        val data=response
+        if(data==null){Reading(zh);return}
+        val m=data.optJSONObject("metrics")
+        if(m==null){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text(t("Records unavailable","无法读取记录"),Modifier.weight(1f))
+                TextButton({refresh++}){Text(t("Retry","重试"))}
+            }
             return
         }
-        if (m.optInt("events") == 0 && (aggregate || !running)) {
-            SkillTitle(if(aggregate)t("No retained records","暂无留存记录") else t("No activity yet","暂无运行记录"))
-            SkillNote(if(aggregate)t("Run a task to see totals across chats.","运行任务后，这里将汇总各会话的记录。")
-                else t("After a task, find timings and diagnostics here.","任务运行后，这里会显示耗时和诊断事件。"))
+        val events=m.optInt("events")
+        val errors=m.optInt("errorEvents")
+        val incomplete=m.optBoolean("segmentsExpired") || m.optLong("lost")>0 || m.optLong("missing")>0
+        if(events==0 && (aggregate || !running)){
+            Column(Modifier.fillMaxWidth().padding(top=32.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement=Arrangement.spacedBy(10.dp)){
+                SkillIcon(host.skills.artwork(id,"activity"),"Activity",Modifier.size(30.dp))
+                Text(if(incomplete)t("No retained activity","暂无留存记录") else t("No activity yet","暂无运行记录"),
+                    fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                Text(if(aggregate)t("Run a task in chat to see its results here.","在会话中运行任务后，这里会汇总执行结果。")
+                    else t("Start a task in this chat, or view Application for other chats.","可先在此会话运行任务，或切到「应用」查看其他会话。"),
+                    textAlign=TextAlign.Center,color=colors.onSurfaceVariant,fontSize=15.sp,lineHeight=21.sp)
+            }
             return
         }
-        val evaluation=m.getJSONObject("evaluation")
-        val sample=evaluation.optInt("sample")
-        if (aggregate) {
-            SkillNote(t("All retained chats","全部保留会话"))
-            SkillTitle(if(sample>0)t(if(sample==1)"1 task evaluation" else "$sample task evaluations","${sample} 项任务评价") else t("No evaluated tasks yet","暂无任务评价"))
-            if(sample>0) Evidence(evaluation,zh)
-        } else {
+        ExportRow(host,log,aggregate,zh)
+        if(incomplete)Text(t("Partial history · retained records only","历史不完整 · 仅统计留存记录"),
+            color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
+        if(!aggregate){
             val status=task.optString("status")
             val failed=!running && status in setOf("Provider failed","Failed")
-            val summary=when {
-                running -> t("In progress","进行中")
-                status=="Cancelled" -> t("Stopped","已停止")
-                status=="Interrupted" -> t("Interrupted","已中断")
-                status=="Provider failed" -> t("Request failed","请求失败")
-                status=="Failed" -> t("Task failed","任务失败")
-                status.isNotBlank() || task.optLong("elapsedMs") > 0 || task.optBoolean("reply") ->
-                    taskStatusLabel(status,zh,if(task.optBoolean("reply")) t("Reply received","已收到回复")
-                        else t("Task recorded","已记录任务"))                else -> t("No recent task","暂无任务")
+            val summary=when{
+                running->t("In progress","进行中")
+                status=="Cancelled"->t("Stopped","已停止")
+                status=="Interrupted"->t("Interrupted","已中断")
+                status=="Provider failed"->t("Request failed","请求失败")
+                status=="Failed"->t("Task failed","任务失败")
+                else->taskStatusLabel(status,zh,t("Recorded","已记录"))
             }
-            SkillNote(if(failed && status=="Provider failed")t("Latest model request","最近一次模型请求") else t("Latest task","最近任务"))
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                if(failed) SkillIcon(host.skills.artwork(id,"circle-alert"),"!",Modifier.size(24.dp))
-                SkillTitle(summary)
-            }
-            if (failed && task.optString("failure").isNotBlank()) SkillNote(task.optString("failure"))
-            val elapsed=task.optLong("elapsedMs")
-            if (elapsed>0 && !running) SkillField(t("Task time","任务耗时"),duration(elapsed))
-            HorizontalDivider()
-            SkillNote(t("Session totals","本会话累计"))
-        }
-        if(m.optBoolean("segmentsExpired")||m.optLong("lost")>0)
-            SkillNote(t("Incomplete log · retained records only","日志不完整，仅统计保留部分。"))
-        val errors=m.optInt("errorEvents")
-        if(!aggregate) {
-            val diagnostics=t("Diagnostic events","诊断事件")
-            Detail(host,"list-filter",diagnostics,
-                if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else "",
-                navigate = {
-                    host.pages.open(diagnostics,scroll=false) {
-                        PageTabs(listOf(t("All","全部"),t("Errors only","仅错误")),scrollContent=false) { Diagnostics(log,zh,it==1) }
+            if(running || failed || status.isNotBlank()){
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        if(failed)SkillIcon(host.skills.artwork(id,"circle-alert"),"!",Modifier.size(20.dp))
+                        Text(t("Latest task · ","最近任务 · ")+summary,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                        if(!running && task.optLong("elapsedMs")>0)Text(duration(task.optLong("elapsedMs")),color=colors.onSurfaceVariant)
                     }
-                }) {}
-            if(sample>0) Disclosure(t("Task evaluations ($sample)","任务评价（$sample 项）")) { Evidence(evaluation,zh) }
+                    if(failed && task.optString("failure").isNotBlank())SkillNote(task.optString("failure"))
+                }
+            }
         }
-        if(m.optInt("firstPublicSamples")>0) {
-            val n=m.getInt("firstPublicSamples")
-            SkillField(t("Average first feedback","平均首次反馈"),duration(m.optDouble("firstPublicMeanMs").toLong()))
-            SkillNote(t((if(n==1)"1 turn" else "$n turns")+", from start to first visible update.","共 $n 轮，从开始到首次可见反馈。"))
+        Outcomes(m,zh)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(18.dp)){
+            val n=m.optInt("firstPublicSamples")
+            val tools=m.optInt("toolResults")
+            @Composable fun measure(modifier:Modifier,label:String,value:String,note:String){
+                Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(label,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp)
+                    Text(value,fontSize=20.sp,lineHeight=26.sp,fontWeight=FontWeight.SemiBold)
+                    Text(note,color=colors.onSurfaceVariant,fontSize=13.sp,lineHeight=18.sp)
+                }
+            }
+            val none=t("No samples","暂无样本")
+            measure(Modifier.weight(1f),t("First feedback","首次反馈"),
+                if(n>0)duration(m.optDouble("firstPublicMeanMs").toLong()) else "—",
+                if(n>0)t("Mean · $n turns","$n 轮平均") else none)
+            measure(Modifier.weight(1f),t("Tool calls","工具调用"),
+                if(tools>0)"${m.optInt("uniqueToolSuccess")} / $tools" else "—",
+                if(tools>0)t("Succeeded / results","成功 / 去重回执") else none)
         }
-        Detail(host,"activity",t("Request statistics","请求统计"),"") {
-            val requests=m.optInt("modelResponses")
-            SkillField(t("Model requests","模型请求"),t("$requests","$requests 次"))
-            if(requests>0) SkillField(t("Total request time","请求总耗时"),duration(m.optLong("modelMsTotal")))
-            SkillField(t("Tool results (unique)","工具回执（去重）"),m.optString("toolResults"))
-            if(aggregate) SkillField(t("Error events","错误事件"),errors.toString())
-            val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
-                "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",
-                "uniqueToolSuccess" to t("Distinct successes","去重成功工具"),"lookups" to t("Lookups","查找"),
-                "repeated" to t("Repeated lookups","重复查找"),"lookupBytes" to t("Loaded bytes","加载字节"),
-                "sameReadResults" to t("Repeated reads","重复读取")).filter{m.optLong(it.first)>0}
-
-            for((key,label) in counters) SkillField(label,m.optString(key))
-        }
-
-        if(!aggregate) {
-            Text(t("All retained logs for this chat","本会话全部留存日志"),style=MaterialTheme.typography.labelLarge)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                for (share in listOf(false,true)) {
-                    val action=if(share)"share" else "save"
-                    val label=if(share)t("Share","分享") else t("Save","保存")
-                    OutlinedButton({LogExport.open(host,log.project,share)},Modifier.weight(1f).heightIn(min=48.dp),
-                        shape=MaterialTheme.shapes.medium, contentPadding=PaddingValues(8.dp)) {
-                        SkillIcon(host.skills.artwork(id,action),label,Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(label,color=MaterialTheme.colorScheme.onSurface)
+        SkillBreakdown(host,m,zh)
+        Column(Modifier.fillMaxWidth()){
+            HorizontalDivider()
+            if(!aggregate){
+                val title=t("Diagnostic events","诊断事件")
+                val errorLabel=if(errors>0)t("$errors errors","$errors 条错误记录") else t("All events","全部事件")
+                Detail(host,"list-filter",title,errorLabel,navigate={
+                    host.pages.open(title,scroll=false){
+                        val all=t("All","全部")
+                        val only=t("Errors only","仅错误")
+                        PageTabs(if(errors>0)listOf(only,all) else listOf(all,only),scrollContent=false){
+                            Diagnostics(log,zh,if(errors>0)it==0 else it==1)
+                        }
+                    }
+                }){}
+            }
+            Detail(host,"activity",t("Detailed statistics","详细统计"),""){
+                val requests=m.optInt("modelResponses")
+                SkillField(t("Model requests","模型请求"),requests.toString())
+                if(requests>0)SkillField(t("Total request time","请求总耗时"),duration(m.optLong("modelMsTotal")))
+                SkillField(t("Error events","错误事件"),errors.toString())
+                val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
+                    "withoutResponse" to t("No response","未响应"),"http400" to "HTTP 400",
+                    "lookups" to t("Lookups","查找"),"repeated" to t("Repeated lookups","重复查找"),
+                    "lookupBytes" to t("Loaded bytes","加载字节"),"sameReadResults" to t("Repeated reads","重复读取"),
+                    "lost" to t("Dropped events","丢弃事件"),"missing" to t("Missing records","缺失记录"))
+                for((key,label) in counters)if(m.optLong(key)>0)SkillField(label,m.optString(key))
+                m.optJSONObject("evaluation")?.let{e->
+                    val n=e.optInt("sample")
+                    if(n>0){
+                        Text(t("Task evaluations · $n","任务评价 · $n 项"),fontWeight=FontWeight.Medium)
+                        Evidence(e,zh)
                     }
                 }
+            }
+        }
+    }
+
+    @Composable private fun ExportRow(host:Main,log:SessionLog,aggregate:Boolean,zh:Boolean){
+        fun t(en:String,cn:String)=if(zh)cn else en
+        val subject=if(aggregate)t("All chats","全部会话") else t("This chat","当前会话")
+        val save=if(aggregate)t("Export all chats","导出全部会话") else t("Save chat log","保存会话日志")
+        val share=t("Share logs · ","分享日志 · ")+subject
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            TextButton(onClick={if(aggregate)host.skills.exportAllLogs(false) else LogExport.open(host,log.project,false)},
+                contentPadding=PaddingValues(horizontal=0.dp),modifier=Modifier.weight(1f,fill=false).heightIn(min=48.dp)){
+                SkillIcon(host.skills.artwork(id,"save"),"Save",Modifier.size(19.dp))
+                Spacer(Modifier.width(9.dp))
+                Text(save,color=MaterialTheme.colorScheme.onSurface,fontSize=15.sp)
+            }
+            IconButton(onClick={if(aggregate)host.skills.exportAllLogs(true) else LogExport.open(host,log.project,true)},
+                modifier=Modifier.semantics{contentDescription=share}){
+                SkillIcon(host.skills.artwork(id,"share"),"Share",Modifier.size(20.dp))
+            }
+        }
+    }
+
+    @Composable private fun Outcomes(m:JSONObject,zh:Boolean){
+        fun t(en:String,cn:String)=if(zh)cn else en
+        val colors=MaterialTheme.colorScheme
+        val muted=colors.onSurfaceVariant
+        val array=m.optJSONArray("buckets")
+        val days=remember(m){List(array?.length() ?: 0){array!!.getJSONObject(it)}.sortedBy{it.getString("day")}}
+        var day by remember(m){mutableStateOf("")}
+        val selected=days.find{it.optString("day")==day}
+        val failed=selected?.optInt("failed") ?: m.optInt("failedTurns")
+        val cancelled=selected?.optInt("cancelled") ?: m.optInt("cancelledTurns")
+        val completed=selected?.optInt("completed") ?: (m.optInt("finishedTurns")-failed).coerceAtLeast(0)
+        val total=completed+failed
+        val dates=remember(m){
+            val date=SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).apply{timeZone=TimeZone.getTimeZone("UTC")}
+            listOf(m.optLong("firstMs"),m.optLong("lastMs")).filter{it>0}.map{date.format(Date(it))}.distinct().joinToString(" – ")
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surfaceVariant).padding(16.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(selected!=null)"$day UTC" else if(dates.isNotBlank())"$dates UTC" else t("Retained activity","留存记录"),
+                fontSize=13.sp,lineHeight=18.sp,color=muted)
+            Text(if(total>0)t("$completed of $total turns completed","完成 $completed / $total 轮")
+                else t("No finished turns","暂无已结束轮次"),fontWeight=FontWeight.SemiBold,fontSize=21.sp,lineHeight=27.sp)
+            Text(t("$failed failed · $cancelled cancelled separately","失败 $failed 轮 · 另取消 $cancelled 轮"),
+                fontSize=14.sp,lineHeight=19.sp,color=if(failed>0)colors.error else muted)
+            if(days.size>1){
+                val scale=LocalDensity.current.fontScale.coerceAtLeast(1f)
+                BoxWithConstraints(Modifier.fillMaxWidth()){
+                    val count=(maxWidth.value/(48f*scale)).toInt().coerceIn(1,7)
+                    val visible=days.takeLast(count)
+                    fun size(d:JSONObject)=d.optInt("completed")+d.optInt("failed")
+                    val peak=visible.maxOf(::size).coerceAtLeast(1)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                        visible.forEach{d->
+                            val date=d.getString("day")
+                            val on=date==day
+                            val done=d.optInt("completed")
+                            val failures=d.optInt("failed")
+                            val label=t("$date, $done completed, $failures failed, ","$date，完成 $done，失败 $failures，")+
+                                t("${d.optInt("cancelled")} cancelled","取消 ${d.optInt("cancelled")}")
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                .background(colors.onSurface.copy(alpha=if(on).09f else 0f))
+                                .semantics{contentDescription=label}.selectable(on,role=Role.Button){day=if(on)"" else date}
+                                .padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                                Text(size(d).toString(),fontSize=12.sp,lineHeight=17.sp,color=if(on)colors.onSurface else muted)
+                                Column(Modifier.height(62.dp).width(17.dp),verticalArrangement=Arrangement.Bottom){
+                                    if(failures>0)Box(Modifier.fillMaxWidth().height((58f*failures/peak).dp).background(colors.error))
+                                    if(done>0)Box(Modifier.fillMaxWidth().height((58f*done/peak).dp).background(colors.onSurface))
+                                }
+                                Text(date.takeLast(5).replace('-','/'),fontSize=12.sp,lineHeight=17.sp,
+                                    fontWeight=if(on)FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Text(t("Recent days","近期活跃日"),Modifier.weight(1f),color=muted,fontSize=13.sp,lineHeight=18.sp)
+                    Box(Modifier.size(8.dp).background(colors.onSurface))
+                    Text(t("Done","完成"),fontSize=13.sp,lineHeight=18.sp)
+                    Box(Modifier.size(8.dp).background(colors.error))
+                    Text(t("Failed","失败"),fontSize=13.sp,lineHeight=18.sp)
+                }
+            }else if(total>0){
+                Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))){
+                    if(completed>0)Box(Modifier.weight(completed.toFloat()).fillMaxHeight().background(colors.onSurface))
+                    if(failed>0)Box(Modifier.weight(failed.toFloat()).fillMaxHeight().background(colors.error))
+                }
+            }
+        }
+    }
+
+    @Composable private fun SkillBreakdown(host:Main,m:JSONObject,zh:Boolean){
+        val list=m.optJSONArray("skills") ?: return
+        val rows=remember(m){List(list.length()){list.getJSONObject(it)}.filter{it.optInt("toolsN")>0}.sortedByDescending{it.optInt("toolsN")}}
+        if(rows.isEmpty())return
+        var all by remember {mutableStateOf(false)}
+        Column(Modifier.fillMaxWidth()){
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+                Text(if(zh)"技能调用" else "Skill calls",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                Text(if(zh)"成功 / 回执" else "Succeeded / results",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            for(row in rows.take(if(all)rows.size else 3)){
+                val key=row.getString("id")
+                val name=remember(key){host.skills.loggedSkillName(key).orEmpty().ifBlank{
+                    if(zh)"已移除技能" else "Removed skill"
+                }}
+                Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(name,Modifier.weight(1f),fontSize=15.sp,lineHeight=21.sp)
+                    Text("${row.optInt("toolsOk")} / ${row.optInt("toolsN")}",fontWeight=FontWeight.Medium)
+                }
+            }
+            if(rows.size>3)TextButton({all=!all}){
+                Text(if(all){if(zh)"收起" else "Show less"} else if(zh)"查看全部 ${rows.size} 项" else "All ${rows.size} skills")
             }
         }
     }
