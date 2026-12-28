@@ -287,7 +287,7 @@ final class NativeTools {
           ". Check relevant behavior before installing. Worker replay alone does not verify an Android screen or workflow. Inspect evidence, repair and recheck. For requested deployment use install_update even across turns, without artificial edits or asking again. No shell Gradle needed. Only installed receipts prove installation. Report outcomes and remaining limits concisely. Leave internal paths, commands and replay counts in diagnostics unless requested.");
     }
     if(installExcluded)request.put("instructions",request.optString("instructions")+
-        "\nInstallation is on hold by user instruction. Do not deploy. Report the actual work completed within scope.");
+        "\nThis task has an installation hold, not an Android permission error. Do not deploy or change settings. Continue permitted work and report what was verified.");
     JSONArray offered=request.getJSONArray("tools"), scoped=new JSONArray();
     for(int i=0;i<offered.length();i++){
       JSONObject tool=offered.getJSONObject(i);

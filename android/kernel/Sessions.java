@@ -578,7 +578,7 @@ final class Sessions {
     boolean mounted=thread.equals(a.thread);
     JSONObject owner=mounted?a.task:sourceState(thread,"task");
     if(!task.equals(owner.optString("taskId")) || !"Running".equals(owner.optString("status")))return true;
-    boolean held=InstallScope.held(owner), next=InstallScope.apply(held,text);
+    boolean held=InstallScope.held(owner), next=InstallScope.apply(held,text,owner.has("projectId"));
     if(held==next)return next;
     owner.put("installExcluded",next);
     if(mounted)a.versions.put("task",owner.toString());
