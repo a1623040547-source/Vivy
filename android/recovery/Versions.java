@@ -253,6 +253,8 @@ final class Versions {
       boolean apk,
       String candidate)
       throws Exception {
+    // Detached conversations own their drafts, never the running application.
+    if(session!=null)throw new IOException("Activation requires the owning workspace");
     db.beginTransaction();
     try {
       if (!get("active", "0").equals(Long.toString(id)))

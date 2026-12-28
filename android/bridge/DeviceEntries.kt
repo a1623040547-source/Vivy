@@ -112,8 +112,11 @@ internal object DeviceEntries {
     @Synchronized fun list(host: Main) = resolve(host)
 
     // The only mutation path is explicit local confirmation of this exact installed snapshot.
+    @Volatile var generation:Long = 0
+        private set
     @Synchronized fun changeBinding(host: Main, confirmed: DeviceEntry) {
-        resolve(host, confirmed)
+        generation++
+        try { resolve(host, confirmed) } finally { generation++ }
     }
 
     @JvmStatic fun trusted(host: Main, id: String): DeviceEntry? = synchronized(this) {

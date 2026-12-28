@@ -10,7 +10,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class DeviceStatus {
   // Final platform identity check after worker resolution. Never scan the
   // catalog or read the pin file on the main looper.
-  static boolean sameSigner(Main host,DeviceEntry entry) {
+  static boolean sameInstallation(Main host,DeviceEntry entry) throws PackageManager.NameNotFoundException {
+    PackageInfo current=host.getPackageManager().getPackageInfo(entry.getComponent().getPackageName(),0);
+    if(current.firstInstallTime!=entry.getFirstInstallTime() ||
+        current.getLongVersionCode()!=entry.getRevision())return false;
     byte[] sha=new byte[32];
     for(int i=0;i<sha.length;i++)
       sha[i]=(byte)Integer.parseInt(entry.getSigner().substring(i*2,i*2+2),16);

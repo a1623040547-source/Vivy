@@ -53,7 +53,14 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     String id=peer.recoveryThread;
     if(peer.readyForQueue) {
       tasks.queue.takeBack(id,peer.tasks.queue);
-      versions.db.delete("chat_state","thread=? AND k='update.visit' AND v=?",new String[]{id,peer.visitTask});
+      // A mounted UI is not evidence that an interrupted job actually resumed.
+      JSONObject result=peer.task;
+      if(result!=null && id.equals(result.optString("thread")) &&
+          (result.optBoolean("userStopped") || result.optString("status").matches("Cancelled|Declined|Review required|Failed|Closed") ||
+              TaskQueue.canContinue(result) && android.database.DatabaseUtils.longForQuery(versions.db,
+                  "SELECT count(*) FROM task_queue WHERE thread=? AND predecessor=?",
+                  new String[]{id,result.optString("taskId")})==0))
+        versions.db.delete("chat_state","thread=? AND k='update.visit' AND v=?",new String[]{id,peer.visitTask});
     }
     peer.shutdown();
     peer=null;

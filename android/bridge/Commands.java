@@ -218,7 +218,10 @@ final class Commands {
         } finally {
           v.db.endTransaction();
         }
-        if (activate) a.applyVerified();
+        // Keep a recovered proposal with its owner. Activating a global snapshot
+        // from a detached workspace would invalidate a different live editor.
+        if (proposed && a.recoveryThread!=null) a.clearCandidate();
+        else if (activate) a.applyVerified();
         else if (local) a.clearCandidate();
         else if (proposed) a.frame.post(a::approve);
         else if (a.hasCandidate()) a.clearCandidate();
@@ -267,6 +270,7 @@ final class Commands {
           JSONObject params=q.getJSONObject("args");
           return (AgentWorker.Work) () -> {
             String id=params.optString("id");
+            long binding=DeviceEntries.INSTANCE.getGeneration();
             DeviceEntry entry=name.equals("device.list") ? null : DeviceEntries.trusted(a,id);
             JSONObject answer=new JSONObject();
             if(name.equals("device.list")){
@@ -285,7 +289,8 @@ final class Commands {
               if(entry!=null && name.equals("device.open")){
                 if(!a.visible() || !owner.equals(a.thread))answer.put("error","foreground_required");
                 else try {
-                  if(!DeviceStatus.sameSigner(a,entry))
+                  if((binding&1)!=0 || binding!=DeviceEntries.INSTANCE.getGeneration() ||
+                      !DeviceStatus.sameInstallation(a,entry))
                     throw new SecurityException();
                   a.startActivity(new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent()));
                   answer.put("launchRequested",true);
