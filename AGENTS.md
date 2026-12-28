@@ -1,8 +1,8 @@
-# Vivy 工作区
+# Vivy workspace
 
-先确认当前会话、实际目录和已有差异。阅读相关目录的 AGENTS.md、ARCHITECTURE.md 和具体接口。这里的规范随工程演进，修改实现时一起调整受影响的规范、测试与文档。
+Confirm the active chat, working directory, and existing changes. Read the applicable AGENTS.md files, ARCHITECTURE.md, and relevant interfaces. Update affected contracts, tests, and docs with the implementation. Write project documentation in English by default.
 
-- 日常工作基于 dev。并行写入使用独立 worktree，保留已有修改。提交、评审和分支流程见 CONTRIBUTING.md。
-- 从真实使用入口验证需求。区分工具回执、编译产物、安装结果和实际功能。记录尚未验证的环境和外部依赖。
-- 手机自开发使用当前会话提供的构建工具。桌面 Gradle、手机内置编译器及其输入见 README.md。先看可用工具与目录，再决定验证方式。
-- 仅提交可分发的项目材料。凭据、私人会话、真实日志和本地构建缓存留在源码之外。
+- Work from dev. Use separate worktrees for parallel edits and preserve existing changes. See CONTRIBUTING.md for review and branch conventions.
+- Verify the actual user path. Distinguish a tool receipt, a compiled artifact, an installed version, and observed behavior. Record untested environments and external dependencies.
+- On the phone, inspect the available tools and project layout and use the current chat’s build tools. See BUILDING.md for desktop Gradle, the on-device compiler, and their inputs.
+- Commit only redistributable material. Keep credentials, private conversations, real logs, and local build caches out of source control.

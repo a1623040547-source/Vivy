@@ -117,7 +117,7 @@
     "version": "1.0.0",
     "schema": 2,
     "hostApi": 1,
-    "guide": "ARCHITECTURE.md#验证与应用空间",
+    "guide": "ARCHITECTURE.md#verification-and-app-spaces",
     "manifest": "application/skills/{id}/skill.json",
     "pin": ".skill/skills.json",
     "scope": "project",

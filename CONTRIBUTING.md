@@ -1,57 +1,44 @@
-# Vivy 贡献与仓库规范
+# Contributing to Vivy
 
-## 版本与分支
+Vivy 1.0.0 is in development. A Gradle Release build is still a development build. Increment the Android `versionCode` and record the commit, build number, and package name.
 
-当前处于 **1.0.0 开发阶段**。基础能力仍在联调，尚无正式版。开发构建使用递增的 Android versionCode，记录提交 SHA、Build 编号与包名。编译任务名称中的 Release 仅表示构建类型。
+## Working with Git
 
-当前只长期维护 `dev`。分支用于隔离正在进行的工作，已完成的功能通过提交历史追溯。
+`dev` is the only long-lived branch. For small changes, sync, verify, and commit on `dev`, including when publishing from the phone.
 
-| 工作场景 | 做法 |
+- Isolate refactors and experiments on a local `feat/topic`, `fix/topic`, or `test/topic` branch. Prefer a fast-forward after verification.
+- Give each parallel writer its own worktree and branch. Integrate one change at a time and retest the combined result.
+- For collaboration or independent review, push a feature branch and open a pull request against `dev`.
+- Read back the remote commit after merging. Remove temporary worktrees and branches only when clean and fully merged. Preserve shared history. Never force-push a public branch.
+
+Keep each commit independently verifiable. A useful subject is `fix(agent) restore interrupted tool receipts`. Describe reproduction, behavior changes, and migration impact. Include the goal, affected workspaces, test environments, gaps, and rollback path in reviews. Review changes to storage, sign-in, cross-package updates, and tool permissions separately.
+
+## Engineering boundaries
+
+Follow the [architecture](ARCHITECTURE.md). Keep interaction in the UI, task ownership in the scheduler, and observed results in the host. Enforce behavior in code and test the contract. For recurring issues, add positive and negative cases and an actionable diagnostic. Scope adapter exceptions to a path and responsibility and cover them with a regression test.
+
+Give each Skill a stable ID, version, manifest, dependencies, and a reproducible acceptance case. Declare pages, tools, resources, and members as needed. Each member references a complete Skill. Keep domain behavior, native code, UI, and guidance in its package. Stage source changes in drafts.
+
+When changing host interfaces, test all extensions together, each in isolation, and the host alone. Check removal, stale guidance, version mismatches on recovery, cancellation, and uncertain write outcomes.
+
+## Evidence
+
+| Layer | What to verify |
 | --- | --- |
-| 日常小功能、修复、测试和文档 | 同步 `dev`，验证后直接提交到 `dev`。从手机向 Vivy 仓库发布时也遵循这一规则。 |
-| 大规模重构或独立实验 | 从 `dev` 创建本地临时分支，验证后合回 `dev`，优先快进合并。无需单独推送临时分支。 |
-| 多个 Agent 并行修改 | 每个独立写入任务使用单独的 Git worktree 和临时分支。逐个合回 `dev`，对合并后的版本复测。 |
-| 多人协作或需要独立评审 | 推送对应的功能分支并创建面向 `dev` 的合并请求。 |
+| Contracts | Run `verifyArchitecture`, `verifyProduct`, `verifyAgent`, and `lintRelease`. Check package identity, bridges, manifests, dependencies, and replays. |
+| Sandbox | Record the candidate, inputs, observations, and gaps. Confirm the active version stays unchanged after exit. |
+| Android | Test concurrent chats, cancellation, process death, and recovery. Check Web navigation and data isolation. For Git, exercise real files, conflicts, sign-in cancellation, offline use, and duplicate submissions. |
+| Update | Record compilation, signature, installation receipt, installed version, first launch, and functional retest separately. Export confirms only file creation. |
+| Remote | Compare commits, branches, and trees in a dedicated repository. Preserve remote-only files. Distinguish simulations from real remotes. |
 
-临时分支按用途命名为 `feat/<主题>`、`fix/<主题>` 或 `test/<主题>`。合并后回读远端 `dev`，核对提交或合并结果。确认工作区干净、所有改动都已合入后，移除本次使用的临时 worktree 和分支。遇到未提交改动或未合并的提交时保留现场。
+Report pass, fail, or untested with the environment and evidence. If blocked, prepare the smallest runnable case and keep a recoverable candidate. Isolated previews can continue. Read the remote state before retrying any uncertain external write.
 
-## 提交与评审
+For new capabilities, include a task with no dedicated action. Check whether the agent discovers interfaces, reads resources, and adapts to real results. Separate scripted model responses from independent model decisions. Test repeated reads, different targets, reordered arguments, refusals, uncertain writes, recovery, and readback.
 
-- 一个提交解决一个可核验的问题。标题建议用 `类型(模块) 简述结果`，例如 `fix(agent) 恢复中断前的工具回执`。正文说明复现条件、行为变化与迁移影响。
-- 合并请求写明目标、受影响的工作空间、实际验证环境、尚未验证的部分及回滚路径。涉及数据结构、登录授权、跨包更新及工具权限时单独审阅。保留已共享历史，禁止强推公共分支。
+Repeat a file operation in ordinary source, a Skill directory, and a standalone app. Check snapshot-relative paths, directory changes, batch rollback on out-of-bounds access, and missing projects. Tool selection must preserve the working directory.
 
-## 代码与数据边界
+## Repository hygiene and releases
 
-- 以可执行约束、输入输出契约和回归场景描述行为。在相应模块修复根因。UI 负责交互，调度器管理任务，宿主记录真实结果。提示词不能替代执行器或验收。
-- 新增技能须提供稳定 ID、版本、清单、依赖说明与可复现的验收场景。页面、工具、资源和成员按需声明，成员引用完整的 Skill。领域流程、原生实现、交互与指引放在所属应用包内。源码注入限定在草稿。
-- 修改宿主接口时分别验证完整安装、单独安装和不安装应用。检查移除后是否仍出现入口或指引、任务恢复时版本是否匹配、取消与不确定回执是否会触发重复写入。
-- 提交源码、正式资源、配置与可长期运行的测试。项目公开开发签名只用于个人开发，生产私钥、构建缓存、APK、第三方工具链、真实对话、模型请求、账号凭据、Cookie、个人工作空间与临时验证记录留在仓库外。检查二进制授权和第三方声明后再分发。
-- 发现敏感数据已提交时，先撤销和轮换受影响的凭据，再协调历史清理。不要在议题和日志中粘贴凭据。
+Write documentation in English by default. Commit source, distributable assets, configuration, and reusable tests. The public development key is for personal development only. Keep production keys, credentials, cookies, caches, APKs, external toolchains, private workspaces, real conversations, model requests, and temporary evidence outside the repository. If secrets enter history, revoke and rotate them before coordinating cleanup. Never paste them into issues or logs.
 
-## 工程边界
-
-跨层改动遵循[应用架构](ARCHITECTURE.md)。新增重复性约束时，把正反例和诊断写入对应检查器或回放。新增规则应给出可执行的修复建议。对确需保留的跨层适配器，按具体路径和职责限定例外，保留回归用例。
-
-## 分层验证
-
-| 层级 | 最小证据 |
-| --- | --- |
-| 静态与契约 | 运行 verifyArchitecture、verifyProduct、verifyAgent、lintRelease，核对包身份、桥接、技能清单、依赖与回放 |
-| 沙盒 | 在候选版本实际执行变更，记录版本、输入、观察结果及缺口，确认退出后生效版本保持原状 |
-| Android 集成 | 覆盖并发会话、取消、进程终止与恢复。网页检查导航与数据隔离。Git 检查实际文件、冲突、授权取消、断网及重复提交 |
-| 更新 | 独立记录编译、签名检查、安装回执、系统包版本、首次启动和功能复测。导出文件仅代表导出成功 |
-| 远端 | 用专用测试仓库比对提交 SHA、分支和 Git 树，确认远端独有文件保留。模拟远端和真实远端分别标注 |
-
-结果使用「通过、失败、待实测」并附环境与证据。缺少验证条件时先补最小可运行场景，保留可恢复的候选版本。允许继续进行隔离预览，避免将缺失的证据写成成功。外部写入结果不确定时先读取远端状态。
-
-## 泛化验收
-
-新增能力至少选择一个未为其单独实现动作的任务，检查 Agent 能否通过发现接口、读取资源和观察实际返回来选择下一步。独立检查同轮重复读取、相同动作不同目标、参数顺序变化、拒绝、写入结果未知、跨进程恢复与回读。用固定模型响应验证工具链时，应与真实模型自主决策的实测分开记录。
-
-用普通源码目录、技能目录、独立项目重复同一项文件操作。验证快照相对路径、目录切换、越界批次回滚和项目失联。工具选择不得改变工作目录。
-
-## 正式发布
-
-首次正式发布获批后再建立稳定分支 `main`，从通过验收的发布提交创建版本标签。后续开发继续使用 `dev`。
-
-在设备自迭代、工作空间数据迁移、失败恢复、真实授权和 Git 发布等关键路径通过前，保留开发版标识。首个正式版本需单独完成签名隔离与升级方案、第三方许可清点、可复现构建、兼容性验证、变更记录及回滚演练，经维护者批准后再创建签名发布标签和发行页。
+Retain development labeling until on-device iteration, data migration, recovery, real authorization, and Git publication have passed. The first stable release also needs signing isolation, an upgrade path, a license inventory, reproducible builds, compatibility checks, release notes, and a rollback rehearsal. After maintainer approval, create `main` from the verified release commit, sign its tag, and publish the release page. Continue development on `dev`.

@@ -20,7 +20,7 @@ class Api(BaseHTTPRequestHandler):
   question=dict(questions=[dict(header='Density',id='density',question='Which spacing?',options=[dict(label='Compact',description='Short header'),dict(label='Standard',description='Usual spacing')])])
   question['questions'].append(dict(id='detail',header='Details',question='Which detail should remain visible?',options=[dict(label='Project name',description='Keep the name visible while browsing more than one workspace and returning to earlier conversations.'),dict(label='Folder',description='Use a short path')]))
   print('custom', 'MyChoice' in str(rs))
-  edit=dict(input='*** Begin Patch\n*** Update File: AGENTS.md\n@@\n-# Vivy 工作区\n+# Vivy 工作区 Harbor\n*** End Patch')
+  edit=dict(input='*** Begin Patch\n*** Update File: AGENTS.md\n@@\n-# Vivy workspace\n+# Vivy workspace Harbor\n*** End Patch')
   steps=[('read',dict(path='AGENTS.md',start=1,end=3)),('request_user_input',question)]
   done='<proposed_plan>\n# Harbor plan\nUse the chosen compact heading in AGENTS.md.\n</proposed_plan>'
   if 'Execute' in text: steps=[('apply_patch',edit)];done='Edited the title.'
