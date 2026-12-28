@@ -98,8 +98,13 @@ internal class SkillReview(private val host: Main) {
                 if(guide.current()) guide.finish(JSONObject().put("ok",true).put("data",data))
             }
         }
-        fun fail(reason:String) {
-            host.runOnUiThread { if(guide.current()) guide.fail(reason) }
+        fun fail(reason:String, dependency:String? = null) {
+            host.runOnUiThread {
+                if (guide.current()) {
+                    if (dependency == null) guide.fail(reason)
+                    else guide.finish(SkillSpace.failure(reason).put("dependency",dependency))
+                }
+            }
         }
         if(op in setOf("install_data","stage_skill") && !writable()) { fail("denied"); return }
         kotlin.concurrent.thread(name="SkillRepository") {
@@ -178,7 +183,7 @@ internal class SkillReview(private val host: Main) {
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"
-                })
+                }, e.related.takeIf { e.message != "referenced" && it.isNotEmpty() })
             }
               catch(_:Exception) { fail("unavailable") }
         }

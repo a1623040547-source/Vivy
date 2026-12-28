@@ -26,18 +26,20 @@ import kotlinx.coroutines.*
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
+    var errorRow by remember { mutableStateOf<String?>(null) }
     fun report(e: Exception) {
         val conflict = e as? SkillImport.Conflict
+        val target = conflict?.related.orEmpty().ifBlank { t("the dependency","依赖项") }
         error = when (conflict?.message) {
             "address" -> t("Enter a public https://github.com/owner/repo URL.", "请输入公开的 https://github.com/作者/仓库 地址。")
             "repository" -> t("Check public access, revision or GitHub rate limits.", "请检查公开访问权限、版本或 GitHub 请求限额。")
             "empty" -> t("No Vivy packages or SKILL.md files found.", "未发现 Vivy 技能包或 SKILL.md。")
             "patch" -> t("Patch does not apply to this version. Use a matching release.", "此补丁无法应用到当前版本。请选择匹配的发行件。")
             "existing" -> t("Already present. Open its workspace to maintain it.", "已有同名技能。请进入其源码工作区维护，未覆盖。")
-            "dependency" -> t("A dependency version or source does not match. Nothing was changed.", "依赖版本或来源不匹配，未更改已装技能。")
-            "missing_dependency" -> t("A required skill is missing. Install the specified version first.", "缺少所需技能，请先安装对应版本。")
-            "disabled_dependency" -> t("A required skill is off. Enable it first if intended.", "依赖的技能已停用。如需使用，可先启用它。")
-            "native_dependency" -> t("A dependency needs an app update. Review its source separately.", "依赖涉及应用更新，请单独审阅其源码。")
+            "dependency" -> t("Check the version and source of $target.", "请核对 $target 的版本和来源。")
+            "missing_dependency" -> t("Install $target first.", "请先安装 $target。")
+            "disabled_dependency" -> t("$target is off. Enable it before importing.", "$target 已停用。启用后再导入。")
+            "native_dependency" -> t("$target needs an app update. Review its source separately.", "$target 涉及应用更新，请单独审阅其源码。")
             "cycle" -> t("Circular dependency. No skills were installed.", "存在循环依赖，未安装任何技能。")
             "referenced" -> if (conflict.related.isNotBlank())
                 t("Needed by ${conflict.related}. Update the reference first.", "${conflict.related} 仍依赖此版本，请先调整引用。")
@@ -50,8 +52,9 @@ import kotlinx.coroutines.*
                 "无法读取来源，请检查网络、包格式和项目范围。")
         }
     }
-    fun load(block: suspend () -> Unit) {
+    fun load(rowId:String? = null, block: suspend () -> Unit) {
         if (loading) return
+        errorRow = rowId
         loading = true
         error = ""
         scope.launch {
@@ -168,16 +171,20 @@ import kotlinx.coroutines.*
                         SkillNote(row.getString("version") + " · " +
                             if (enabled) t("Enabled", "已启用") else t("Disabled", "已停用"))
                     }
-                    Switch(enabled, { value -> load { review.change(snapshot, id, value) } },
+                    Switch(enabled, { value -> load(id) { review.change(snapshot, id, value) } },
                         colors = SwitchDefaults.colors(uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                             uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant),
                         enabled = !loading, modifier = Modifier.semantics { contentDescription = row.getString("name") })
-                    TextButton({ removing = !removing }, enabled = !loading) {
+                    TextButton({ error = ""; removing = !removing }, enabled = !loading) {
                         Text(if (removing) t("Cancel", "取消") else t("Remove", "移除"))
                     }
                 }
-                if (removing) TextButton({ load { review.change(snapshot, id, null) } }, enabled = !loading) {
+                if (removing) TextButton({ load(id) { review.change(snapshot, id, null) } }, enabled = !loading) {
                     Text(t("Remove ", "确认移除 ") + row.getString("name"), color = MaterialTheme.colorScheme.error)
+                }
+                if (errorRow == id && error.isNotEmpty()) {
+                    Text(error, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 HorizontalDivider()
             }
@@ -201,5 +208,5 @@ import kotlinx.coroutines.*
             enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
     }
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+    if (errorRow == null && error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
 }

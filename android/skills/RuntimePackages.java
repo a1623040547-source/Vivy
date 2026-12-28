@@ -40,7 +40,7 @@ public final class RuntimePackages {
     final String id,version,url,commit,digest;
     Pin(String key, JSONObject p)throws Exception{
       id=key;
-      if(!id.matches(SkillImport.ID) || p==null || !(p.opt("version") instanceof String)
+      if(!id.matches(SkillImport.ID) || p==null || !(p.opt("version") instanceof String) || p.getString("version").length()>64
           || !p.getString("version").matches("[0-9]+[.][0-9]+[.][0-9]+"))throw new SkillImport.Conflict("dependency");
       version=p.getString("version");
       if(p.length()==1){url=commit=digest="";return;}
@@ -143,6 +143,18 @@ public final class RuntimePackages {
       if(done.contains(id))return;
       if(!visiting.add(id))throw new SkillImport.Conflict("cycle");
       for(Pin pin:pins(source)){
+        try {
+          resolve(pin);
+        } catch (SkillImport.Conflict failure) {
+          if (!failure.related.isEmpty()) throw failure;
+          throw new SkillImport.Conflict(failure.getMessage(), pin.id+" "+pin.version);
+        }
+      }
+      visiting.remove(id);
+      done.add(id);
+    }
+
+    private void resolve(Pin pin)throws Exception {
         String child=pin.id;
         if(visiting.contains(child))throw new SkillImport.Conflict("cycle");
         String reason=scope.reason(child,pin.version,false);
@@ -155,7 +167,7 @@ public final class RuntimePackages {
               || !pin.version.equals(built.optString("version")))
             throw new SkillImport.Conflict("dependency");
           visit(child,built);
-          continue;
+          return;
         }
         if(pin.url.isEmpty() && !records.has(child))throw new SkillImport.Conflict("missing_dependency");
         if(record==null){
@@ -168,9 +180,6 @@ public final class RuntimePackages {
         if(!record.getBoolean("enabled"))throw new SkillImport.Conflict("disabled_dependency");
         if(!pin.matches(record))throw new SkillImport.Conflict("dependency");
         visit(child,manifest(record,child));
-      }
-      visiting.remove(id);
-      done.add(id);
     }
   }
 
