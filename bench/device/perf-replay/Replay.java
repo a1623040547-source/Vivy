@@ -175,9 +175,10 @@ public final class Replay extends Instrumentation {
     if(args.getString("op").equals("archive")){
       measure("first","Open sidebar","Archive 0");
       // The first result is cached, but a full page of matches is not.
-      measure("broad","#edit","More options for Archive 9","archive 9");
+      measure("broad","#edit","More options for Archive 90","archive 9");
       measure("rare","#edit","More options for 林间旧稿","旧稿");
-      measure("clear","#edit","Workspace","");
+      measure("clear","#edit","Archive 0","");
+      check(walk(ui.getRootInActiveWindow(),"林间旧稿")==null,"Stale result after clear");
       note("archive done");return;
     }
     measure("first","Open sidebar","Long Atlas");

@@ -38,6 +38,7 @@ public final class SkillReleaseTest {
     LocalHistory repo=new LocalHistory(tmp.toFile(),new File(args[0]),"edition-test");
     String record=origin+" · "+"c".repeat(64);
     check(SkillImport.sameRepository(record,next));
+    check(SkillImport.sameRepository(record,next.replace("example/","Example/")));
     for(String bad:List.of(record.replace("releases","releases2"),"Git patch · "+"c".repeat(64),origin,"local"))
       check(!SkillImport.sameRepository(bad,next));
     JSONObject base=new JSONObject(),old=apply(base,release(base,"1.0.9",true).edits());

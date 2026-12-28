@@ -31,7 +31,7 @@ public final class SkillImport {
   static boolean sameRepository(String recorded,String requested) {
     if(!requested.matches("[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+ @ [a-f0-9]{40}"))return false;
     String prefix=requested.substring(0,requested.lastIndexOf(" @ ")+3);
-    return recorded.startsWith(prefix) &&
+    return recorded.regionMatches(true,0,prefix,0,prefix.length()) &&
         recorded.substring(prefix.length()).matches("[a-f0-9]{40} · [a-f0-9]{64}");
   }
 

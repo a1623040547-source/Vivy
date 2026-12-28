@@ -202,12 +202,23 @@ final class LocalEditions {
     if(!id.equals(spec.getString("id")) || line==null || !line.has(version))return null;
     String recorded=line.getJSONObject(version).optString("origin");
     String prefix=origin+" · ";
-    if(!recorded.startsWith(prefix)||!recorded.substring(prefix.length()).matches("[a-f0-9]{64}"))return null;
+    if(!recorded.regionMatches(true,0,prefix,0,prefix.length())||!recorded.substring(prefix.length()).matches("[a-f0-9]{64}"))return null;
     if(!version.equals(e.members(e.running).optString(name)) ||
         !version.equals(e.members(e.digest).optString(name)))return null;
     return new JSONObject().put("id",id).put("name",name).put("version",version)
         .put("digest",recorded.substring(prefix.length())).put("installed",true)
         .put("sameRevision",true).put("staged",false);
+  }
+
+  static synchronized void checkRelease(Main host,JSONObject draft,SkillImport item) throws Exception {
+    if(item.dataOnly || !WorkspacePath.HOST.equals(host.space.target().optString("path")))return;
+    LocalEditions e=new LocalEditions(host,draft);
+    if(!e.self)return;
+    JSONObject line=e.lines.optJSONObject(item.name);
+    if(line==null || !line.has(item.version))return;
+    String prior=line.getJSONObject(item.version).optString("origin");
+    if(!(item.source+" · "+item.digest).equalsIgnoreCase(prior))
+      throw new SkillImport.Conflict("existing");
   }
 
   // Isolate exactly one tracked release, using the same inverse as remove_change.
@@ -274,7 +285,7 @@ final class LocalEditions {
     JSONObject known=e.lines.optJSONObject(name);
     if(known!=null && known.has(version)){
       // Reapplying an unchanged edition to an upgraded host must not overwrite its history.
-      if(!origin.equals(known.getJSONObject(version).optString("origin")))return false;
+      if(!origin.equalsIgnoreCase(known.getJSONObject(version).optString("origin")))return false;
       JSONObject restored=e.members(e.digest);
       if(!version.equals(restored.optString(name)))return false;
       e.remember(src,restored,"Reapply "+name);

@@ -42,7 +42,12 @@ internal class SkillReview(private val host: Main) {
     private fun prepare(repo:SkillRepository,id:String,draft:JSONObject):SkillImport {
         val clean=if(id.matches(Regex(SkillImport.ID)) && host.space.target().getString("path")==WorkspacePath.HOST)
             LocalEditions.withoutRelease(host,draft,id,repo.origin) else draft
+        if(clean!==draft) {
+            val residual=clean.keys().asSequence().filter { it.startsWith(SkillImport.ROOT+id+"/") }.take(12).toList()
+            if(residual.isNotEmpty())throw SkillImport.Conflict("patch",residual.joinToString("\n"))
+        }
         val incoming=repo.prepare(id,clean,cache,git)
+        LocalEditions.checkRelease(host,draft,incoming)
         if(clean===draft)return incoming
         val old=JSONObject(draft.getString(SkillImport.ROOT+id+"/skill.json"))
         return SkillImport(incoming,draft,clean,old.getString("version"))
@@ -219,6 +224,7 @@ internal class SkillReview(private val host: Main) {
                             LocalEditions.capture(host,written,provenance)
                         }.getOrDefault(false)
                         result.put("historyChecked",indexed)
+                        if(!indexed) result.put("warning","Draft retained. Version history was not confirmed. Check editions before installation.")
                         host.runOnUiThread {
                             if(!guide.current()) return@runOnUiThread
                             if(written!==host.versions.draft || !current()) return@runOnUiThread guide.fail("stale")

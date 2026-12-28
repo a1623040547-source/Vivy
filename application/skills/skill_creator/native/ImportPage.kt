@@ -96,6 +96,10 @@ import kotlinx.coroutines.*
                 SkillNote(if (document) t("New tasks can look up this reference. No code is installed.",
                     "新任务可按需查阅此文档，不安装代码。")
                     else t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
+            } else if (item.replaces.isNotEmpty()) {
+                Text(t("Update ", "更新 ") + item.replaces + " → " + item.version, style = MaterialTheme.typography.titleMedium)
+                val n = item.removals.size
+                if (n > 0) SkillNote(t("Removes $n obsolete " + if (n == 1) "file" else "files", "将移除 $n 个旧文件"))
             } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
             val additions = review.dependencies
             if (additions.isNotEmpty()) {
@@ -114,10 +118,9 @@ import kotlinx.coroutines.*
             }
             if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
                 "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
-            Text(item.source.substringBefore(" @ ") + " · " + item.version, style = MaterialTheme.typography.labelLarge)
+            Text(item.source.substringBefore(" @ ") + (if (item.replaces.isEmpty()) " · " + item.version else ""), style = MaterialTheme.typography.labelLarge)
             Disclosure(t("Source and contents", "来源与内容")) {
                 SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
-                if(item.replaces.isNotEmpty()) Text(item.replaces+" → "+item.version)
                 for(path in item.removals) Text(t("Remove ","删除 ")+path)
                 for ((path, content) in item.files) key(path) {
                     Disclosure(path.removePrefix("application/skills/${item.id}/")) {
