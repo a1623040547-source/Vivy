@@ -90,7 +90,7 @@ final class NativeTools {
     }
     String expected=" Supply changed preview settings in expected, or {sourceOnly:true} for source edits without preview changes.";
     add("agent_test","Replay Vivy worker scenarios from the draft in an isolated runtime. Synthetic actions only, no installation or real provider.","{}");
-    add("verify_live","Run existing checks against active Vivy, without staged edits. Supply checks and liveChecks arrays. Distinguish observed evidence from gaps.","{checks:array,liveChecks:array}");
+    add("verify_live","Run existing checks against active Vivy, without staged edits. Supply checks and liveChecks arrays. liveChecks are read-only: op visible, absent, actionable, expect (text/value), placed or bound with an existing screen selector. Use the current screen only. An install receipt cannot prove interaction.","{checks:array,liveChecks:array}");
     add("check_build","Verify edits using the built-in Android compiler or runtime preview, without installation. Supply an observable criterion and checks such as [{op:actionable,selector:requirement,criterion:1}].","{criterion:string,checks:array}");
     add("install_update","Verify the current Vivy draft, including saved edits from earlier turns, compile and sign it on device, then request Android installation. No new edit or shell Gradle needed. An APK or pending install is not installed."+expected,"{expected:object}");
     add("export_apk","Export the current draft, including edits already present in this chat, to private project storage without installation."+expected,"{expected:object}");
@@ -252,7 +252,7 @@ final class NativeTools {
     }
     if(!planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
       request.put("instructions", request.optString("instructions")+
-          "\nCheck a change against the user’s goal on the current revision. For Compose, core_info(member=ui_preview) describes how to exercise a screen offscreen with skill_call and compare resulting labels and bounds. Use a top-level screen and its dependencies. Choose meaningful transitions or edge cases. If a check fails, diagnose and rerun it after edits. Building proves compilation, not behavior. Explain unverified outcomes.");
+          "\nIdentify what the user must actually be able to do. Exercise the real behavior before delivery: cover a successful interaction and a case that must not succeed. core_info(member=ui_preview) exposes skill_call check for a Boolean Kotlin test and render for offscreen Compose gestures and outcome assertions. Inspect results, fix gaps and retest. Compilation, static previews and installation alone cannot establish behavior.");
     }
     if(!planning && !installExcluded && !buildContext.isEmpty() && names.contains("install_update"))
     {
@@ -286,7 +286,7 @@ final class NativeTools {
         if(calls.isEmpty())continue;
         Set<String> ids=new LinkedHashSet<>();
         for(JSONObject item:calls.values())ids.add(item.optString("skill"));
-        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code use ui_preview: check runs a Boolean function, render exercises a Compose screen using files, component and optional steps. ":"")+ids);
+        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. "+new JSONObject(operations));

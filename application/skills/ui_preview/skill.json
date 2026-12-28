@@ -18,7 +18,7 @@
   ],
   "actionSpecs": {
     "render": {
-      "description": "Render trusted Compose under app UID. Supply files, component, optional data, width/height (dp), font scale. Optional steps (max 16) use action tap, input (text), or scroll (dy in dp) with a unique visible tag or label. Returns final offscreen image, accepted semantic actions, layout and timings.",
+      "description": "Render trusted Compose offscreen. Steps (max 16): tap, input (text), scroll (dy dp), expect (assert visible) by unique label or tag, or {action:drag,x,y,toX,toY,durationMs} in dp. Returns final frame and nodes.",
       "effect": "read",
       "fields": [
         "component",
@@ -64,5 +64,5 @@
       }
     }
   },
-  "agentGuide": "Run only trusted code and dependencies under the app UID. At a standalone project root, render and check resolve application/native-libraries.json as in export. A subfolder cannot read parent dependencies. Use source paths relative to the active folder, unlike project_read which uses the project root. Verify from the project root when the source needs project resources or libraries. For logic call check with a qualified Boolean function. For render supply a qualified top-level composable. Both accept no arguments or a single JSONObject via data. Render steps target a unique visible label or tag. Compare final nodes with expected behavior. Use observe=true only for one image to a trusted current model. A failed or stale check proves no outcome. Fix and rerun relevant cases.",  "scope": "host"
+  "agentGuide": "Run trusted code only under app UID. Use files relative to the active folder. At project root, dependencies and resources resolve as in export. For check pass function (qualified Boolean Kotlin test); for render pass component (qualified Compose screen), optional width/height in dp and font scale. Both functions must be accessible at top level with no arguments or one JSONObject via data. Render without steps to inspect labels and pixel bounds. Drag coordinates use dp from top left, duration 64–1500 ms. A gesture receipt only proves dispatch. Assert a visible outcome with expect or check real state changes in logic. Include a near miss that must not succeed. Use observe=true only for one frame to a trusted model. Diagnose failures and retest the changed revision.",  "scope": "host"
 }

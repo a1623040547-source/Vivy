@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.*
 import android.os.SystemClock.uptimeMillis
 import android.view.ViewTreeObserver
+import android.view.MotionEvent
+import android.view.InputDevice
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.*
@@ -38,24 +40,34 @@ internal object PreviewFrame {
                 val label=step?.optString("label").orEmpty()
                 fun append(n:SemanticsNode) {
                     val c=n.config
-                    val text=c.getOrNull(SemanticsProperties.Text)?.joinToString(" "){it.text}
-                        ?:c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+                    val parts=c.getOrNull(SemanticsProperties.Text)?.map { it.text }
+                        ?:c.getOrNull(SemanticsProperties.ContentDescription)
+                    val text=parts?.joinToString(" ")
                     val id=c.getOrNull(SemanticsProperties.TestTag)
                     val b=n.boundsInRoot
                     if(!b.isEmpty && (text!=null || id!=null)) {
                         if(nodes.length()<100) nodes.put(JSONObject().put("label",text?.take(96)).put("tag",id?.take(96))
                             .put("px",JSONArray(listOf(b.left,b.top,b.right,b.bottom))))
-                        if(if(tag.isNotEmpty()) tag==id else label.isNotEmpty() && label==text) targets.add(n)
+                        if(if(tag.isNotEmpty()) tag==id else label.isNotEmpty() && (label==text || parts?.contains(label)==true)) targets.add(n)
                     }
                     n.children.forEach(::append)
                 }
                 append(root)
                 if(index<count) {
                     val op=requireNotNull(step).getString("action")
-                    val target=targets.singleOrNull() ?: error("Step $index needs one visible target, found ${targets.size}")
+                    if(op=="drag") {
+                        drag(view,step,density,fail) { moves ->
+                            receipts.put(JSONObject().put("action",op).put("moves",moves).put("accepted",true))
+                            settle(view,metrics) { frame(index+1) }
+                        }
+                        return
+                    }
+                    require(op in listOf("tap","input","scroll","expect")) { "Use tap, input, scroll, drag or expect" }
+                    val target=targets.singleOrNull() ?: error("Step $index needs one visible tag or label; found ${targets.size}. Visible: ${nodes.toString().take(720)}")
                     val c=target.config
-                    require(!c.contains(SemanticsProperties.Disabled)) { "Disabled target at step $index" }
+                    require(op=="expect" || !c.contains(SemanticsProperties.Disabled)) { "Disabled target at step $index" }
                     val accepted=when(op) {
+                        "expect" -> true
                         "tap" -> c.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
                         "input" -> c.getOrNull(SemanticsActions.SetText)?.action?.invoke(
                             androidx.compose.ui.text.AnnotatedString(step.getString("text").also { require(it.length<=4096) }))
@@ -77,6 +89,43 @@ internal object PreviewFrame {
             } catch(t:Throwable) { fail(t) }
         }
         view.doOnPreDraw { settle(view,metrics) { frame(0) } }
+    }
+
+    // Only the in-process offscreen ComposeView receives this pointer stream.
+    private fun drag(view:ComposeView, step:JSONObject, density:Float, fail:(Throwable)->Unit, done:(Int)->Unit) {
+        fun point(key:String,limit:Int)=(step.getDouble(key).toFloat()*density).also {
+            require(it>=0 && it<limit) { "$key outside preview (use dp)" }
+        }
+        val x=point("x",view.width)
+        val y=point("y",view.height)
+        val dx=point("toX",view.width)-x
+        val dy=point("toY",view.height)-y
+        val ms=if(step.has("durationMs")) step.getInt("durationMs") else 240
+        require(ms in 64..1500 && (dx!=0f || dy!=0f)) { "Drag needs distinct points and 64..1500 ms" }
+        val start=uptimeMillis()
+        fun dispatch(action:Int, fraction:Float) {
+            val e=MotionEvent.obtain(start,uptimeMillis(),action,x+dx*fraction,y+dy*fraction,0)
+            e.source=InputDevice.SOURCE_TOUCHSCREEN
+            try { check(view.dispatchTouchEvent(e)) { "Pointer not handled; check target and bounds" } }
+            finally { e.recycle() }
+        }
+        dispatch(MotionEvent.ACTION_DOWN,0f)
+        view.postOnAnimation(object:Runnable {
+            var moves=0
+            override fun run() {
+                if(!view.isAttachedToWindow)return
+                try {
+                    val t=((uptimeMillis()-start).toFloat()/ms).coerceAtMost(1f)
+                    dispatch(MotionEvent.ACTION_MOVE,t)
+                    moves++
+                    if(t<1f) view.postOnAnimation(this)
+                    else {
+                        dispatch(MotionEvent.ACTION_UP,1f)
+                        done(moves)
+                    }
+                } catch(t:Throwable) { fail(t) }
+            }
+        })
     }
 
     // Wait for redraws (e.g. AnimatedVisibility) to settle without blocking either UI thread.

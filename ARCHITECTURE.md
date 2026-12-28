@@ -103,7 +103,7 @@ Creator 为数据包递归准备缺项，复用同一提供方。检查结果的
 
 [开发验证](application/skills/ui_preview/skill.json) 是 Core 的编译型工具。Android 11 及以上 ARM64 设备通过同一套 core_info 与 skill_call 发现和派发。工作目录决定当前源码范围。独立应用的 project_read 和 project_edit 使用 project_list 给出的工程根相对路径。验证的 files 只接收相对于当前目录的 Kotlin 或 Java 源文件。子目录不自动读取父目录依赖，需验证完整依赖与资源时在工程根运行，沿用导出时的 Maven 解析器与摘要锁。
 
-render 接收顶层 Compose 函数限定名，宽高为 dp。check 接收顶层布尔函数限定名。两者都支持无参或单个 JSONObject 参数。检查返回 false 时保留 check_failed，区别于工具不可用。由 Agent 按任务选择检查，失败后修正与复验，用户端不展示调试台。
+render 接收顶层 Compose 函数限定名，宽高为 dp。drag 只向离屏预览视图派发按帧触摸序列，坐标使用相对左上角的 dp。expect 断言唯一可见的标签或 testTag。操作被接收不代表任务成功，应观察结果及不应触发结果的反例。check 接收顶层布尔函数限定名。两者都支持无参或单个 JSONObject 参数。检查返回 false 时保留 check_failed，区别于工具不可用。由 Agent 按任务选择检查，失败后修正与复验，用户端不展示调试台。
 
 预览读取会话当前草稿或独立工程，复用 Engine 的编译工具。AAPT2 单独链接资源。资源符号、源码和编译环境决定是否重建 DEX，字符串只改值时可复用字节码。私有绑定服务在独立进程中加载只读 DEX 和资源表，使用私有 VirtualDisplay 和不可聚焦的 Presentation 测量 Compose。只绘制预览自身的视图，不采集主屏。可用 steps 按唯一标签或 testTag 执行语义操作，返回操作回执和末帧。它与 Vivy 共享 UID，只适合可信源码。回执包含缓存图片路径、语义节点像素边界、输入摘要和阶段耗时。图像是临时文件，可被系统回收。需要模型看图且当前连接支持视觉时可传 `observe: "true"`，由宿主将画面交给下一次模型请求。生产页面仍通过完整构建、安装和交互复核。
 
