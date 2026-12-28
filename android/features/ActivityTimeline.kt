@@ -190,6 +190,8 @@ internal fun ActivityTimeline(
     }
     val terminal=rows.lastOrNull()
     val failure=terminal?.optJSONObject("failure")
+    val retryEffort = if (resume && failure?.optString("code") == "effort_unavailable")
+        s.host.sessions.effort() else null
     val diagnostic=!running && !s.trial && turn?.optString("status") in setOf("Failed","Provider failed","Interrupted")
     val totals = rows.lastOrNull()?.optJSONObject("totals")
     val steps = remember(rows,diagnostic) {
@@ -289,10 +291,14 @@ internal fun ActivityTimeline(
             } else if (resume) TextButton(enabled = !s.working, onClick = {
                 if (!s.trial && s.current() && !s.working) {
                     focus.clearFocus()
-                    s.resumeTurn(taskId)
+                    s.resumeTurn(taskId, retryEffort)
                 }
             }, modifier = Modifier.semantics { testTag = "resumeTurn" }) {
-                Text(if (zh) "继续" else "Resume", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                val label = if (retryEffort != null) {
+                    val level = effortLabel(retryEffort, zh)
+                    if (zh) "重试 · $level" else "Retry · $level"
+                } else if (zh) "继续" else "Resume"
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         if (diagnostic) {

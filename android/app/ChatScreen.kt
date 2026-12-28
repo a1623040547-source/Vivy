@@ -239,8 +239,8 @@ internal class ChatScreen private constructor(
         updates.forEach { (seq,row) -> bindActivity(seq,row) }
     }
 
-    fun resumeTurn(taskId:String) {
-        if (current() && !trial && !working) host.tasks.resumeTurn(taskId)
+    fun resumeTurn(taskId:String, retryEffort:String? = null) {
+        if (current() && !trial && !working) host.tasks.resumeTurn(taskId, retryEffort)
     }
 
     private var activityQueued = false

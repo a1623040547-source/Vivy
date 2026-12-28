@@ -307,6 +307,10 @@ final class Tasks {
   }
 
   void resumeTurn(String job) {
+    resumeTurn(job, null);
+  }
+
+  void resumeTurn(String job, String retryEffort) {
     if (a.running || a.busy || a.hasCandidate() || a.workspaces.busy() || job.isEmpty()) return;
     boolean zh = "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage());
     if (a.attachments.hasPending() || a.attachments.selecting() || a.attachments.awaitingRequest()) {
@@ -320,13 +324,21 @@ final class Tasks {
     }
     if (!a.gateway.ready()) {
       String thread = a.thread;
-      a.connections.show(() -> { if (thread.equals(a.thread)) resumeTurn(job); });
+      a.connections.show(() -> { if (thread.equals(a.thread)) resumeTurn(job, retryEffort); });
       return;
     }
     String project = selectedProject();
     if (project == null) return;
     try {
+      if (retryEffort != null && !retryEffort.equals(a.sessions.effort())) return;
       JSONObject saved = TurnStore.restore(a,job,project);
+      if (retryEffort != null) {
+        JSONArray rows = saved.getJSONArray("activity");
+        JSONObject end = rows.optJSONObject(rows.length() - 1);
+        JSONObject failure = end == null ? null : end.optJSONObject("failure");
+        if (failure == null || !"effort_unavailable".equals(failure.optString("code"))) return;
+        saved.put("effort", retryEffort).put("effortProfile", a.gateway.profileKey());
+      }
       a.task = saved;
       a.authorized = true;
       launch(saved.getString("requirement"),true,false);
