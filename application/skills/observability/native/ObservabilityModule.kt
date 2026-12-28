@@ -2,15 +2,10 @@ package app.vivy.android
 
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.platform.LocalDensity
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.runtime.*
@@ -96,7 +91,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 status=="Interrupted"->t("Interrupted","已中断")
                 status=="Provider failed"->t("Request failed","请求失败")
                 status=="Failed"->t("Task failed","任务失败")
-                else->taskStatusLabel(status,zh,t("Recorded","已记录"))
+                status=="Completed"->t("Completed","已完成")
+                status=="Answered"->t("Answered","已回复")
+                else->taskStatusLabel(status,zh,t("Status unknown","状态未知"))
             }
             if(running || failed || status.isNotBlank()){
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
@@ -110,24 +107,22 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             }
         }
         Outcomes(m,zh)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(18.dp)){
-            val n=m.optInt("firstPublicSamples")
-            val tools=m.optInt("toolResults")
-            @Composable fun measure(modifier:Modifier,label:String,value:String,note:String){
-                Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text(label,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp)
-                    Text(value,fontSize=20.sp,lineHeight=26.sp,fontWeight=FontWeight.SemiBold)
-                    Text(note,color=colors.onSurfaceVariant,fontSize=13.sp,lineHeight=18.sp)
+        val n=m.optInt("firstPublicSamples")
+        val tools=m.optInt("toolResults")
+        @Composable fun measure(label:String,value:String,note:String){
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                Column(Modifier.weight(1f)){
+                    Text(label,fontWeight=FontWeight.Medium,fontSize=16.sp)
+                    Text(note,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
                 }
+                Text(value,fontWeight=FontWeight.SemiBold,fontSize=19.sp)
             }
-            val none=t("No samples","暂无样本")
-            measure(Modifier.weight(1f),t("First feedback","首次反馈"),
-                if(n>0)duration(m.optDouble("firstPublicMeanMs").toLong()) else "—",
-                if(n==1)t("1 turn","1 轮") else if(n>1)t("Mean · $n turns","$n 轮平均") else none)
-            measure(Modifier.weight(1f),t("Tool calls","工具调用"),
-                if(tools>0)"${m.optInt("uniqueToolSuccess")} / $tools" else "—",
-                if(tools>0)t("Succeeded / results","成功 / 去重回执") else none)
         }
+        if(n>0)measure(t("First feedback","首次反馈"),duration(m.optDouble("firstPublicMeanMs").toLong()),
+            if(n==1)t("1 sample","1 次采样") else t("Mean of $n samples","平均值 · $n 次采样"))
+        if(tools>0)measure(t("Tool calls","工具调用"),"${m.optInt("uniqueToolSuccess")} / $tools",
+            t("Succeeded / results","成功 / 结果总数"))
         SkillBreakdown(host,m,zh)
         Column(Modifier.fillMaxWidth()){
             HorizontalDivider()
@@ -187,72 +182,122 @@ internal class ObservabilityModule : SkillModule, SkillPages {
 
     @Composable private fun Outcomes(m:JSONObject,zh:Boolean){
         fun t(en:String,cn:String)=if(zh)cn else en
-        val colors=MaterialTheme.colorScheme
-        val muted=colors.onSurfaceVariant
-        val array=m.optJSONArray("buckets")
-        val days=remember(m){List(array?.length() ?: 0){array!!.getJSONObject(it)}.sortedBy{it.getString("day")}}
-        var day by remember(m){mutableStateOf("")}
-        val selected=days.find{it.optString("day")==day}
-        val failed=selected?.optInt("failed") ?: m.optInt("failedTurns")
-        val cancelled=selected?.optInt("cancelled") ?: m.optInt("cancelledTurns")
-        val completed=selected?.optInt("completed") ?: (m.optInt("finishedTurns")-failed).coerceAtLeast(0)
-        val total=completed+failed
-        val dates=remember(m){
-            val date=SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).apply{timeZone=TimeZone.getTimeZone("UTC")}
-            listOf(m.optLong("firstMs"),m.optLong("lastMs")).filter{it>0}.map{date.format(Date(it))}.distinct().joinToString(" – ")
+        val muted=MaterialTheme.colorScheme.onSurfaceVariant
+        val days=remember(m){
+            val a=m.optJSONArray("buckets")
+            List(a?.length() ?: 0){a!!.getJSONObject(it)}.sortedByDescending{it.getString("day")}
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surfaceVariant).padding(16.dp),
-            verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text(if(selected!=null)"$day UTC" else if(dates.isNotBlank())"$dates UTC" else t("Retained activity","留存记录"),
-                fontSize=13.sp,lineHeight=18.sp,color=muted)
-            Text(if(total>0)t("$completed of $total completed","完成 $completed / $total 轮")
-                else t("No finished turns","暂无已结束轮次"),fontWeight=FontWeight.SemiBold,fontSize=21.sp,lineHeight=27.sp)
-            Text(t("$failed failed · $cancelled cancelled separately","失败 $failed 轮 · 另取消 $cancelled 轮"),
-                fontSize=14.sp,lineHeight=19.sp,color=if(failed>0)colors.error else muted)
-            if(days.size>1){
-                val scale=LocalDensity.current.fontScale.coerceAtLeast(1f)
-                BoxWithConstraints(Modifier.fillMaxWidth()){
-                    val count=(maxWidth.value/(48f*scale)).toInt().coerceIn(1,7)
-                    val visible=days.takeLast(count)
-                    fun size(d:JSONObject)=d.optInt("completed")+d.optInt("failed")
-                    val peak=visible.maxOf(::size).coerceAtLeast(1)
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
-                        visible.forEach{d->
-                            val date=d.getString("day")
-                            val on=date==day
-                            val done=d.optInt("completed")
-                            val failures=d.optInt("failed")
-                            val label=t("$date, $done completed, $failures failed, ","$date，完成 $done，失败 $failures，")+
-                                t("${d.optInt("cancelled")} cancelled","取消 ${d.optInt("cancelled")}")
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                                .background(colors.onSurface.copy(alpha=if(on).09f else 0f))
-                                .semantics{contentDescription=label}.selectable(on,role=Role.Button){day=if(on)"" else date}
-                                .padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                                Text(size(d).toString(),fontSize=12.sp,lineHeight=17.sp,color=if(on)colors.onSurface else muted)
-                                Column(Modifier.height(62.dp).width(17.dp),verticalArrangement=Arrangement.Bottom){
-                                    if(failures>0)Box(Modifier.fillMaxWidth().height((58f*failures/peak).dp).background(colors.error))
-                                    if(done>0)Box(Modifier.fillMaxWidth().height((58f*done/peak).dp).background(colors.onSurface))
-                                }
-                                Text(date.takeLast(5).replace('-','/'),fontSize=12.sp,lineHeight=17.sp,
-                                    fontWeight=if(on)FontWeight.Bold else FontWeight.Normal)
+        val labels=listOf(t("Completed","完成"),t("Failed","失败"),t("Cancelled","取消"))
+        val inks=listOf(Color(0xff244f60),Color(0xffb34830),Color(0xffa2aab3))
+        val finished=m.optInt("finishedTurns")
+        val failed=m.optInt("failedTurns")
+        val counts=listOf(finished-failed,failed,m.optInt("cancelledTurns"))
+        val total=counts.sum()
+        if(total<=0)return
+        val dates=remember(days){
+            val fmt=java.time.format.DateTimeFormatter.ofPattern(if(zh)"M月d日" else "MMM d",
+                if(zh) Locale.CHINESE else Locale.ENGLISH)
+            days.map{java.time.LocalDate.parse(it.getString("day"))}.let{values->
+                val years=values.map{it.year}.distinct().size>1
+                values.map{if(years)it.toString() else it.format(fmt)}
+            }
+        }
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(14.dp)){
+            val period=listOfNotNull(dates.lastOrNull(),dates.firstOrNull()).distinct().joinToString(" – ")
+            Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Text(t("Turn outcomes","轮次结果"),fontSize=21.sp,lineHeight=26.sp,fontWeight=FontWeight.SemiBold)
+                if(period.isNotEmpty())Text("$period UTC",fontSize=14.sp,lineHeight=19.sp,color=muted)
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stack=maxWidth.value/LocalDensity.current.fontScale<305 || total>=100000
+                @Composable fun ring(){
+                    Box(Modifier.size(if(stack)156.dp else 140.dp),contentAlignment=Alignment.Center){
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(8.dp)){
+                            val line=androidx.compose.ui.graphics.drawscope.Stroke(width=13.dp.toPx())
+                            var angle=-90f
+                            val gap=if(counts.count{it>0}>1) 2.4f else 0f
+                            counts.forEachIndexed{i,n->
+                                val sweep=360f*n/total
+                                // Never enlarge a very small class just to fit a separator.
+                                val inset=minOf(gap,sweep*.12f)
+                                if(n>0)drawArc(inks[i],angle+inset/2,sweep-inset,false,style=line)
+                                angle+=sweep
+                            }
+                        }
+                        Column(horizontalAlignment=Alignment.CenterHorizontally){
+                            Text("%,d".format(Locale.US,total),maxLines=1,
+                                fontSize=(if(total<1000)32f else if(total<100000)23f else 15f).div(LocalDensity.current.fontScale.coerceAtLeast(1f)).sp,
+                                fontWeight=FontWeight.SemiBold)
+                            Text(t("Turns","总轮次"),fontSize=13.sp,color=muted)
+                        }
+                    }
+                }
+                @Composable fun legend(modifier:Modifier){
+                    Column(modifier){
+                        labels.forEachIndexed{i,label->
+                            Row(Modifier.fillMaxWidth().heightIn(min=40.dp).semantics(mergeDescendants=true){},
+                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                                Box(Modifier.size(9.dp).background(inks[i],androidx.compose.foundation.shape.CircleShape))
+                                Text(label,Modifier.weight(1f),fontSize=15.sp,lineHeight=20.sp)
+                                Text(counts[i].toString(),fontSize=17.sp,fontWeight=FontWeight.SemiBold,
+                                    color=if(i==1 && failed>0)inks[i] else MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    Text(t("Recent days","近期活跃日"),Modifier.weight(1f),color=muted,fontSize=13.sp,lineHeight=18.sp)
-                    Box(Modifier.size(8.dp).background(colors.onSurface))
-                    Text(t("Done","完成"),fontSize=13.sp,lineHeight=18.sp)
-                    Box(Modifier.size(8.dp).background(colors.error))
-                    Text(t("Failed","失败"),fontSize=13.sp,lineHeight=18.sp)
-                }
-            }else if(total>0){
-                Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))){
-                    if(completed>0)Box(Modifier.weight(completed.toFloat()).fillMaxHeight().background(colors.onSurface))
-                    if(failed>0)Box(Modifier.weight(failed.toFloat()).fillMaxHeight().background(colors.error))
+                if(stack)Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+                    ring()
+                    legend(Modifier.fillMaxWidth())
+                } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(22.dp)){
+                    ring()
+                    legend(Modifier.weight(1f))
                 }
             }
+            if(days.size>1){
+                var expanded by remember(m){mutableStateOf(false)}
+                Column{
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button){expanded=!expanded},
+                        verticalAlignment=Alignment.CenterVertically){
+                        Text(t("Daily breakdown","按日查看"),Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                        Text(if(expanded)t("Hide","收起") else t("Show","展开"),color=muted,fontSize=14.sp)
+                    }
+                    androidx.compose.animation.AnimatedVisibility(expanded){
+                        Column{
+                            var limit by remember {mutableIntStateOf(7)}
+                            val brief=listOf(t("Done","完成"),t("Failed","失败"),t("Cancelled","取消"))
+                            @Composable fun line(date:String,values:List<String>,header:Boolean=false){
+                                Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                                    Text(date,Modifier.weight(1.35f),fontSize=14.sp,color=muted)
+                                    for(j in values.indices)Text(values[j],Modifier.weight(if(j==2)1.45f else 1f),
+                                        textAlign=TextAlign.End,fontSize=if(header)13.sp else 15.sp,
+                                        color=if(header)muted else if(j==1 && values[j]!="0")inks[j] else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                            BoxWithConstraints(Modifier.fillMaxWidth()){
+                                val compact=maxWidth.value/LocalDensity.current.fontScale<300
+                                Column{
+                                    if(!compact)line("UTC",brief,true)
+                                    for((i,d) in days.take(limit).withIndex()){
+                                        HorizontalDivider()
+                                        val values=listOf("completed","failed","cancelled").map{d.optInt(it).toString()}
+                                        if(compact){
+                                            Text(dates[i],fontWeight=FontWeight.Medium,modifier=Modifier.padding(top=10.dp))
+                                            for(j in labels.indices)Row(Modifier.fillMaxWidth().padding(vertical=4.dp)){
+                                                Text(labels[j],Modifier.weight(1f),fontSize=14.sp,color=muted)
+                                                Text(values[j],fontSize=14.sp)
+                                            }
+                                        }else line(dates[i],values)
+                                    }
+                                }
+                            }
+                            if(limit<days.size)TextButton({limit+=7}){Text(t("Earlier days","更早日期"))}
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
         }
     }
 
@@ -272,7 +317,11 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 val name=remember(key){host.skills.loggedSkillName(key).orEmpty().ifBlank{
                     if(zh)"已移除技能" else "Removed skill"
                 }}
-                Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                    host.skills.artwork(key,"icon")?.let{icon->
+                        SkillIcon(icon,name,Modifier.size(21.dp))
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Text(name,Modifier.weight(1f),fontSize=15.sp,lineHeight=21.sp)
                     Text("${row.optInt("toolsOk")} / ${row.optInt("toolsN")}",fontWeight=FontWeight.Medium)
                 }

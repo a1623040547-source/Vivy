@@ -12,11 +12,26 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.selection.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import org.json.JSONObject
-import java.util.Locale
-import kotlin.math.roundToInt
 
 internal class MobileDesignModule : SkillModule, SkillPages {
     override val id = "mobile_design"
@@ -39,65 +54,120 @@ internal class MobileDesignModule : SkillModule, SkillPages {
 
     @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit){
         fun t(en:String,cn:String)=if(zh)cn else en
+        val spec=host.live?.spec
         val colors=MaterialTheme.colorScheme
+        val ink=spec?.let{Color(it.ink)} ?: colors.onSurface
+        val paper=spec?.let{Color(it.paper)} ?: colors.surface
+        val accent=spec?.let{Color(it.accent)} ?: ink
+        val radius=((spec?.radius ?: 23)+6).dp
+        val body=(spec?.body ?: 17).sp
         val muted=colors.onSurfaceVariant
-        val log=remember(host.thread){SessionLog.of(host)}
-        // One frozen pair drives both compositions. Never mix illustrative and recorded values.
-        val sample by produceState<Pair<Int,Int>?>(null,log){
-            value=withContext(Dispatchers.IO){
-                runCatching {
-                    val metrics=log.query(JSONObject().put("metrics",true),null).getJSONObject("metrics")
-                    val all=metrics.getInt("toolResults")
-                    val ok=metrics.getInt("uniqueToolSuccess")
-                    require(all>0 && ok in 0..all)
-                    ok to all
-                }.getOrDefault(0 to 0)
-            }
-        }
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Text(t("From text to chart","把长句变成图表"),fontSize=21.sp,lineHeight=28.sp,
-                fontWeight=FontWeight.SemiBold,modifier=Modifier.semantics{heading()})
-            Text(t("Vivy can refine a screen’s layout, contrast and interaction as you develop.",
-                "开发中，Agent 可以调整界面层级、文字对比度和交互反馈。"),
-                fontSize=15.sp,lineHeight=21.sp,color=muted)
-        }
-        val counts=sample ?: return
-        val real=counts.second>0
-        val ok=if(real)counts.first else 18
-        val total=if(real)counts.second else 24
-        val failed=total-ok
-        val rate=ok.toDouble()/total
-        val percent=when{
-            ok>0 && rate<0.005 -> "<1%"
-            failed>0 && rate>=0.995 -> ">99%"
-            else -> String.format(Locale.ROOT,"%d%%",(rate*100).roundToInt())
+        val states=listOf(t("Short","短句"),t("Multiline","多行"),t("Sent","已发送"))
+        val short=t("Tidy this screen.","整理这个页面。")
+        val long=t("Tidy this screen. Keep the main action in reach when I type a longer message.",
+            "整理这个页面。发长消息时，让正文有更多空间，发送键仍然留在手边。")
+        var step by rememberSaveable { mutableIntStateOf(1) }
+        val position by animateFloatAsState(step.toFloat(),tween(180),label="composer study")
+        val captions=listOf(
+            t("A short draft fits between the two actions.","短句放在两个操作之间，一行就够。"),
+            t("Longer drafts grow upward. Both controls stay under your thumbs.","长句向上展开，正文占满行宽。两侧按钮留在原位。"),
+            t("While Vivy works, Stop takes the place of Send.","消息进入对话。任务运行时，原来的发送键变为停止键。")
+        )
+        Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Text(t("Room to write","给文字留出空间"),fontWeight=FontWeight.Bold,
+                fontSize=27.sp,lineHeight=34.sp,modifier=Modifier.semantics { heading() })
+            Text(t("The agent adapts layout and motion to how you use a screen.",
+                "Agent 会根据你的操作习惯，调整布局、动效和反馈。"),
+                fontSize=16.sp,lineHeight=23.sp,color=muted)
         }
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
             HorizontalDivider()
-            Text(if(real)t("Before · This chat","原始描述 · 本会话")
-                else t("Before · Example","原始描述 · 示例"),
-                fontSize=13.sp,lineHeight=18.sp,color=muted)
-            Text(if(total==1) (if(ok==1)t("One tool call succeeded.","一次工具调用成功。") else t("One tool call failed.","一次工具调用失败。")) else t("Of $total tool calls with results, $ok succeeded and $failed failed.",
-                "工具共返回 $total 次结果，其中成功 $ok 次，失败 $failed 次。"),fontSize=15.sp,lineHeight=22.sp)
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceVariant)
-                .padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-                Text(if(real)t("After · Success rate","调整后 · 成功率") else t("After · Example success rate","调整后 · 示例成功率"),fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium)
-                Text(percent,fontSize=40.sp,lineHeight=45.sp,fontWeight=FontWeight.SemiBold)
-                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
-                    .background(colors.onSurface.copy(alpha=.16f)).semantics{
-                        progressBarRangeInfo=ProgressBarRangeInfo(rate.toFloat(),0f..1f)
-                    }){
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(rate.toFloat()).background(colors.onSurface))
+            Text(t("Vivy composer  ·  Design study","Vivy 输入框  ·  设计示例"),
+                fontSize=14.sp,lineHeight=20.sp,color=muted,fontWeight=FontWeight.Medium)
+            // The study is local. It borrows the live typography and geometry but never
+            // attaches to a conversation, an editable field, a file picker or a task.
+            val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
+            val density=LocalDensity.current
+            var drag by remember { mutableFloatStateOf(0f) }
+            Box(Modifier.fillMaxWidth()
+                .draggable(rememberDraggableState{drag+=it},Orientation.Horizontal,
+                    onDragStarted={drag=0f},onDragStopped={velocity->
+                        val travel=if(kotlin.math.abs(velocity)>with(density){500.dp.toPx()})velocity else drag
+                        if(kotlin.math.abs(travel)>with(density){36.dp.toPx()})
+                            step=(step+if((travel<0) != rtl)1 else -1).coerceIn(0,2)
+                        drag=0f
+                    }).clearAndSetSemantics{
+                        contentDescription=states[step]+" · "+captions[step]
+                    }.drawBehind{
+                        val unit=12.dp.toPx()
+                        val faint=ink.copy(alpha=.12f)
+                        var y=size.height-46.dp.toPx()
+                        while(y>0f){
+                            var x=size.width/2 % unit
+                            while(x<size.width){drawCircle(faint,.75.dp.toPx(),Offset(x,y)); x+=unit}
+                            y-=unit
+                        }
+                    }.padding(horizontal=6.dp,vertical=18.dp),
+                contentAlignment=Alignment.BottomCenter){
+                // Measure the longest composition once per constraints change. The guide
+                // endpoints and the action row must not move when the text reflows.
+                Column(Modifier.fillMaxWidth().alpha(0f)){
+                    Text(long,Modifier.padding(horizontal=26.dp,vertical=10.dp),
+                        fontSize=body,lineHeight=body*1.45f,maxLines=5,overflow=TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(80.dp))
                 }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    Text(t("$ok of $total succeeded","成功 $ok / $total"),Modifier.weight(1f),fontSize=14.sp,lineHeight=20.sp)
-                    Text(t("$failed failed","失败 $failed"),fontSize=14.sp,lineHeight=20.sp,
-                        color=if(failed>0)colors.error else muted)
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(14.dp)){
+                    AnimatedVisibility(step==2,enter=fadeIn(tween(160))+expandVertically(expandFrom=Alignment.Bottom,animationSpec=tween(180)),
+                        exit=fadeOut(tween(100))+shrinkVertically(shrinkTowards=Alignment.Bottom,animationSpec=tween(160))){
+                        Text(long,Modifier.padding(start=20.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
+                            RoundedCornerShape(radius-6.dp)).padding(horizontal=16.dp,vertical=10.dp),
+                            fontSize=body,lineHeight=body*1.45f,color=ink,maxLines=5,overflow=TextOverflow.Ellipsis)
+                    }
+                    val shape=RoundedCornerShape(radius)
+                    Box(Modifier.fillMaxWidth().softEdge(radius).background(paper,shape)
+                        .border(1.dp,Color(0xffd9dde2),shape).clip(shape)
+                        .animateContentSize(tween(160),alignment=Alignment.BottomCenter).padding(4.dp),
+                        contentAlignment=Alignment.BottomStart){
+                        val wide=step==1
+                        Text(when(step){0->short;1->long;else->t("Message Vivy","发消息给 Vivy")},
+                            Modifier.fillMaxWidth().padding(start=if(wide)12.dp else 51.dp,
+                                end=if(wide)12.dp else 56.dp,top=12.dp,bottom=if(wide)60.dp else 12.dp),
+                            color=if(step==2)ink.copy(alpha=.65f)else ink,fontSize=body,lineHeight=24.sp,
+                            maxLines=if(wide)5 else 1,overflow=TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                            Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Glyph("add",ink,Modifier.size(20.dp))}
+                            Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+                                Box(Modifier.size(38.dp).background(accent,CircleShape),contentAlignment=Alignment.Center){
+                                    Crossfade(step==2,tween(120),label="send or stop"){busy->
+                                        Glyph(if(busy)"stop" else "send",Color.White)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Text(t("Same results. The proportion comes first, with counts for context.",
-                "同一组结果，先看比例，再看样本量和失败次数。"),color=muted,fontSize=14.sp,lineHeight=20.sp)
+            Column(Modifier.fillMaxWidth().selectableGroup()){
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)){
+                    states.forEachIndexed { index,name->
+                        Text(name,Modifier.weight(1f).fillMaxHeight().selectable(selected=step==index,role=Role.RadioButton,
+                            onClick={step=index}).heightIn(min=48.dp).padding(vertical=13.dp),
+                            textAlign=TextAlign.Center,fontSize=15.sp,lineHeight=21.sp,
+                            fontWeight=if(step==index)FontWeight.SemiBold else FontWeight.Normal,
+                            color=if(step==index)colors.onSurface else muted)
+                    }
+                }
+                val active=colors.onSurface
+                Canvas(Modifier.fillMaxWidth().height(2.dp)){
+                    val dx=size.width/3
+                    val x=dx*((if(rtl)2-position else position)+.5f)
+                    drawLine(active.copy(alpha=.12f),Offset(0f,center.y),Offset(size.width,center.y),1.dp.toPx())
+                    drawLine(active,Offset(x-dx*.28f,center.y),Offset(x+dx*.28f,center.y),2.dp.toPx(),StrokeCap.Round)
+                }
+            }
+            Crossfade(step,tween(120),label="design rationale"){index->
+                Text(captions[index],Modifier.fillMaxWidth(),fontSize=16.sp,lineHeight=23.sp)
+            }
         }
     }
 }
