@@ -354,9 +354,13 @@ class WebAgentService:Service(){
         if(a=="click" || a=="press")t.appLink.gesture()
         q.put("origin",t.origin)
         t.view.evaluateJavascript(WebPage.script(q)){raw->
-            if(tab(job)!==t || t.dead || !write && !t.observable() || rev!=t.revision || manual(job) || !authorized(t) || job in stopped || t.origin!=webOrigin(t.view.url))
+            if(job in stopped)return@evaluateJavascript r.error(if(write)"unconfirmed" else "cancelled")
+            if(!write && manual(job))return@evaluateJavascript r.error("paused")
+            if(!write && t.dead)return@evaluateJavascript r.error("renderer")
+            if(tab(job)!==t || t.dead || !write && !t.observable() || rev!=t.revision || manual(job) || !authorized(t) || t.origin!=webOrigin(t.view.url))
                 return@evaluateJavascript r.error(if(write)"unconfirmed" else "stale")
             runCatching {
+                if(raw==null || raw=="null")return@evaluateJavascript r.error(if(write)"unconfirmed" else "unsupported")
                 val result=JSONObject(raw)
                 if(result.has("error"))return@evaluateJavascript r.error(result.getString("error"))
                 val stamp=result.getString("stamp")

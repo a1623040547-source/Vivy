@@ -13,6 +13,8 @@ internal object WebPage {
         (function(q){
           const a=q.action, root=document.body;
           if(q.origin&&location.origin!==q.origin)return {error:'stale'};
+          // A just-committed document may still be parsing its first links.
+          if(['snapshot','read','find','screenshot'].includes(a)&&document.readyState==='loading')return {error:'loading'};
           if(!root||!root.childElementCount&&!root.innerText.trim())return {error:'loading'};
           const compact=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,120);
           const visible=e=>{const b=e.getBoundingClientRect(),s=getComputedStyle(e);

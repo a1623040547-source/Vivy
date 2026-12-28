@@ -31,7 +31,9 @@ internal class WebSession(private val owner:Main,val job:String){
         val request=command(action).put("recipient",recipient)
         for(field in listOf("url","brief","tab","mode","ref","revision","query","value","offset","x","y","dy","key"))
             if(input.has(field))request.put(field,input.optString(field))
-        var deadline=SystemClock.elapsedRealtime()+10000
+        val readOnly=action in setOf("snapshot","read","find","wait","screenshot")
+        val budget=if(readOnly) 25000L else 10000L
+        var deadline=SystemClock.elapsedRealtime()+budget
         webOrigin(request.optString("url")).takeIf { it.isNotEmpty() }?.let { origin=it }
         fun valid()=!stopped && guide.current()
         fun show(state:String,reason:String="",http:Int=0){
@@ -75,7 +77,7 @@ internal class WebSession(private val owner:Main,val job:String){
                         guide.finish(SkillSpace.failure("unsupported").put("data",JSONObject().put("skipped",true)))
                     }
                     else if(owner.skills.library.forTurn().none {it.id=="web"})fail("denied")
-                    else { deadline=SystemClock.elapsedRealtime()+10000;next(choice) }
+                    else { deadline=SystemClock.elapsedRealtime()+budget;next(choice) }
                 }
             }
         }
