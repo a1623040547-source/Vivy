@@ -55,3 +55,11 @@
 第一条写入 Git 名下的独立文本，不修改 Git 仓库。第二条返回 HELLO WORLD，第四条返回 11。用 `get note` 读取，`bytes`、`words`、`sort` 处理文本，`info` 查看策略和工具名。文本和脚本各最多 64 个，每条不超过 3072 字节，单个空间文件最多 96 KiB。不要运行来源不明的表达式。系统进程限时 8 秒，JS 求值限时 3 秒。
 
 应用意外退出后，在原会话发送 `/exec git status`，若为 interrupted 可用 `/exec git resume` 尝试重跑最近一次只读任务。对话中的停止按钮可取消执行。`/exec git policy ask` 开启模型逐次确认，仅限当前工程可用且版本匹配的技能。过滤器会把结果返回模型，可能包含整段文本。默认 private，用 `/exec git policy private` 恢复。
+
+## 可选的 Git 子模块
+
+公开构建使用普通克隆，不递归初始化子模块。即使工作区已有子模块，默认构建也不包含它们。编译器和 Android SDK 等前置条件不变。
+
+获准读取模块的维护者先执行 `git submodule update --init -- modules/matsumoto`，在原 Gradle 命令上增加 `-PskillModules=matsumoto`，并为两种构建指定不同的 `VIVY_OUT`。多模块名用逗号分隔。须有 Git 和 Python 3。只选宿主提交钉住的 gitlink，版本不符、缺失、同名包或未提交的包修改都中止构建。升级先在子仓测试并提交，再由宿主审核并更新 gitlink。禁止用自动跟踪远端分支替代固定提交。
+
+宿主只读取各模块提交中的 application/skills 包文件。它们作为已有 SkillAssembly 的输入参与编译，项目引用合入源码快照。手机端沿用同一份源码和编译器，无需 GitHub 登录或重新拉取子模块。模块自行维护业务页面和测试。打包前必须审核所有入包文件的权属与隐私。完整 APK 包含可读取的模块源码，只能在获准的分发范围使用，不能作为公开构建上传。统一由宿主发布负责人核对提交、签名、包内源码和独立验收结果。

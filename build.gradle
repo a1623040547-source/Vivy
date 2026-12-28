@@ -129,7 +129,14 @@ def sources = fileTree('.') {
     include 'android/app/res/**/*.xml', 'android/app/res/**/*.png',
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
 }
+// Do not include private checkouts implicitly, even on a developer's machine.
+def selectedModules = providers.gradleProperty('skillModules').orElse('').get()
 tasks.register('packSeed') {
+    inputs.property('skillModules', selectedModules)
+    if (selectedModules) {
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('Includes explicitly selected module sources') { true }
+    }
     dependsOn verifyIdentity
     inputs.file(publicIdentity)
     outputs.dir(seed)
@@ -145,6 +152,23 @@ tasks.register('packSeed') {
             def path = relativePath(f).replace(File.separator, '/')
             files[path] = path ==~ /.*\.(png|jpg|webp)/ ?
                     'base64:' + f.bytes.encodeBase64().toString() : f.getText('UTF-8')
+        }
+        if (selectedModules) {
+            def process = ['python3', 'services/mobile-builder/skill_modules.py', selectedModules].execute(null, projectDir)
+            def stdout = new StringBuffer(), stderr = new StringBuffer()
+            process.waitForProcessOutput(stdout,stderr)
+            if (process.exitValue()) throw new GradleException("Skill module selection failed: " + stderr)
+            def (extra, pins) = new groovy.json.JsonSlurper().parseText(stdout.toString())
+            def refs = new groovy.json.JsonSlurper().parseText(files.getOrDefault('.skill/skills.json','{}'))
+            pins.each { id, version ->
+                if (refs.containsKey(id) && refs[id] != version) throw new GradleException("Conflicting project reference: " + id)
+                refs[id] = version
+            }
+            extra.each { path, body ->
+                if (files.containsKey(path)) throw new GradleException("Skill collision: " + path)
+                files[path] = body
+            }
+            files['.skill/skills.json'] = groovy.json.JsonOutput.toJson(new TreeMap(refs))
         }
         snapshot.setText(groovy.json.JsonOutput.toJson(files), 'UTF-8')
     }

@@ -198,6 +198,11 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
             if(query.isBlank()) item(key="destinations") {
+                for (entry in sidebarSkills(s.host)) {
+                    MenuRow(null, entry.name, ink, entry.icon) {
+                        dismiss { openSkillLibrary(s, direct = entry) }
+                    }
+                }
                 MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {
                     dismiss { WorkspacePanel(s.host).show() }
                 }
@@ -360,12 +365,13 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
 }
 
 @Composable
-private fun MenuRow(icon: String, text: String, ink: Color, onClick: () -> Unit) {
+private fun MenuRow(icon: String?, text: String, ink: Color, artwork: String? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 48.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Glyph(icon, ink, Modifier.size(22.dp))
+        if (icon != null) Glyph(icon, ink, Modifier.size(22.dp))
+        else SkillIcon(artwork, text, Modifier.size(22.dp))
         Text(text, color = ink, fontWeight = FontWeight.Medium, fontSize = 16.sp)
     }
 }

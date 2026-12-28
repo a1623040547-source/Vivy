@@ -22,7 +22,12 @@ import androidx.compose.ui.unit.sp
 
 
 
-internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
+internal fun sidebarSkills(host: Main): List<InstalledSkill> = host.skills.library.installed().filter { item ->
+    item.visible && !item.portable && item.sidebar.isNotEmpty() && item.sidebar in item.pages &&
+        (host.skills.module(item.id) as? SkillPages)?.routes?.contains(item.sidebar) == true
+}
+
+internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, direct:InstalledSkill?=null) {
     val host = s.host
     val library = host.skills.library
     val zh = host.resources.configuration.locales[0].language == "zh"
@@ -32,7 +37,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members && it.application==applications }.sortedBy { it.id != CoreCatalog.ID }
 
-    fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
+    fun visit(root: AppPage?, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
         val provider = host.skills.module(item.id) as? SkillPages
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
@@ -48,13 +53,13 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
         host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true), action = { page ->
             SkillOptions(host, item, zh) {
                 if (s.current() && page.isShowing) {
-                    root.dismiss()
+                    (root ?: page).dismiss()
                     host.sessions.develop(item.workspace)
                 }
             }
         }) { page ->
             val open: (String) -> Unit = { key ->
-                if (page.isShowing && key != route && supported(key)) visit(root, item, key)
+                if (page.isShowing && key != route && supported(key)) visit(root ?: page, item, key)
             }
             if (supported(route)) provider?.Page(host, route, zh, open)
             else {
@@ -64,12 +69,18 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                     Column {
                         children.forEachIndexed { index, child ->
                             if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
-                            SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
+                            SkillRow(child, ink, false) { if (page.isShowing) visit(root ?: page, child) }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (direct != null) {
+        val entry = sidebarSkills(host).firstOrNull { it.id == direct.id && it.binding == direct.binding } ?: return
+        visit(null, entry, entry.sidebar)
+        return
     }
 
     host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
