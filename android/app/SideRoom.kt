@@ -16,6 +16,10 @@ internal class RoomPort(private val screen: ChatScreen) {
     fun current() = screen.current() && !screen.trial &&
         thread == host.thread && target == host.space.observe()
 
+    fun job(): String = if (current()) host.task.optString("taskId") else ""
+
+    fun active(job: String) = job.isNotBlank() && host.running && job == this.job()
+
     fun submit(text: String): Int {
         if (!current() || !host.pages.active || !screen.checked || !host.agent.checked() ||
             host.agent.fault().isNotEmpty() || !host.gateway.ready() || host.tasks.busyForMessage() ||
@@ -23,12 +27,16 @@ internal class RoomPort(private val screen: ChatScreen) {
             host.tasks.queue.entries().isNotEmpty() || text.isBlank() || text.length > 4000 ||
             text.trimStart().startsWith("/")) return -1
         val cursor = host.sessions.count()
+        val previous = job()
         host.tasks.begin(text)
-        return cursor
+        val accepted = job()
+        return if (accepted.isNotBlank() && accepted != previous &&
+            host.task.optString("requirement") == text) cursor else -1
     }
 
-    fun reply(start: Int, text: String): String? {
-        if (start < 0 || !current()) return null
+    fun reply(start: Int, text: String, job: String): String? {
+        if (start < 0 || job.isBlank() || job != this.job() || host.running ||
+            host.task.optInt("historyEnd", -1) != start) return null
         val window = host.conversation
         val index = start - (host.sessions.count() - window.length())
         val sent = window.optJSONObject(index) ?: return null
