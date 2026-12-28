@@ -1,0 +1,226 @@
+package app.vivy.android;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.*;
+import java.lang.ref.WeakReference;
+import java.net.*;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import org.json.JSONObject;
+import static app.vivy.android.ChatGptGrant.*;
+import static java.nio.charset.StandardCharsets.*;
+
+/** One in-memory registration. No codes, JWTs or verifier in intents to Vivy, saved state or logs. */
+final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
+  private final Handler main=new Handler(Looper.getMainLooper());
+  private final WeakReference<Activity> owner;
+  private final Application app;
+  private BiConsumer<JSONObject,String> done;
+  private volatile boolean ended;
+  private boolean paused;
+  private String waitingUrl;
+  private volatile ServerSocket listener;
+  private volatile Socket peer;
+  private volatile HttpURLConnection pending;
+  private final Runnable deadline=()->finish(null,"timeout");
+
+  private ChatGptOAuth(Activity activity,BiConsumer<JSONObject,String> callback){
+    owner=new WeakReference<>(activity);
+    app=activity.getApplication();
+    done=callback;
+  }
+  static ChatGptOAuth start(Activity activity,JSONObject previous,BiConsumer<JSONObject,String> done){
+    return start(activity,previous,false,done);
+  }
+  static ChatGptOAuth start(Activity activity,JSONObject previous,boolean consent,BiConsumer<JSONObject,String> done){
+    if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Start sign-in on main thread");
+    ChatGptOAuth flow=new ChatGptOAuth(activity,done);
+    // Retain only the registration binding. Optional id_token_hint is intentionally not placed in browser history.
+    JSONObject saved=null;
+    if(previous!=null){
+      try {saved=new JSONObject(previous,new String[]{"client_id","subject","issuer"});}
+      catch(org.json.JSONException invalid){saved=new JSONObject();}
+    }
+    final JSONObject registration=saved;
+    flow.app.registerActivityLifecycleCallbacks(flow);
+    flow.main.postDelayed(flow.deadline,TimeUnit.MINUTES.toMillis(5));
+    new Thread(()->flow.run(registration,consent),"Vivy sign-in").start();
+    return flow;
+  }
+
+  private static synchronized String hostId(Application app) throws IOException {
+    SharedPreferences prefs=app.getSharedPreferences("chatgpt.host",0);
+    String value=prefs.getString("installation",null);
+    if(value!=null)return value;
+    value="urn:uuid:"+UUID.randomUUID();
+    check(prefs.edit().putString("installation",value).commit(),"unavailable");
+    return value;
+  }
+  private void run(JSONObject previous,boolean consent){
+    try {
+      Attempt attempt=null;
+      Code code=null;
+      ChatGptGrant grant=new ChatGptGrant((url,body)->ChatGptGrant.request(url,body,c->{
+        pending=c;
+        if(ended)throw new Failure("cancelled");
+      }));
+      for(int n=0;n<2 && !ended;n++){
+        try(ServerSocket socket=listen()){
+          listener=socket;
+          if(ended)return;
+          attempt=n==0?new Attempt(socket.getLocalPort(),hostId(app),previous)
+              :new Attempt(socket.getLocalPort(),attempt,code);
+          String url=attempt.authorization(consent);
+          main.post(()->open(url));
+          code=receive(socket,attempt);
+        }
+        if(ended)return;
+        try {
+          JSONObject record=grant.exchange(attempt,code);
+          main.post(()->finish(record,""));
+          return;
+        } catch(Failure failure){
+          if(n!=0 || !"reauth_required".equals(failure.getMessage()))throw failure;
+        } finally { pending=null; }
+      }
+    } catch(Exception error){
+      String safe=reason(error);
+      main.post(()->finish(null,safe));
+    } finally { listener=null; peer=null; pending=null; }
+  }
+  static ServerSocket listen() throws IOException {
+    return new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
+  }
+  private Code receive(ServerSocket server,Attempt attempt) throws IOException {
+    while(!ended){
+      try(Socket socket=server.accept()){
+        peer=socket;
+        if(ended)break;
+        socket.setSoTimeout(2500);
+        Code code=handle(socket,attempt);
+        if(code!=null)return code;
+      } catch(Failure failure){throw failure;}
+        catch(IOException ignored){if(server.isClosed() || peer==null)throw ignored;}
+        finally {peer=null;}
+    }
+    throw new Failure("cancelled");
+  }
+
+  private void open(String url){
+    if(ended)return;
+    if(paused){waitingUrl=url;return;}
+    Activity activity=owner.get();
+    if(activity==null || activity.isFinishing() || activity.isDestroyed()){cancel();return;}
+    try {
+      // Chrome Custom Tabs protocol. Browsers without support handle the same HTTPS VIEW intent.
+      Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
+      Bundle extras=new Bundle();
+      extras.putBinder("android.support.customtabs.extra.SESSION",null);
+      view.putExtras(extras);
+      activity.startActivity(view);
+    }catch(RuntimeException missing){finish(null,"browser");}
+  }
+
+  static Code handle(Socket socket,Attempt attempt) throws IOException {
+    if(!socket.getInetAddress().isLoopbackAddress())return null;
+    BufferedInputStream in=new BufferedInputStream(socket.getInputStream());
+    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+    int last=0;
+    while(last!=0x0d0a0d0a){
+      int b=in.read();
+      if(b<0 || b>127 || bytes.size()>=16384)return null;
+      bytes.write(b);
+      last=(last<<8)|b;
+    }
+    String[] lines=bytes.toString("US-ASCII").split("\r\n");
+    if(lines.length==0)return null;
+    String[] request=lines[0].split(" ",-1);
+    boolean valid=request.length==3 && "GET".equals(request[0]) && request[2].matches("HTTP/1[.][01]");
+    int hosts=0;
+    for(int i=1;i<lines.length;i++){
+      int colon=lines[i].indexOf(':');
+      if(colon<=0)return null;
+      String name=lines[i].substring(0,colon);
+      if(name.equalsIgnoreCase("Host")){
+        hosts++;
+        valid &= lines[i].substring(colon+1).trim().equals("127.0.0.1:"+socket.getLocalPort());
+      }
+    }
+    Code code;
+    try { code=valid && hosts==1?attempt.callback(request[1]):null; }
+    catch(Failure e){respond(socket,false);throw e;}
+    respond(socket,code!=null);
+    return code;
+  }
+  private static void respond(Socket socket,boolean ok){
+    String message=ok?"Return to Vivy to finish signing in.":"Sign-in was not completed. Return to Vivy.";
+    String response="HTTP/1.1 "+(ok?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/plain; charset=utf-8\r\n"
+        +"Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\n"
+        +"Connection: close\r\nContent-Length: "+message.length()+"\r\n\r\n"+message;
+    try {socket.getOutputStream().write(response.getBytes(UTF_8));}catch(IOException ignored){}
+  }
+
+  void cancel(){
+    if(Looper.myLooper()==Looper.getMainLooper())finish(null,"cancelled");
+    else main.post(()->finish(null,"cancelled"));
+  }
+  private void finish(JSONObject result,String reason){
+    if(ended)return;
+    ended=true;
+    main.removeCallbacks(deadline);
+    app.unregisterActivityLifecycleCallbacks(this);
+    Activity activity=owner.get();
+    owner.clear();
+    waitingUrl=null;
+    BiConsumer<JSONObject,String> callback=done;
+    done=null;
+    try {if(listener!=null)listener.close();}catch(Exception ignored){}
+    try {if(peer!=null)peer.close();}catch(Exception ignored){}
+    HttpURLConnection http=pending;
+    if(http!=null)new Thread(http::disconnect,"Vivy end sign-in").start();
+    if(callback!=null && activity!=null && !activity.isDestroyed() && !activity.isFinishing())
+      callback.accept(result,reason);
+  }
+  @Override public void onActivityDestroyed(Activity a){if(a==owner.get()){done=null;cancel();}}
+  @Override public void onActivityCreated(Activity a,Bundle state){}
+  @Override public void onActivityStarted(Activity a){}
+  @Override public void onActivityResumed(Activity a){
+    if(a!=owner.get())return;
+    paused=false;
+    if(waitingUrl!=null){
+      String url=waitingUrl;
+      waitingUrl=null;
+      open(url);
+    }
+  }
+  @Override public void onActivityPaused(Activity a){if(a==owner.get())paused=true;}
+  @Override public void onActivityStopped(Activity a){}
+  @Override public void onActivitySaveInstanceState(Activity a,Bundle state){}
+
+  static boolean canUsePlan(JSONObject record){return ChatGptGrant.canUsePlan(record);}
+  // The credential owner serializes read -> refresh -> atomic replacement for each registration.
+  static JSONObject refresh(JSONObject record) throws IOException {
+    try {return new ChatGptGrant(ChatGptGrant::request).refresh(record);}
+    catch(Exception error){throw new IOException(reason(error));}
+  }
+  static boolean revoke(JSONObject record){
+    for(int i=0;i<2;i++){
+      try {
+        new ChatGptGrant(ChatGptGrant::request).revoke(record);
+        return true;
+      } catch(Exception e){
+        if(i!=0 || !reason(e).matches("network|unavailable"))return false;
+        try {Thread.sleep(500);}catch(InterruptedException stop){Thread.currentThread().interrupt();return false;}
+      }
+    }
+    return false;
+  }
+}
