@@ -260,6 +260,42 @@ final class Commands {
           a.executor.invoke(args);
           return true;
         }
+        if (name.equals("device.list") || name.equals("device.open") || name.equals("device.status")) {
+          if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")
+              || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")) throw new IOException();
+          String job=a.task.getString("taskId"), owner=a.task.getString("thread");
+          JSONObject params=q.getJSONObject("args");
+          return (AgentWorker.Work) () -> {
+            String id=params.optString("id");
+            DeviceEntry entry=name.equals("device.list") ? null : DeviceEntries.trusted(a,id);
+            JSONObject answer=new JSONObject();
+            if(name.equals("device.list")){
+              JSONArray items=new JSONArray();
+              for(String key:DeviceEntries.boundIds(a)){
+                DeviceEntry item=DeviceEntries.trusted(a,key);
+                if(item!=null)items.put(new JSONObject().put("id",key).put("name",item.getLabel())
+                    .put("revision",item.getRevision()));
+              }
+              answer.put("applications",items);
+            }else if(entry==null) answer.put("error","not_bound_or_unavailable");
+            else if(name.equals("device.status"))
+              answer.put("availability",DeviceStatus.query(a,entry));
+            return () -> {
+              if(!a.running || !a.access.automatic() || !job.equals(a.task.optString("taskId")))throw new IOException();
+              if(entry!=null && name.equals("device.open")){
+                if(!a.visible() || !owner.equals(a.thread))answer.put("error","foreground_required");
+                else try {
+                  if(!DeviceStatus.sameSigner(a,entry))
+                    throw new SecurityException();
+                  a.startActivity(new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent()));
+                  answer.put("launchRequested",true);
+                }catch(Exception revoked){answer.put("error","unavailable");}
+              }
+              a.agent.event("invoke",answer);
+              return true;
+            };
+          };
+        }
         if (Operations.isAttachment(name)) throw new IOException("Requires live user tap");
         if (!Operations.supports(name) && !"describe".equals(name)) throw new IOException();
         Object result = a.features.invoke(name, q.optJSONObject("args"), false);
