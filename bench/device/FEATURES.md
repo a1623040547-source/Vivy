@@ -31,3 +31,15 @@
 两个回放程序复用 `bash bench/device/build-replay.sh replay /tmp/events-qa.apk` 的构建入口，使用 Android SDK 36 的工具和测试机。将生成的独立仪测包用 `adb -s "$ANDROID_SERIAL" install -r -t /tmp/events-qa.apk` 装到同一隔离测试机。安装回执改用 [install-replay](install-replay/README.md) 的参数，核查真实系统取消、同一文件再次安装、旧回执实际投递和最终结果。
 
 同轮检查后更新。只在隔离 ARM64 镜像用受控聊天连接运行 `python3 bench/device/probe_delivery.py TEST_CERT_DIR PORT`。新建 Vivy 会话，附上经复核的 Fluorite 1.4.5 补丁，发送 “Apply the attached Fluorite patch and install the update on this phone”。夹具核对文件内容摘要，只对这一输入发出改动、检查和更新。观察第二次编译必须进入签名和 Android 确认。取消、重开原会话并继续，检查无第二次应用补丁，实装包的源码、签名和重启后验收均一致。受控调用不代表自然模型选择。
+
+### 6 GiB 缓存与阅读恢复
+
+只用合成专用 AVD Perf567（API 37、英语、1080×2340、440 dpi）。先安装并启动正式包，使用空白测试数据。首次预留至少 10 GiB 客体空间；种入 380 个 16 MiB 文件、16,384 个 4 KiB 文件、10 个会话、2,000 条长会话消息、6 个附件和两条工程历史。此脚本会写测试数据库与缓存，不能在日常设备运行。
+
+```sh
+export ANDROID_SERIAL=emulator-5734
+bash bench/device/perf-replay/run.sh "$PWD/../cold-run" seed
+bash bench/device/perf-replay/run.sh "$PWD/../repeat-run"
+```
+
+核对 apk.sha256 与发布摘要。count 分列逻辑大小及实际分配字节。detail.csv 记录操作到首个目标可见的时长、进程内存采样、缺页与帧时间；启动阶段未挂帧监听，零帧不能解释成无卡顿。保留 before/after 截图并人工检查锚点。每次运行保留机器负载、模拟器配置和失败信息，跨配置结果只用于调查。数据量压力与真实媒体解码、编译竞争须分别验证。
