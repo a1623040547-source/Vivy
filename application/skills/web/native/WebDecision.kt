@@ -14,11 +14,11 @@ import androidx.compose.ui.unit.dp
     Column(Modifier.fillMaxWidth()){
         Text(detail,color=ink,fontSize=14.sp,lineHeight=21.sp)
         Spacer(Modifier.height(10.dp))
-        Button({choose("once")},Modifier.fillMaxWidth().heightIn(min=48.dp),
+        Button({choose(if(kind=="guide")"take" else "once")},Modifier.fillMaxWidth().heightIn(min=48.dp),
             shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             colors=ButtonDefaults.buttonColors(containerColor=ink,contentColor=if(ink.luminance()>.45f)Color.Black else Color.White)){Text(when(kind){
-            "site"->t("This task","仅本次任务")
-            "guide"->t("I've finished","我已完成")
+            "site"->t("Allow for this task","允许本次任务读取")
+            "guide"->t("Take over","接管网页")
             "paused"->t("Resume","恢复")
             else->t("Confirm once","确认本次操作")
         })}

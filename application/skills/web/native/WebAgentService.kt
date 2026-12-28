@@ -245,15 +245,8 @@ class WebAgentService:Service(){
             }
             "stop" -> {
                 stopped.add(job);if(stopped.size>64)stopped.remove(stopped.first());grants.removeAll { it.first==job };publicVisits.removeAll { it.first==job }
-                tabs.values.filter { it.job==job }.forEach {
-                    it.appLink.clear();it.invalidate();if(!it.dead){it.view.stopLoading();it.view.onPause()}
-                }
                 paused.remove(job)
-                tabs.values.filter { it.job==job && it.id!=selected[job] }.forEach(::drop)
-                val last=tab(job)
-                if(last!=null)Handler(mainLooper).postDelayed({
-                    if(viewer?.job!=job && tab(job)===last)drop(last)
-                },120000)
+                tabs.values.filter { it.job==job }.forEach(::drop)
                 return r.sendData(info(job))
             }
             "state" -> return r.sendData(info(job))
@@ -276,7 +269,6 @@ class WebAgentService:Service(){
         val url=q.optString("url")
         if(a=="open" || a=="guide" && url.isNotEmpty()){
             if(!WebBrowser.allowed(url))return r.error("invalid")
-            if(tabs.size>=8)tabs.values.firstOrNull { it.job in stopped && viewer?.job!=it.job }?.let(::drop)
             if(tabs.size>=8)return r.error("limit")
             if(display==null)display=WebDisplay(this)
             val t=WebTab(job,this)

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable internal fun WebPanel(origin:String,status:String,tabs:Int,steps:Int,zh:Boolean,ink:Color,
     failed:Boolean,svg:String?,controls:List<Pair<String,String>>,act:(String)->Unit,content:@Composable ()->Unit){
+    val headerAction=controls.singleOrNull()?.takeIf { it.second=="view" }
     val shape=RoundedCornerShape(18.dp)
     val line=ink.copy(alpha=.12f)
     val warning=if(ink.luminance()>.5f)Color(0xffffad96) else Color(0xffa63421)
@@ -44,9 +45,14 @@ import androidx.compose.ui.unit.sp
                     Text(label,color=if(failed)warning else ink.copy(alpha=.68f),style=style)
                 }
             }
+            if(headerAction!=null){
+                TextButton({act(headerAction.second)},Modifier.widthIn(min=48.dp,max=92.dp).heightIn(min=48.dp)){
+                    Text(headerAction.first,color=ink,fontSize=14.sp,lineHeight=20.sp)
+                }
+            }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal=14.dp)){content()}
-        if(controls.isNotEmpty()){
+        if(headerAction==null && controls.isNotEmpty()){
             WebActionRow(controls,ink,act)
         }
     }

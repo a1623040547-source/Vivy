@@ -31,6 +31,7 @@ import org.json.JSONObject
         }
     }
     LaunchedEffect(job,active,prompt){
+        if(!active)return@LaunchedEffect
         val scope=this
         val valid={scope.coroutineContext[kotlinx.coroutines.Job]?.isActive==true && c.current()}
         do {
@@ -39,7 +40,7 @@ import org.json.JSONObject
         }while(active)
     }
     val paused=state.optBoolean("paused")
-    val origin=if(prompt.isNotEmpty())session?.promptOrigin.orEmpty() else state.optString("origin").ifBlank {data.optString("origin")}
+    val origin=if(prompt=="site")session?.promptOrigin.orEmpty() else state.optString("origin").ifBlank {data.optString("origin")}
     fun view(take:Boolean){
         if(!c.current())return
         if(expired){if(WebBrowser.allowed(origin))WebBrowser.open(host,origin);return}
@@ -57,6 +58,7 @@ import org.json.JSONObject
     }
     val status=when {
         offline->t("Browser disconnected","浏览器连接中断")
+        data.optString("state")=="declined"->t("Access declined","已拒绝授权")
         state.has("externalApp")->t("Open external app?","网页请求打开外部应用")
         state.optBoolean("failed") || data.optString("state")=="error"->t("Action unavailable","操作未完成")
         expired->t("Tab closed","标签页已关闭")
@@ -74,10 +76,11 @@ import org.json.JSONObject
         }
     }
     val controls=buildList {
+        if(!active)return@buildList
         if(offline)add(t("Reconnect","重新连接") to "retry")
         else if(expired){if(WebBrowser.allowed(origin))add(t("Open site","打开站点") to "view")}
-        else if(state.optString("tab").isNotBlank()){
-            add((if(prompt=="guide")t("Take over","接管") else if(state.has("externalApp"))t("Review link","查看跳转") else t("View","查看")) to "view")
+        else if(state.optString("tab").isNotBlank() && prompt!="guide"){
+            add((if(state.has("externalApp"))t("Review link","查看跳转") else t("View","查看")) to "view")
             if(active && prompt.isEmpty())add(if(paused)t("Resume","恢复") to "resume" else t("Pause","暂停") to "pause")
             if(active && !paused && prompt.isEmpty())add(t("Take over","接管") to "take")
         }
@@ -87,7 +90,7 @@ import org.json.JSONObject
         host.skills.artwork("web","icon"),controls,{key->
             when(key){
                 "retry"->send("state")
-                "view"->view(prompt=="guide")
+                "view"->view(false)
                 "take"->if(c.active(job))view(true)
                 else->if(c.active(job))send(key)
             }
@@ -95,7 +98,9 @@ import org.json.JSONObject
         val answer=session?.answer
         if(active && answer!=null){
             WebDecision(prompt,session.detail,c.zh,c.ink){key->
-                if(c.active(job) && session.answer===answer)answer(key)
+                if(c.active(job) && session.answer===answer){
+                    if(key=="take")view(true) else answer(key)
+                }
             }
         }
     }

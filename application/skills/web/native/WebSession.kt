@@ -15,6 +15,7 @@ internal class WebSession(private val owner:Main,val job:String){
     var detail by mutableStateOf("")
     var answer by mutableStateOf<((String)->Unit)?>(null)
     private var count=0
+    private var origin=""
     private fun command(action:String)=JSONObject().put("action",action).put("job",job)
     fun stop(){
         stopped=true;answer=null
@@ -27,14 +28,14 @@ internal class WebSession(private val owner:Main,val job:String){
         for(field in listOf("url","brief","tab","mode","ref","revision","query","value","offset","x","y","dy","key"))
             if(input.has(field))request.put(field,input.optString(field))
         var deadline=SystemClock.elapsedRealtime()+10000
-        var origin=webOrigin(request.optString("url"))
+        webOrigin(request.optString("url")).takeIf { it.isNotEmpty() }?.let { origin=it }
         fun valid()=!stopped && guide.current()
         fun show(state:String){
             guide.publish("browser",JSONObject().put("state",state).put("origin",origin)
                 .put("action",action).put("steps",count).toString())
         }
         fun fail(reason:String,http:Int=0){
-            show("error")
+            show(if(reason=="declined")"declined" else "error")
             val recovery=when(reason){
                 "stale"->"Refresh tabs and snapshot. Use the returned ref and revision together. Do not replay an uncertain action."
                 "limit"->"List tabs and close an unused tab first."
@@ -99,13 +100,7 @@ internal class WebSession(private val owner:Main,val job:String){
                     ask("guide",request.optString("brief")){choice->
                         if(choice=="returned"){
                             show("ready");guide.finish(reply.put("status","userReported").put("userReported",true))
-                            return@ask
-                        }
-                        WebClient.send(owner,command("resume"),::valid){result,_->
-                            if(result.has("error"))fail("stale") else {
-                                show("ready");guide.finish(reply.put("status","userReported").put("userReported",true))
-                            }
-                        }
+                        } else fail("declined")
                     };return@send
                 }
                 if(action in WebPage.writes){

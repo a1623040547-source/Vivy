@@ -28,8 +28,8 @@ class WebAgentActivity:ComponentActivity(){
     private val update=object:Runnable {
         override fun run(){ refresh();if(!isFinishing)box.postDelayed(this,500) }
     }
-    override fun onCreate(state:Bundle?){
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
         job=intent.getStringExtra("job").orEmpty()
         val service=runtime ?: return finish()
         val tab=service.tab(job)?.takeUnless { it.dead } ?: return finish()
@@ -46,7 +46,6 @@ class WebAgentActivity:ComponentActivity(){
             override fun dispatchKeyEvent(e:KeyEvent)=service.manual(job) && super.dispatchKeyEvent(e)
         }
         service.viewer=this
-        tab.invalidate()
         tab.view.onResume()
         if(intent.getBooleanExtra("take",false))service.pause(job,true)
         service.mount(tab)
@@ -108,7 +107,7 @@ class WebAgentActivity:ComponentActivity(){
     override fun onDestroy(){
         runtime?.takeIf { it.viewer===this }?.let { service ->
             service.viewer=null
-            service.tab(job)?.let { it.appLink.detach();it.invalidate();service.mount(it) }
+            service.tab(job)?.let { it.appLink.detach();service.mount(it) }
         }
         super.onDestroy()
     }
