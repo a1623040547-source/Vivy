@@ -47,6 +47,8 @@ internal class SkillSpace(private val host: Main) {
         }.getOrElse { JSONObject().put("unavailable",true) }
     fun buildInfo() = Delivery.describe(host,host.builder.capabilities(),null)
         .put("standalone",LocalBuild.available(host))
+    data class Palette(val ink:Int,val paper:Int,val bubble:Int,val accent:Int,val radius:Int,val body:Int)
+    fun palette():Palette? = host.live?.spec?.run { Palette(ink,paper,bubble,accent,radius,body) }
     fun artwork(id:String, name:String):String? {
         if (id !in modules || !name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return null
         return host.versions.live.optString("application/skills/$id/$name.svg").ifEmpty { null }

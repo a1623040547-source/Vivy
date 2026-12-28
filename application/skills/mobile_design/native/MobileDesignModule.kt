@@ -54,7 +54,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
 
     @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit){
         fun t(en:String,cn:String)=if(zh)cn else en
-        val spec=host.live?.spec
+        val spec=host.skills.palette()
         val colors=MaterialTheme.colorScheme
         val ink=spec?.let{Color(it.ink)} ?: colors.onSurface
         val paper=spec?.let{Color(it.paper)} ?: colors.surface
