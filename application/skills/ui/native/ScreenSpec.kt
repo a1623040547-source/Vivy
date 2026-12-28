@@ -37,10 +37,15 @@ internal class ScreenSpec(source: JSONObject) {
     val title = data.label("title", 24)
     val welcome = data.label("welcome", 100)
     val placeholder = data.label("placeholder")
-    val paper = color("paper")
-    val ink = color("ink")
-    val accent = color("accent")
-    val bubble = color("bubble")
+    // The host stores a light paper palette. On stage, light strikes dark scenery.
+    private val porcelain = color("paper")
+    private val midnight = color("ink")
+    private val pigment = color("accent")
+    private val ice = color("bubble")
+    val paper = midnight
+    val ink = porcelain
+    val accent = ice
+    val bubble = androidx.core.graphics.ColorUtils.blendARGB(midnight, pigment, .38f)
     val body = size("bodySize", 14..22)
     val radius = size("radius", 4..32)
     val gutter = size("gutter", 12..32)
@@ -139,9 +144,9 @@ internal class ScreenSpec(source: JSONObject) {
         val keys = setOf("schema","title","welcome","placeholder","paper","ink","accent","bubble",
             "bodySize","gutter","radius","spacing","header","panels","components") + roots.keys
         require(data.get("schema") == 1 && data.length() == keys.size) { "Unknown screen field or schema" }
-        require(Color.luminance(paper) >= .75 && Color.luminance(bubble) >= .6 &&
-            contrast(paper, ink) >= 4.5 && contrast(paper, accent) >= 4.5 &&
-            contrast(bubble, ink) >= 4.5) { "Use light surfaces and contrasting ink and accent" }
+        require(Color.luminance(porcelain) >= .75 && Color.luminance(ice) >= .6 &&
+            contrast(porcelain, midnight) >= 4.5 && contrast(porcelain, pigment) >= 4.5 &&
+            contrast(ice, midnight) >= 4.5 && contrast(ink, bubble) >= 4.5) { "Use light surfaces and contrasting ink and accent" }
         require(header.size == 3 && header.toSet() == setOf("sidebar","title","new")) { "Keep all header controls" }
         require(home.count { it == "welcome" } <= 1) { "Duplicate welcome" }
         val ids = components.map { it.id } + panels.map { it.id }

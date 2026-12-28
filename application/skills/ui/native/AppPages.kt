@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -58,6 +59,7 @@ internal class AppPages(private val host: Main) {
                             settle()
                             reveal(page)
                             view.translationX = direction(view) * event.progress * .65f
+                            view.alpha = 1f - event.progress * .58f
                         }
                     }
                     page.back()
@@ -68,7 +70,8 @@ internal class AppPages(private val host: Main) {
             }
             PageContent(page, title, scroll, action, content)
         }
-        view.translationX = direction(view)
+        view.translationX = direction(view) * .35f
+        view.alpha = 0f
         host.frame.addView(view, -1, -1)
         enter(page)
     }
@@ -84,7 +87,7 @@ internal class AppPages(private val host: Main) {
     }
 
     private fun enter(page: AppPage) {
-        page.view.animate().translationX(0f).setDuration(260)
+        page.view.animate().translationX(0f).alpha(1f).setDuration(265)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
             .withEndAction { if (current(page)) behind(page)?.visibility = View.INVISIBLE }
             .start()
@@ -119,7 +122,7 @@ internal class AppPages(private val host: Main) {
         (stack.lastOrNull()?.view ?: host.live?.view)?.visibility = View.VISIBLE
         departing = top
         if (!animate || !top.view.isLaidOut) settle()
-        else top.view.animate().translationX(direction(top.view)).setDuration(220)
+        else top.view.animate().translationX(direction(top.view)*.68f).alpha(0f).setDuration(205)
             .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
             .withEndAction { if (departing === top) settle() }.start()
     }
@@ -134,10 +137,11 @@ internal class AppPages(private val host: Main) {
                             action: (@Composable (AppPage) -> Unit)?,
                             content: @Composable ColumnScope.(AppPage) -> Unit) {
         val style = DialogStyle.current(host)
-        val ink = Color(style.ink)
+        val ink = Color(style.surface)
         val back = if (host.resources.configuration.locales[0].language == "zh") "返回" else "Back"
-        MaterialTheme(colorScheme = pageScheme(style.ink,style.surface,style.accent)) {
+        MaterialTheme(colorScheme = pageScheme(style.surface,style.ink,0xff8de8ff.toInt())) {
             Surface(Modifier.fillMaxSize().semantics { paneTitle = title }) {
+                FluoriteStage(Modifier.fillMaxSize())
                 Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 60.dp)) {
                         IconButton(page::back, Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
@@ -146,9 +150,10 @@ internal class AppPages(private val host: Main) {
                         }
                         if (action != null) Box(Modifier.align(Alignment.CenterEnd)) { action(page) }
                         Text(title, Modifier.align(Alignment.Center).padding(horizontal = 58.dp)
-                            .semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                            .semantics { heading() }, letterSpacing = (-.24).sp, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    Box(Modifier.fillMaxWidth().height(1.dp).then(Modifier.background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent,Color(0x404daeff),Color(0x607adbff),Color.Transparent)))))
                     Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
                         .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                         .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp),
@@ -175,9 +180,13 @@ internal fun pageScheme(text:Int,surface:Int,accent:Int):ColorScheme {
     val ink=Color(text)
     val paper=Color(surface)
     val muted=ink.copy(alpha=.64f)
-    return lightColorScheme(
+    return androidx.compose.material3.darkColorScheme(
+            onPrimaryContainer=ink, onSecondaryContainer=ink, onSecondary=paper,
+            secondaryContainer=Color(0xff244e68), surfaceContainerLow=Color(0xff122540),
+            surfaceContainerHigh=Color(0xff1a2e4d), surfaceContainerHighest=Color(0xff213956),
+            surfaceContainerLowest=paper, tertiary=Color(0xffe6c386),
             background = paper, surface = paper, onSurface = ink, onBackground = ink,
-            primary = Color(accent), onPrimary = paper, onSurfaceVariant = muted,
+            primary = Color(accent), onPrimary = paper, secondary = Color(0xff94d4f5), error = Color(0xffffa6ae), surfaceContainer = Color(0xff172941), primaryContainer = Color(0xff1f4765), onSurfaceVariant = muted,
             surfaceVariant = ink.copy(alpha = .045f), outline = ink.copy(alpha = .26f),
             outlineVariant = ink.copy(alpha = .09f)
         )

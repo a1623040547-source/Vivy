@@ -182,6 +182,20 @@ internal fun ChatScreen.click(id:String, value:String="") {
 
 @Composable
 internal fun ConversationUI(s:ChatScreen) {
+    if (!s.trial) {
+        val window = s.host.window
+        androidx.compose.runtime.DisposableEffect(window) {
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            val status = bars.isAppearanceLightStatusBars
+            val navigation = bars.isAppearanceLightNavigationBars
+            bars.isAppearanceLightStatusBars = false
+            bars.isAppearanceLightNavigationBars = false
+            onDispose {
+                bars.isAppearanceLightStatusBars = status
+                bars.isAppearanceLightNavigationBars = navigation
+            }
+        }
+    }
     val spec=s.spec
     val paper=Color(spec.paper)
     val ink=Color(spec.ink)
@@ -189,10 +203,9 @@ internal fun ConversationUI(s:ChatScreen) {
     val panel=spec.panels.firstOrNull { it.id==s.bindings.optString("panel") }
     if (!s.trial || s.interactivePreview) BackHandler(enabled=panel!=null) { s.close() }
     LaunchedEffect(panel) { if (panel!=null) focus.clearFocus() }
-    MaterialTheme(colorScheme=lightColorScheme(
-        surface=paper, background=paper, onSurface=ink, onBackground=ink, primary=Color(spec.accent),
-        surfaceContainer=paper, onSurfaceVariant=ink.copy(alpha=.68f))) {
+    MaterialTheme(colorScheme=pageScheme(spec.ink,spec.paper,spec.accent)) {
         Surface(Modifier.fillMaxSize(), color=paper, contentColor=ink) {
+            FluoriteStage(Modifier.fillMaxSize())
             ChatNavigation(s, panel!=null) { openSidebar ->
                 Box(Modifier.fillMaxSize()) {
                     ChatBody(s, openSidebar)
@@ -228,15 +241,23 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                         UserBubble(s.arriving,spec)
                     }
                 } else if (s.messages.length()==0 && (s.trial || !s.working)) {
-                    Column(Modifier.control(s,"home").verticalScroll(rememberScrollState())
-                        .padding(horizontal=spec.gutter.dp,vertical=14.dp),
+                    Column(Modifier.widthIn(max=600.dp).control(s,"home").verticalScroll(rememberScrollState())
+                        .padding(vertical=8.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(18.dp)) {
                         for (id in spec.home) if(id=="welcome") {
                             val greeting = if (zh && spec.welcome == "What’s on your mind?") "想聊些什么？"
                                 else spec.welcome
-                            Text(greeting, Modifier.control(s, id), fontSize=24.sp,
-                                letterSpacing=(-.6).sp, lineHeight=34.sp, textAlign=TextAlign.Center,
+                            if (!compact) {
+                                Image(androidx.compose.ui.res.painterResource(R.drawable.fluorite),
+                                    contentDescription=null, alignment=androidx.compose.ui.BiasAlignment(0f,-.76f),
+                                    modifier=Modifier.fillMaxWidth().aspectRatio(1.08f)
+                                        .then(Modifier.fluoriteBlend()),
+                                    contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            Text(greeting, Modifier.control(s, id), fontSize=27.sp,
+                                letterSpacing=(-.7).sp, lineHeight=34.sp, textAlign=TextAlign.Center,
                                 fontWeight=FontWeight.SemiBold)
                         } else Component(s,id)
                     }
@@ -526,6 +547,9 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val start=page?.start ?: first
     val end=if(atLive) total else page!!.end
     val more=start>1
+    val providers=remember(s,s.host.versions.code) { s.host.skills.library.installed().mapNotNull {
+        s.host.skills.module(it.id) as? MessageProvider
+    } }
     val parts=remember(page,items,total) {
         buildList {
             for(seq in start..end) {
@@ -559,7 +583,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if (part.role != "user" || s.trial) continue
                 val seq = part.seq
                 for (entry in s.publicRows[seq].orEmpty()) row(seq,when {
-                    entry.key.endsWith("/render") -> "render"
+                    MessageContent.extension(entry.key) -> "extension"
                     "/ask:" in entry.key -> "question"
                     "/steer:" in entry.key -> "steer"
                     else -> "public"
@@ -652,7 +676,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
           when (part.role) {
-            "render" -> key(part.body) { RenderEvidence(s,part.body,zh) }
+            "extension" -> {
+                val content=MessageContent.decode(part.key.substringAfter("/public/"),part.body)
+                val provider=providers.singleOrNull { it.id==content?.source }
+                if(content==null || provider==null || content.version!=1 || content.type !in provider.types)
+                    Text(if(zh)"内容暂不可用" else "Content unavailable",color=Color(spec.ink).copy(alpha=.65f))
+                else provider.Render(content,MessageRenderContext(s,part.seq,zh))
+            }
             "steer" -> SteeringReceipt(part.body,zh,Color(spec.ink))
             "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body,zh)
             "public" -> Text(part.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
@@ -677,8 +707,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             val notice=part.role=="notice"
             val text=if (mine || s.trial || part.body!==part.original) part.body
                 else InstallReceipts.display(s.activity(seq-1),part.original)
-            val card=if (!mine && part.last) revisionFor(s,seq,part.original) else null
-            val showText = card == null || text.length > 40 || text != card.optString("title")
+            val context=MessageRenderContext(s,seq,zh)
+            val linked=mutableListOf<Pair<MessageProvider,MessageContent>>()
+            if(!mine && part.last) for(provider in providers) key(provider.id) {
+                val content=provider.linked(context,part.original)
+                if(content!=null && content.source==provider.id && content.type in provider.types) linked.add(provider to content)
+            }
+            val showText=linked.none { (provider,content)->provider.replacesText(content,text) }
             Column(Modifier.fillMaxWidth(),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -691,7 +726,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                     else UserBubble(text,spec)
                 }
                 if (mine && part.last) MessageAttachments(s,seq,generated=true)
-                if (card != null) PreviewCard(s, card, zh)
+                for((provider,content) in linked) key(provider.id,content.instance) { provider.Render(content,context) }
                 if (!s.trial && part.last && part.role=="assistant" && seq==total && s.current())
                     PlanActions(s,seq,zh)
             }
@@ -753,7 +788,7 @@ private fun Composer(
     extensions:TextExtensions, zh:Boolean
 ) {
     var add by remember(s){ mutableStateOf(false) }
-    val shape=RoundedCornerShape((s.spec.radius+6).dp)
+    val shape=FluoriteCut
     val ink=Color(s.spec.ink)
     val selecting = !s.trial && s.host.attachments.selecting()
     val compiling = !s.trial && s.host.buildTip.compiling
@@ -769,8 +804,7 @@ private fun Composer(
     val above=s.spec.composerAbove.filter(::visible)
     Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=7.dp,bottom=14.dp)
         .control(s,"@composer")
-        .softEdge((s.spec.radius+6).dp)
-        .background(Color(s.spec.paper),shape).border(1.dp,Color(0xffd9dde2),shape)
+        .background(Brush.linearGradient(listOf(Color(0xff1c3454),Color(0xff0f203a))),shape).border(1.dp,Brush.horizontalGradient(listOf(Color(0xff314866),Color(0xff356a89))),shape)
         .clip(shape).animateContentSize(tween(160), alignment = Alignment.BottomCenter)
         .padding(horizontal=4.dp,vertical=4.dp)) {
         if (extraLimit > 0.dp) {
@@ -874,9 +908,9 @@ private fun Composer(
                         },
                         contentAlignment=Alignment.Center) {
                         val background by animateColorAsState(if (ready) Color(s.spec.accent) else ink.copy(alpha=.07f), tween(120), label = "send readiness")
-                        Box(Modifier.size(38.dp).background(background,CircleShape), contentAlignment=Alignment.Center) {
+                        Box(Modifier.size(38.dp).background(background,FluoriteCut), contentAlignment=Alignment.Center) {
                             Crossfade(stopping, animationSpec = tween(120), label = "composer action") { busy ->
-                                Glyph(if(busy) "stop" else "send", if(ready) Color.White else ink.copy(alpha=.56f))
+                                Glyph(if(busy) "stop" else "send", if(ready) Color(s.spec.paper) else ink.copy(alpha=.56f))
                             }
                         }
                     }
@@ -987,8 +1021,8 @@ private fun LiveText(s: ChatScreen, seq: Int) {
 
 @Composable private fun UserBubble(text:String,spec:ScreenSpec) {
     Text(text,
-        Modifier.widthIn(max=310.dp).background(Color(spec.bubble),RoundedCornerShape(spec.radius.dp))
+        Modifier.widthIn(max=310.dp).background(FluoritePorcelain,FluoriteCut)
             .padding(horizontal=16.dp,vertical=10.dp),
         fontSize=spec.body.sp,lineHeight=(spec.body+8).sp,
-        letterSpacing=(-.12).sp, color=Color(spec.ink))
+        letterSpacing=(-.12).sp, color=Color(0xff0e223b))
 }

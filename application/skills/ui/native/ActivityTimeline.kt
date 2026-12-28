@@ -263,10 +263,10 @@ internal fun ActivityTimeline(
                 if (running && !waiting) {
                     // The elapsed clock and tool events already convey liveness. Do not
                     // invalidate the entire chat window every vsync while the model waits.
-                    Box(Modifier.size(8.dp).background(ink, CircleShape))
+                    Box(Modifier.size(9.dp).rotate(45f).background(Color(s.spec.accent)))
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(title, Modifier.weight(1f, fill = false), color = if (running) ink else muted,
+                Text(title, Modifier.weight(1f, fill = false), color = Color(s.spec.accent),
                     fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!waiting && elapsed > 0 && (!running || elapsed >= 1000)) {
                     Text("  ·  " + elapsed.activityTime(zh), color = muted, fontSize = 13.sp, maxLines = 1)

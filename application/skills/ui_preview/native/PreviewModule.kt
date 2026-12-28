@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.*
 import androidx.compose.ui.unit.dp
 
-internal class PreviewModule: SkillModule, SkillPages {
+internal class PreviewModule: MessageProvider, SkillPages {
+    override val types=setOf("render")
+    @Composable override fun Render(message:MessageContent,context:MessageRenderContext) {
+        RenderEvidence(context.screen,message.reference,context.zh)
+    }
     override val routes = setOf("verification")
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en

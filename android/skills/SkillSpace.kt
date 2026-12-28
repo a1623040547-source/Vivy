@@ -176,7 +176,7 @@ internal class SkillSpace(private val host: Main) {
         val operation = "skill.$namespace.$action" + if (read) "" else ".$effectId"
         host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
         checkpoint("started")
-        val guide = SkillGuide(host) { result ->
+        val guide = SkillGuide(host,source=module) { result ->
             val activeCall = host.task.optJSONObject("skillCall")
             if (activeCall != null && !activeCall.optBoolean("ended") &&
                 activeCall.optString("callId") == call.getString("callId") &&

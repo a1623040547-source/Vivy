@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -22,10 +23,28 @@ import kotlinx.coroutines.withContext
 /** Only compiled modules supply pages. Route IDs are local to their installed binding. */
 internal interface SkillPages {
     val routes:Set<String>
+    val drawsSurface:Boolean get() = false
     fun ownsScroll(route:String) = false
     fun launchActivity(host: Main, route: String): Boolean = false
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit) {}
     @Composable fun Page(host:Main, route:String, zh:Boolean,open:(String)->Unit) {}
+}
+
+// Native skill screens can supply their own dark labels and graphics.
+@Composable internal fun SkillPaper(content: @Composable () -> Unit) {
+    val scheme = lightColorScheme(
+        surfaceVariant=Color(0xffdfedf7), surface = Color(0xfff3f9ff), onSurface = Color(0xff112238),
+        onSurfaceVariant = Color(0xff405974), primary = Color(0xff006580),
+        secondary = Color(0xff295778), primaryContainer = Color(0xffcfedff),
+        outlineVariant = Color(0xffc2d9e9), error = Color(0xffa12b44)
+    )
+    MaterialTheme(colorScheme = scheme, shapes=MaterialTheme.shapes.copy(large=FluoriteCut)) {
+        Surface(modifier = Modifier.fillMaxWidth(), shape = FluoriteCut, color = scheme.surface,
+            contentColor = scheme.onSurface) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
+        }
+    }
 }
 
 @Composable internal fun SkillTitle(text:String) {
@@ -58,10 +77,10 @@ internal interface SkillPages {
 }
 
 @Composable internal fun SkillField(label: String, value: String) {
-    HorizontalDivider()
-    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-        Text(value.ifBlank { "—" }, Modifier.weight(1f), textAlign = TextAlign.End,
+    Row(Modifier.fillMaxWidth().padding(vertical=3.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+        listOf(Color(0xff142942),Color(0xff0d1d36))), FluoriteCut).padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), color = Color(0xffa7dff3), fontSize = 15.sp)
+        Text(value.ifBlank { "—" }, Modifier.weight(1f), color=Color.White, textAlign = TextAlign.End,
             fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
 }

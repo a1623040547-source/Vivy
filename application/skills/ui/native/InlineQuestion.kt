@@ -92,11 +92,11 @@ import org.json.JSONObject
             val choice=choices.getJSONObject(i)
             val label=choice.getString("label")
             val selected=!custom&&answer==label
-            val shape=RoundedCornerShape(16.dp)
+            val shape=FluoriteCut
             val tint by animateColorAsState(if(selected)Color(s.spec.bubble) else Color.Transparent,
                 tween(120),label="answer selection")
             Row(Modifier.fillMaxWidth().clip(shape).background(tint)
-                .border(1.dp,if(selected)ink else Color(0xffd9dde2),shape)
+                .border(1.dp,if(selected)Color(s.spec.accent) else Color(0xff345777),shape)
                 .selectable(selected,enabled=!submitted,role=Role.RadioButton){
                     focusManager.clearFocus()
                     select(label,false)
@@ -107,8 +107,8 @@ import org.json.JSONObject
                     val detail=choice.optString("description")
                     if(detail.isNotBlank())Text(detail,fontSize=14.sp,lineHeight=21.sp,color=muted)
                 }
-                RadioButton(selected,null,colors=RadioButtonDefaults.colors(selectedColor=ink,
-                    unselectedColor=Color(0xff737980)))
+                RadioButton(selected,null,colors=RadioButtonDefaults.colors(selectedColor=Color(s.spec.accent),
+                    unselectedColor=Color(0xffadbecd)))
             }
         }
         if(custom||q.optBoolean("isSecret")){
@@ -143,8 +143,8 @@ import org.json.JSONObject
             Button({if(index<count-1)page(index+1)else finish(false)}, enabled=!submitted && answer.isNotBlank(),
                 modifier=Modifier.heightIn(min=48.dp).widthIn(max=190.dp),
                 contentPadding=PaddingValues(horizontal=15.dp,vertical=8.dp),
-                colors=ButtonDefaults.buttonColors(containerColor=ink,disabledContainerColor=Color(0xffeff0f2),
-                    disabledContentColor=Color(0xff666b72))){
+                colors=ButtonDefaults.buttonColors(containerColor=Color(s.spec.accent),disabledContainerColor=Color(0xff213450),
+                    disabledContentColor=Color(0xffa4b4c8))){
                 Text(when{
                     index<count-1->t("Next","下一题")
                     count>1->t("Submit $count answers","提交 ${count} 项回答")

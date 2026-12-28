@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,8 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
@@ -118,17 +117,24 @@ internal fun ChatNavigation(
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = !panelOpen,
-            scrimColor = Color(0xff10141a).copy(alpha = .24f),
+            scrimColor = Color(0xff030916).copy(alpha = .78f),
             drawerContent = {
                 ModalDrawerSheet(
                     drawerState = drawer,
                     modifier = Modifier.width(width).onSizeChanged { sheetWidth = it.width },
-                    drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-                    drawerContainerColor = Color(s.spec.paper),
-                    drawerContentColor = Color(s.spec.ink),
-                    windowInsets = WindowInsets.safeDrawing
+                    drawerShape = androidx.compose.ui.graphics.RectangleShape,
+                    drawerContainerColor = Color(0xff0b172c),
+                    drawerContentColor = Color(0xfff3f9ff),
+                    windowInsets = WindowInsets(0,0,0,0)
                 ) {
-                    if (showing) ChatList(s, history, ::dismiss) { openSkillLibrary(s) }
+                    Box(Modifier.fillMaxSize()) {
+                        FluoriteStage(Modifier.matchParentSize())
+                        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                            listOf(Color(0xc80c1c34),Color(0x9e0c1c34),Color(0x100c1c34)))))
+                        if (showing) Box(Modifier.safeDrawingPadding()) {
+                            ChatList(s, history, ::dismiss) { openSkillLibrary(s) }
+                        }
+                    }
                 }
             }
         ) {
@@ -142,6 +148,26 @@ internal fun ChatNavigation(
                 }
             }
         }
+    }
+}
+
+internal val fluoriteNavInk = Color(0xff10223c)
+
+internal fun Modifier.porcelainSelection() = clip(FluoriteCut).drawBehind {
+    drawRect(Brush.linearGradient(
+        0f to Color(0xfff8fbff), .66f to Color(0xffdff2ff),
+        .661f to Color(0xffafd6ed), .85f to Color(0xffeefaff),
+        start=Offset.Zero, end=Offset(size.width * .94f, size.width * .48f)))
+}
+
+@Composable
+internal fun FluoriteSectionLabel(label: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, color=Color(0xffa6c9e4), fontSize=13.sp, lineHeight=20.sp,
+            fontWeight=FontWeight.Medium, letterSpacing=.7.sp)
+        Spacer(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(
+            listOf(Color(0x554f91bc), Color.Transparent))))
     }
 }
 
@@ -172,7 +198,7 @@ private data class ChatRow(
 @Composable
 private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
-    val ink = Color(s.spec.ink)
+    val ink = Color(0xfff4f9ff)
     val muted = ink.copy(alpha = .69f)
     val sessions = s.host.sessions
     val scope=rememberCoroutineScope()
@@ -234,7 +260,7 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                         chat.count == 1 -> "1 message"
                         else -> "${chat.count} messages"
                     }
-                    chat.copy(excerpt = listOf(chat.project,time.format(java.util.Date(chat.updated)),snippet).filter{it.isNotBlank()}.joinToString(" · "))
+                    chat.copy(excerpt = listOf(chat.project,snippet,time.format(java.util.Date(chat.updated))).filter{it.isNotBlank()}.joinToString(" · "))
                 }
             }.getOrNull()
         }
@@ -280,7 +306,7 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(start=3.dp,top=10.dp,bottom=4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -291,7 +317,7 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             }) { Glyph("sidebar", ink) }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
-            if (!loaded) item(key="loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (!loaded) item(key="loading") { LinearProgressIndicator(Modifier.fillMaxWidth(), color=Color(0xff8de8ff)) }
             if(query.isBlank()) item(key="destinations") {
                 MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {
                     dismiss { WorkspacePanel(s.host).show() }
@@ -315,8 +341,7 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             }
             for ((period, chats) in groups) {
                 item(key = "section-$period") {
-                    Text(period, Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
-                        color = muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                    FluoriteSectionLabel(period, Modifier.padding(start=5.dp, top=18.dp, bottom=8.dp))
                 }
                 items(chats.size, key = { chats[it].id }) { index ->
                     val chat = chats[index]
@@ -344,13 +369,17 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
         Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.SpaceBetween) {
             @Composable fun destination(icon:String,label:String,click:()->Unit){
-                val concise=LocalDensity.current.fontScale>1.25f
-                Row(Modifier.clip(RoundedCornerShape(14.dp)).clickable(role=Role.Button,onClick=click)
-                    .heightIn(min=48.dp).padding(horizontal=8.dp)
+                val concise=LocalDensity.current.fontScale>1.25f ||
+                    LocalConfiguration.current.screenWidthDp < (if(zh) 300 else 346) * LocalDensity.current.fontScale
+                val primary = icon == "new"
+                val tint = if(primary) fluoriteNavInk else ink
+                Row((if(primary) Modifier.porcelainSelection() else Modifier.clip(FluoriteCut))
+                    .clickable(role=Role.Button,onClick=click)
+                    .sizeIn(minWidth=48.dp,minHeight=48.dp).padding(horizontal=if(primary) 13.dp else 7.dp)
                     .semantics(mergeDescendants=true){ if(concise) contentDescription=label },
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                    Glyph(icon,ink,Modifier.size(20.dp))
-                    if(!concise)Text(label,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=ink)
+                    Glyph(icon,tint,Modifier.size(20.dp))
+                    if(!concise)Text(label,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=tint)
                 }
             }
             destination("connection",if(zh)"模型连接" else "Connection"){ dismiss { s.click("connection") } }
@@ -394,7 +423,7 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             text = {
                 OutlinedTextField(
                     value = name, onValueChange = { if (it.codePointCount(0, it.length) <= 60) name = it },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FluoriteCut,
                     label = { Text(if (zh) "会话名称" else "Chat title") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() })
@@ -426,10 +455,12 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
 @Composable
 internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    val muted = ink.copy(alpha = .55f)
+    val muted = ink.copy(alpha = .74f)
     BasicTextField(
         value = query, onValueChange = { if (it.length <= 160) onChange(it) },
-        modifier = Modifier.fillMaxWidth().background(Color(0xfff4f5f6), CircleShape)
+        modifier = Modifier.fillMaxWidth().background(ink.copy(alpha=.075f)).drawBehind {
+            drawLine(ink.copy(alpha=.28f),Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())
+        }
             .semantics { contentDescription = label },
         singleLine = true, cursorBrush = SolidColor(ink), textStyle = TextStyle(color = ink, fontSize = 16.sp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -452,7 +483,7 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
 
 @Composable
 private fun MenuRow(icon: String, text: String, ink: Color, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().clip(FluoriteCut)
         .clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 48.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -469,14 +500,9 @@ private fun ChatItem(
 ) {
     val status = listOf(chat.subtitle(zh),chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
-        .background(if (current) Color(0xffeceff2) else Color.Transparent)
-        .drawBehind {
-            if(current){
-                val x=if(layoutDirection==androidx.compose.ui.unit.LayoutDirection.Rtl)size.width-5.dp.toPx() else 5.dp.toPx()
-                drawLine(ink,Offset(x,center.y-8.dp.toPx()),Offset(x,center.y+8.dp.toPx()),2.dp.toPx(),StrokeCap.Round)
-            }
-        }
+    val foreground = if (current) fluoriteNavInk else ink
+    Row((if(current) Modifier.porcelainSelection() else Modifier.clip(FluoriteCut))
+        .heightIn(min=60.dp)
         .semantics {
             selected = current
             contentDescription = chat.title
@@ -485,18 +511,18 @@ private fun ChatItem(
         .clickable(role = Role.Button, onClick = onOpen)
         .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+            Text(chat.title, color=foreground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             if (status.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (chat.status == "Running") Box(Modifier.size(6.dp).background(Color(0xff245db3), CircleShape))
-                Text(status, color = ink.copy(alpha = .68f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                if (chat.status == "Running") Box(Modifier.size(6.dp).background(if(current) Color(0xff13618a) else Color(0xff8de8ff), CircleShape))
+                Text(status, color = foreground.copy(alpha = .78f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Box {
             IconButton({ options = true }, Modifier.semantics {
                 contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
-            }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
+            }) { Glyph("options", foreground.copy(alpha = .85f), Modifier.size(19.dp)) }
             AnchoredMenu(options, { options = false }) {
                 Column(Modifier.widthIn(max=244.dp).padding(horizontal=16.dp,vertical=8.dp)){
                     Text(chat.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)

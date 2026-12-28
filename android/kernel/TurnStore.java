@@ -38,7 +38,7 @@ final class TurnStore {
     SQLiteDatabase db=a.versions.db;
     a.workspace.execute(()->{
       if(!db.isOpen())return;
-      if (item.startsWith("ask:") || item.equals("render")) {
+      if (item.startsWith("ask:") || item.startsWith("extension:") || item.equals("render")) {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put("body",body);
         if (db.update("turn_public",values,"thread=? AND seq=? AND job=? AND item=?",

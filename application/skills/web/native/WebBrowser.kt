@@ -77,6 +77,7 @@ object WebBrowser {
 class WebBrowserActivity : ComponentActivity() {
     private companion object { var initialized = false }
     private var page: WebView? = null
+    private val appLink=WebAppLink()
     private var guided = false
     private var brief = ""
     private var origin by mutableStateOf("")
@@ -146,6 +147,7 @@ class WebBrowserActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createBrowser() = WebView(this).apply {
+        setOnTouchListener { _,e->if(e.actionMasked==android.view.MotionEvent.ACTION_UP)appLink.gesture();false }
         isSaveEnabled = false
         settings.apply {
             javaScriptEnabled = true
@@ -164,8 +166,16 @@ class WebBrowserActivity : ComponentActivity() {
             override fun onConsoleMessage(message: ConsoleMessage) = true
         }
         webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                !WebBrowser.allowed(request.url.toString())
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val target=request.url.toString()
+                if(WebBrowser.allowed(target))return false
+                val source=webOrigin(view.url)
+                if(source.isNotEmpty() && problem.isBlank()){
+                    appLink.offer(target,request.isForMainFrame,request.hasGesture())
+                    appLink.show(this@WebBrowserActivity,source)
+                }
+                return true
+            }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val scheme = request.url.scheme
@@ -176,6 +186,7 @@ class WebBrowserActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                appLink.navigating()
                 loaded = false
                 if (!WebBrowser.allowed(url)) { view.stopLoading(); return }
                 problem = ""
@@ -243,7 +254,7 @@ class WebBrowserActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); page?.onResume() }
     override fun onPause() { page?.onPause(); super.onPause() }
-    override fun onDestroy() { release(); super.onDestroy() }
+    override fun onDestroy() { appLink.clear(); release(); super.onDestroy() }
 
     @Composable
     private fun Browser() {

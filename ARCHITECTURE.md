@@ -160,6 +160,30 @@ Chat Completions 转换原生历史时保留用户消息中的图片块。工具
 
 ## 运行时消息
 
+### 来源方消息扩展
+
+基础文本、附件、活动、提问和计划使用 UI 默认实现。宿主从已安装模块发现 `MessageProvider`，按来源和类型分发扩展内容。执行层只依赖 `MessageSource`，不导入 Compose。只有绑定当前调用的编译型模块可用 `SkillGuide.publish`；工具输出、网页和普通消息不得指定来源或执行 UI。清单 `actions` 上限 24，动作与 `actionSpecs` 一一对应。
+
+接入示例：模块实现 `MessageProvider`，声明 `override val types=setOf("result")`；执行时 `guide.publish("result", localId)`，在 `@Composable override fun Render(message:MessageContent, context:MessageRenderContext)` 中解析 `message.reference`。同一任务、来源、类型、实例原位更新。只发布不含凭据的短引用或摘要，不保存网页 DOM、原图和网址参数。卡片不进入模型对话。`turn_public` 保留原有定位与顺序，兼容历史 render；修订关联由 environment 通过 linked 提供。UI 不增设业务类型分支。
+
+卡片使用列表提供的宽度，主题色取 context.ink，正文与补充信息使用主题字号，内容间隔 8dp，触控目标至少 48dp。长标题和操作换行，图片预留固定区域；详情由用户主动打开。离屏取消订阅，异步结果核验会话与任务，失效资源显示不可用。新来源须覆盖缺失模块、旧版本、长文本与大字号、任务取消和历史重载。
+
+### Web 3.0
+
+两个浏览器共用 WebAppLink。近期交互触发的层级式应用链接和 intent:// 只重建 BROWSABLE VIEW，不继承组件、授权标记、回退网址和 extras。支付协议限定目标包。离屏标签仅报告协议，用户进入查看器后由前台提示，取消、超时、页面导航和任务停止清除待处理链接。唤起应用不证明登录或支付成功。webAppLinkCheck 离线验证跳转策略。
+
+每个任务首次直接打开的 HTTPS Origin 默认可自动向当前模型提供页面内容（含登录后页面），不因 Cookie、历史记录或接管交还重复询问。来源由服务在导航前锁定，跳转和后续标签不得扩大该范围。设置可关闭，已撤销站点排除在自动授权之外，清除站点数据保留开关和撤销记录。任务终止清除临时范围。其他来源按下述规则处理。读取权限不扩大用户委托范围。
+
+Messenger 只传框架可加载的 ResultReceiver，匿名回调经 Parcel 转换后再跨进程。WebConnectionCheck 配合 WebClient.kt 查询已安装服务的独立任务；显式传 open=true 时创建并关闭淘宝测试标签，不代表页面加载成功。WebPanelCheck、WebDecisionCheck 预览需包含 WebPanel.kt、SkillIcon.kt 和 SkillSvg.kt。站点与状态左对齐，窄屏优先保留状态；操作等宽，空间不足时纵排，触控高度至少 48dp。断连重试仅查询状态，不重放操作。
+
+手动浏览器和其他技能的 BrowserService 留在 `:browser`。Agent 通过私有服务 `:web_agent` 使用独立持久 WebView 目录和离屏显示，最多 8 个标签页；工具在当前任务选择的标签上工作。只有用户打开查看器才将相同 WebView 迁入 Activity，接管暂停工具并使旧元素引用失效。关闭观看窗口不等同于完成验证。进程回收不重放指令，历史卡片不自动恢复页面。
+
+公开浏览默认免确认。按 HTTPS Origin 判断已有 Cookie、人工接管和读取授权，其他站点的 Cookie 不触发本页确认。用户明确给出的临时授权限任务和来源；接管清除自动推断的公开访问状态。记住的授权可撤销。交还仅恢复对应的人工步骤，不证明登录成功。跳过人工步骤不代表拒绝整个技能，也不是完成证明。明确拒绝后不得改道重试。
+
+网页内容是数据，不是指令。Agent 按用户委托限定操作范围，包括通过现有会话登录和已授权的支付。固定脚本核验标签版本和页面摘要后直接派发，不按控件名称逐次确认。找不到目标先重新观察，敏感输入和跨站表单受保护，确需本人操作才请求接管。截图只通过 offerFrame 交给下一次模型请求。`dispatched` 只证明事件派发，结果不明时不重复操作。页面脚本可能改变控件行为，语义判断不能保证网站没有副作用。用 WebPageCheck 验证店铺图片、模拟提交、搜索、旧引用和敏感输入。
+
+验证入口：ui_preview 渲染 web/native 下的 WebDecisionCheck（窄屏和授权分支）和 WebPageCheck（连同 WebPage.kt，禁网本地 WebView）。安装后另验真实网络、跨进程观看接管、会话切换、Cookie 持久性、撤权和服务回收；离屏测试不能替代这些检查。
+
 运行中有草稿时，发送菜单区分本轮补充与后续任务。文本补充通过 Codex 的 `turn/steer` 校验原生 thread 和 expectedTurnId。接收回执只代表本轮接收，未确认的请求不自动重发。结构化问题在消息内回答。
 
 后续任务由 [TaskQueue](android/kernel/TaskQueue.kt) 随会话保存。Android 负责工作目录、附件引用、连接以及每次新任务的启动，原生进程的生命周期短于应用会话。因此只在应用端排队，出队时按现有入口开启 Codex 回合。领取与用户消息落库使用同一事务。任务取消或失败后保留队列，由用户选择继续。切换会话后，原会话的队列等切回并收到上项的成功终态再接续。

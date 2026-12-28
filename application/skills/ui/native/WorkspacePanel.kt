@@ -8,7 +8,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -65,7 +66,7 @@ internal class WorkspacePanel(private val host: Main) {
     @Composable
     private fun Line(label: String, hint: String = "", icon: String = "layers",
                      navigate: Boolean = false, action: () -> Unit) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Row(Modifier.fillMaxWidth().clip(FluoriteCut)
             .clickable(role = Role.Button, onClick = action).heightIn(min = 60.dp).padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -91,9 +92,7 @@ internal class WorkspacePanel(private val host: Main) {
     @Composable
     private fun Section(label: String, content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.fillMaxWidth()) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 6.dp).semantics { heading() })
+            FluoriteSectionLabel(label, Modifier.padding(vertical = 8.dp).semantics { heading() })
             content()
         }
     }
@@ -104,8 +103,39 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     @Composable
-    private fun FolderIcon() {
-        val color = MaterialTheme.colorScheme.onSurface
+    private fun ProjectMark(source: Boolean) {
+        Box(Modifier.size(42.dp), contentAlignment=Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                val w=size.width
+                val facet=Path().apply {
+                    moveTo(0f,w*.19f)
+                    lineTo(w*.8f,0f)
+                    lineTo(w,w)
+                    lineTo(w*.12f,w*.91f)
+                    close()
+                }
+                drawPath(facet,Brush.linearGradient(listOf(Color(0xff4f9cbc),Color(0xff163657),Color(0xff132b4a))))
+                if(source) {
+                    val star=Path().apply {
+                        moveTo(w*.5f,w*.26f)
+                        lineTo(w*.57f,w*.44f)
+                        lineTo(w*.73f,w*.51f)
+                        lineTo(w*.57f,w*.58f)
+                        lineTo(w*.5f,w*.76f)
+                        lineTo(w*.43f,w*.58f)
+                        lineTo(w*.27f,w*.51f)
+                        lineTo(w*.43f,w*.44f)
+                        close()
+                    }
+                    drawPath(star,Color(0xffdcf9ff), style=Stroke(1.45.dp.toPx(),join=StrokeJoin.Round))
+                }
+            }
+            if(!source) FolderIcon(Color(0xffdcf9ff))
+        }
+    }
+
+    @Composable
+    private fun FolderIcon(color: Color = MaterialTheme.colorScheme.onSurface) {
         Canvas(Modifier.size(20.dp)) {
             val u = size.width / 24f
             val folder = Path().apply {
@@ -267,9 +297,22 @@ internal class WorkspacePanel(private val host: Main) {
                     val hint=listOfNotNull(if(active==mount)t("✓ Current","✓ 当前") else null,
                         if(duplicate)mount.substringAfterLast('/') else null).joinToString(" · ")
                     key(mount) {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                Line(title,hint,"folder") { expanded=if(expanded==mount)"" else mount }
+                        val current = active == mount
+                        val foreground = if(current) fluoriteNavInk else MaterialTheme.colorScheme.onSurface
+                        Row(Modifier.fillMaxWidth().then(if(current) Modifier.porcelainSelection() else Modifier),
+                            verticalAlignment=Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).semantics { selected = current }
+                                .clickable(role=Role.Button) { expanded=if(expanded==mount)"" else mount }
+                                .heightIn(min=if(current) 86.dp else 76.dp).padding(horizontal=10.dp,vertical=12.dp),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                                ProjectMark(entry==null)
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                    Text(title,color=foreground,fontWeight=FontWeight.SemiBold,
+                                        fontSize=16.sp,lineHeight=22.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    if(hint.isNotEmpty()) Text(hint,color=foreground.copy(alpha=.8f),
+                                        fontSize=13.sp,lineHeight=18.sp,maxLines=2,overflow=TextOverflow.MiddleEllipsis)
+                                }
                             }
                             Box {
                             IconButton({
@@ -278,7 +321,7 @@ internal class WorkspacePanel(private val host: Main) {
                                     menu=entry
                                 }
                             },Modifier.semantics{contentDescription=t("Options for ","管理项目 ")+title}) {
-                                Glyph("options",MaterialTheme.colorScheme.onSurface)
+                                Glyph("options",foreground)
                             }
                             if (entry==null) AnchoredMenu(vivy,{vivy=false}) {
                                 val build=Delivery.latestHost(host)
@@ -298,6 +341,7 @@ internal class WorkspacePanel(private val host: Main) {
                             }
                         }
                         CollapseBody(expanded==mount) { ProjectChats(mount) }
+                        if(!current) HorizontalDivider(color=Color(0x334f91bc))
                     }
                 }
                 if (projects.size>limit) Line(t("Show more","显示更多"),icon="layers"){limit+=8}
@@ -685,14 +729,14 @@ internal class WorkspacePanel(private val host: Main) {
             OutlinedTextField(title, { if (it.length <= 48) title = it; nameError = false },
                 label = { Text(t("App name", "应用名称")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(nameField).testTag("projectName"),
-                shape = RoundedCornerShape(16.dp), isError = nameError,
+                shape = FluoriteCut, isError = nameError,
                 supportingText = if (nameError) { { Text(t("Enter an app name.", "请填写应用名称。")) } } else null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { idField.requestFocus() }))
             OutlinedTextField(id, { id = it.trim(); idError = null },
                 label = { Text(t("Package ID", "应用包名")) }, placeholder = { Text("com.example.app") },
                 modifier = Modifier.fillMaxWidth().focusRequester(idField).testTag("projectPackage"),
-                singleLine = true, shape = RoundedCornerShape(16.dp), isError = idError != null,
+                singleLine = true, shape = FluoriteCut, isError = idError != null,
                 supportingText = { Text(idError ?: t("The package ID is permanent.","创建后包名固定。")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                     autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -773,7 +817,7 @@ internal fun ChatDestination(host:Main,id:String,zh:Boolean,original:Boolean=fal
         running -> if(zh)"查看任务进展" else "View progress"
         else -> if(zh)"查看目标会话" else "Open destination chat"
     }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+    Row(Modifier.fillMaxWidth().clip(FluoriteCut)
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.05f))
         .clickable(enabled=exists==true,role=Role.Button) { host.sessions.follow(id) }
         .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {

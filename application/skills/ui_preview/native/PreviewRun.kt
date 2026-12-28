@@ -106,7 +106,7 @@ internal class PreviewRun {
                                     }
                                     // Only the latest observed render belongs to the turn. Never log full paths or pixels.
                                     if (answer.optBoolean("ok") && q.optString("observe")=="true") {
-                                        guide.presentRender(token)
+                                        guide.publish("render",token)
                                     }
                                     done(answer)
                                 }

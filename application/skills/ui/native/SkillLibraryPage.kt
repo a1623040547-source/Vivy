@@ -6,12 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
@@ -27,7 +28,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications: Boolean = false) {
     val library = SkillSource { host.skills.library.shelf(applications) }
     val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
-    val ink = Color(s.spec.ink)
+    val ink = Color(0xfff3f9ff)
     val all = library.installed().filter { it.visible }
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
@@ -49,16 +50,24 @@ internal fun openSkillLibrary(s: ChatScreen, applications: Boolean = false) {
             val open: (String) -> Unit = { key ->
                 if (page.isShowing && key != route && supported(key)) visit(root, item, key)
             }
-            if (supported(route)) provider?.Page(host, route, zh, open)
-            else {
-                if (children.isEmpty()) SkillDetail(item, ink, zh)
-                else {
-                    provider?.Home(host, item, zh, open)
-                    Column {
-                        children.forEachIndexed { index, child ->
-                            if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
-                            SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
-                        }
+            if (supported(route) || children.isEmpty()) {
+                if (supported(route) && provider?.drawsSurface == true) provider.Page(host,route,zh,open)
+                else SkillPaper {
+                    if (supported(route)) provider?.Page(host, route, zh, open)
+                    else SkillDetail(item, MaterialTheme.colorScheme.onSurface, zh)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        provider?.Home(host, item, zh, open)
+                    }
+                    SkillFacet(item, 62)
+                }
+                Column {
+                    children.forEachIndexed { index, child ->
+                        if (index > 0) HorizontalDivider(Modifier.padding(start = 58.dp), color = Color(0x338de8ff))
+                        SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
                     }
                 }
             }
@@ -87,19 +96,50 @@ internal fun openSkillLibrary(s: ChatScreen, applications: Boolean = false) {
     }
 }
 
+private val porcelain = Brush.linearGradient(
+    0f to Color(0xfffbfdff), .66f to Color(0xffe0f2ff),
+    .665f to Color(0xffbbdaef), 1f to Color(0xffeefaff)
+)
+
+@Composable
+private fun SkillFacet(item: InstalledSkill, side: Int) {
+    val facet=Brush.linearGradient(0f to Color(0xff285574),.56f to Color(0xff173454),
+        .57f to Color(0xff20496a),1f to Color(0xff132846))
+    Box(Modifier.size(side.dp).clip(FluoriteCut).background(facet),
+        contentAlignment = Alignment.Center) {
+        val tint=if (side>44) Modifier else Modifier.drawWithCache {
+            val paint=androidx.compose.ui.graphics.Paint().apply {
+                colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(Color(0xffb5f1ff))
+            }
+            onDrawWithContent {
+                val canvas=drawContext.canvas
+                canvas.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero,size),paint)
+                drawContent()
+                canvas.restore()
+            }
+        }
+        val emblem=if(side>44) Modifier.clip(FluoriteCut).background(porcelain).padding(7.dp) else tint
+        SkillIcon(item.icon,item.name,Modifier.size((side * (if(side>44) .84f else .58f)).dp).then(emblem))
+    }
+}
+
 @Composable
 private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
-        .heightIn(min = if (featured) 95.dp else 76.dp)
-        .padding(horizontal = if (featured) 10.dp else 0.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
-        SkillIcon(item.icon, item.name, Modifier.size(if (featured) 34.dp else 24.dp))
+    val foreground = if (featured) Color(0xff112238) else ink
+    val frame = if (featured) Modifier.clip(FluoriteCut).background(porcelain) else Modifier
+    Row(Modifier.fillMaxWidth().then(frame).clickable(role = Role.Button, onClick = open)
+        .heightIn(min = if (featured) 112.dp else 84.dp)
+        .padding(horizontal = if (featured) 16.dp else 0.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (featured) SkillIcon(item.icon, item.name, Modifier.size(44.dp))
+        else SkillFacet(item, 44)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(item.name, fontSize = if (featured) 18.sp else 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(item.name, color = foreground, fontSize = if (featured) 21.sp else 17.sp,
+                fontWeight = FontWeight.SemiBold)
             if (item.description.isNotBlank()) Text(item.description, fontSize = 14.sp, lineHeight = 20.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = if (featured) Color(0xff2f5072) else Color(0xffb3c9e2))
         }
-        Glyph("arrow", ink.copy(alpha = .62f), Modifier.size(18.dp).rotate(-90f))
+        Glyph("arrow", if (featured) foreground else Color(0xff8de8ff), Modifier.size(18.dp).rotate(-90f))
     }
 }
 
@@ -121,7 +161,6 @@ private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color
             if (core != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(bottom = 22.dp)) {
                     SkillRow(core, ink, true) { open(core) }
-                    HorizontalDivider()
                 }
             }
             items(tiles.size, key = { tiles[it].id }) { index ->
@@ -134,11 +173,11 @@ private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color
 @Composable
 private fun SkillTile(item: InstalledSkill, ink: Color, open: () -> Unit) {
     val name = item.name
-    Column(Modifier.fillMaxWidth().heightIn(min=100.dp).clip(RoundedCornerShape(20.dp))
+    Column(Modifier.fillMaxWidth().heightIn(min=100.dp).clip(FluoriteCut)
         .clickable(role = Role.Button, onClick = open).padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        SkillIcon(item.icon, name, Modifier.size(34.dp))
-        Spacer(Modifier.height(12.dp))
+        SkillFacet(item, 60)
+        Spacer(Modifier.height(9.dp))
         val style = LocalTextStyle.current.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium,
             lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         BoxWithConstraints(contentAlignment = Alignment.TopCenter) {

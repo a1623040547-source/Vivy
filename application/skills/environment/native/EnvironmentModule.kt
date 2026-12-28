@@ -9,7 +9,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-internal class EnvironmentModule : SkillModule, SkillPages {
+internal class EnvironmentModule : MessageProvider, SkillPages {
+    override val types=setOf("revision")
+    @Composable override fun linked(context:MessageRenderContext,text:String):MessageContent? {
+        val card=revisionFor(context.screen,context.seq,text) ?: return null
+        return MessageContent(id,"revision",card.getString("id"),"",card.toString())
+    }
+    override fun replacesText(message:MessageContent,text:String)=text.length<=40 && text==JSONObject(message.reference).optString("title")
+    @Composable override fun Render(message:MessageContent,context:MessageRenderContext) {
+        PreviewCard(context.screen,JSONObject(message.reference),context.zh)
+    }
     override val id = "environment"
     override val actions = emptySet<String>()
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")

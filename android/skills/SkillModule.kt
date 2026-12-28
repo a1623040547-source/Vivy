@@ -13,6 +13,14 @@ internal interface SkillModule {
     fun onResult(host: Main, code: Int, result: Int) = false
 }
 
+internal interface MessageSource : SkillModule {
+    val types:Set<String>
+    companion object {
+        private val name=Regex("[a-z][a-z0-9_]{0,30}")
+        fun valid(value:String)=name.matches(value)
+    }
+}
+
 internal interface AccountService {
     fun disconnectLabel(host: Main, zh: Boolean): String? = null
     fun disconnect(host: Main) {}

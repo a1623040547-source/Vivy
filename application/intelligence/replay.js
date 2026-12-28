@@ -891,6 +891,22 @@ function replayCandidate(snapshot) {
   const compiled = {...tiny,runtime:"compiled",nativeEntry:"MiniApp",actions:["annotate"],
     actionSpecs:{annotate:{...write,fields:["title"],required:["title"]}}};
   const moduleFile = {[mini+"native/MiniApp.kt"]:"package app.vivy.android"};
+  const tabActions="status open tabs switch close navigate snapshot read find click fill select press scroll wait screenshot guide".split(" ");
+  const tabSpec={...compiled,actions:tabActions,actionSpecs:Object.fromEntries(tabActions.map(k=>[k,read]))};
+  expect(worker.skillCatalog({...pack(tabSpec),...moduleFile})[0].actions.length===17,
+    "browser-sized compiled modules retain all declared actions");
+  state.skills=[hosted("web","Browser",{click:{...write,effect:"externalWrite",fields:["ref","revision"],
+    required:["ref","revision"],evidence:"receipt",expected:["dispatched"],proof:"event",outputs:{event:"id",verified:"boolean"}}})];
+  start("Click the selected element");
+  const clickPage={op:"skill",namespace:"web",action:"click",ref:"e2",revision:"test-view",commit:true,allow:"https://example.org"};
+  choose(clickPage);
+  const sentClick=skillCalls[skillCalls.length-1];
+  expect(sentClick.action==="click" && sentClick.effectId && !("commit" in sentClick) && !("allow" in sentClick),
+    "web callers cannot grant themselves site access or send a confirmed action");
+  emit("skill",{ok:false,namespace:"web",action:"click",code:"unconfirmed"});
+  const afterClick=skillCalls.length;
+  choose(clickPage);
+  expect(skillCalls.length===afterClick,"uncertain browser event cannot replay the same page reference");
   expect(worker.skillCatalog({...pack(compiled),...moduleFile})[0].actions[0] === "annotate" &&
     rejects({...pack(tiny),...moduleFile}) && rejects(pack({...compiled,actionSpecs:{}})) &&
     rejects(pack({...compiled,actionSpecs:{annotate:{...write,fields:["password"]}}})) &&

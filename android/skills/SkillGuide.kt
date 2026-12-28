@@ -3,7 +3,7 @@ package app.vivy.android
 import org.json.JSONObject
 
 /** A step belongs to a single live worker. A switched, cancelled or superseded turn cannot act. */
-internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = null, private val completed: (JSONObject) -> Unit) {
+internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = null, private val source:SkillModule?=null, private val completed: (JSONObject) -> Unit) {
     private val thread = host.thread
     private val worker = host.agent
     val messageSeq get() = TurnStore.seq(host.task)
@@ -32,10 +32,28 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     fun current() = !done && !host.isDestroyed && !host.isFinishing && thread == host.thread &&
         (page?.invoke() ?: (host.running && worker === host.agent && job == host.task.optString("taskId")))
 
-    /** An explicitly requested local frame follows the same one-exchange policy as screenshots. */
-    fun presentRender(token:String) {
-        if (current() && page==null && token.matches(Regex("[0-9a-f-]{36}")))
-            TurnStore.publish(host,thread,messageSeq,job,"render",token)
+    val taskKey get()=job
+    /** Same worker hold as SkillStep, with choices owned by the inline provider. */
+    fun holdMessage():()->Boolean {
+        check(current() && page==null && source is MessageSource)
+        host.requests.holdForUser()
+        host.skills.checkpoint("awaitUser")
+        TaskActivity.mark(host,"handoff")
+        var waiting=true
+        return {
+            if(!waiting || !current() || !host.requests.waitingForUser())false else {
+                waiting=false
+                host.skills.release()
+                true
+            }
+        }
+    }
+    fun publish(type:String,ref:String,instance:String="main") {
+        val provider=source as? MessageSource ?: return
+        if(!current() || page!=null || host.skills.module(provider.id)!==provider || type !in provider.types ||
+            !MessageSource.valid(type) || !MessageSource.valid(instance) || ref.length !in 1..1024)return
+        TurnStore.publish(host,thread,messageSeq,job,"extension:${provider.id}:$type:$instance",
+            JSONObject().put("version",1).put("ref",ref).toString())
     }
     fun offerFrame(frame:android.graphics.Bitmap, ready:(Boolean)->Unit) {
         if (!current() || page != null) return
