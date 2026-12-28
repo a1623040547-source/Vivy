@@ -79,7 +79,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     }
 
     fun repositorySkill(request: JSONObject) {
-        if (page != null || !current() || workspacePath != WorkspacePath.HOST) {
+        if (page != null || !current() || (request.optString("action") != "search_public" && workspacePath != WorkspacePath.HOST)) {
             fail("denied")
             return
         }

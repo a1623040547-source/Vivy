@@ -130,7 +130,7 @@ internal class SkillReview(private val host: Main) {
                             .put("hint",when(reason) {
                                 "auth" -> "Access denied. Do not retry anonymously."
                                 "not_found" -> "Repository or revision not found. Check access and the revision."
-                                "rate_limited" -> "GitHub request limit reached. Wait before checking again."
+                                "rate_limited" -> "GitHub limit reached. Retain the same target, retry after reset. Do not replace an installation request with source edits."
                                 else -> "GitHub read failed. Report the failed step. Recheck the same source later before changing or installing anything."
                             })))
                     } else if (reason in setOf("dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced")) {

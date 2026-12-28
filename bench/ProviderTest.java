@@ -351,9 +351,9 @@ final class ProviderTest {
       return;
     }
     durableRetry();
-    for(boolean plan:new boolean[]{true,false}) {
+    for(boolean plan:new boolean[]{true,false}) for(boolean external:new boolean[]{true,false}) {
       JSONArray rows=new JSONArray("[{skill:skill_creator,action:search_public}]");
-      NativeTools search=new NativeTools(true,false,false,plan,rows);
+      NativeTools search=new NativeTools(true,external,false,plan,rows);
       JSONObject query=search.action("skill_search",new JSONObject().put("query","本地化"));
       check(query.getString("op").equals("skill") && query.getString("namespace").equals("skill_creator")
           && query.getString("action").equals("search_public") && query.getString("query").equals("本地化"));
