@@ -330,6 +330,33 @@ final class TurnStore {
     JSONObject h = new JSONObject(v.get("upgrade","{}"));
     String owner = h.getJSONObject("task").getString("thread");
     if (!owner.equals(v.get("context.id","initial")) || oldBase != h.optLong("base")) return;
+    carrySessions(v,oldBase,h.getLong("previousBuild"),owner);
+  }
+
+  // External replacements have no installer receipt. Retain the original
+  // wait identity only. Resume still requires NativeCodex's persisted proof.
+  static void externalUpdate(Versions v,long oldBase,long previous) throws Exception {
+    String current=v.get("context.id","initial");
+    if(v.get("draft","").isEmpty()) {
+      try {
+        JSONObject t=new JSONObject(v.get("task","{}"));
+        if(canCarry(t,oldBase) && matches(v.db,current,t)) {
+          migrateWait(t,oldBase,previous,v.id);
+          v.put("task",t.toString());
+        }
+      } catch(JSONException invalid) { /* Leave unreadable tasks untouched. */ }
+    }
+    carrySessions(v,oldBase,previous,current);
+  }
+
+  private static void migrateWait(JSONObject t,long oldBase,long previous,long active) throws JSONException {
+    t.getJSONObject("checkpoint").remove("results");
+    t.put("waitBuild",t.optLong("waitBuild",previous))
+        .put("waitBase",t.optLong("waitBase",oldBase)).put("base",active);
+    for (String key : new String[]{"verification","checks","selectors","requestLiveChecks","turnProposal","offeredDraft","contracts"}) t.remove(key);
+  }
+
+  private static void carrySessions(Versions v,long oldBase,long previous,String owner) throws Exception {
     Map<String,JSONObject> waiting = new HashMap<>();
     try (Cursor rows = v.db.rawQuery(
         "SELECT t.thread,t.v FROM chat_state t JOIN chat_state s ON s.thread=t.thread AND s.k='chat.status' AND s.v='Running' WHERE t.k='task' AND t.thread<>? AND NOT EXISTS(SELECT 1 FROM chat_state d WHERE d.thread=t.thread AND d.k='draft')",
@@ -339,11 +366,7 @@ final class TurnStore {
         try {
           JSONObject t = new JSONObject(rows.getString(1));
           if (!canCarry(t,oldBase) || !matches(v.db,chat,t)) continue;
-          // Keep task history and completion receipts, not old verification results.
-          t.getJSONObject("checkpoint").remove("results");
-          t.put("waitBuild",t.optLong("waitBuild",h.getLong("previousBuild")))
-              .put("waitBase",t.optLong("waitBase",oldBase)).put("base",v.id);
-          for (String key : new String[]{"verification","checks","selectors","requestLiveChecks","turnProposal","offeredDraft","contracts"}) t.remove(key);
+          migrateWait(t,oldBase,previous,v.id);
           waiting.put(chat,t);
         } catch (JSONException invalid) { /* Keep a malformed peer isolated from the installer. */ }
       }

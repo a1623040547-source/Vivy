@@ -51,6 +51,7 @@ class Migration {
   Host a=new Host();
 """ + requests[requests.index("  private String waitId()"):requests.index("  String recreation()")] + """
   static class Versions {
+    void put(String key,String value){db.execSQL("INSERT OR REPLACE INTO kv VALUES(?,?)",new Object[]{key,value});}
     long code=701;
     long id=102;
     SQLiteDatabase db=new SQLiteDatabase();
@@ -62,7 +63,7 @@ class Migration {
   public static void main(String[] args) throws Exception {
     Migration m=new Migration();
     Versions v=m.a.versions;
-    upgradePeers(v,101);
+    if(args.length>0) externalUpdate(v,101,700); else upgradePeers(v,101);
     Cursor c=v.db.rawQuery("SELECT v FROM chat_state WHERE thread='B' AND k='task'",new Object[]{});
     c.moveToFirst();
     m.a.task=new JSONObject(c.getString(0));
@@ -80,8 +81,8 @@ class Migration {
     "  static void upgradePeers(", "  static JSONObject restore(") + "}"
 
 
-def migrate(db):
-    with subprocess.Popen(["java","-cp",sys.argv[1],str(test)], text=True,
+def migrate(db,*mode):
+    with subprocess.Popen(["java","-cp",sys.argv[1],str(test),*mode], text=True,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         for line in p.stdout:
             sql, args = json.loads(line)
@@ -124,6 +125,17 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("INSERT INTO task_queue VALUES(?,?,0,'next',?,?,0,'','profile')",
                    ("q"+thread,thread,"target"+thread,"job"+thread))
     db.commit()
+    active=dict(thread="A",taskId="active",status="Running",historyEnd=0,
+                requirement="ongoing",base=101,checkpoint=dict(goal="ongoing",results=["old"]))
+    db.execute("DELETE FROM kv WHERE k='upgrade'")
+    db.execute("UPDATE kv SET v=? WHERE k='task'", (json.dumps(active),))
+    db.execute("INSERT INTO turns VALUES('A',1,'user','ongoing')")
+    migrate(db,"external")
+    moved=json.loads(db.execute("SELECT v FROM kv WHERE k='task'").fetchone()[0])
+    assert (moved["base"],moved["waitBuild"],moved["waitBase"])==(102,700,101)
+    assert moved["checkpoint"]==dict(goal="ongoing")
+    assert set(db.execute("SELECT thread FROM chat_state WHERE k='update.visit'"))=={("B",),("F",)}
+    db.rollback()
     migrate(db)
     db.rollback()  # process lost before committing the packaged seed
     assert not db.execute(sql(schedules,"SELECT m.thread FROM chat_state")).fetchall()

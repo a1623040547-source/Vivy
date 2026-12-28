@@ -61,6 +61,7 @@ final class Versions {
         UpgradeJournal.reconcileInstalled(c,this,incoming);
         boolean replacing = UpgradeJournal.matches(this, incoming);
         long oldBase = id;
+        String priorBuild=get("apk","").split("-",2)[0];
         JSONObject carried = replacing ? null : recoveryOverlay(id, incoming);
         // An unrelated self-build on an empty official seed says nothing
         // about packages lost in an earlier external replacement.
@@ -79,6 +80,8 @@ final class Versions {
               false);
         if (hasTurns()) TurnStore.rebind(this);
         if (replacing) TurnStore.upgradePeers(this, oldBase);
+        else if(oldBase>0 && hasTurns() && priorBuild.matches("[0-9]{1,18}") && Long.parseLong(priorBuild)<code)
+          TurnStore.externalUpdate(this, oldBase, Long.parseLong(priorBuild));
         db.setTransactionSuccessful();
       } finally {
         db.endTransaction();
