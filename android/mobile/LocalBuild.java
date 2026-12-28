@@ -174,8 +174,17 @@ final class LocalBuild {
         boolean only = unsigned || state != Status.READY;
         long version = nextCode(a);
         if(signingRequired && a.versions.draft==source) {
-          try { LocalEditions.capture(a,source,review); }
+          boolean indexed=false;
+          try { indexed=LocalEditions.capture(a,source,review); }
           catch(Exception unavailable) { android.util.Log.w("Vivy","Local version could not be indexed"); }
+          if(review!=null && !indexed){
+            a.runOnUiThread(() -> {
+              if(current() && owner==generation) a.builder.pause(zh() ?
+                  "无法记录此更新的版本。已保留草稿，未安装。" :
+                  "Could not record this update. Draft retained, not installed.");
+            });
+            return;
+          }
         }
         String digest = only ? "" : UpgradeJournal.digest(source);
         job = CompileService.createJob(a);

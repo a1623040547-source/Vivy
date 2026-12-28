@@ -26,6 +26,20 @@ public final class SkillImport {
     return edits;
   }
 
+  // Git uses a hash for the ref. The display label is metadata, not a path.
+  static String historyName(String raw) throws Conflict {
+    String key=raw.trim();
+    if(key.isEmpty() || key.length()>100 ||
+        key.codePoints().anyMatch(c -> Character.isISOControl(c) ||
+            Character.getType(c)==Character.LINE_SEPARATOR || Character.getType(c)==Character.PARAGRAPH_SEPARATOR))
+      throw new Conflict("binding");
+    return key;
+  }
+
+  static void verifyOrigin(String prior,String source,String digest) throws Conflict {
+    if(!(source+" · "+digest).equalsIgnoreCase(prior))throw new Conflict("version_conflict");
+  }
+
   // Both origins use the repository reader's canonical owner/repo @ commit form.
   // A local patch, display name or matching package ID cannot confer ownership.
   static boolean sameRepository(String recorded,String requested) {
@@ -54,7 +68,7 @@ public final class SkillImport {
       order=new java.math.BigInteger(to[i]).compareTo(new java.math.BigInteger(from[i]));
     if(order<=0)throw new Conflict("existing");
     JSONObject spec=new JSONObject(current.getString(ROOT+id+"/skill.json"));
-    if(!id.equals(spec.getString("id")) || !name.equals(spec.getString("name")) ||
+    if(!id.equals(spec.getString("id")) || !historyName(name).equals(historyName(spec.getString("name"))) ||
         !previous.equals(spec.getString("version")))throw new Conflict("existing");
     Set<String> paths=new TreeSet<>(candidate.files.keySet()), deleted=new TreeSet<>();
     current.keys().forEachRemaining(paths::add);
@@ -167,6 +181,8 @@ public final class SkillImport {
       files=Collections.unmodifiableMap(changes);
       return;
     }
+    historyName(name);
+    check(version.length()<=60);
     if(!reason.isEmpty()){
       if(!"outside_project".equals(reason))throw new Conflict("binding");
       JSONObject refs=new JSONObject(live.optString(SkillScope.FILE,"{}"));

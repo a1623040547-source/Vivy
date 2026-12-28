@@ -37,6 +37,14 @@ public final class SkillReleaseTest {
     Path tmp=Path.of(args[1]);
     LocalHistory repo=new LocalHistory(tmp.toFile(),new File(args[0]),"edition-test");
     String record=origin+" · "+"c".repeat(64);
+    check(SkillImport.historyName(" Reach ").equals("Reach"));
+    check(SkillImport.historyName("Reader: "+"读".repeat(80)).length()==88);
+    try{SkillImport.historyName("A\nB");throw new AssertionError();}catch(SkillImport.Conflict ok){}
+    SkillImport.verifyOrigin(record,origin,"c".repeat(64));
+    for(String other:List.of("Git patch",next)){
+      try{SkillImport.verifyOrigin(record,other,"c".repeat(64));throw new AssertionError();}
+      catch(SkillImport.Conflict blocked){check("version_conflict".equals(blocked.getMessage()));}
+    }
     check(SkillImport.sameRepository(record,next));
     check(SkillImport.sameRepository(record,next.replace("example/","Example/")));
     for(String bad:List.of(record.replace("releases","releases2"),"Git patch · "+"c".repeat(64),origin,"local"))

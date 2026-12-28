@@ -70,6 +70,7 @@ internal class SkillReview(private val host: Main) {
             SkillImport(base, "skill.json", SkillImport.sha(raw),
                 mapOf("application/skills/$id/skill.json" to text))
         } else SkillImport.patch(base, "Git patch", raw, cache, git)
+        LocalEditions.checkRelease(host,base,item)
         review(item)
     }.also { reviewed = it }.first
 
@@ -93,8 +94,9 @@ internal class SkillReview(private val host: Main) {
         } else {
             if (original !== shelf.snapshot()) throw SkillImport.Conflict("stale")
             if (previous(item) != null) throw SkillImport.Conflict("existing")
-            if(item.replaces.isNotEmpty()) withContext(Dispatchers.IO) {
-                host.checkProjectPins(mapOf(item.id to item.version),item)
+            withContext(Dispatchers.IO) {
+                LocalEditions.checkRelease(host,base,item)
+                if(item.replaces.isNotEmpty())host.checkProjectPins(mapOf(item.id to item.version),item)
             }
             if(owner!=host.thread || base!==host.versions.live || original!==shelf.snapshot())throw SkillImport.Conflict("stale")
             host.tasks.installSkill(item)
@@ -176,8 +178,13 @@ internal class SkillReview(private val host: Main) {
                 }
                 val item=try { prepare(repo,key,draft) }
                 catch(e:SkillImport.Conflict) {
-                    if(e.message!="patch" && e.message!="existing")throw e
-                    val data=result.put("reason",if(e.message=="patch")"patch_conflict" else "already_present")
+                    val reason=when(e.message){
+                        "patch" -> "patch_conflict"
+                        "existing" -> "already_present"
+                        "version_conflict" -> "version_conflict"
+                        else -> throw e
+                    }
+                    val data=result.put("reason",reason)
                         .put("staged",false).put("key",key)
                     if(e.message=="patch")data.put("paths",org.json.JSONArray(e.related.lines().filter{it.isNotBlank()}))
                         .put("reviewPath",release)

@@ -197,7 +197,7 @@ final class LocalEditions {
     LocalEditions e=new LocalEditions(host,draft);
     if(!e.self)return null;
     JSONObject spec=new JSONObject(draft.getString(path));
-    String name=spec.getString("name"),version=spec.getString("version");
+    String name=SkillImport.historyName(spec.getString("name")),version=spec.getString("version");
     JSONObject line=e.lines.optJSONObject(name);
     if(!id.equals(spec.getString("id")) || line==null || !line.has(version))return null;
     String recorded=line.getJSONObject(version).optString("origin");
@@ -214,11 +214,10 @@ final class LocalEditions {
     if(item.dataOnly || !WorkspacePath.HOST.equals(host.space.target().optString("path")))return;
     LocalEditions e=new LocalEditions(host,draft);
     if(!e.self)return;
-    JSONObject line=e.lines.optJSONObject(item.name);
+    JSONObject line=e.lines.optJSONObject(SkillImport.historyName(item.name));
     if(line==null || !line.has(item.version))return;
     String prior=line.getJSONObject(item.version).optString("origin");
-    if(!(item.source+" · "+item.digest).equalsIgnoreCase(prior))
-      throw new SkillImport.Conflict("existing");
+    SkillImport.verifyOrigin(prior,item.source,item.digest);
   }
 
   // Isolate exactly one tracked release, using the same inverse as remove_change.
@@ -229,7 +228,7 @@ final class LocalEditions {
     LocalEditions e=new LocalEditions(host,draft);
     if(!e.self)return draft;
     JSONObject spec=new JSONObject(draft.getString(path));
-    String name=spec.getString("name"),version=spec.getString("version");
+    String name=SkillImport.historyName(spec.getString("name")),version=spec.getString("version");
     JSONObject line=e.lines.optJSONObject(name);
     JSONObject old=line==null?null:line.optJSONObject(version);
     if(old==null || !id.equals(spec.getString("id")) ||
@@ -278,7 +277,7 @@ final class LocalEditions {
     if(found.isEmpty())return false;
     JSONObject spec=new JSONObject(src.getString("application/skills/"+found+"/skill.json"));
     if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return false;
-    String name=label(spec.getString("name"));
+    String name=SkillImport.historyName(spec.getString("name"));
     String origin=review!=null?review.optString("source")+" · "+review.optString("sha256"):e.digest;
     if(old.has(found) && !e.members(start).has(name))return false;
     String version=label(spec.getString("version"));
@@ -311,7 +310,7 @@ final class LocalEditions {
       store();
       return ok();
     }
-    String name=label(q.getString("name"));
+    String name=SkillImport.historyName(q.getString("name"));
     JSONObject line=lines.optJSONObject(name);
     String version=q.optString("version");
     if(q.has("purpose")) {

@@ -39,6 +39,7 @@ import kotlinx.coroutines.*
             "unavailable" -> t("GitHub is unavailable. Try again later.", "GitHub 暂时无法访问，请稍后重试。")
             "empty" -> t("No Vivy packages or SKILL.md files found.", "未发现 Vivy 技能包或 SKILL.md。")
             "patch" -> t("Patch does not apply to this version. Use a matching release.", "此补丁无法应用到当前版本。请选择匹配的发行件。")
+            "version_conflict" -> t("This version was recorded with a different source. Choose a new version.", "此版本已记录其他来源或内容。请选择新版本。")
             "existing" -> t("Already present. Open its workspace to maintain it.", "已有同名技能。请进入其源码工作区维护，未覆盖。")
             "dependency" -> t("Check the version and source of $target.", "请核对 $target 的版本和来源。")
             "missing_dependency" -> t("Install $target first.", "请先安装 $target。")
