@@ -242,26 +242,9 @@ final class ChatRequests {
             a.runOnUiThread(() -> receive(c, reply, null));
           } catch (Exception error) {
             a.runOnUiThread(() -> {
-              if(c.cancelled || calls.get(c.thread)!=c || a.isDestroyed()){core.discardWait();return;}
-              if(error instanceof ModelFailure f && "core_closed".equals(f.code)
-                  && !c.reconnecting && c.owns() && a.running && c.media==null
-                  && !a.task.optBoolean("sentMedia") && !a.task.optBoolean("userStopped")
-                  && c.base==a.versions.id && c.revision.equals(a.gateway.modelRevision())
-                  && core.canReconnect(waitId())) {
-                try {
-                  JSONObject here=a.sessions.context();
-                  if(here.optString("id").equals(c.tools.workspace.optString("id")) &&
-                      here.optString("revision").equals(c.tools.workspace.optString("revision"))){
-                    c.reconnecting=true;
-                    c.transport=a.gateway.transport();
-                    c.preview="";
-                    a.live.streaming(TurnStore.seq(a.task),"");
-                    submit(c);
-                    return;
-                  }
-                }catch(Exception unavailable){ /* Report the interruption below. */ }
-              }
-              core.discardWait();
+              if(c.cancelled || calls.get(c.thread)!=c || a.isDestroyed())return;
+              // Parked calls retain the original engine and proof. Only the
+              // matching worker can check workspace ownership at delivery.
               receive(c,null,error);
             });
           }
@@ -387,10 +370,6 @@ final class ChatRequests {
 
   private void receive(Call c, Gateway.Reply reply, Exception error) {
     if (c.cancelled || calls.get(c.thread) != c || a.isDestroyed()) return;
-    if(c.owns() && a.task.optBoolean("reviewInstalled")) {
-      a.task.remove("reviewInstalled");
-      a.task.remove("updateProvider");
-    }
     c.received = SystemClock.elapsedRealtime();
     c.result = reply;
     c.error = error == null ? null : ModelFailure.classify(error);
@@ -459,6 +438,32 @@ final class ChatRequests {
     if (!c.owns() || !a.running || calls.get(c.thread) != c) return;
     if (!c.revision.equals(c.transport.modelRevision()) || c.base != a.versions.id)
       c.error = new ModelFailure("changed");
+    if(c.error!=null) {
+      NativeCodex core=engines.get(c.thread);
+      if(core!=null && c.error.reconnectable() && !c.reconnecting && c.media==null
+          && !a.task.optBoolean("sentMedia") && !a.task.optBoolean("userStopped")
+          && c.revision.equals(a.gateway.modelRevision()) && core.canReconnect(waitId())) {
+        try {
+          JSONObject here=a.sessions.context();
+          if(here.optString("id").equals(c.tools.workspace.optString("id")) &&
+              here.optString("revision").equals(c.tools.workspace.optString("revision"))) {
+            c.transport=a.gateway.transport();
+            c.preview="";
+            c.ready=false;
+            c.error=null;
+            c.reconnecting=true;
+            a.live.streaming(TurnStore.seq(a.task),"");
+            submit(c);
+            return;
+          }
+        } catch(Exception unavailable){c.error=new ModelFailure("changed");}
+      }
+      if(core!=null)core.discardWait();
+    }
+    if(a.task.optBoolean("reviewInstalled")) {
+      a.task.remove("reviewInstalled");
+      a.task.remove("updateProvider");
+    }
     if(c.error==null && !c.reviewed && !a.access.automatic()
         && "project".equals(c.result.action.optString("op")) && "edit".equals(c.result.action.optString("action"))) {
       if(c.waitingForUser)return;
@@ -584,7 +589,9 @@ final class ChatRequests {
   }
 
   void drop(String thread) {
+    NativeCodex core=engines.get(thread);
     stopEngine(thread);
+    if(core!=null)core.discardWait();
     Call c = calls.remove(thread);
     settleTransfer();
     if (c == null) return;

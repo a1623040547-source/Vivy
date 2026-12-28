@@ -392,7 +392,7 @@ final class Gateway {
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
-    if (!url.startsWith("https://")) throw new IOException("HTTPS provider required");
+    if (!url.startsWith("https://")) throw new ModelFailure("configuration");
     request=new JSONObject(request.toString());
     ChatWire.identity(request,new URL(url).getHost(),modelId(cfg));
     if (usesResponses(url)) {
@@ -508,7 +508,7 @@ final class Gateway {
         if(plan && obj==null)throw catalogError(h,status);
         if (obj == null) throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));
         String reason = "";
-        if (plan || status == 400 || status == 422) {
+        if (plan || status == 400 || status == 422 || status == 429) {
           try (InputStream error = h.getErrorStream()) {
             byte[] sample = new byte[8192];
             int n = 0;

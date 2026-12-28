@@ -46,7 +46,19 @@ final class NativeCodex {
   private volatile Gateway upstream;
   private String activeSpan;
   private long activeSince;
-  private boolean resumeWait;
+  private volatile boolean resumeWait;
+  private boolean backingOff;
+  private String retryKey(){return "retry:"+waitToken;}
+
+  private synchronized void pauseModel(long remaining) throws Exception {
+    long start=android.os.SystemClock.elapsedRealtime();
+    while(!closed) {
+      long left=remaining-(android.os.SystemClock.elapsedRealtime()-start);
+      if(left<=0)return;
+      wait(Math.min(left,3_600_000L));
+    }
+    throw new EOFException();
+  }
   private int activeAttempt;
   // A failed local stream can end before HTTPS finishes. Only the original
   // in-flight request may supply this one-shot result, never a delivered action.
@@ -66,10 +78,11 @@ final class NativeCodex {
   }
   synchronized void discardWait(){
     resumeWait=false;
-    host.getSharedPreferences("native_wait",0).edit().remove(waitToken).apply();
+    host.getSharedPreferences("native_wait",0).edit().remove(retryKey()).remove(waitToken).apply();
   }
   private synchronized void beginRequest(String span,long started,int attempt) throws IOException {
     check(!closed);
+    backingOff=false;
     activeSpan=span;
     activeSince=started;
     activeAttempt=attempt;
@@ -477,8 +490,8 @@ final class NativeCodex {
       // The proof is over text. Never restore an observation without its one-shot pixels.
       check(!closed && !waitToken.isEmpty());
       if(media==null)check(waits.edit().putString(waitToken,checkpoint).commit());
-      else check(waits.edit().remove(waitToken).commit());
-      if(closed){waits.edit().remove(waitToken).apply();throw new EOFException();}
+      else check(waits.edit().remove(retryKey()).remove(waitToken).commit());
+      if(closed){waits.edit().remove(retryKey()).remove(waitToken).apply();throw new EOFException();}
       if(pendingReview) {
         UpgradeJournal.reviewStarted(host.versions,task,new JSONObject(installedReceipt).getString("transaction"));
         pendingReview=false;
@@ -499,9 +512,18 @@ final class NativeCodex {
       } else {
       Images.Attachment oneShot=media;
       media=null;
-      long started=android.os.SystemClock.elapsedRealtime();
-      int attempt=0;
+      ModelFailure.Retry retry=ModelFailure.Retry.restore(waits.getString(retryKey(),null),checkpoint);
       while (true) {
+        int attempt=retry.attempt;
+        long delay=retry.remaining(System.currentTimeMillis());
+        if(delay>0) {
+          synchronized(this){backingOff=true;}
+          boolean zh=host.outcomes.chinese();
+          long seconds=1+(delay-1)/1000;
+          String why=new ModelFailure(retry.reason).describe(zh);
+          updates.accept(why+(zh?" "+seconds+" 秒后自动重试。":" Retrying in "+seconds+" s."));
+          pauseModel(delay);
+        }
         String span=SessionLog.span();
         long sent=System.nanoTime();
         beginRequest(span,sent,attempt);
@@ -530,29 +552,31 @@ final class NativeCodex {
           if (publicText.length() > 0) preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString());
           break;
         } catch (Exception problem) {
-          if(!endRequest())return;
+          synchronized(this) {
+            if(!endRequest())return;
+            backingOff=true;
+          }
           ModelFailure failure=ModelFailure.classify(problem);
           if("effort_unavailable".equals(failure.code))transport.rejectEffort(revision,effort);
           log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
               failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained,failure.requestDiagnostic);
-          long delay=Math.max(failure.retryAfter,500L << Math.min(attempt++,6));
-          if (oneShot!=null || closed || !failure.temporary() ||
-              delay>300000L-(android.os.SystemClock.elapsedRealtime()-started)) {
-            providerFailure=failure;
-            throw failure;
+          long now=System.currentTimeMillis();
+          synchronized(this) {
+            if (oneShot!=null || closed || !retry.schedule(failure,now)) {
+              providerFailure=failure;
+              throw failure;
+            }
           }
+          check(waits.edit().putString(retryKey(),retry.save(checkpoint)).commit());
+          if(closed && !resumeWait)waits.edit().remove(retryKey()).apply();
           preview.accept("");
-          log.event("retry","waiting",span,failure.code,failure.http,attempt,0,delay);
-          updates.accept(failure.code+" · retry "+attempt+" · "+delay+" ms");
-          long until=android.os.SystemClock.elapsedRealtime()+delay;
-          while (!closed && android.os.SystemClock.elapsedRealtime()<until)
-            Thread.sleep(Math.max(1,Math.min(250,until-android.os.SystemClock.elapsedRealtime())));
-          check(!closed);
+          log.event("retry","waiting",span,failure.code,failure.http,retry.attempt,0,retry.remaining(now));
         }
       }
       }
       } finally {
         synchronized(this){
+          backingOff=false;
           if(!closed && !retainReply)discardWait();
           if(retainReply){retainReply=false;notifyAll();}
         }
@@ -1302,12 +1326,13 @@ final class NativeCodex {
           // A failed turn may omit codexErrorInfo while the loopback request is
           // still waiting. No response has reached Core in this state. Resume
           // only if that same request subsequently yields a validated reply.
+          boolean waiting=activeSpan!=null || backingOff;
           boolean localLoss=ModelFailure.transportLoss(reason)
-              || ("turn_failed".equals(reason) && activeSpan!=null);
-          resumeWait=(activeSpan!=null || exportSent) &&
+              || ("turn_failed".equals(reason) && waiting);
+          resumeWait=(waiting || exportSent) &&
               (localLoss || terminal==null && (exited || e instanceof EOFException))
               && attachment==null && !requireWait;
-          if(resumeWait && localLoss && activeSpan!=null) {
+          if(resumeWait && localLoss && waiting) {
             retainReply=true;
             while(retainReply && !closed) {
               try { wait(); }
@@ -1320,6 +1345,7 @@ final class NativeCodex {
         close();
       }
       if(providerFailure!=null) throw providerFailure;
+      if(terminal!=null)throw new ModelFailure(terminal);
       throw e instanceof ModelFailure ? e : new ModelFailure("core_closed");
     }
   }

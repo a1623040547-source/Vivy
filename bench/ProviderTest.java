@@ -256,7 +256,79 @@ final class ProviderTest {
     }
   }
 
+  static void durableRetry() throws Exception {
+    ModelFailure.Retry retry=new ModelFailure.Retry();
+    long now=1750000000000L, start=now;
+    String proof="chat-task-model-project-call-receipt";
+    for(int i=0;now-start<36_000_000L;i++) {
+      ModelFailure error=switch(i%5) {
+        case 0 -> ModelFailure.classify(new java.net.UnknownHostException());
+        case 1 -> ModelFailure.service(503,"",null);
+        case 2 -> ModelFailure.classify(new EOFException());
+        case 3 -> ModelFailure.classify(new java.net.SocketTimeoutException());
+        default -> new ModelFailure("incomplete_stream");
+      };
+      check(retry.schedule(error,now));
+      String saved=retry.save(proof);
+      long delay=retry.remaining(now);
+      check(delay>=1000 && delay<=300000);
+      check(ModelFailure.Retry.restore(saved,"different-receipt").attempt==0);
+      retry=ModelFailure.Retry.restore(saved,proof);
+      check(retry.attempt==i+1 && retry.remaining(now+delay/2)==delay/2);
+      now+=delay;
+    }
+    check(retry.attempt<135 && retry.remaining(now)==0);
+    System.out.println("offline clock ms="+(now-start)+" attempts="+retry.attempt);
+    check(retry.schedule(ModelFailure.service(429,"","36000"),now));
+    check(ModelFailure.Retry.restore(retry.save(proof),proof).remaining(now+32_400_000)==3600000L);
+    // Fresh JVM, only persisted numeric fields and the original proof survive.
+    Process fresh=new ProcessBuilder(System.getProperty("java.home")+"/bin/java",
+        "-cp",System.getProperty("java.class.path"),ProviderTest.class.getName(),
+        "resume",retry.save(proof),proof,Long.toString(now)).inheritIO().start();
+    check(fresh.waitFor()==0);
+    for(int status:new int[]{400,401,403,404,501})
+      check(!retry.schedule(ModelFailure.service(status,"",null),now));
+    check(!retry.schedule(ModelFailure.service(429,"{error:{code:insufficient_quota}}",null),now));
+    check(!retry.schedule(new ModelFailure("core_receipt"),now));
+    check(!retry.schedule(new ModelFailure("changed"),now));
+    for(int i=0;i<3;i++){
+      check(retry.schedule(new ModelFailure("protocol"),now)==(i<2));
+      retry=ModelFailure.Retry.restore(retry.save(proof),proof);
+    }
+    // Real loopback reconnect. A truncated function call cannot be delivered.
+    retry=new ModelFailure.Retry();
+    int delivered=0;
+    java.net.InetAddress local=java.net.InetAddress.getLoopbackAddress();
+    try(java.net.ServerSocket listener=new java.net.ServerSocket(0,1,local)){
+      for(String body:List.of("data: {\"type\":\"response.output_item.done\",\"item\":{",
+          "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"function_call\",\"call_id\":\"once\"}]}}\n\n")){
+        try(java.net.Socket consumer=new java.net.Socket(local,listener.getLocalPort());
+            java.net.Socket peer=listener.accept()){
+          peer.getOutputStream().write(utf(body));
+          peer.shutdownOutput();
+          try {
+            JSONObject output=ChatWire.receive(consumer.getInputStream(),null);
+            check(output.getJSONArray("output").getJSONObject(0).getString("call_id").equals("once"));
+            delivered++;
+          } catch(ModelFailure failure) {
+            check(failure.code.equals("incomplete_stream") && retry.schedule(failure,now));
+            retry=ModelFailure.Retry.restore(retry.save(proof),proof);
+            now+=retry.remaining(now);
+          }
+        }
+      }
+    }
+    check(delivered==1 && retry.attempt==1);
+  }
+
   public static void main(String[] ignored) throws Exception {
+    if(ignored.length>0 && ignored[0].equals("resume")){
+      ModelFailure.Retry r=ModelFailure.Retry.restore(ignored[1],ignored[2]);
+      check(r.remaining(Long.parseLong(ignored[3])+35_999_999L)==1);
+      check(r.attempt>120 && "rate_limit".equals(r.reason));
+      return;
+    }
+    durableRetry();
     toolRejections();
     planTransport();
     planHandoff();
@@ -266,6 +338,7 @@ final class ProviderTest {
           .put("codexErrorInfo",new JSONObject().put(tag,new JSONObject())));
       String reason=ModelFailure.terminal(failed);
       check("turn_failed".equals(reason)==tag.equals("other"));
+      check(new ModelFailure(reason).reconnectable()==(tag.startsWith("http")||tag.startsWith("response")||tag.equals("other")));
       check(ModelFailure.transportLoss(reason)==(tag.startsWith("http")||tag.startsWith("response")));
       check(!ModelFailure.transportLoss(ModelFailure.terminal(failed.put("status","interrupted"))));
     }

@@ -15,6 +15,10 @@ final class ChatWire {
       case "subscription_sharing_usage_limit_exceeded" -> "plan_limit";
       case "subscription_sharing_usage_unavailable" -> "unavailable";
       case "subscription_sharing_user_not_eligible" -> "plan_unavailable";
+      case "server_error","overloaded" -> "unavailable";
+      case "rate_limit_exceeded" -> "rate_limit";
+      case "insufficient_quota" -> "quota";
+      case "authentication_error","invalid_api_key" -> "auth";
       default -> "protocol";
     });
   }
@@ -67,7 +71,12 @@ final class ChatWire {
         data.setLength(0);
         if(raw.equals("[DONE]"))break;
         if(raw.isEmpty())continue;
-        JSONObject event=new JSONObject(raw);
+        JSONObject event;
+        try {event=new JSONObject(raw);}
+        catch(JSONException broken) {
+          if(line==null)throw new ModelFailure("incomplete_stream");
+          throw broken;
+        }
         switch(event.optString("type")) {
           case "response.output_text.delta" -> { meter.retain(event.getString("delta").length()); if(progress!=null) progress.accept(event.getString("delta")); }
           case "response.output_item.done" -> { meter.retain(raw.length()); output.put(event.getJSONObject("item")); }

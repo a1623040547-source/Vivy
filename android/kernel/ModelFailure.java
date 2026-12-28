@@ -49,6 +49,12 @@ final class ModelFailure extends IOException {
     };
   }
 
+  // In addition to this classification, the engine must have proved
+  // non-delivery. A generic failed turn by itself never authorizes replay.
+  boolean reconnectable(){
+    return "core_closed".equals(code) || "turn_failed".equals(code) || transportLoss(code);
+  }
+
   static boolean transportLoss(String code) {
     return code.equals("rpc_connect") || code.startsWith("rpc_stream_");
   }
@@ -72,7 +78,7 @@ final class ModelFailure extends IOException {
           case 408 -> "timeout";
           case 413 -> "context_limit";
           case 429 -> "rate_limit";
-          case 500, 502, 503, 504 -> "unavailable";
+          case 500, 502, 503, 504, 520, 521, 522, 523, 524, 529 -> "unavailable";
           default -> "service";
         };
     if (http == 200 || http == 400 || http == 422) {
@@ -102,7 +108,8 @@ final class ModelFailure extends IOException {
     }
     String safe="";
     try {
-      JSONObject error=new JSONObject(body).getJSONObject("error");
+      JSONObject error=new JSONObject(body);
+      if(error.has("error"))error=error.getJSONObject("error");
       String value=error.optString("code");
       if(value.isEmpty()||error.isNull("code"))value=error.optString("type");
       if(value.matches("invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request"))safe=value;
@@ -125,6 +132,14 @@ final class ModelFailure extends IOException {
              value.matches("invalid_type|invalid_tool|invalid_function_parameters|invalid_json_schema")))code="tool_format";
       }
     } catch(JSONException ignored){}
+    if (http==429 && "insufficient_quota".equals(safe)) code="quota";
+    if (http==200) code=switch(safe) {
+      case "insufficient_quota" -> "quota";
+      case "rate_limit_exceeded" -> "rate_limit";
+      case "server_error" -> "unavailable";
+      case "authentication_error","invalid_api_key" -> "auth";
+      default -> code;
+    };
     ModelFailure failure=new ModelFailure(code, http, wait);
     failure.providerCode=safe;
     return failure;
@@ -132,6 +147,9 @@ final class ModelFailure extends IOException {
 
   static ModelFailure classify(Exception problem) {
     if (problem instanceof ModelFailure) return (ModelFailure) problem;
+    if (problem instanceof ProtocolException && problem.getMessage()!=null
+        && problem.getMessage().toLowerCase(Locale.ROOT).contains("unexpected end of stream"))
+      return new ModelFailure("incomplete_stream");
     if (problem instanceof SSLException) return new ModelFailure("tls");
     if (problem instanceof SocketTimeoutException) return new ModelFailure("timeout");
     if (problem instanceof SocketException
@@ -144,8 +162,48 @@ final class ModelFailure extends IOException {
   }
 
   boolean temporary() {
-    return retryAfter <= 300_000
+    return retryAfter != Long.MAX_VALUE
         && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
+  }
+
+  // One *undelivered* model request. Persist wall time for process restart,
+  // then sleep on the monotonic clock. No prompt, reply or credentials.
+  static final class Retry {
+    int attempt, malformed;
+    long due;
+    String reason="";
+    static Retry restore(String saved,String proof) throws JSONException {
+      Retry r=new Retry();
+      if(saved==null)return r;
+      JSONObject row=new JSONObject(saved);
+      if(!proof.equals(row.getString("proof")))return r;
+      r.attempt=row.getInt("attempt");
+      r.malformed=row.getInt("malformed");
+      r.due=row.getLong("due");
+      r.reason=row.getString("reason");
+      return r;
+    }
+    String save(String proof) throws JSONException {
+      return new JSONObject().put("proof",proof).put("attempt",attempt)
+          .put("malformed",malformed).put("due",due).put("reason",reason).toString();
+    }
+    long remaining(long now){return Math.max(0,due-now);}
+    boolean schedule(ModelFailure failure,long now) {
+      if(!failure.temporary())return false;
+      // A complete but incompatible protocol or a local I/O fault cannot
+      // justify unbounded model spend. EOF and explicit stream loss are separate.
+      switch(failure.code) {
+        case "protocol", "io" -> {if(++malformed>2)return false;}
+        case "network", "timeout", "incomplete_stream", "unavailable", "rate_limit" -> {}
+        default -> {return false;}
+      }
+      long delay=Math.max(failure.retryAfter,Math.min(300_000L,1000L<<Math.min(attempt,9)));
+      if(delay>Long.MAX_VALUE-now)return false;
+      due=now+delay;
+      reason=failure.code;
+      attempt++;
+      return true;
+    }
   }
 
   String describe(boolean zh) {
@@ -157,7 +215,7 @@ final class ModelFailure extends IOException {
           case "context_limit" ->
               zh ? "输入超过模型服务的限制。" : "The input exceeded the model service limit.";
           case "timeout" -> zh ? "等待模型响应超时。" : "The model request timed out.";
-          case "network", "io" ->
+          case "network", "io", "rpc_connect", "rpc_stream_connect", "rpc_stream_lost", "rpc_stream_exhausted" ->
               zh ? "与模型服务的连接中断。" : "The connection to the model service failed.";
           case "tls" -> zh ? "模型服务的安全连接失败。" : "The secure connection to the model service failed.";
           case "changed" ->
@@ -180,6 +238,7 @@ final class ModelFailure extends IOException {
           case "plan_background" -> zh ? "请返回 Vivy，或在连接设置中允许后台使用 ChatGPT。" : "Return to Vivy or allow background ChatGPT usage in Connection.";
           case "plan_limit" -> zh ? "已达到 ChatGPT 用量限制。请查看 ChatGPT 设置中的用量。" : "ChatGPT limit reached. Review Usage in ChatGPT Settings.";
           case "plan_unavailable" -> zh ? "无法使用 ChatGPT 套餐，请检查账户授权。" : "ChatGPT plan unavailable. Check your account permissions.";
+          case "quota" -> zh ? "模型服务额度不足。" : "Provider quota exhausted.";
           case "rate_limit" -> zh ? "模型服务已限流。" : "The model service is rate limiting requests.";
           case "response_limit" -> zh ? "模型响应过大，已停止读取。" : "The response exceeded the size limit.";
           case "truncated" -> zh ? "模型输出被截断。" : "The model stopped at its output limit.";

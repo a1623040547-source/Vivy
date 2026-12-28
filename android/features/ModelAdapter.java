@@ -283,7 +283,13 @@ final class ModelAdapter {
         if (!data.isEmpty()) {
           int before=parts.text.length();
           int previous=parts.retained();
-          parts.append(object(data), true);
+          JSONObject item;
+          try {item=object(data);}
+          catch(JSONException broken) {
+            if(line==null)throw new ModelFailure("incomplete_stream");
+            throw broken;
+          }
+          parts.append(item, true);
           meter.retain(parts.retained()-previous);
           if(progress!=null && parts.text.length()>before) progress.accept(parts.text.substring(before));
         }
