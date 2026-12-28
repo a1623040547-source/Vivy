@@ -690,6 +690,17 @@ final class ProviderTest {
             } catch(ModelFailure rejected) { check(!allowed && rejected.code.equals("unsupported_tool")); }
           }
         }
+        NativeTools workflows=new NativeTools(granted,app,restricted,true,new JSONArray(
+            "[{skill:skill_creator,action:routine},{skill:skill_creator,action:run_routine},{skill:skill_creator,action:save_routine}]"));
+        check(workflows.permits("skill_call")==!restricted);
+        if(!restricted) {
+          check("routine".equals(workflows.action("skill_call",new JSONObject(
+              "{namespace:skill_creator,action:routine,args:{owner:current}}")).getString("action")));
+          for(String action:new String[]{"run_routine","save_routine"}) {
+            try { workflows.action("skill_call",new JSONObject("{namespace:skill_creator,action:"+action+",args:{}}")); throw new AssertionError(); }
+            catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+          }
+        }
         NativeTools research=new NativeTools(granted,app,restricted,true,new JSONArray(
             "[{skill:web,action:open},{skill:web,action:read},{skill:web,action:click},{skill:git,action:read}]"));
         check(research.permits("skill_call")==!restricted);
