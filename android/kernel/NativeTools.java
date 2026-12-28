@@ -231,7 +231,7 @@ final class NativeTools {
       }
       request.put("instructions",request.optString("instructions")+"\nVivy Core · Android workspace build "+state.optLong("installedBuild")+
           ", edits "+state.optInt("draftChanges")+", compiler "+state.optBoolean("canCompile")+
-          ". Before installation choose relevant project tests, agent_test or ui_preview. Inspect evidence, repair and recheck. Use install_update for requested deployment only. No shell Gradle needed. Only installed receipts prove installation.");
+          ". Check relevant behavior before installing. Worker replay alone does not verify an Android screen or workflow. Inspect evidence, repair and recheck. For requested deployment use install_update even across turns, without artificial edits or asking again. No shell Gradle needed. Only installed receipts prove installation. Report outcomes and remaining limits concisely. Leave internal paths, commands and replay counts in diagnostics unless requested.");
     }
     JSONArray offered=request.getJSONArray("tools"), scoped=new JSONArray();
     for(int i=0;i<offered.length();i++){

@@ -86,10 +86,10 @@ private fun JSONObject.label(zh: Boolean, active: Boolean): String {
             "apply_patch" -> t("Applying patch", "应用补丁")
             "build", "deliver" -> t("Preparing a build", "准备构建")
             else -> if (optString("op").startsWith("skill.")) t("Using a skill", "调用技能")
-                else optString("op").takeIf { it.matches(Regex("[a-z][a-z0-9_]{0,47}")) } ?: t("Using a tool", "调用工具")
+                else t("Using a tool", "调用工具")
         }
         else -> t("Working", "处理中")
-    } + listOf("file","range","count","reason","code").map { optString(it) }
+    } + listOf("file","range","count").map { optString(it) }
         .filter { it.isNotBlank() }.distinct().joinToString(" · ").let { if (it.isEmpty()) "" else " · $it" }
 }
 
@@ -136,6 +136,7 @@ private fun ActivityStep(
     val accent = if (active || note) ink else ink.copy(alpha = .68f)
     val attempt = row.optInt("attempt")
     val detail = when {
+        row.optString("code") == "operation_failed" -> if (zh) "未完成" else "Did not complete"
         count > 1 -> null
         row.has("sameAs") -> if (zh) "与第 ${row.optInt("sameAs")} 步内容相同" else "Unchanged since step ${row.optInt("sameAs")}"
         row.has("savedFiles") -> if (zh) "已保存 ${row.optInt("savedFiles")} 个文件" else "Saved ${row.optInt("savedFiles")} files"
@@ -269,7 +270,7 @@ internal fun ActivityTimeline(
                 Text(title, Modifier.weight(1f, fill = false), color = if (running) ink else muted,
                     fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!waiting && elapsed > 0 && (!running || elapsed >= 1000)) {
-                    Text("  ·  " + elapsed.activityTime(zh), color = muted, fontSize = 13.sp, maxLines = 1)
+                    Text((if (zh) "  ·  总计 " else "  ·  Total ") + elapsed.activityTime(zh), color = muted, fontSize = 13.sp, maxLines = 1)
                 }
                 if (expandable) {
                     Spacer(Modifier.width(4.dp))

@@ -178,17 +178,18 @@ final class NativeCodex {
     return counters.put("requests",total.optInt("requests")).put("cache",total);
   }
 
-  private static String summary(JSONObject item) {
-    Set<String> details=new LinkedHashSet<>();
-    String command=item.optString("command","");
-    java.util.regex.Matcher matches=java.util.regex.Pattern.compile(
-        "(?:^|[\\s'\";|])((?:git|ls|cat|grep|sed|find|javac|python3|rg|diff|patch|cargo|gradle|wc|head|tail|pwd)(?=\\s|$|['\"])|(?:android|application)/[A-Za-z0-9_./-]+)").matcher(command);
-    while(matches.find() && details.size()<6)details.add(matches.group(1));
-    JSONArray changes=item.optJSONArray("changes");
-    for(int i=0;changes!=null && i<changes.length();i++)
-      details.add(new File(changes.optJSONObject(i).optString("path")).getName());
-    return item.optString("type")+" "+item.optString("status")+" "+String.join(" · ",details)
-        +(item.isNull("exitCode")?"":" · exit "+item.optInt("exitCode"));
+  // Keep raw command names, paths and exit codes in the diagnostic stream only.
+  private String summary(JSONObject item) {
+    boolean zh=host.outcomes.chinese();
+    if ("failed".equals(item.optString("status")) || item.optInt("exitCode")!=0)
+      return zh ? "有一步未成功" : "A step did not succeed";
+    if ("fileChange".equals(item.optString("type")))
+      return zh ? "修改工程文件" : "Editing project files";
+    String op=SessionLog.operation(item.optString("command"));
+    if(op.matches(".*(find|grep|rg).*"))return zh ? "搜索工程" : "Searching the project";
+    if(op.matches(".*(git|diff).*"))return zh ? "检查改动" : "Reviewing changes";
+    if(op.matches(".*(cat|ls|sed|head|tail|wc).*"))return zh ? "阅读工程文件" : "Reading project files";
+    return zh ? "运行工程命令" : "Running a project command";
   }
 
   NativeCodex(Main a, String id, String token, NativeTools tools) {

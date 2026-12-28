@@ -244,7 +244,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
             if (extensions.result(0) != null) Box(Modifier.padding(horizontal = 12.dp)) {
                 TextExtensionResult(extensions, 0, s.draft)
             }
-            if (!s.trial) s.host.buildTip.Status(Color(spec.ink))
+            if (!s.trial && !s.working) s.host.buildTip.Status(Color(spec.ink))
             if(!s.trial) QueuedMessages(s,zh,(this@BoxWithConstraints.maxHeight*.38f).coerceAtLeast(52.dp))
             Composer(s,compact,extraLimit,hasPending,extensions,zh)
         }

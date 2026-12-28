@@ -21,7 +21,12 @@ import androidx.compose.ui.unit.sp
 
 // Render common chat formatting locally. Never load remote images, markup or
 // embedded links. Original message text stays intact in history and model input.
-private val inline = Regex("""\*\*([^*\n]+)\*\*|`([^`\n]+)`""")
+// Keep local references legible without opening arbitrary URIs or reading paths.
+private val localPath = Regex("""(?:file://)?/(?:data|storage|sdcard|vivy|local|workspace|Users|home|mnt)/[^\s`<>，。；、！？）\])]+""")
+private fun concise(raw: String) = localPath.replace(raw) {
+    it.value.trimEnd('/').substringAfterLast('/').takeLast(64)
+}
+private val inline = Regex("""\[([^\]\n]{1,300})\]\((?:file://)?/[^\n)]*\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`""")
 private val heading = Regex("""^(#{1,4})\s+(.+)$""")
 
 private fun prose(value: String, spec: ScreenSpec): AnnotatedString = buildAnnotatedString {
@@ -34,14 +39,14 @@ private fun prose(value: String, spec: ScreenSpec): AnnotatedString = buildAnnot
             fontSize = (spec.body + 5 - title.groupValues[1].length).sp))
         var cursor = 0
         for (match in inline.findAll(line)) {
-            append(line.substring(cursor, match.range.first))
-            val code = match.groups[2]?.value
+            append(concise(line.substring(cursor, match.range.first)))
+            val code = match.groups[3]?.value
             if (code != null) withStyle(SpanStyle(fontFamily = FontFamily.Monospace,
-                background = Color(spec.bubble), fontSize = (spec.body - 2).sp)) { append(code) }
-            else withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(match.groupValues[1]) }
+                fontSize = (spec.body - 1).sp)) { append(concise(code)) }
+            else withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(concise((match.groups[1]?.value ?: match.groupValues[2]).trim('`'))) }
             cursor = match.range.last + 1
         }
-        append(line.substring(cursor))
+        append(concise(line.substring(cursor)))
         if (title != null) pop()
     }
 }

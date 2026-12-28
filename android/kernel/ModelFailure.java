@@ -122,7 +122,7 @@ final class ModelFailure extends IOException {
 
   boolean temporary() {
     return retryAfter <= 300_000
-        && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|io");
+        && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
   }
 
   String describe(boolean zh) {
