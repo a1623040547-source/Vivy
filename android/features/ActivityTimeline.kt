@@ -301,10 +301,28 @@ internal fun ActivityTimeline(
                     Text(listOfNotNull(if(http>0)"HTTP $http" else null,provider.takeIf { it.isNotEmpty() },
                         ModelFailure(failure.optString("code")).describe(zh)).joinToString(" · "),color=ink,fontSize=14.sp)
                 }
-                Text(if(zh)"本会话诊断日志 · JSONL" else "Session diagnostics · JSONL",color=muted,fontSize=13.sp)
-                Row {
-                    TextButton(onClick={ if(s.current()) LogExport.open(s.host,scope,false) }) { Text(if(zh)"保存日志" else "Save log") }
-                    TextButton(onClick={ if(s.current()) LogExport.open(s.host,scope,true) }) { Text(if(zh)"分享日志" else "Share log") }
+                if (taskId.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = {
+                        if (s.current()) {
+                            focus.clearFocus()
+                            TraceLinks.repair(s.host, s.host.thread, taskId)
+                        }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { testTag="repairChat" },
+                        colors = ButtonDefaults.buttonColors(containerColor=ink, contentColor=Color(s.spec.paper))) {
+                        Glyph("new", Color(s.spec.paper), Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (zh) "新建修复会话" else "Start a repair chat", fontWeight=FontWeight.SemiBold)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top=4.dp), verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(zh)"本会话日志" else "Chat log", Modifier.weight(1f),color=muted,fontSize=14.sp)
+                    val save=if(zh)"保存日志" else "Save log"
+                    val share=if(zh)"分享日志" else "Share log"
+                    IconButton(onClick={ if(s.current()) LogExport.open(s.host,scope,false) },
+                        modifier=Modifier.semantics { contentDescription=save }) { Glyph("save",ink,Modifier.size(20.dp)) }
+                    IconButton(onClick={ if(s.current()) LogExport.open(s.host,scope,true) },
+                        modifier=Modifier.semantics { contentDescription=share }) { Glyph("share",ink,Modifier.size(20.dp)) }
                 }
             }
         }

@@ -67,6 +67,14 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                     line(3,y,x-3,y);line(x,y-2,x,y+2);line(x+3,y,21,y)
                 }
             }
+            "copy" -> {
+                box(8,8,13,13)
+                line(4,15,3,15); line(3,15,3,3); line(3,3,15,3); line(15,3,15,4)
+            }
+            "save" -> {
+                line(12,3,12,15); line(7,10,12,15); line(12,15,17,10)
+                line(4,16,4,20); line(4,20,20,20); line(20,20,20,16)
+            }
             "share" -> {
                 line(7,11,16,6);line(7,13,16,18)
                 for (p in listOf(point(5,12),point(18,5),point(18,19))) drawCircle(color,3*u,p)

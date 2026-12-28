@@ -25,6 +25,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+internal fun Main.copyTraceId(label: String, id: String?, zh: Boolean) {
+    if (id.isNullOrBlank()) {
+        message(if (zh) "暂无可复制的 $label" else "$label unavailable")
+        return
+    }
+    val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+    val copied = clipboard != null && runCatching {
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, id))
+    }.isSuccess
+    if (!copied) message(if (zh) "复制失败" else "Couldn't copy $label")
+    else if (android.os.Build.VERSION.SDK_INT < 33) message(if (zh) "已复制 $label" else "$label copied")
+}
+
 // Positive IDs are stable message sequence numbers. The editable input occupies slot zero.
 internal class TextExtensions(val screen: ChatScreen, val zh: Boolean, private val scope: CoroutineScope) {
     private fun extensions(target: String) =
@@ -43,7 +56,7 @@ internal class TextExtensions(val screen: ChatScreen, val zh: Boolean, private v
     private val active = mutableStateMapOf<Int, Result>()
     fun result(seq: Int) = active[seq]
     fun dismiss(seq: Int) { active.remove(seq)?.job?.cancel() }
-    fun dispose() { active.values.forEach { it.job?.cancel() } }
+    fun dispose() { lookup?.cancel(); active.values.forEach { it.job?.cancel() } }
 
     fun run(seq: Int, action: TextAction, source: String, input: String = source, range: TextRange? = null) {
         if (screen.trial || !screen.current() || input.isBlank()) return
@@ -65,6 +78,20 @@ internal class TextExtensions(val screen: ChatScreen, val zh: Boolean, private v
                 if (screen.current() && active[seq] === entry)
                     entry.error = problem.message ?: if (zh) "操作未完成" else "Couldn’t finish this action"
             }
+        }
+    }
+
+    private var lookup: Job? = null
+    fun copyTurnId(seq: Int) {
+        if (screen.trial || !screen.current() || seq <= 0) return
+        val host = screen.host
+        val thread = host.thread
+        lookup?.cancel()
+        lookup = scope.launch {
+            val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { TraceLinks.turnId(host, thread, seq) }.getOrNull()
+            }
+            if (screen.current() && host.thread == thread) host.copyTraceId("Turn ID", id, zh)
         }
     }
 
@@ -95,14 +122,20 @@ internal fun rememberTextExtensions(s: ChatScreen, zh: Boolean): TextExtensions 
 
 @Composable
 internal fun MessageTextActions(ext: TextExtensions, seq: Int, text: String, content: @Composable () -> Unit) {
-    if (ext.selected.isEmpty() && ext.messages.isEmpty()) {
+    val canTrace = !ext.screen.trial && seq > 0
+    if (!canTrace && ext.selected.isEmpty() && ext.messages.isEmpty()) {
         SelectionContainer { content() }
         return
     }
     val clipboard = LocalClipboard.current
     val sink = remember(clipboard) { SelectionSink(clipboard) }
     val focus = LocalFocusManager.current
-    val actions = ext.selected.map { action ->
+    val turnLabel = if (ext.zh) "复制 Turn ID" else "Copy Turn ID"
+    val trace = if (canTrace) listOf(SelectionAction(turnLabel) {
+        focus.clearFocus()
+        ext.copyTurnId(seq)
+    }) else emptyList()
+    val actions = trace + ext.selected.map { action ->
         SelectionAction(action.label) { copy ->
             val selection = sink.read(copy)
             focus.clearFocus()
@@ -116,9 +149,10 @@ internal fun MessageTextActions(ext: TextExtensions, seq: Int, text: String, con
         }
     }
     Box(Modifier.semantics {
-        customActions = ext.messages.map { action ->
-            CustomAccessibilityAction(action.label) { ext.run(seq, action, text); true }
-        }
+        customActions = trace.map { CustomAccessibilityAction(it.label) { ext.copyTurnId(seq); true } } +
+            ext.messages.map { action ->
+                CustomAccessibilityAction(action.label) { ext.run(seq, action, text); true }
+            }
     }) {
         CompositionLocalProvider(LocalClipboard provides sink) {
             SelectionActions(actions) { SelectionContainer { content() } }

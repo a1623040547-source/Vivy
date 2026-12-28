@@ -243,6 +243,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                                 if(saved) sessions.changed() else s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
                             }
                         },
+                        onCopyId = { s.host.copyTraceId("Thread ID", chat.id, zh) },
                         onRename = { editing = chat },
                         onDelete = { deleting = chat })
                 }
@@ -373,7 +374,7 @@ private fun MenuRow(icon: String, text: String, ink: Color, onClick: () -> Unit)
 private fun ChatItem(
     chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
     referenceState: () -> Int, onReference: (Boolean) -> Unit,
-    onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
+    onCopyId: () -> Unit, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
     val status = listOf(chat.subtitle(zh),chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
@@ -427,6 +428,10 @@ private fun ChatItem(
                     text = { Text(if (zh) "重命名" else "Rename") },
                     leadingIcon = { Glyph("new", ink, Modifier.size(20.dp)) },
                     onClick = { options = false; onRename() })
+                DropdownMenuItem(
+                    text = { Text(if (zh) "复制 Thread ID" else "Copy Thread ID") },
+                    leadingIcon = { Glyph("copy", ink, Modifier.size(20.dp)) },
+                    onClick = { options = false; onCopyId() })
                 DropdownMenuItem(
                     text = { Text(if (zh) "删除" else "Delete", color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Glyph("delete", MaterialTheme.colorScheme.error, Modifier.size(20.dp)) },
