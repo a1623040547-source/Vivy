@@ -36,6 +36,20 @@ final class DispatchTest {
     JSONObject legacy=new JSONObject();
     SkillScope.resume(legacy,new JSONObject("{added:z}"));
     if(legacy.getJSONObject("skillBindings").length()!=0)throw new AssertionError("legacy scope");
+    JSONArray publicTools=new JSONArray();
+    for(String name:new String[]{"web","skill_creator"})
+      publicTools.put(new JSONObject(Files.readString(Path.of("application/skills/"+name+"/skill.json"))));
+    for(boolean external:new boolean[]{false,true}) {
+      NativeTools plan=new NativeTools(true,external,false,true,worker(external,publicTools,null));
+      reject(plan,"{namespace:web,action:fill,args:{}}");
+      reject(plan,"{namespace:skill_creator,action:stage_skill,args:{}}");
+      for(JSONObject action:new JSONObject[]{
+          plan.action("skill_search",new JSONObject("{query:'本地化'}")),
+          plan.action("skill_call",new JSONObject("{namespace:web,action:search,args:{query:Android}}")),
+          plan.action("skill_call",new JSONObject("{namespace:web,action:fetch,args:{url:'https://example.org/'}}"))})
+        worker(external,publicTools,new JSONArray().put(action));
+    }
+    System.out.println("Plan research: packaged Creator and Web reached the read-only bridge for host and standalone projects.");
     JSONObject preview=new JSONObject(Files.readString(Path.of("application/skills/ui_preview/skill.json")));
     JSONObject script=new JSONObject("{id:formatter,version:'1.0.0',scripts:[report],tools:[count]}");
     String render="{namespace:ui_preview,action:render,args:{component:'test.Header',files:['android/app/Header.kt']}}";

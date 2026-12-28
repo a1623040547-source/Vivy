@@ -675,6 +675,21 @@ final class ProviderTest {
     }
     for(boolean granted:new boolean[]{true,false}) for(boolean restricted:new boolean[]{true,false}) {
       for(boolean app:new boolean[]{false,true}) {
+        NativeTools direct=new NativeTools(granted,app,restricted,true,new JSONArray(
+            "[{skill:web,action:search},{skill:web,action:fetch},{skill:web,action:fill}]"));
+        check(direct.permits("skill_call")==!restricted);
+        if(!restricted) {
+          JSONObject offer=new JSONObject().put("tools", new JSONArray(direct.definitions.toString()));
+          direct.scope(offer);
+          check(offer.toString().contains("fetch {url}") && !offer.toString().contains("open {url}"));
+          for(String op:new String[]{"search","fetch","open","fill"}) {
+            boolean allowed=op.equals("search") || op.equals("fetch");
+            try {
+              JSONObject target=direct.action("skill_call",new JSONObject("{namespace:web,args:{}}").put("action",op));
+              check(allowed && target.getString("action").equals(op));
+            } catch(ModelFailure rejected) { check(!allowed && rejected.code.equals("unsupported_tool")); }
+          }
+        }
         NativeTools research=new NativeTools(granted,app,restricted,true,new JSONArray(
             "[{skill:web,action:open},{skill:web,action:read},{skill:web,action:click},{skill:git,action:read}]"));
         check(research.permits("skill_call")==!restricted);

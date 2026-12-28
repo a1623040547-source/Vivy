@@ -50,7 +50,11 @@ const extensions=latest.extensions;
 for(const action of input.actions||[]){
   receive('decision',action);
   if(action.action==='run')assert.match(latest.observation,/"length":6/);
-  else {
+  else if(['search_public','search','fetch'].includes(action.action)){
+    assert.equal(sent.namespace,action.action==='search_public'?'skill_creator':'web');
+    assert.equal(sent.action,action.action);
+    assert.equal(sent.query??sent.url,action.query??action.url);
+  } else {
     assert.equal(sent.namespace,'ui_preview');
     assert.deepEqual(sent.files,['android/app/Header.kt']);
     assert.equal(sent.component,'test.Header');
