@@ -994,7 +994,7 @@ final class NativeCodex {
         pending=null;
       }
       String answer=null;
-      boolean finalPlan=false;
+      String finalPlan=null;
       while (!closed) {
         JSONObject m=event(), p=m.optJSONObject("params");
         String op=m.optString("method");
@@ -1016,8 +1016,12 @@ final class NativeCodex {
           if(worker && !type.matches("fileChange|commandExecution"))continue;
           android.util.Log.i("VivyCore",(worker?"worker ":"")+op+" "+type+" "+item.optString("status"));
           if (!worker && tools.planning) {
-            finalPlan = "item/completed".equals(op)
-                && PlanHandoff.matches(closedPlan, p, threadId, turnId);
+            // Only a new user instruction or a new plan supersedes the validated proposal.
+            // Core may emit trailing commentary or bookkeeping items before turn/completed.
+            if(type.equals("userMessage") || type.equals("plan")) {
+              finalPlan = "item/completed".equals(op) && PlanHandoff.matches(closedPlan,p,threadId,turnId)
+                  ? item.getString("text") : null;
+            }
           }
           if(type.equals("userMessage")){
             // Core may surface the item before the RPC response. Both prove
@@ -1264,10 +1268,11 @@ final class NativeCodex {
           }
           turnId=null;
           receipt(p.getJSONObject("turn").getString("id"));
-          JSONObject action=new JSONObject().put("op","answer").put("text",answer);
+          boolean proposed=finalPlan!=null && finished.isNull("error") && finalPlan.trim().equals(closedPlan);
+          JSONObject action=new JSONObject().put("op","answer").put("text",proposed?finalPlan:answer);
           attachChanges(action);
           close();
-          return new Gateway.Reply(action,usage(),finalPlan && finished.isNull("error"));
+          return new Gateway.Reply(action,usage(),proposed);
         }
       }
       throw new EOFException();

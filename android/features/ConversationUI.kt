@@ -366,6 +366,23 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
     }
 }
 
+// A menu owns only its metadata transport. Closing it must never abort a turn.
+// A blocking socket (or another caller holding the catalogue lock) can outlive
+// interruption, so bound the UI wait separately and disconnect off the UI thread.
+private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>? =
+    kotlinx.coroutines.withTimeoutOrNull(6500L) {
+        kotlinx.coroutines.suspendCancellableCoroutine<Result<ChatWire.EffortOptions>> { reply ->
+            val io=kotlinx.coroutines.Dispatchers.IO
+            reply.invokeOnCancellation {
+                provider.cancelled=true
+                io.dispatch(kotlin.coroutines.EmptyCoroutineContext,Runnable { provider.connection?.disconnect() })
+            }
+            io.dispatch(kotlin.coroutines.EmptyCoroutineContext,Runnable {
+                if(reply.isActive)reply.resumeWith(Result.success(runCatching { provider.effortOptions(false) }))
+            })
+        }
+    }
+
 @Composable private fun SessionOptions(s:ChatScreen,zh:Boolean,ink:Color) {
     val sessions=s.host.sessions
     val plan=sessions.planning()
@@ -376,10 +393,8 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
     LaunchedEffect(s,owner,profile,chosen) {
         if(chosen.isEmpty() || !s.current())return@LaunchedEffect
         val provider=s.host.gateway.transport()
-        val options=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-            runCatching{provider.effortOptions(false)}.getOrNull()
-        }
-        if(!s.current())return@LaunchedEffect
+        val options=readEfforts(provider)?.getOrNull()
+        if(!s.current() || owner!=s.host.thread || profile!=s.host.gateway.profileKey())return@LaunchedEffect
         if(options!=null && chosen !in options.levels)sessions.clearStaleEffort(owner,profile,chosen)
         checked=options!=null
     }
@@ -407,23 +422,28 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                 color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         ActionMenu(visible,{if(picking)picking=false else visible=false},Color(s.spec.paper),318) {
-            var levels by remember(profile){mutableStateOf(emptyList<String>())}
-            var fallback by remember(profile){mutableStateOf(false)}
-            var effortStatus by remember(profile){mutableStateOf(if(zh)"正在读取…" else "Checking…")}
-            var unavailable by remember(profile){mutableStateOf(false)}
-            LaunchedEffect(owner,profile) {
+            var retry by remember(owner,profile){mutableIntStateOf(0)}
+            var levels by remember(owner,profile,retry){mutableStateOf(emptyList<String>())}
+            var fallback by remember(owner,profile,retry){mutableStateOf(false)}
+            var effortStatus by remember(owner,profile,retry){mutableStateOf(if(zh)"正在读取…" else "Checking…")}
+            var unavailable by remember(owner,profile,retry){mutableStateOf(false)}
+            LaunchedEffect(owner,profile,retry,visible) {
+                if(!visible)return@LaunchedEffect
                 val selected=sessions.effort()
-                val provider=s.host.gateway.transport()
-                val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching{provider.effortOptions(true)}
-                }
-                val options=result.getOrElse { failure ->
+                val result=readEfforts(s.host.gateway.transport())
+                if(!s.current() || owner!=s.host.thread || profile!=s.host.gateway.profileKey())return@LaunchedEffect
+                val options=result?.getOrNull()
+                if(options==null){
+                    val failure=result?.exceptionOrNull()
                     unavailable=true
                     if(selected.isNotEmpty())checked=false
-                    val denied=failure is ModelFailure && failure.http in listOf(401,403)
-                    effortStatus=if(denied) {
-                        if(zh)"目录访问被拒绝" else "Catalogue access denied"
-                    } else if(zh)"无法读取档位" else "Couldn’t load levels"
+                    effortStatus=when{
+                        failure is ModelFailure && failure.http in listOf(401,403) ->
+                            if(zh)"目录访问被拒绝" else "Catalogue access denied"
+                        result==null || failure is java.net.SocketTimeoutException ->
+                            if(zh)"读取超时" else "Request timed out"
+                        else->if(zh)"无法读取档位" else "Couldn’t load levels"
+                    }
                     return@LaunchedEffect
                 }
                 checked=true
@@ -465,25 +485,33 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
                         OptionSwitch("plan",planning,if(zh)"先规划，暂不执行修改" else "Plan without making changes",
                             ink,plan,!s.working){if(s.current()){sessions.setPlanning(it);if(!it)s.revisingPlan=false}}
-                        if(levels.isNotEmpty() || (unavailable && chosen.isNotEmpty())){
-                            Row(Modifier.fillMaxWidth().clickable(enabled=!s.working,role=Role.Button){picking=true}
-                                .heightIn(min=48.dp).padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
-                                Glyph("adjust",ink,Modifier.size(20.dp))
-                                Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
-                                Text(if(unavailable)effortStatus else level,color=ink.copy(alpha=.75f))
-                                Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
+                        val selectable=levels.isNotEmpty() && !s.working
+                        val configure=fallback && levels.isEmpty() && !s.working
+                        val canOpen=selectable || configure || unavailable
+                        Row(Modifier.fillMaxWidth().clickable(enabled=canOpen,role=Role.Button){
+                            when {
+                                unavailable->retry++
+                                configure->{visible=false;if(s.current())s.host.connections.show(null)}
+                                else->picking=true
                             }
-                        } else {
-                            val configure=fallback&&!s.working
-                            Row(Modifier.fillMaxWidth().then(if(configure)Modifier.clickable(role=Role.Button){
+                        }.heightIn(min=56.dp).padding(horizontal=18.dp,vertical=8.dp),
+                            verticalAlignment=Alignment.CenterVertically){
+                            Glyph("adjust",ink,Modifier.size(20.dp))
+                            Column(Modifier.weight(1f).padding(start=10.dp,end=8.dp),
+                                verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                Text(reasoning,fontWeight=FontWeight.SemiBold)
+                                val summary=if(levels.isNotEmpty())effortLabel(chosen,zh) else effortStatus
+                                Text(summary,color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
+                            }
+                            if(unavailable)Text(if(zh)"重试" else "Retry",fontWeight=FontWeight.Medium)
+                            else if(canOpen)Glyph("prev",ink,Modifier.size(18.dp).rotate(180f))
+                        }
+                        if(unavailable && chosen.isNotEmpty() && !s.working){
+                            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){
+                                if(s.current())sessions.selectEffort(profile,"")
                                 visible=false
-                                if(s.current())s.host.connections.show(null)
-                            }else Modifier).heightIn(min=48.dp).padding(horizontal=18.dp),
-                                verticalAlignment=Alignment.CenterVertically) {
-                                Glyph("adjust",ink,Modifier.size(20.dp))
-                                Text(reasoning,Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold)
-                                Text(effortStatus,Modifier.widthIn(max=132.dp),style=MaterialTheme.typography.bodyMedium,
-                                    color=ink.copy(alpha=.72f),textAlign=androidx.compose.ui.text.style.TextAlign.End)
+                            }.heightIn(min=48.dp).padding(start=48.dp,end=18.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(if(zh)"恢复默认强度" else "Use default effort")
                             }
                         }
                         if(s.working) Text(if(zh)"本轮结束后可调整" else "Adjust after this turn",

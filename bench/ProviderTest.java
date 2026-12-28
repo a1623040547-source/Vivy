@@ -108,6 +108,12 @@ final class ProviderTest {
       for(var job:jobs)job.get().require("low");
       check(hits.get()==1);
     } finally {pool.shutdownNow();}
+    // A cancelled probe must not turn into a cached empty declaration.
+    try {cache.get("cancelled",false,()->{throw new java.io.InterruptedIOException();});throw new AssertionError();}
+    catch(java.io.InterruptedIOException expected){}
+    cache.get("cancelled",false,()->both).require("high");
+    // Reopening the menu with the same connection should not fetch again.
+    cache.get("cancelled",false,()->{throw new AssertionError();}).require("high");
     check(cache.get("b",false,()->empty)==empty);
     check(cache.get("a",false,()->empty)==both);
     check(cache.get("a",true,()->empty)==empty);
@@ -556,6 +562,18 @@ final class ProviderTest {
       }
     }
     for(boolean granted:new boolean[]{true,false}) for(boolean restricted:new boolean[]{true,false}) {
+      for(boolean app:new boolean[]{false,true}) {
+        NativeTools research=new NativeTools(granted,app,restricted,true,new JSONArray(
+            "[{skill:web,action:open},{skill:web,action:read},{skill:web,action:click},{skill:git,action:read}]"));
+        check(research.permits("skill_call")==!restricted);
+        if(!restricted) {
+          check("skill".equals(research.action("skill_call",new JSONObject("{namespace:web,action:read,args:{}}")).getString("op")));
+          for(String denied:new String[]{"{namespace:web,action:click,args:{}}","{namespace:git,action:read,args:{}}"}) {
+            try { research.action("skill_call",new JSONObject(denied)); throw new AssertionError(); }
+            catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+          }
+        }
+      }
       NativeTools plannedApp=new NativeTools(granted,true,restricted,true,new JSONArray());
       JSONObject offeredPlan=new JSONObject().put("tools",new JSONArray(plannedApp.definitions.toString()));
       plannedApp.scope(offeredPlan);

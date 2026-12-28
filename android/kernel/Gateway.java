@@ -229,7 +229,10 @@ final class Gateway {
     String profile=profileKey();
     ChatWire.EffortOptions options=effortCatalog.get(profile,refresh,()->{
       if(!profile.equals(profileKey()))throw new ModelFailure("changed");
-      return loadEfforts();
+      if(cancelled)throw new InterruptedIOException();
+      ChatWire.EffortOptions loaded=loadEfforts();
+      if(cancelled)throw new InterruptedIOException();
+      return loaded;
     });
     if(!profile.equals(profileKey()))throw new ModelFailure("changed");
     return options;
@@ -250,7 +253,7 @@ final class Gateway {
     if(!canConfigureEffort(cfg))return empty;
     String[] declared;
     try {
-      JSONObject catalog=models(cfg);
+      JSONObject catalog=models(cfg,true);
       if(catalog.optJSONArray("data")==null)throw new ModelFailure("protocol");
       declared=ChatWire.declaredEfforts(catalog,id);
     } catch(ModelFailure e) {
@@ -317,6 +320,10 @@ final class Gateway {
   }
 
   JSONObject models(JSONObject cfg) throws Exception {
+    return models(cfg,false);
+  }
+
+  private JSONObject models(JSONObject cfg,boolean effortProbe) throws Exception {
     String endpoint = cfg.getString("url");
     boolean gemini = endpoint.isEmpty();
     String url;
@@ -336,7 +343,7 @@ final class Gateway {
           || catalog.getUserInfo() != null) throw new IOException();
       url = catalog.toString();
     }
-    JSONObject result=new JSONObject(new String(exchange(url,cfg,null,gemini),"UTF-8"));
+    JSONObject result=new JSONObject(new String(exchange(url,cfg,null,gemini,null,null,effortProbe),"UTF-8"));
     return result;
   }
 
@@ -466,6 +473,11 @@ final class Gateway {
 
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress)
       throws Exception {
+    return exchange(url,cfg,obj,gemini,names,progress,false);
+  }
+
+  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress, boolean effortProbe)
+      throws Exception {
     ConnectionFolder.verify(this,cfg);
     HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
     connection = h;
@@ -479,6 +491,11 @@ final class Gateway {
         if(cancelled)throw new InterruptedIOException();
       }
       configureTransport(h,cfg,obj,gemini);
+      if(effortProbe){
+        h.setConnectTimeout(2500);
+        h.setReadTimeout(3500);
+        if(cancelled)throw new InterruptedIOException();
+      }
       // A reasoning request can wait minutes before its first event. Metadata probes remain short.
       if (obj != null) h.setReadTimeout(300000);
       if (obj != null)
