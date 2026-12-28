@@ -6,6 +6,10 @@ Vivy runs chat, software development, and applications on the same Android devic
 
 Launcher icons come from `android/app/res`. Main uses ViStart to continue the system splash with the monochrome mark and “Sing my pleasure” in `vi_pending`. Storage and workspace restoration run in the background. The placeholder fades on first layout or disappears immediately with animations disabled. Storage errors allow retry or exit. Version failures use snapshot recovery. Warm returns restore the current view.
 
+## Room task ownership
+
+A reservation identifies a room, source message, exact goal, canonical project revision and a fresh chat/job pair. Only explicit dispatch requests a persisted Android job. The job waits for an idle background host, mounts that new chat with the ordinary scheduled return path, and checks access, connection, target and revision again before committing its first turn and receipt together. Cancellation before claim fences the source. Read the exact first run status after interruption. Never recreate work from a reply or reuse an open conversation. The foreground room follows the order by source ID. Only the owning job can cancel a running order.
+
 ## From a message to an action
 
 [Main](android/app/Main.java) owns the shared process host. [ShellActivity](android/app/ShellActivity.java) attaches the window through the existing .Main entry. Compose in `android/features` renders chat, activity, and input. Sessions switches chats, Tasks creates work, and ChatRequests binds tasks, threads, and requests through cancellation and recovery.
@@ -209,9 +213,9 @@ Screen dimming requires user confirmation. It overlays black and lowers only the
 
 ## Sidebar applications
 
-An installed native app can implement [SideRoom](android/app/SideRoom.kt) for an independent sidebar destination. Ordinary pages keep SkillPages. RoomPort uses the current Core chat and project, rejects stale or busy contexts, and preserves drafts, attachments, and queued tasks. Submit plain text up to 4,000 characters. A negative cursor means rejection. Match replies to the original task ID, cursor, message, and context. The module owns its UI and data. Entry grants no extra authority.
+An installed native app can implement [SideRoom](android/app/SideRoom.kt) for an independent sidebar destination. Ordinary pages keep SkillPages. RoomPort resolves a target project before reserving a separate execution chat. The visible chat retains its own drafts, attachments and queue. Submit plain text up to 4,000 characters. A negative cursor means rejection. Match replies to the original task ID, cursor, message, and context. The module owns its UI and data. Entry grants no extra authority.
 
-Use `-PskillModules=matsumoto` to select the pinned gitlink explicitly. The builder reads `application/skills` and optional `integration/android`. The module supplies the capitalized entry, for example `MatsumotoRoomModule`. Merge references into the root snapshot only. Desktop and phone builds share the same registry and source.
+Matsumoto is the default pinned Git submodule. The builder reads `application/skills` and optional `integration/android`. The module supplies the capitalized entry, for example `MatsumotoRoomModule`. Merge references into the root snapshot only. Desktop and phone builds share the same registry and source.
 
 ## Device applications
 

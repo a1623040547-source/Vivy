@@ -102,7 +102,7 @@ final class SpaceHistory {
     return rows.get(0);
   }
 
-  private Entry find(String id) {
+  Entry find(String id) {
     try (Cursor c = db.rawQuery(SELECT + " AND rev=?", new String[] {scope, id})) {
       return c.moveToFirst() ? new Entry(c) : null;
     }

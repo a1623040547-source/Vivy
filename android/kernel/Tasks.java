@@ -218,6 +218,12 @@ final class Tasks {
   }
 
   void begin(String requirement) {
+    begin(requirement, null, false);
+  }
+
+  void begin(String requirement, String assignment, boolean note) {
+    // The room retains its own draft until accepted. Never enqueue its visible text alone.
+    if (assignment != null && (!a.agent.checked() || !a.live.checked || !a.gateway.ready())) return;
     if (!a.agent.checked() || !a.live.checked) {
       queued = requirement;
       return;
@@ -232,7 +238,7 @@ final class Tasks {
     String project = selectedProject();
     if (project == null) return;
     // Explicit local transactions use the same tools and checks without a model round trip.
-    if (project.isEmpty() && !a.attachments.hasPending()
+    if (assignment == null && project.isEmpty() && !a.attachments.hasPending()
         && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement))) {
       if (a.workspaces.editing() != null || (!Distribution.exportsDraft(requirement)
           && a.versions.changes().length() > 0)) {
@@ -247,7 +253,7 @@ final class Tasks {
       launch(requirement, false);
       return;
     }
-    if (requirement.startsWith("/local ")) {
+    if (!note && requirement.startsWith("/local ")) {
       if (!project.isEmpty()) {
         a.message(
             zh
@@ -268,7 +274,7 @@ final class Tasks {
       return;
     }
     a.authorized = true;
-    a.attachments.confirmSend(requirement, () -> launch(requirement, false));
+    a.attachments.confirmSend(requirement, () -> launch(requirement, false, false, null, null, 0, assignment, note));
   }
 
   void executePlan(String job, int seq) {
@@ -358,6 +364,22 @@ final class Tasks {
     return null;
   }
 
+  boolean beginRoom(RoomOrders.Order o,android.app.job.JobParameters lease) throws Exception {
+    if (!RoomExecution.INSTANCE.owns(a,o,lease) || busyForMessage() || a.attachments.hasPending()
+        || a.tasks.queue.getSaving() || !a.tasks.queue.entries().isEmpty()
+        || !a.live.getDraft().isEmpty() || a.sessions.planning() || !a.agent.fault().isEmpty()
+        || a.task.length()!=0 || a.sessions.count()!=0) return false;
+    JSONObject source=new JSONObject(o.source);
+    String correction=source.optString("correction"), assignment=source.optString("assignment");
+    String request=o.goal+(correction.isBlank()?"":"\n"+correction)
+        +(assignment.isBlank()?"":"\n"+assignment);
+    a.authorized=true;
+    try {
+      launch(o.goal,false,false,null,null,0,request,source.optBoolean("note"),o,lease);
+      return a.running && o.job.equals(a.task.optString("taskId"));
+    } finally { if (!a.running) a.authorized=false; }
+  }
+
   private void launch(String requirement, boolean resume) {
     launch(requirement, resume, false);
   }
@@ -395,14 +417,26 @@ final class Tasks {
 
   private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry,
                       SkillImport reviewed, int executionPlanSeq) {
+    launch(requirement, resume, repair, entry, reviewed, executionPlanSeq, null, false);
+  }
+
+  private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry,
+                      SkillImport reviewed, int executionPlanSeq, String assignment, boolean note) {
+    launch(requirement,resume,repair,entry,reviewed,executionPlanSeq,assignment,note,null,null);
+  }
+
+  private void launch(String requirement, boolean resume, boolean repair, TaskQueue.Entry entry,
+                      SkillImport reviewed, int executionPlanSeq, String assignment, boolean note,
+                      RoomOrders.Order order, android.app.job.JobParameters lease) {
     if (a.busy || a.running || a.hasCandidate()) return;
     try {
       String project = selectedProject();
       if (project == null) return;
-      boolean delivery = entry == null && project.isEmpty() && !resume && !a.attachments.hasPending()
+      boolean delivery = assignment == null && entry == null && project.isEmpty() && !resume && !a.attachments.hasPending()
           && (Distribution.requested(requirement) || PlatformExecutor.requested(requirement));
-      boolean manual = requirement.startsWith("/local ") || delivery;
+      boolean manual = order==null && ((!note && requirement.startsWith("/local ")) || delivery);
       String targetId = a.space.target().getString("id");
+      if (resume && a.task.has("roomOrigin") && !RoomExecution.INSTANCE.resumable(a,a.task)) return;
       if ((resume && (!project.equals(a.task.optString("projectId"))
               || !targetId.equals(a.task.optString("targetId",targetId))))
           || (!project.isEmpty() && (manual || a.versions.changes().length() != 0))) {
@@ -449,8 +483,9 @@ final class Tasks {
         JSONObject gitReview=!manual && entry==null && !continuing && sameChat && project.isEmpty()
             && WorkspacePath.HOST.equals(targetId) && !a.attachments.hasPending() && a.task.has("gitDraft")
             ? GitDraft.carry(a.task,a.thread,a.versions.id,Distribution.revision(a)) : null;
+        // A note is content, never an instruction to release or set an installation hold.
         boolean held=InstallScope.begin(a.task,sameChat && targetId.equals(a.task.optString("targetId")),
-            a.sessions.count()==0 ? new JSONObject(a.versions.get("workspace.link","{}")) : null,manual,requirement);
+            a.sessions.count()==0 ? new JSONObject(a.versions.get("workspace.link","{}")) : null,manual || note,requirement);
         a.task =
             new JSONObject()
                 .put("installExcluded",held)
@@ -458,8 +493,9 @@ final class Tasks {
                 .put("gitReview",gitReview)
                 .put("thread", a.thread)
                 .put("base", a.versions.id)
-                .put("taskId", entry == null ? java.util.UUID.randomUUID().toString() : entry.getId())
+                .put("taskId", order!=null ? order.job : entry == null ? java.util.UUID.randomUUID().toString() : entry.getId())
                 .put("requirement", requirement)
+                .put("modelAssignment", assignment)
                 .put("effort",entry == null ? a.sessions.effort() : entry.getEffort())
                 .put("effortProfile",a.gateway.profileKey())
                 .put("planMode", executionPlanSeq == 0 && !manual && (entry == null ? a.sessions.planning() : entry.getPlan()))
@@ -472,7 +508,10 @@ final class Tasks {
                 .put("replying", dialogue != null)
                 .put("pending", dialogue == null ? "" : dialogue.optString("goal"))
                 .put("actions", new JSONArray());
+        if (order!=null) a.task.put("roomOwner",order.room)
+            .put("roomOrigin",order.origin);
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
+        if (note) a.task.put("localReviewJob",a.task.getString("taskId"));
         if (!project.isEmpty()) a.task.put("projectId", project);
         else if (!manual) {
           JSONObject prior = TaskGoals.pending(a);
@@ -614,6 +653,25 @@ final class Tasks {
       if (manual) {
         start.put("manual", requirement.substring(7));
         a.live.event("manual", true);
+      } else if (order!=null) {
+        boolean accepted=new RoomOrders(a.versions.db).accept(order,a.thread,order.target,
+            () -> RoomExecution.INSTANCE.owns(a,order,lease), () -> {
+              a.live.event("begin",requirement);
+              try {
+                RoomExecution.INSTANCE.remember(a,lease,order);
+                RoomReceipts.INSTANCE.arm(a,0,order.job,order.goal,order.room);
+                TurnStore.record(a.versions,a.thread,a.task,"");
+              }
+              catch(Exception failed) { throw new IllegalStateException(failed); }
+            });
+        if (!accepted) {
+          a.running=false;
+          a.authorized=false;
+          a.gateway.endTurn();
+          a.task=new JSONObject();
+          a.sessions.restore();
+          return;
+        }
       } else if (!resume) a.live.event("begin", requirement);
       else a.live.event("resumed", true);
       TaskActivity.mark(a, interrupted ? "resume" : repair ? "repair" : "prepare");

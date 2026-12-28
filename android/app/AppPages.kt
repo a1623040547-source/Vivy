@@ -29,6 +29,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 internal class AppPages(private val host: Main) {
     private val stack = mutableListOf<AppPage>()
     val active get() = stack.isNotEmpty()
+    var generation by mutableStateOf(0L)
+        private set
+    fun invalidatePageReferences(){ generation++ }
+    val top get()=stack.lastOrNull()
 
     private fun clearInput() {
         host.currentFocus?.clearFocus()
@@ -49,6 +53,7 @@ internal class AppPages(private val host: Main) {
         }
         val page = AppPage(this, view)
         stack.lastOrNull()?.active = false
+        generation++
         stack.add(page)
         view.setContent {
             PredictiveBackHandler(enabled = page.active) { gesture ->
@@ -116,6 +121,7 @@ internal class AppPages(private val host: Main) {
         top.view.animate().cancel()
         while (stack.size > index) dispose(stack.removeAt(stack.lastIndex))
         stack.lastOrNull()?.active = true
+        generation++
         (stack.lastOrNull()?.view ?: host.live?.view)?.visibility = View.VISIBLE
         departing = top
         if (!animate || !top.view.isLaidOut) settle()

@@ -19,8 +19,10 @@ final class AgentAccess {
     return preferences().getBoolean("full", true);
   }
 
+  long epoch() { return preferences().getLong("accessEpoch", 0); }
+
   void setFull(boolean enabled) {
-    preferences().edit().putBoolean("full", enabled).apply();
+    if(enabled!=full()) preferences().edit().putLong("accessEpoch",epoch()+1).putBoolean("full", enabled).apply();
   }
 
   boolean automatic() {

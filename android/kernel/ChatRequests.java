@@ -181,7 +181,7 @@ final class ChatRequests {
   }
 
   private String requestGoal() throws Exception {
-    String request=a.task.getString("requirement");
+    String request=a.task.optString("modelAssignment",a.task.getString("requirement"));
     String plan=acceptedPlan();
     return plan.isEmpty() ? request : request + "\n\n" + plan;
   }
@@ -201,6 +201,8 @@ final class ChatRequests {
     c.tools=new NativeTools(a.access.automatic(),a.task.has("projectId"),
         inspect || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"),
         a.task.optBoolean("planMode"),extensions);
+    c.tools.noteOnly=c.tools.external && c.tools.checkout && !c.tools.planning &&
+        !c.taskId.isEmpty() && c.taskId.equals(a.task.optString("localReviewJob"));
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
@@ -223,7 +225,7 @@ final class ChatRequests {
     NativeCodex current = engines.get(c.thread);
     if (current != null && (!current.task.equals(c.taskId) || !current.active()
         || current.tools.workspaceRead!=c.tools.workspaceRead || current.tools.checkout!=c.tools.checkout || current.tools.external!=c.tools.external
-        || current.tools.planning!=c.tools.planning || !current.tools.directory.equals(c.tools.directory))) stopEngine(c.thread);
+        || current.tools.noteOnly!=c.tools.noteOnly || current.tools.planning!=c.tools.planning || !current.tools.directory.equals(c.tools.directory))) stopEngine(c.thread);
     NativeCodex core = engines.computeIfAbsent(c.thread, key -> new NativeCodex(a,c.taskId,waitId(),c.tools));
     protectTransfer();
     core.tools.installExcluded=c.tools.installExcluded;

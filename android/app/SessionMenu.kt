@@ -208,8 +208,8 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     MenuRow(null, entry.name, ink, entry.icon) {
                         dismiss {
                             if (s.current() && !s.trial && s.host.skills.module(entry.id) === room) {
-                                val port = RoomPort(s)
-                                s.host.pages.open(entry.name, scroll = false) { room.Content(s.host, port, zh) }
+                                val port = RoomPort(s, entry.id)
+                                s.host.pages.open(entry.name, scroll = false) { port.attach(it); room.Content(s.host, port, zh) }
                             }
                         }
                     }

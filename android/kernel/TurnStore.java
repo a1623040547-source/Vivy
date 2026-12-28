@@ -134,6 +134,12 @@ final class TurnStore {
           "originTaskId",
           "historyEnd",
           "requirement",
+          "modelAssignment",
+          "localReviewJob",
+          "roomOwner",
+          "roomOrigin",
+          "roomEpoch",
+          "roomProfile",
           "objective",
           "base",
           "status",
@@ -405,6 +411,7 @@ final class TurnStore {
       if (!job.equals(t.optString("taskId"))
           || c.getInt(0) != seq(t)
           || !matches(v.db, a.thread, t)
+          || (t.has("roomOrigin") && !RoomExecution.INSTANCE.resumable(a,t))
           || !project.equals(t.optString("projectId"))
           || !recoverable(t)
           || t.optLong("base") != v.id) throw new IOException();

@@ -17,6 +17,7 @@ class AgentJob : JobService() {
     override fun onStopJob(p:JobParameters):Boolean {
         val lease=active.remove(p.jobId) ?: return false
         ui.removeCallbacks(lease)
+        lease.release()
         if(lease.claimed) ui.post { if(!lease.a.isDestroyed) Schedules.restore(lease.a) }
         return !lease.claimed
     }
@@ -24,10 +25,13 @@ class AgentJob : JobService() {
         var claimed=false
         var waits=0
         private var mountWaits=0
+        private var worker:Main?=null
+        fun release(){ a.releaseRoom(worker) }
         private val peers=p.jobId==Schedules.PEERS
         private val watch=peers || Schedules.check(p.jobId)
         private val attempted=mutableSetOf<String>()
         private fun finish(retry:Boolean) {
+            release()
             active.remove(p.jobId)
             jobFinished(p,retry)
             if(!a.isDestroyed){
@@ -47,6 +51,27 @@ class AgentJob : JobService() {
                 if(a.live?.checked!=true || a.agent?.checked()!=true){
                     if(++waits>45)return finish(!claimed)
                     later();return
+                }
+                if(p.extras.containsKey(RoomExecution.KEY)){
+                    if(!claimed) {
+                        val o=RoomExecution.pending(a,p) ?: return finish(false)
+                        if(worker==null) {
+                            if(a.peerActive() || !a.mountRoom(o))return finish(true)
+                            worker=a.roomWorker(o.thread,o.job) ?: return finish(false)
+                            later();return
+                        }
+                        val w=worker!!
+                        if(w.isDestroyed || a.roomWorker(o.thread,o.job)!==w)return finish(true)
+                        if(!w.readyForRoom()){
+                            if(++mountWaits>45)return finish(true)
+                            later();return
+                        }
+                        claimed=w.tasks.beginRoom(o,p)
+                        if(!claimed)return finish(false)
+                    }
+                    val w=worker!!
+                    if(!w.isDestroyed && (w.running || w.busy || w.requests.hasWork() || w.tasks.queue.dispatchPending)){later();return}
+                    return finish(false)
                 }
                 if(peers) {
                     // Recovery owns its chat even when the window stays open.

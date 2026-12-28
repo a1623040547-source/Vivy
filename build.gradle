@@ -129,8 +129,9 @@ def sources = fileTree('.') {
     include 'android/app/res/**/*.xml', 'android/app/res/**/*.png',
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
 }
-// Do not include private checkouts implicitly, even on a developer's machine.
-def selectedModules = providers.gradleProperty('skillModules').orElse('').get()
+// Only public modules pinned by this checkout belong in the default snapshot.
+def selectedModules = (['matsumoto'] + providers.gradleProperty('skillModules')
+    .orElse('').get().tokenize(',')).unique().join(',')
 tasks.register('packSeed') {
     inputs.property('skillModules', selectedModules)
     if (selectedModules) {

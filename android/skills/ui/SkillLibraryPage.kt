@@ -38,6 +38,18 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
     fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
         val provider = host.skills.module(item.id) as? SkillPages
+        if (!s.trial && item.application && route==item.home && provider is SideRoom) {
+            val port=RoomPort(s,item.id)
+            host.pages.open(item.name,scroll=false,action={page->
+                SkillOptions(host,item,zh){
+                    if(s.current() && page.isShowing){
+                        root.dismiss()
+                        host.sessions.develop(item.workspace)
+                    }
+                }
+            }) { page -> port.attach(page);provider.Content(host,port,zh) }
+            return
+        }
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
         fun supported(key: String) = key in item.pages && provider != null && key in provider.routes
         if (supported(route)) {

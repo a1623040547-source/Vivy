@@ -461,8 +461,29 @@ final class Sessions {
   // A scheduled visit has no navigation authority. Persist the original chat in
   // the same transaction that stores its composer and mounts the destination.
   private String scheduledReturn;
+  boolean bindRoom(RoomOrders.Order order) throws Exception {
+    if (a.thread.equals(order.thread) || exists(order.thread)) return false;
+    String path=new JSONObject(order.target).getString("path");
+    db.beginTransactionNonExclusive();
+    try {
+      // Never adopt an old mount or history, even when they have no messages.
+      if (android.database.DatabaseUtils.longForQuery(db,
+          "SELECT EXISTS(SELECT 1 FROM chat_state WHERE thread=?) OR EXISTS(SELECT 1 FROM turns WHERE thread=?)"
+          +" OR EXISTS(SELECT 1 FROM turn_runs WHERE thread=?)",new String[]{order.thread,order.thread,order.thread})!=0) return false;
+      String bound=a.space.project(order.thread);
+      if(bound.isEmpty())a.space.bind(order.thread,path);
+      else if(!bound.equals(WorkspacePath.resolve(path).stored()))return false;
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+    return true;
+  }
+
   boolean visit(String id) throws Exception {
     if (!exists(id) || !switchable() || !a.versions.get("job.return","").isEmpty())return false;
+    return mountVisit(id);
+  }
+
+  private boolean mountVisit(String id) throws Exception {
     scheduledReturn=a.thread;
     try {switchTo(id,false);} finally {scheduledReturn=null;}
     a.restart();

@@ -95,12 +95,12 @@ The first command writes to the Git Skill’s text store without changing a repo
 
 After interruption, check `/exec git status` in the original chat. For an interrupted read-only task, try `/exec git resume`. Stop cancels execution. `/exec git policy ask` requests per-call model confirmation for version-matched Skills available in the project. Filters may return full text to the model. Restore the default with `/exec git policy private`.
 
-## Optional Git submodules
+## Bundled modules
 
-Use a normal, non-recursive clone for public builds. Even initialized submodules are excluded by default.
+Clone with `--recurse-submodules`. After updating Vivy, run `git submodule update --init --checkout -- modules/matsumoto`. The default APK includes Matsumoto at the recorded commit.
 
-Authorized maintainers can run `git submodule update --init --checkout -- modules/matsumoto` and add `-PskillModules=matsumoto` to the build. Use a separate `VIVY_OUT` per configuration. Multiple module names are comma-separated. Git and Python 3 are required. Use only the commit pinned by the host gitlink. Missing or mismatched modules, duplicate packages, and uncommitted package changes stop assembly. Test and commit module changes first, then review and advance the host gitlink. Never track a floating remote branch.
+For an additional reviewed module, pass `-PskillModules=<name>`. Use a separate `VIVY_OUT` per configuration. Multiple module names are comma-separated. Git and Python 3 are required. Use only the commit pinned by the host gitlink. Missing or mismatched modules, duplicate packages, and uncommitted package changes stop assembly. Test and commit module changes first, then review and advance the host gitlink. Never track a floating remote branch.
 
 The module supplies `application/skills` and optionally `integration/android`. A module with sidebar integration supplies its capitalized `RoomModule` entry, such as `MatsumotoRoomModule`. See [Architecture](ARCHITECTURE.md). The resulting snapshot uses the same on-device compiler without a GitHub login or a fresh submodule fetch.
 
-Modules own their pages and tests. Review every bundled file for rights and privacy. Integrated APKs contain readable module source. Distribute only within the authorized scope and never upload these builds as public defaults. The release owner checks pinned commits, signer, packaged source, and independent test results.
+Modules own their pages and tests. Review every bundled file for rights and privacy. Integrated APKs contain readable module source. Only approved public sources may ship in the default build. The release owner checks pinned commits, signer, packaged source, and independent test results.

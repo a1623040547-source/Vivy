@@ -12,9 +12,9 @@ import org.json.*;
 
 public class Main extends MutableContextWrapper implements androidx.lifecycle.LifecycleOwner {
   private static Main instance;
-  private Main peer;
+  private Main peer, peerOwner;
   String recoveryThread;
-  boolean recovering(String id){return peer!=null && peer.recoveryThread.equals(id);}
+  boolean recovering(String id){return peer!=null && !peer.destroyed && peer.recoveryThread.equals(id);}
   boolean ownsRecovery(Main owner,String id){return peer==owner && recovering(id);}
   // A restored conversation uses the same workspace engine, but never borrows
   // the Activity or exchanges the open chat's keys with its own.
@@ -22,6 +22,34 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(recovering(id))ConversationUIKt.showRecovery(this,peer,id);
   }
   private String visitTask;
+  private String roomLease;
+  private boolean roomMountPending;
+  Main roomWorker(String id,String job) {
+    return recovering(id) && job.equals(peer.roomLease) ? peer : null;
+  }
+  boolean readyForRoom(){return !destroyed && readyForQueue && roomLease!=null;}
+  boolean mountRoom(RoomOrders.Order o) throws Exception {
+    if(peer!=null || !sessions.bindRoom(o))return false;
+    peer=new Main(app);
+    peer.peerOwner=this;
+    peer.recoveryThread=o.thread;
+    peer.roomLease=o.job;
+    peer.roomMountPending=true;
+    peer.visitTask=o.job;
+    try {peer.runDetached();return true;}
+    catch(Exception e){peer.shutdown();peer=null;throw e;}
+  }
+  void releaseRoom(Main owner){
+    if(peer==owner && owner!=null){
+      // Android may stop observing while a tool is still active. Keep its
+      // cancellation identity, but do not pin an idle peer forever.
+      owner.roomMountPending=false;
+      if(owner.running || owner.busy || owner.requests.hasWork())return;
+      owner.roomLease=null;
+      if(!owner.readyForQueue)owner.shutdown();
+      peerActive();
+    }
+  }
   boolean recoverPeer(String id) {
     if(peer!=null || id.equals(thread) || requests.state(id)!=null)return false;
     try(android.database.Cursor c=versions.db.rawQuery(
@@ -33,10 +61,14 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       if(job==null || job.isEmpty() || !job.equals(source.optString("taskId"))
           || !id.equals(source.optString("thread")))return false;
       boolean queue=c.getInt(2)!=0 && TaskQueue.canContinue(source);
-      if(!queue && (!source.has("waitBuild") || source.optBoolean("userStopped")
+      boolean delegated=source.has("roomOrigin");
+      if(delegated && !RoomExecution.INSTANCE.resumable(this,source))return false;
+      if(!queue && ((!delegated && !source.has("waitBuild")) || source.optBoolean("userStopped")
           || !("Running".equals(source.optString("status")) || "Interrupted".equals(source.optString("status")))))return false;
       peer=new Main(app);
+      peer.peerOwner=this;
       peer.recoveryThread=id;
+      if(delegated)peer.roomLease=job;
       peer.visitTask=job;
       peer.runDetached();
       sessions.changed();
@@ -49,7 +81,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   }
   boolean peerActive(){
     if(peer==null)return false;
-    if(!peer.destroyed && (!peer.readyForQueue || peer.running || peer.busy || peer.requests.hasWork() || peer.tasks.queue.getDispatchPending()))return true;
+    if(!peer.destroyed && (peer.roomMountPending || !peer.readyForQueue || peer.running || peer.busy || peer.requests.hasWork() || peer.tasks.queue.getDispatchPending()))return true;
     String id=peer.recoveryThread;
     if(peer.readyForQueue) {
       tasks.queue.takeBack(id,peer.tasks.queue);
@@ -62,6 +94,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
                   new String[]{id,result.optString("taskId")})==0))
         versions.db.delete("chat_state","thread=? AND k='update.visit' AND v=?",new String[]{id,peer.visitTask});
     }
+    peer.peerOwner=null;
     peer.shutdown();
     peer=null;
     sessions.changed();
@@ -621,6 +654,10 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         });
         tasks.ready();
         readyForQueue=true;
+        if (recoveryThread==null) {
+          try { RoomExecution.INSTANCE.restore(this); }
+          catch (Exception unavailable) { /* Keep the original lease for the next mount. */ }
+        }
         if(recoveryThread!=null)sessions.changed();
         if(foreground && !running && !busy) sessions.restoreVisit();
         if(idleAfterMount)ui.post(this::releaseIdle);
@@ -782,6 +819,12 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private void shutdown() {
     if(destroyed)return;
     destroyed=true;
+    // A worker can outlive its Android job. On independent shutdown its
+    // queue still belongs to the original host, never a replacement peer.
+    Main owner=peerOwner;
+    peerOwner=null;
+    if(owner!=null && owner.peer==this && !owner.destroyed)
+      ui.post(()->{if(owner.peer==this && !owner.destroyed)owner.peerActive();});
     if(instance==this)instance=null;
     releaseFrame();
     dismissOpening();

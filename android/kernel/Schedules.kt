@@ -70,6 +70,10 @@ internal object Schedules {
     // The vault re-encrypts a record on selection. Bind to its durable book ID
     // and immutable destination, never a display name or the randomized ciphertext.
     // Only a Keystore-sealed digest lives in the local scheduler database.
+    fun sealedDestination(g:Gateway):String =
+        g.seal(JSONObject().put("destination",destination(g)))
+    fun matchesDestination(g:Gateway,profile:String):Boolean =
+        g.ready() && g.open(profile).getString("destination")==destination(g) && g.canSchedule()
     private fun destination(g:Gateway):String {
         val selected=g.context.getSharedPreferences("vault",0).getString("activeProfile","").orEmpty()
         require(selected.isNotEmpty()){"Reconnect before scheduling"}
@@ -197,7 +201,7 @@ internal object Schedules {
                             put("target",target.getString("id"))
                             require(a.gateway.ready() && a.gateway.modelRevision()==a.gateway.defaultRevision()){"Connection changed. Retry in the original account."}
                             require(a.gateway.canSchedule()){"Background use is off. Only the user can authorize background and scheduled tasks in Connection."}
-                            put("profile",a.gateway.seal(JSONObject().put("destination",destination(a.gateway))))
+                            put("profile",sealedDestination(a.gateway))
                         }
                         put("body",body);put("due",due.coerceAtLeast(now));put("period",interval*60000)
                         put("network",input.optBoolean("network",prior?.optInt("network")==1))

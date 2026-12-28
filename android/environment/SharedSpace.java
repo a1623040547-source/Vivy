@@ -121,6 +121,20 @@ final class SharedSpace {
     return h.data(h.one("app/" + path.project));
   }
 
+  // Explicit selection only. Never derive a destination from the mounted chat.
+  JSONObject resolveRoomTarget(String raw) throws Exception {
+    if (raw.isBlank()) return null;
+    WorkspacePath path=WorkspacePath.resolve(raw);
+    if (!path.path.equals(raw)) return null;
+    if (!path.root.isEmpty()) path.snapshot(filesAt(path));
+    String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);
+    JSONObject result=new JSONObject().put("path",path.path);
+    if (path.host()) return result.put("id",path.path).put("revision",Long.toString(a.versions.id));
+    SpaceHistory h=historyFor(path);
+    SpaceHistory.Entry e=h.one("app/"+path.project);
+    return result.put("id",h.scope+"/"+path.project+suffix).put("revision",e.rev);
+  }
+
   JSONObject documents(JSONObject target) throws Exception {
     WorkspacePath path=WorkspacePath.resolve(target.getString("path"));
     SpaceHistory h=historyFor(path);
@@ -263,7 +277,9 @@ final class SharedSpace {
     return files;
   }
 
-  JSONObject projectTool(JSONObject q) throws Exception {
+  JSONObject projectTool(JSONObject q) throws Exception { return projectTool(q,false); }
+
+  JSONObject projectTool(JSONObject q,boolean command) throws Exception {
     WorkspacePath path = cwd();
     SpaceHistory h = historyFor(path);
     String pkg = path.project;
@@ -276,7 +292,10 @@ final class SharedSpace {
     db.beginTransaction();
     JSONObject reply;
     try {
-      reply = ProjectFiles.run(h, h.one("app/" + pkg), q);
+      SpaceHistory.Entry prior=h.one("app/" + pkg);
+      reply = ProjectFiles.run(h, prior, q);
+      if(command && reply.optBoolean("saved"))
+        RoomReceipts.saved(a,h,path,prior.rev,reply.getString("revision"));
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
