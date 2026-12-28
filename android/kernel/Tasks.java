@@ -25,6 +25,7 @@ final class Tasks {
     a.requests.stopEngine(a.thread);
     TaskActivity.finish(a, result);
     a.knowledge.cancel();
+    a.bridge.authorization.cancel();
     a.bridge.ui.cancel();
     a.images.cancel();
     a.running = false;
@@ -86,6 +87,7 @@ final class Tasks {
     a.requests.cancelCurrent();
     if (a.local != null) a.local.cancel();
     a.documents.cancel();
+    a.bridge.authorization.cancel();
     a.bridge.ui.cancel();
     a.images.cancel();
     a.knowledge.cancel();

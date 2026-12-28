@@ -264,7 +264,7 @@ final class Commands {
           a.executor.invoke(args);
           return true;
         }
-        if (name.equals("device.list") || name.equals("device.open") || name.equals("device.authorize") || name.equals("device.status")) {
+        if (DeviceControl.supports(name) || name.equals("device.list") || name.equals("device.open") || name.equals("device.authorize") || name.equals("device.status")) {
           if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")
               || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")) throw new IOException();
           String job=a.task.getString("taskId"), owner=a.task.getString("thread");
@@ -287,6 +287,16 @@ final class Commands {
               answer.put("availability",DeviceStatus.query(a,entry));
             return () -> {
               if(!a.running || !a.access.automatic() || !job.equals(a.task.optString("taskId")))throw new IOException();
+              if (DeviceControl.supports(name)) {
+                if (entry==null) answer.put("ok",false);
+                else {
+                  authorization.invoke(a,entry,name,params,answer);
+                  if (!answer.has("error")) return true;
+                }
+              }
+              if (entry!=null && name.equals("device.status") && DeviceAuthorization.supported(a,entry)
+                  && "ready".equals(answer.optString("availability")) && !authorization.owns(a,entry))
+                answer.put("availability","setup_required");
               if(entry!=null && (name.equals("device.open") || name.equals("device.authorize"))){
                 if(!a.visible() || !owner.equals(a.thread))answer.put("error","foreground_required");
                 else try {

@@ -149,6 +149,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                 if (!root.isShowing || !s.current()) return
                 scope.launch {
                     try {
+                        if (bind && entry.bound) host.bridge.authorization.withdraw(entry.id)
                         withContext(kotlinx.coroutines.Dispatchers.IO) {
                             if (bind) DeviceEntries.changeBinding(host, entry)
                             else check(entry.available && entry in DeviceEntries.list(host))

@@ -23,6 +23,7 @@ final class AgentAccess {
 
   void setFull(boolean enabled) {
     if(enabled!=full()) preferences().edit().putLong("accessEpoch",epoch()+1).putBoolean("full", enabled).apply();
+    if (!enabled) host.bridge.authorization.withdraw(null);
   }
 
   boolean automatic() {
