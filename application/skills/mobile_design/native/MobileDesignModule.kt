@@ -76,8 +76,8 @@ internal class MobileDesignModule : SkillModule, SkillPages {
         Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
             Text(t("Room to write","给文字留出空间"),fontWeight=FontWeight.Bold,
                 fontSize=27.sp,lineHeight=34.sp,modifier=Modifier.semantics { heading() })
-            Text(t("The agent adapts layout and motion to how you use a screen.",
-                "Agent 会根据你的操作习惯，调整布局、动效和反馈。"),
+            Text(t("The agent can tailor layout and motion to the purpose of each screen.",
+                "开发时，Agent 可根据页面用途调整布局、动效和反馈。"),
                 fontSize=16.sp,lineHeight=23.sp,color=muted)
         }
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -165,9 +165,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                     drawLine(active,Offset(x-dx*.28f,center.y),Offset(x+dx*.28f,center.y),2.dp.toPx(),StrokeCap.Round)
                 }
             }
-            Crossfade(step,animationSpec=tween(120),label="design rationale"){index->
-                Text(captions[index],Modifier.fillMaxWidth(),fontSize=16.sp,lineHeight=23.sp)
-            }
+            Text(captions[step],Modifier.fillMaxWidth().animateContentSize(),fontSize=16.sp,lineHeight=23.sp)
         }
     }
 }

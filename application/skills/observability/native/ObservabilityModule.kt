@@ -128,7 +128,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             HorizontalDivider()
             if(!aggregate){
                 val title=t("Diagnostic events","诊断事件")
-                val errorLabel=if(errors>0)t("$errors errors","$errors 条错误记录") else t("All events","全部事件")
+                val errorLabel=if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else t("All events","全部事件")
                 Detail(host,"list-filter",title,errorLabel,navigate={
                     host.pages.open(title,scroll=false){
                         val all=t("All","全部")
@@ -228,7 +228,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                             Text("%,d".format(Locale.US,total),maxLines=1,
                                 fontSize=(if(total<1000)32f else if(total<100000)23f else 15f).div(LocalDensity.current.fontScale.coerceAtLeast(1f)).sp,
                                 fontWeight=FontWeight.SemiBold)
-                            Text(t("Turns","总轮次"),fontSize=13.sp,color=muted)
+                            Text(if(total==1)t("Turn","总轮次") else t("Turns","总轮次"),fontSize=13.sp,color=muted)
                         }
                     }
                 }
@@ -297,7 +297,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     }
                 }
             }
-            HorizontalDivider()
+            if(m.optInt("firstPublicSamples")>0 || m.optInt("toolResults")>0)HorizontalDivider()
         }
     }
 
@@ -314,12 +314,13 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             }
             for(row in rows.take(if(all)rows.size else 3)){
                 val key=row.getString("id")
-                val name=remember(key){host.skills.loggedSkillName(key).orEmpty().ifBlank{
+                val skill=remember(key){host.skills.loggedSkill(key)}
+                val name=skill?.name.orEmpty().ifBlank{
                     if(zh)"已移除技能" else "Removed skill"
-                }}
+                }
                 Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
-                    host.skills.artwork(key,"icon")?.let{icon->
-                        SkillIcon(icon,name,Modifier.size(21.dp))
+                    skill?.let{host.skills.artwork(it.id,"icon")}?.let{icon->
+                        SkillIcon(icon,name.take(1),Modifier.size(21.dp))
                         Spacer(Modifier.width(12.dp))
                     }
                     Text(name,Modifier.weight(1f),fontSize=15.sp,lineHeight=21.sp)

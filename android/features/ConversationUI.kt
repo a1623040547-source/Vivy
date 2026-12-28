@@ -467,6 +467,20 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                         }
                         if(s.working) Text(if(zh)"本轮结束后可调整" else "Adjust after this turn",
                             Modifier.padding(horizontal=18.dp),style=MaterialTheme.typography.bodySmall)
+                        @Composable fun control(icon:String,title:String,note:String="",run:()->Unit) {
+                            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){
+                                visible=false
+                                if(s.current())run()
+                            }.heightIn(min=48.dp).padding(horizontal=18.dp,vertical=8.dp),
+                                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                                Glyph(icon,ink,Modifier.size(20.dp))
+                                Column(Modifier.weight(1f)){
+                                    Text(title,fontSize=16.sp,lineHeight=21.sp)
+                                    if(note.isNotBlank())Text(note,color=ink.copy(alpha=.72f),fontSize=14.sp,lineHeight=19.sp)
+                                }
+                            }
+                        }
+                        control("schedule",if(zh)"定时任务" else "Scheduled tasks"){openSchedules(s.host)}
                         HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
                         Text(if(zh)"所有会话" else "All chats",Modifier.padding(horizontal=18.dp),
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
@@ -476,6 +490,9 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                             if(full)(if(zh)"可自动执行命令与写入远端" else "Run commands and write remotely")
                             else (if(zh)"运行命令或写入远端前询问" else "Ask before commands and remote writes"),
                             ink,full){if(s.current()){access.setFull(it);full=access.full()}}
+                        HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
+                        control("standby",if(zh)"调暗本机屏幕" else "Dim this screen",
+                            if(zh)"长按返回会话" else "Press and hold to return"){s.host.standby.enter()}
                     }
                 }
             }

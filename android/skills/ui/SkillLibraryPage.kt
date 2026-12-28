@@ -78,13 +78,11 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Glyph("layers",ink,Modifier.size(36.dp))
                 Text(t("No apps yet","还没有应用"),fontWeight=FontWeight.SemiBold,fontSize=20.sp)
-                Text(t("Ask Vivy to create an app in chat, or import one from a repository.",
-                    "在对话中让 Vivy 创建应用，或从仓库导入。"),
+                Text(t("Describe the app you want in chat, or share a link or file.",
+                    "在会话里说说你想要的应用，也可以直接发链接或文件。"),
                     textAlign=androidx.compose.ui.text.style.TextAlign.Center,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                all.find { it.id=="skill_creator" }?.let { creator ->
-                    Button(onClick={visit(root,creator,"import_skill")},modifier=Modifier.heightIn(min=48.dp)){
-                        Text(t("Import an app","导入应用"))
-                    }
+                Button(onClick={if(s.current())host.pages.composeInChat()},modifier=Modifier.heightIn(min=48.dp)){
+                    Text(t("Go to chat","去会话"))
                 }
             }
             return@open

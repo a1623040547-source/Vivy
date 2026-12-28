@@ -302,23 +302,18 @@ internal class Connections(private val host: Main) {
             HorizontalDivider()
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val disconnect = if(plan)t("Sign out and remove connection","退出并移除连接") else t("Delete current connection", "删除当前连接")
-                if (!confirming) {
-                    Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
-                } else {
-                    if(plan) Text(planLabel.matchEntire(service)?.groupValues?.get(1).orEmpty().ifBlank{"ChatGPT"}+suffix(service),
-                        Modifier.fillMaxWidth(),maxLines=1,overflow=TextOverflow.MiddleEllipsis,fontWeight=FontWeight.Medium)
-                    Text(if(plan)t("Sign out and remove this connection? Active requests will stop.",
-                            "退出并移除此连接？正在进行的请求将停止。")
+                Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
+                if(confirming) {
+                    val account=if(plan)planLabel.matchEntire(service)?.groupValues?.get(1).orEmpty().ifBlank{"ChatGPT"}+suffix(service) else service
+                    ConfirmAction(disconnect,
+                        if(plan)t("Sign out of $account and stop active requests?","退出 $account 并停止正在进行的请求？")
                         else if(folder)t("Delete $service from the encrypted folder and stop active requests?",
                             "从加密目录删除“$service”并停止正在进行的模型请求？")
                         else t("Delete $service from this device and stop active requests?",
                             "从本机删除“$service”并停止正在进行的模型请求？"),
-                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { confirming = false }) { Text(t("Cancel", "取消")) }
-                        TextButton(onClick = {
-                            if (!page.isShowing) return@TextButton
-                            if(switching)return@TextButton
+                        if(plan)t("Sign out","退出登录") else t("Delete","删除"),t("Cancel","取消"),
+                        {confirming=false}) {
+                        if(page.isShowing && confirming && !switching){
                             switching=true
                             confirming = false
                             scope.launch {
@@ -332,7 +327,7 @@ internal class Connections(private val host: Main) {
                                 page.dismiss()
                                 show(next)
                             }
-                        }) { Text(if(plan)t("Sign out","退出登录") else disconnect, color = colors.error) }
+                        }
                     }
                 }
             }

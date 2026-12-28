@@ -24,8 +24,8 @@ internal class CreatorModule : SkillModule, SkillPages {
         SkillTitle(t("Turn routine steps into a skill", "把常用步骤做成技能"))
         SkillNote(t("Keep repeated instructions in the project. Next time, just describe the goal.",
             "把反复交代的步骤留在工程里。下次只说目标，助手就能按约定处理。"))
-        OutlinedButton({ open("import_skill") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(t("Import and manage skills", "导入与管理技能"))
+        Button({ host.skills.composeInChat() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(t("Discuss in chat", "在会话中描述需求"))
         }
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.large)
             .padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -34,6 +34,9 @@ internal class CreatorModule : SkillModule, SkillPages {
             Step(host, "git-branch", t("Compare with the last release","对照上次发布"), t("Find what changed","找出本次改动"))
             Step(host, "list-checks", t("Group by use case","按使用场景归类"), t("Keep user-visible changes","保留用户能感受到的变化"))
             Step(host, "file-text", t("Draft the release notes","生成更新说明草稿"), "")
+        }
+        OutlinedButton({ open("import_skill") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(t("Installed skills and sources", "已安装技能与来源"))
         }
     }
 

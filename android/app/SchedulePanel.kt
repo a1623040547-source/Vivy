@@ -63,7 +63,7 @@ internal fun openSchedules(host:Main){
                         Text(name,Modifier.weight(1f).then(expand).padding(vertical=10.dp),
                             fontSize=18.sp,lineHeight=25.sp,maxLines=if(full)Int.MAX_VALUE else 3,
                             overflow=TextOverflow.Ellipsis,onTextLayout={if(!full)clipped=it.didOverflowHeight})
-                        if(!deleting)Box{
+                        Box{
                             var options by remember {mutableStateOf(false)}
                             val ink=LocalContentColor.current
                             IconButton({options=true},Modifier.semantics{
@@ -104,10 +104,13 @@ internal fun openSchedules(host:Main){
                         }
                     }
                     if(state=="paused")Text(t("Paused","已暂停"),fontSize=14.sp)
-                    if(deleting)Text(t("Remove this schedule? Past messages stay in this chat.","移除定时任务？已有消息将保留。"))
-                    if(deleting || editing)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                        TextButton({editing=false;deleting=false;draft=row.getString("body")}){Text(t("Cancel","取消"))}
-                        TextButton({change(if(deleting)"delete" else "update")}){Text(if(deleting)t("Remove","移除")else t("Save","保存"))}
+                    if(deleting)ConfirmAction(t("Remove schedule?","移除定时任务？"),
+                        row.getString("body").take(100)+"\n\n"+t("Future runs will stop. Past messages stay in this chat.","将停止后续执行，保留此会话中的消息。"),
+                        t("Remove","移除"),t("Cancel","取消"),{deleting=false},
+                        {if(deleting){deleting=false;change("delete")}})
+                    if(editing)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                        TextButton({editing=false;draft=row.getString("body")}){Text(t("Cancel","取消"))}
+                        TextButton({change("update")}){Text(t("Save","保存"))}
                     }
                 }
                 HorizontalDivider()

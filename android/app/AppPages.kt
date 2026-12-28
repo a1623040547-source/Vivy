@@ -124,6 +124,17 @@ internal class AppPages(private val host: Main) {
             .withEndAction { if (departing === top) settle() }.start()
     }
 
+    fun composeInChat() {
+        val screen=host.live ?: return
+        stack.firstOrNull()?.let { dismiss(it) }
+        screen.view.post {
+            if(screen.current() && !active) {
+                screen.composerFocus.requestFocus()
+                WindowInsetsControllerCompat(host.window,host.frame).show(WindowInsetsCompat.Type.ime())
+            }
+        }
+    }
+
     fun clear() {
         settle()
         stack.firstOrNull()?.let { dismiss(it, false) }
@@ -181,4 +192,20 @@ internal fun pageScheme(text:Int,surface:Int,accent:Int):ColorScheme {
             surfaceVariant = ink.copy(alpha = .045f), outline = ink.copy(alpha = .26f),
             outlineVariant = ink.copy(alpha = .09f)
         )
+}
+
+/** Only for a user-initiated action that discards data or interrupts other work. */
+@Composable internal fun ConfirmAction(
+    title:String, consequence:String, action:String, cancel:String,
+    dismiss:()->Unit, confirm:()->Unit
+) {
+    val colors=androidx.compose.material3.MaterialTheme.colorScheme
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest=dismiss,
+        containerColor=colors.surface,
+        title={ Text(title) },
+        text={ Text(consequence) },
+        dismissButton={ androidx.compose.material3.TextButton(dismiss){Text(cancel,color=colors.onSurface)} },
+        confirmButton={ androidx.compose.material3.TextButton(confirm){Text(action,color=colors.error)} }
+    )
 }

@@ -135,13 +135,14 @@ import org.json.JSONObject
             if(failed){
                 notice=t("Couldn’t confirm the result.","未能确认操作结果。")
             } else {
-                notice=when(action){
+                val message=when(action){
                     "closeAll"->t("All tabs closed","已关闭全部标签页")
                     "cache"->t("Cache cleared","缓存已清除")
                     "clear"->t("Site data and permissions cleared","已清除网站数据和授权")
                     "revoke"->t("Access revoked","已撤销授权")
                     else->""
                 }
+                if(message.isNotEmpty())host.message(message)
                 if(action=="clear")sites=emptyList()
                 if(action=="revoke")sites=sites-origin
                 data.optJSONArray("sites")?.let { rows->sites=List(rows.length()){rows.getString(it)}.sorted() }
@@ -151,16 +152,16 @@ import org.json.JSONObject
     LaunchedEffect(host){run("sites")}
     val ready=pending.isEmpty()
     @Composable fun outcome(key:String){
-        if(last==key && notice.isNotEmpty())Text(notice,Modifier.padding(start=34.dp,bottom=8.dp)
+        if(failed && last==key && notice.isNotEmpty())Text(notice,Modifier.padding(start=34.dp,bottom=8.dp)
             .semantics{liveRegion=LiveRegionMode.Polite},fontSize=14.sp,lineHeight=20.sp,
-            color=if(failed)colors.error else muted)
+            color=colors.error)
     }
     @Composable fun action(key:String,icon:String,label:String,detail:String="",confirmation:String="",origin:String=""){
         val danger=key=="clear"
         val ask=selected==key+origin
         val tone=if(danger)colors.error else ink
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled=ready,role=Role.Button){
-            if(confirmation.isEmpty())run(key,origin) else selected=if(ask)"" else key+origin
+            if(confirmation.isEmpty())run(key,origin) else selected=key+origin
         }.heightIn(min=54.dp).padding(vertical=10.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)){
             Glyph(icon,tone,Modifier.size(21.dp))
@@ -170,23 +171,18 @@ import org.json.JSONObject
             }
             if(pending==key && key!="revoke")CircularProgressIndicator(Modifier.size(18.dp),color=ink,strokeWidth=2.dp)
             else if(key=="revoke")Text(t("Revoke","撤销"),fontSize=14.sp,color=muted)
-            else if(confirmation.isNotEmpty())Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(ask))
         }
-        if(confirmation.isNotEmpty())CollapseBody(ask){
-            Column(Modifier.fillMaxWidth().padding(start=34.dp)){
-                Text(confirmation,fontSize=14.sp,lineHeight=20.sp,color=muted)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                    TextButton({selected=""}){Text(t("Cancel","取消"),color=ink)}
-                    TextButton({run(key,origin)},enabled=ready){
-                        Text(when(key){
-                            "revoke"->t("Revoke","撤销授权")
-                            "clear"->t("Clear data","清除数据")
-                            else->t("Close all","全部关闭")
-                        },color=colors.error)
-                    }
-                }
-            }
-        }
+        if(ask && ready)ConfirmAction(
+            when(key){
+                "revoke"->t("Revoke access to $label?","撤销对 $label 的授权？")
+                "clear"->t("Clear site data?","清除网站数据？")
+                else->t("Close all agent tabs?","关闭全部 Agent 标签页？")
+            },confirmation,
+            when(key){
+                "revoke"->t("Revoke","撤销授权")
+                "clear"->t("Clear data","清除数据")
+                else->t("Close all","全部关闭")
+            },t("Cancel","取消"),{selected=""},{if(selected==key+origin)run(key,origin)})
         if(key!="revoke")outcome(key)
     }
     Column(Modifier.fillMaxWidth()){
@@ -198,7 +194,7 @@ import org.json.JSONObject
                 fontSize=14.sp,lineHeight=20.sp,color=muted)
             for(site in sites)key(site){
                 action("revoke","access",site.removePrefix("https://"),
-                    confirmation=t("Revoke access to this site for all connections?","撤销所有连接对此站点的授权？"),origin=site)
+                    confirmation=t("All connections will lose access to this site.","所有连接都将失去对此站点的授权。"),origin=site)
             }
         }
         if(last=="sites" && failed)TextButton({run("sites")},enabled=ready){

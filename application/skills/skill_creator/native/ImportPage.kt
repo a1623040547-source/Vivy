@@ -185,13 +185,15 @@ import kotlinx.coroutines.*
                             colors = SwitchDefaults.colors(uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant),
                             enabled = !loading, modifier = Modifier.semantics { contentDescription = row.getString("name") })
-                        TextButton({ error = ""; removing = !removing }, enabled = !loading) {
-                            Text(if (removing) t("Cancel", "取消") else t("Remove", "移除"))
+                        TextButton({ error = ""; removing = true }, enabled = !loading) {
+                            Text(t("Remove", "移除"))
                         }
                     }
-                    if (removing) TextButton({ load(id) { review.change(snapshot, id, null) } }, enabled = !loading) {
-                        Text(t("Remove ", "确认移除 ") + row.getString("name"), color = MaterialTheme.colorScheme.error)
-                    }
+                    if (removing) ConfirmAction(
+                        t("Remove ${row.getString("name")}?","移除“${row.getString("name")}”？"),
+                        t("It will no longer be available to this project.","移除后，本工程将无法再使用该技能。"),
+                        t("Remove","移除"),t("Cancel","取消"),{removing=false},
+                        {if(removing && !loading){ removing=false; load(id) { review.change(snapshot, id, null) } }})
                     if (errorRow == id && error.isNotEmpty()) {
                         Text(error, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -199,23 +201,26 @@ import kotlinx.coroutines.*
                     HorizontalDivider()
                 }
             }
-            SkillTitle(t("Import or update", "导入或更新"))
-            SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
-                "从 GitHub 公开仓库查找应用和技能，无需登录。"))
-            OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
-                placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
-                singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { load {
-                repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
-            } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text(t("Find apps and skills", "查找应用和技能"))
+            if(snapshot.records.length()==0)SkillNote(t("No skills installed from external sources.",
+                "尚未从外部来源安装技能。"))
+            Disclosure(t("Review source manually","手动审查来源")) {
+                SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
+                    "从 GitHub 公开仓库查找应用和技能，无需登录。"))
+                OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
+                    placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
+                    singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+                Button(onClick = { load {
+                    repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
+                } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text(t("Find apps and skills", "查找应用和技能"))
+                }
+                HorizontalDivider()
+                SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
+                    "也可以选择 Git 补丁、独立的 skill.json 或说明文档 SKILL.md。"))
+                OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
+                    enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
             }
-            HorizontalDivider()
-            SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
-                "也可以选择 Git 补丁、独立的 skill.json 或说明文档 SKILL.md。"))
-            OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
-                enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (errorRow == null && error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)

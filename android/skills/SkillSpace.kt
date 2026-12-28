@@ -12,7 +12,8 @@ internal class SkillSpace(private val host: Main) {
         fun failure(code: String) = JSONObject().put("ok", false).put("code", code).put("error", code)
     }
 
-    fun loggedSkillName(id:String):String = library.installed().firstOrNull{SessionLog.id(it.id)==id}?.name.orEmpty()
+    fun composeInChat() = host.pages.composeInChat()
+    fun loggedSkill(id:String) = library.installed().firstOrNull{SessionLog.id(it.id)==id}
     fun exportAllLogs(share:Boolean) = LogExport.all(host,share)
     val library = SkillLibrary(host)
     val workspace = SkillWorkspace(host)
