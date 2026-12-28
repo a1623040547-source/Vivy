@@ -21,8 +21,7 @@ internal open class ImageActions:SkillModule {
     }
 
     private fun directory(host:Main,owner:String,path:String):File {
-        val session=NativeCodex.chatDirectory(host,owner)
-        val base=File(host.noBackupFilesDir.canonicalFile,"codex/"+session.name+"/media/"+EnvironmentStore.hash(path))
+        val base=File(AttachmentFiles(host).mediaRoot(owner),EnvironmentStore.hash(path))
         check(base.absoluteFile==base.canonicalFile)
         return base
     }

@@ -47,7 +47,9 @@ internal fun AttachmentPreview(s: ChatScreen) {
         for (item in items) key(item) {
             Row(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(s.spec.bubble)),
                 verticalAlignment=Alignment.CenterVertically) {
-                CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh)
+                CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh) { edge ->
+                    AttachmentFiles(s.host).decode(item.file,edge)
+                }
                 val label = if (zh) "移除附件 ${item.name}" else "Remove attachment ${item.name}"
                 IconButton({ if (s.current()) attachments.remove(item) },
                     Modifier.semantics { contentDescription = label }) {
@@ -70,7 +72,7 @@ internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false
     LazyRow(Modifier.fillMaxWidth().height(if(cards.any { it.kind=="IMAGE" }) 130.dp else 56.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, if(generated) Alignment.Start else Alignment.End),
         verticalAlignment = Alignment.CenterVertically) {
-        items(cards,key={it.position}) { ref ->
+        items(cards,key={"$thread:$seq:${it.position}:${it.name}"}) { ref ->
             val photo=ref.kind=="IMAGE"
             val hasThumb=photo || ref.kind.startsWith("PDF · ")
             var loaded by remember { mutableStateOf(!hasThumb) }
@@ -80,13 +82,16 @@ internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false
                 }
                 loaded=true
             }
-            CardContent(Attachments.Card(ref.name,ref.kind,bitmap),ink,false,zh,loaded)
+            val name=if(generated) { if(zh)"生成的图像" else "Generated image" } else ref.name
+            CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded) { edge ->
+                AttachmentFiles(s.host).original(thread,seq,ref,edge)
+            }
         }
     }
 }
 
 @Composable
-private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true) {
+private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true, original:(Int)->Bitmap) {
     val shape = RoundedCornerShape(14.dp)
     val bitmap = card.thumbnail
     val file = card.kind != "IMAGE"
@@ -125,7 +130,7 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             }
         }
     }
-    if (expanded && bitmap != null) ImageDetail(bitmap, card.name) { expanded = false }
+    if (expanded && (bitmap != null || !file)) ImageDetail(bitmap, card.name, if(file)null else original) { expanded = false }
     else if (expanded) AlertDialog(onDismissRequest={expanded=false},title={Text(card.name)},
         text={SelectionContainer {
             Text(when {
@@ -139,7 +144,7 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
 }
 
 @Composable
-private fun ImageDetail(bitmap: Bitmap, label: String, dismiss: () -> Unit) {
+private fun ImageDetail(bitmap: Bitmap?, label: String, original:((Int)->Bitmap)?, dismiss: () -> Unit) {
     val zh=LocalConfiguration.current.locales[0].language=="zh"
     Dialog(onDismissRequest = dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
@@ -150,8 +155,17 @@ private fun ImageDetail(bitmap: Bitmap, label: String, dismiss: () -> Unit) {
                 Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,maxLines=1,
                     overflow=TextOverflow.MiddleEllipsis)
             }
-            Image(bitmap.asImageBitmap(), contentDescription = label, contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(12.dp),contentAlignment=Alignment.Center) {
+                val edge=maxOf(constraints.maxWidth,constraints.maxHeight).coerceIn(1,2560)
+                val result by produceState<Result<Bitmap>?>(null,edge) {
+                    if(original!=null) value=withContext(Dispatchers.IO) { runCatching { original(edge) } }
+                }
+                val image=result?.getOrNull() ?: bitmap
+                if(image!=null) Image(image.asImageBitmap(),label,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                if(result?.isFailure==true) Surface(Modifier.align(Alignment.BottomCenter),RoundedCornerShape(12.dp)) {
+                    Text(if(zh)"原图不可用" else "Original unavailable",Modifier.padding(12.dp))
+                }
+            }
         }
     }
 }

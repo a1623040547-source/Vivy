@@ -153,7 +153,37 @@ internal class AttachmentFiles(private val host:Main) {
         }finally{tmp.delete()}
     }
 
-    private fun decode(file:File,edge:Int)=ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
+    // Resolve on demand in the originating conversation, never by the active project.
+    fun original(thread:String,seq:Int,ref:Attachments.Ref,edge:Int):Bitmap {
+        require(ref.kind=="IMAGE")
+        val file=if(ref.position<6) {
+            val sha=db.rawQuery("SELECT sha FROM imports WHERE thread=? AND seq=? AND position=?",
+                arrayOf(thread,seq.toString(),ref.position.toString())).use {
+                check(it.moveToFirst())
+                it.getString(0)
+            }
+            require(sha.matches(Regex("[0-9a-f]{64}")))
+            File(root(thread),sha)
+        } else {
+            // Historical generated cards store only a UUID filename, one scope per workspace.
+            require(ref.name==java.util.UUID.fromString(ref.name.removeSuffix(".png")).toString()+".png")
+            val media=mediaRoot(thread)
+            media.listFiles().orEmpty().asSequence()
+                .filter { it.name.matches(Regex("[a-fA-F0-9]{64}")) && it==it.canonicalFile }
+                .map { File(it,ref.name) }.single { it==it.canonicalFile && it.isFile }
+        }
+        check(file==file.canonicalFile)
+        return decode(file,edge)
+    }
+
+    fun mediaRoot(thread:String):File {
+        val session=NativeCodex.chatDirectory(host,thread)
+        val media=File(host.noBackupFilesDir.canonicalFile,"codex/"+session.name+"/media")
+        check(media==media.canonicalFile)
+        return media
+    }
+
+    fun decode(file:File,edge:Int)=ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
         val w=info.size.width
         val h=info.size.height
         require(w>0 && h>0 && w.toLong()*h<=64000000L)
