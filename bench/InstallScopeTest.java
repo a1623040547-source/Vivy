@@ -23,7 +23,7 @@ final class InstallScopeTest {
       check(InstallScope.apply(true,text),"not an explicit release: "+text);
     }
     for(String text:new String[]{"先确认测试通过，等我同意再安装","等我确认预览无误再安装",
-        "安装前先问我","Ask before installing","只编译工程","仅导出安装包","只保存到手机","只导出最终版本","仅保存构建产物"})
+        "等产品经理确认测试通过再安装","等项目负责人确认预览无误再安装","安装前先问我","Ask before installing","只编译工程","仅导出安装包","只保存到手机","只导出最终版本","仅保存构建产物"})
       check(InstallScope.apply(false,text),"lost hold: "+text);
     JSONObject old=new JSONObject().put("requirement","先确认预览无误再安装");
     check(!InstallScope.held(old),"legacy task without a stored decision");

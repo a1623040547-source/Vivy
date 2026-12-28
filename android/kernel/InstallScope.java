@@ -17,7 +17,7 @@ final class InstallScope {
   // An instruction to inspect a build before installation is not a request
   // to wait for personal approval. Keep the surrounding clauses intact.
   private static final Pattern TECHNICAL_CHECK = Pattern.compile(
-      "(?:确认|确定)(?:一下)?(?:预览|测试|验证|编译|构建|依赖|签名|版本|兼容性)"
+      "((?:^|[。！？,，;；])(?:帮我)?(?:安装前)?(?:先)?)(?:确认|确定)(?:一下)?(?:预览|测试|验证|编译|构建|依赖|签名|版本|兼容性)"
       + "(?:结果|是否|已经|都|能否|可以){0,3}(?:正常|正确|一致|无误|成功|兼容|通过|有效|没问题)"
       + "(?=再|之后|后|然后|并|就|[，,。！.;；\\s]|$)");
   private static final Pattern PERSONAL_CHECK = Pattern.compile(
@@ -67,7 +67,7 @@ final class InstallScope {
     if(RELEASE.matcher(direct).matches())return held && external && direct.contains("vivy");
     // Exclude only the question, never a second instruction in the same turn.
     text=text.replaceAll("(?m)(^|[。！？!?，,;；])\\s*(?:为什么|why )[^。！？!?，,;；\\n]*","$1");
-    if(!PERSONAL_CHECK.matcher(text).find()) text=TECHNICAL_CHECK.matcher(text).replaceAll("检查");
+    if(!PERSONAL_CHECK.matcher(text).find()) text=TECHNICAL_CHECK.matcher(text).replaceAll("$1检查");
     return held || HOLD.matcher(text.replaceAll("\\s+"," ")).find();
   }
 }
