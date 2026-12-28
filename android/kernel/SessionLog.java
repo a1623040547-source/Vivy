@@ -174,16 +174,37 @@ final class SessionLog {
   static long watermark() throws Exception {
     return writer.submit(()->{flush();return seq;}).get(5,TimeUnit.SECONDS);
   }
-  private Map<File,Long> snapshot() throws Exception {
+  // Open retained files before rotation can unlink them. At most KEEP handles,
+  // no buffered rows or locks held by the writer while a slow reader consumes them.
+  private static final class Inputs implements Closeable {
+    private final Map<File,FileInputStream> files=new HashMap<>();
+    private boolean closed;
+    synchronized void pin(File part) throws IOException {
+      if(closed)throw new IOException("Log snapshot expired");
+      files.put(part,new FileInputStream(part));
+    }
+    FileInputStream take(File part) throws IOException {
+      FileInputStream stream=files.remove(part);
+      return stream!=null?stream:new FileInputStream(part);
+    }
+    @Override public synchronized void close() {
+      closed=true; // The flush barrier could still be queued after a timeout.
+      for(FileInputStream f:files.values())try{f.close();}catch(IOException ignored){}
+    }
+  }
+  private Map<File,Long> snapshot(Inputs inputs) throws Exception {
     if(dir==null)throw new IOException();
     return writer.submit(()->{
       flush(); Map<File,Long> result=new LinkedHashMap<>();
-      for(File part:segments())result.put(part,part.length());
+      for(File part:segments()){
+        if(inputs!=null)inputs.pin(part);
+        result.put(part,part.length());
+      }
       return result;
     }).get(5,TimeUnit.SECONDS);
   }
   String previousFailure() throws Exception {
-    List<Map.Entry<File,Long>> files=new ArrayList<>(snapshot().entrySet());
+    List<Map.Entry<File,Long>> files=new ArrayList<>(snapshot(null).entrySet());
     Collections.reverse(files);
     for(Map.Entry<File,Long> part:files) {
       JSONObject last=null;
@@ -231,9 +252,9 @@ final class SessionLog {
       last=row.optLong("at");
       lost+=row.optLong("lost");
       String task=row.optString("task"),code=row.optString("code");
-      String cycle=row.optString("run")+"/"+row.optString("turn");
-      if(kind.equals("assessment")&&!task.isEmpty())assessments.put(task,code);
       String identity=row.optString("session")+"/"+row.optString("turn");
+      String cycle=row.optString("run")+"/"+identity;
+      if(kind.equals("assessment")&&!task.isEmpty())assessments.put(task,code);
       // A turn survives process replacement. A null value means its first
       // feedback was already seen, even if retention removed the start.
       if(kind.equals("turn")&&status.equals("start")&&!starts.containsKey(identity))
@@ -343,6 +364,11 @@ final class SessionLog {
     return scan(args,export,false);
   }
   private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate) throws Exception {
+    try(Inputs inputs=new Inputs()){
+      return scan(args,export,aggregate,inputs);
+    }
+  }
+  private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate,Inputs inputs) throws Exception {
     Metrics metrics=args.optBoolean("metrics")?new Metrics():null;
     String selected=args.optString("skill");
     long buildFilter=args.optLong("build",-1);
@@ -351,7 +377,7 @@ final class SessionLog {
     int limit=Math.max(1,Math.min(32,args.optInt("limit",12)));
     String kind=args.optString("kind"),subtree=args.optString("subtree");
     JSONArray rows=new JSONArray();long cursor=after;int total=0;
-    Map<File,Long> retained=snapshot();
+    Map<File,Long> retained=snapshot(export!=null||metrics!=null?inputs:null);
     boolean rolled=!retained.isEmpty()&&!retained.keySet().iterator().next().getName().equals("0000000000000000001.jsonl");
     // File names encode the first sequence in each retained segment.
     long floor=Math.max(after == Long.MAX_VALUE ? after : after+1, single);
@@ -362,7 +388,7 @@ final class SessionLog {
     }
     for(Map.Entry<File,Long> part:retained.entrySet()) {
       if(start!=null && part.getKey().compareTo(start)<0)continue;
-      try(BufferedReader r=new BufferedReader(new InputStreamReader(new FileInputStream(part.getKey()),StandardCharsets.UTF_8))) {
+      try(BufferedReader r=new BufferedReader(new InputStreamReader(inputs.take(part.getKey()),StandardCharsets.UTF_8))) {
         long left=part.getValue();
         while(left>0){
           String line=r.readLine();if(line==null)break;

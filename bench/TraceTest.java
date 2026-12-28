@@ -8,7 +8,8 @@ public class TraceTest {
     File root=new File(args[0]);
     SessionLog.start(root);
     SessionLog a=new SessionLog("p","a","first");
-    SessionLog b=new SessionLog("p","b","first");
+    Main bulk=new Main(){ @Override public String getPackageName(){return "bulk";} };
+    SessionLog b=SessionLog.forTask(bulk,"b",new JSONObject("{projectId:p,taskId:first}"));
     SessionLog c=new SessionLog("q","a","first");
     if(args[1].equals("read")){
       JSONObject r=a.query(new JSONObject(),null);
@@ -96,6 +97,43 @@ public class TraceTest {
     }
     JSONObject samples=first.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
     check(samples.getInt("firstPublicSamples")==1);
+    // The same tool call ID can occur in different chats. Deduplicate only within one.
+    host.task.put("taskId","job");
+    for(SessionLog scope:List.of(original,original,SessionLog.of(host)))
+      scope.skill("sample").event("tool","ok",id,"skill_call",0,0,0,1);
+    JSONObject app=original.appMetrics().getJSONObject("metrics");
+    check(app.getInt("toolResults")==2 && app.getJSONArray("skills").getJSONObject(0).getInt("toolsN")==2);
+    // A slow export must not lose its next segment when the live writer rolls.
+    JSONObject overview=b.appMetrics().getJSONObject("metrics");
+    int expected=overview.getInt("events");
+    check(expected>20000 && overview.getBoolean("segmentsExpired"));
+    long through=SessionLog.watermark();
+    class SlowSink extends OutputStream {
+      int lines; boolean footer;
+      public void write(int ignored){throw new AssertionError();}
+      public void write(byte[] line,int offset,int size) throws IOException {
+        try{
+          JSONObject event=new JSONObject(new String(line,offset,size,"UTF-8"));
+          check(!footer);
+          if("retained_summary".equals(event.optString("record"))){
+            check(event.getInt("records")==lines);
+            check(overview.toString().equals(event.getJSONObject("metrics").toString()));
+            footer=true;
+            return;
+          }
+          check(event.getLong("seq")<=through);
+          if(++lines==1) {
+            for(int j=0;j<5;j++){
+              for(int k=0;k<1000;k++)b.event("tool","ok",id,"git",0,0,0,0);
+              SessionLog.watermark();
+            }
+          }
+        }catch(Exception e){throw new IOException(e);}
+      }
+    }
+    SlowSink sink=new SlowSink();
+    check(b.exportAll(sink).getInt("count")==expected && sink.lines==expected && sink.footer);
+    System.out.println("Stable export during rotation: "+expected+" events");
     File[] files=new File(root,"diagnostics").listFiles();
     Arrays.sort(files);check(files.length==16);
     System.out.println("16 segments, 60000 background events, 46 filtered records, scoped pages, subtree, single and export OK");
