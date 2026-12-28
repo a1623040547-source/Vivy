@@ -575,10 +575,14 @@ internal class Connections(private val host: Main) {
                 }
             }catch(_:Exception){error=t("Reopen Connections and try again.","请重新打开连接后重试。")}
         }
+        // A catalogue outage must not prevent withdrawing consent on an existing account.
+        // Keep the stored model untouched and never infer a new capability from cached data.
+        val validChoice=!loading && choices.any{it.first==model}
+        val withdrawing=cfg?.optBoolean("background")==true && !background && draft==null
         fun save() {
-            if(busy || !visible || !page.isShowing || choices.none { it.first==model })return
+            if(busy || !visible || !page.isShowing || (!validChoice && !withdrawing))return
             val record=draft
-            val selected=model
+            val selected=if(validChoice)model else cfg!!.getString("model")
             val allow=background
             committing=true
             setSaving(true)
@@ -646,7 +650,7 @@ internal class Connections(private val host: Main) {
                 }
                 Switch(background,null,enabled=!busy)
             }
-            Button(onClick=::save,enabled=!busy && !loading && choices.any{it.first==model},
+            Button(onClick=::save,enabled=!busy && (validChoice || withdrawing),
                 modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){
                 Text(if(saving)t("Saving…","保存中…") else t("Save connection","保存连接"))
             }
@@ -669,11 +673,14 @@ internal class Connections(private val host: Main) {
                 }
             }
             if(login!=null){
-                Action(t("Cancel sign-in","取消登录"),"",t("Finish in your browser, then return here.","请在浏览器完成登录，然后返回。")){login?.cancel()}
+                Text(t("Finish in your browser, then return here.","请在浏览器完成登录，然后返回。"),color=colors.onSurfaceVariant)
+                OutlinedButton(onClick={login?.cancel()},modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){
+                    Text(t("Cancel sign-in","取消登录"))
+                }
             } else {
                 if(cfg!=null)HorizontalDivider()
-                Text(t("Vivy keeps your account and credentials on this device. Prompts and relevant project content go to OpenAI. Delete the connection to sign out.",
-                    "账号和凭据仅存于本机。请求内容和相关工程资料会发给 OpenAI。删除连接即可退出登录。"),
+                Text(t("OpenAI receives prompts and relevant project content. Credentials stay on this device. Delete the connection to sign out.",
+                    "请求内容和相关工程资料会发给 OpenAI。登录凭据仅存于本机，删除连接即可退出。"),
                     color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
                 Button(onClick=::signIn,enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=50.dp),
                     colors=ButtonDefaults.buttonColors(containerColor=Color.Black,contentColor=Color.White)){
