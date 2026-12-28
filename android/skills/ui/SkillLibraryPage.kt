@@ -103,7 +103,9 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
         if(draftBlocked) Text(t("Your draft is safe. Open a new Vivy chat to restore.","当前草稿已保留，请在 Vivy 新会话中恢复。"),Modifier.padding(horizontal=20.dp))
         else if(issue) Text(t("Could not start recovery. Your saved versions are unchanged.","无法开始恢复，已保存的版本未改动。"),Modifier.padding(horizontal=20.dp))
         if(applications && entries.isEmpty() && restore!=null)return@open
-        if(applications && entries.isEmpty()){
+        val outside = if(applications) deviceEntries(host, all.map { it.id }.toSet()) else emptyList()
+        if(applications && outside == null) return@open
+        if(applications && entries.isEmpty() && outside.isNullOrEmpty()){
             Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=48.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Glyph("layers",ink,Modifier.size(36.dp))
@@ -126,8 +128,24 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                     it.description.contains(needle, true)
             }
         }
+        val matches = outside.orEmpty().filter { it.label.contains(needle,true) || it.id.contains(needle,true) }
+        matches.forEach { entry ->
+            Row(Modifier.fillMaxWidth().clickable {
+                if (root.isShowing && s.current()) {
+                    try { entry.open(host) }
+                    catch (_: Exception) { host.message(t("App unavailable","应用不可用")) }
+                }
+            }.padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Glyph("layers", ink, Modifier.size(24.dp))
+                Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
+                    Text(entry.label, fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(entry.component.packageName, fontSize=12.sp,color=ink.copy(alpha=.65f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                Glyph("arrow",ink,Modifier.size(18.dp).rotate(-90f))
+            }
+        }
         key(needle) {
-            if (items.isEmpty()) {
+            if (items.isEmpty() && matches.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(top=24.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(if(applications) t("No matching installed app","没有匹配的已安装应用")
                         else t("No matching skill page","没有匹配的技能页面"), fontWeight=FontWeight.SemiBold)
@@ -207,4 +225,46 @@ private fun SkillTile(item: InstalledSkill, ink: Color, open: () -> Unit) {
                 style = style, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+// Discovery is not authorization. Public UI launch carries no host data or grants.
+private const val OPEN_ENTRY = "app.vivy.action.OPEN_V1"
+private data class DeviceEntry(val id:String, val label:String,
+    val component:android.content.ComponentName, val revision:Long, val signer:String) {
+    fun open(host:Main) {
+        val pm=host.packageManager
+        check(pm.getPackageInfo(component.packageName,0).longVersionCode==revision)
+        check(pm.hasSigningCertificate(component.packageName,android.util.Base64.decode(signer,0),0))
+        host.startActivity(android.content.Intent(OPEN_ENTRY).setComponent(component))
+    }
+}
+
+@Composable
+private fun deviceEntries(host:Main, masked:Set<String>):List<DeviceEntry>? {
+    var generation by remember { mutableIntStateOf(0) }
+    DisposableEffect(host) {
+        val lifecycle=host.lifecycle
+        val observer=androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if(e==androidx.lifecycle.Lifecycle.Event.ON_RESUME) generation++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return produceState<List<DeviceEntry>?>(null,generation,masked) {
+        value=withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val pm=host.packageManager
+            pm.queryIntentActivities(android.content.Intent(OPEN_ENTRY),0x10000 or 0x80).mapNotNull { info ->
+                runCatching {
+                    val a=info.activityInfo
+                    require(a.exported && a.enabled && a.permission.isNullOrEmpty())
+                    val id=a.metaData.getString("app.vivy.id")!!
+                    require(id.matches(Regex("[a-z][a-z0-9_]{0,30}")) && id !in masked)
+                    val pkg=pm.getPackageInfo(a.packageName,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                    val cert=pkg.signingInfo!!.apkContentsSigners.single().toByteArray()
+                    DeviceEntry(id,info.loadLabel(pm).toString(),android.content.ComponentName(a.packageName,a.name),
+                        pkg.longVersionCode,android.util.Base64.encodeToString(cert,2))
+                }.getOrNull()
+            }.groupBy { it.id }.values.mapNotNull { it.singleOrNull() }
+        }
+    }.value
 }
