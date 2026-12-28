@@ -78,6 +78,64 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         return Schedules.change(host,thread,job,request)
     }
 
+    fun routine(request:JSONObject) {
+        val action=request.getString("action")
+        val target=host.space.target()
+        val origin=target.getString("path")
+        val mount=WorkspacePath.resolve(origin)
+        val currentOwner=if(mount.host()) "root" else mount.mount
+        val owner=when(val id=request.optString("owner","current")){
+            "current" -> currentOwner
+            else -> id
+        }
+        fun allowed():Boolean {
+            if(page!=null || source?.id!="skill_creator" || !current() || !host.authorized ||
+                thread!=host.task.optString("thread") || target.optBoolean("unavailable") ||
+                target.getString("id")!=host.task.optString("targetId") || host.task.optBoolean("manual") ||
+                host.task.optBoolean("draftQuestion") || host.task.optBoolean("userStopped"))return false
+            if(action=="routine")return (!mount.host() && mount.root.isEmpty() && owner==currentOwner) ||
+                (automaticAccess && !host.task.optBoolean("readOnly"))
+            return automaticAccess && !host.task.optBoolean("readOnly") && !host.task.optBoolean("planMode")
+        }
+        if(!allowed() || owner.startsWith("skill/") && host.skills.library.forTurn().none {
+                it.id==owner.removePrefix("skill/")
+            })return fail("denied")
+        host.io.execute {
+            val result=try {
+                if(!allowed())throw SecurityException()
+                val data=when(action){
+                    "routine" -> host.space.routines(owner).inspect(request)
+                    "save_routine" -> host.space.routineTree().saveRoutine(owner,request,::allowed)
+                    "run_routine" -> {
+                        require(request.getString("digest").matches(Regex("[a-f0-9]{64}")))
+                        val doc=host.space.routines(owner).inspect(request)
+                        val command=doc.getString("android")
+                        if(!allowed())throw SecurityException()
+                        val input=request.optJSONObject("input")
+                        require(!request.has("input") || (input!=null && input.length()==1 && input.opt("stdin") is String))
+                        JSONObject(NativeProbe.shell(host,command,input?.getString("stdin") ?: ""))
+                            .put("owner",owner).put("name",doc.getString("name")).put("digest",doc.getString("digest"))
+                    }
+                    else -> throw IllegalArgumentException()
+                }
+                val ok=action!="run_routine" || data.optString("status")=="ok"
+                (if(ok)JSONObject().put("ok",true) else SkillSpace.failure("operation_failed")).put("data",data)
+            }catch(e:Exception){
+                SkillSpace.failure(when(e){
+                    is SecurityException -> "denied"
+                    is java.util.ConcurrentModificationException -> "stale"
+                    is IllegalArgumentException,is org.json.JSONException -> "invalid"
+                    else -> if(action=="save_routine") "unconfirmed" else "unavailable"
+                })
+            }
+            host.runOnUiThread {
+                if(current()){
+                    if(!allowed() || origin!=workspacePath)fail("stale") else finish(result)
+                }
+            }
+        }
+    }
+
     fun repositorySkill(request: JSONObject) {
         if (page != null || !current() || (request.optString("action") != "search_public" && workspacePath != WorkspacePath.HOST)) {
             fail("denied")

@@ -162,6 +162,128 @@ final class WorkspaceTree {
     return children(resolver, folder);
   }
 
+  // Anchor to the workspace itself even when the grant points at its parent.
+  private Uri routineDirectory(String owner, boolean create) throws Exception {
+    if (!owner.equals("root") && !owner.matches("skill/[a-z][a-z0-9_]{0,30}"))
+      throw new IllegalArgumentException();
+    Uri dir = folder;
+    String path = owner.equals("root") ? ".routine" : ".routine/" + owner;
+    for (String segment : path.split("/")) {
+      Uri found=null;
+      for (Entry child : children(resolver,dir)) {
+        if (!child.name.equals(segment)) continue;
+        if (found!=null || !child.directory) throw new IOException("Ambiguous routine folder");
+        found=child.uri;
+      }
+      if (found==null && create) found=createChild(resolver,dir,Document.MIME_TYPE_DIR,segment);
+      if (found==null) return null;
+      dir=found;
+    }
+    return dir;
+  }
+
+  private String routineText(Uri uri) throws Exception {
+    try (InputStream in=resolver.openInputStream(uri)) {
+      if (in==null) throw new IOException("Routine unavailable");
+      ByteArrayOutputStream data=new ByteArrayOutputStream();
+      byte[] buf=new byte[4096];
+      for (int n; (n=in.read(buf))!=-1;) {
+        if (data.size()+n>RoutineFiles.LIMIT) throw new JSONException("Size");
+        data.write(buf,0,n);
+      }
+      try { return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data.toByteArray())).toString(); }
+      catch (java.nio.charset.CharacterCodingException invalid) { throw new JSONException("Expected UTF-8"); }
+    }
+  }
+
+  RoutineFiles routines(String owner) throws Exception {
+    synchronized (routineWriter) {
+      Uri dir=routineDirectory(owner,false);
+      return routineIndex(owner,dir,true);
+    }
+  }
+
+  private static final String PRIOR="_previous-";
+
+  // A crash between renames leaves the exact previous name recoverable. Discovery never mutates SAF.
+  private RoutineFiles routineIndex(String owner, Uri dir, boolean recover) throws Exception {
+    RoutineFiles files=new RoutineFiles(owner,id);
+    if (dir==null) return files;
+    List<Entry> items=children(resolver,dir);
+    Set<String> present=new HashSet<>();
+    for (Entry e : items) if (!e.directory) {
+      present.add(e.name);
+      files.add(e.name,()->routineText(e.uri));
+    }
+    if (recover) for (Entry e : items) if (!e.directory && e.name.startsWith(PRIOR)) {
+      String file=e.name.substring(PRIOR.length());
+      if (!present.contains(file)) files.add(file,()->routineText(e.uri));
+    }
+    return files;
+  }
+
+  private Uri rename(Uri doc,String name) throws Exception {
+    Uri result=DocumentsContract.renameDocument(resolver,doc,name);
+    if (result==null || !name.equals(info(resolver,result).name))
+      throw new IOException("Provider did not preserve routine filename");
+    return result;
+  }
+
+  // Never truncate a visible file. Unsupported renames fail before replacing it.
+  private static final Object routineWriter=new Object();
+  JSONObject saveRoutine(String owner,JSONObject request,java.util.function.BooleanSupplier live) throws Exception {
+    String body=RoutineFiles.candidate(request);
+    String name=request.getString("name"), file=name+".json", pin=request.getString("digest");
+    synchronized(routineWriter) {
+      if (!live.getAsBoolean()) throw new SecurityException();
+      routines(owner).expect(name,pin);
+      Uri dir=routineDirectory(owner,true);
+      for (Entry e : children(resolver,dir)) if (e.name.equals(PRIOR+file)) {
+        // Never overwrite a concurrent edit. If both versions survived, keep the prior copy.
+        RoutineFiles visible=routineIndex(owner,dir,false);
+        if (!live.getAsBoolean()) throw new SecurityException();
+        if (!visible.contains(name)) rename(e.uri,file);
+        else rename(e.uri,"_saved-"+UUID.randomUUID()+"-"+file);
+      }
+      String nonce=UUID.randomUUID().toString();
+      Uri stage=createChild(resolver,dir,"application/json","_pending-"+nonce+".json");
+      Uri backup=null;
+      try {
+        try (OutputStream out=resolver.openOutputStream(stage,"w")) {
+          if (out==null) throw new IOException("Provider unavailable");
+          out.write(body.getBytes(StandardCharsets.UTF_8));
+        }
+        if (!routineText(stage).equals(body)) throw new IOException("Incomplete routine");
+        if (!live.getAsBoolean()) throw new SecurityException();
+        routines(owner).expect(name,pin);
+        if (!pin.equals("new")) {
+          for (Entry e : children(resolver,dir)) if (e.name.equals(file)) {
+            backup=rename(e.uri,PRIOR+file);
+            break;
+          }
+          if (backup==null) throw new ConcurrentModificationException();
+          String prior=routineText(backup);
+          RoutineFiles moved=new RoutineFiles(owner,id);
+          moved.add(file,()->prior);
+          moved.expect(name,pin);
+        }
+        routineIndex(owner,dir,false).expect(name,"new");
+        if (!live.getAsBoolean()) throw new SecurityException();
+        Uri visible=rename(stage,file);
+        stage=null;
+        if (!body.equals(routineText(visible))) throw new IOException("Unconfirmed published routine");
+        JSONObject result=routines(owner).inspect(new JSONObject().put("name",name));
+        if (backup!=null) DocumentsContract.deleteDocument(resolver,backup);
+        return result;
+      } finally {
+        if (stage!=null) {
+          if (backup!=null) rename(backup,file);
+          DocumentsContract.deleteDocument(resolver,stage);
+        }
+      }
+    }
+  }
+
   private static byte[] exact(InputStream input, int length) throws IOException {
     if (input == null) throw new IOException("Document unavailable.");
     byte[] data = new byte[length];

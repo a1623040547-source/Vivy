@@ -145,6 +145,29 @@ final class SharedSpace {
     return h.data(entry);
   }
 
+  WorkspaceTree routineTree() throws Exception {
+    String scope=active().scope;
+    WorkspaceTree tree=WorkspaceTree.open(a,uri,false);
+    if (!scope.equals(tree.id) || !tree.location().equals(
+        a.getSharedPreferences("space.roots",0).getString(scope,""))) throw new IOException("Workspace changed");
+    return tree;
+  }
+
+  RoutineFiles routines(String owner) throws Exception {
+    if (owner.equals("root") || owner.startsWith("skill/")) return routineTree().routines(owner);
+    WorkspacePath path=WorkspacePath.resolve(owner);
+    if (path.host() || !owner.equals(path.mount)) throw new IllegalArgumentException();
+    SpaceHistory h=historyFor(path);
+    if (owner.equals(cwd().mount) && !h.scope.equals(bound())) throw new IOException("Reconnect original workspace.");
+    JSONObject source=h.data(h.one("app/"+path.project));
+    RoutineFiles files=new RoutineFiles(owner,h.scope);
+    for (Iterator<String> it=source.keys(); it.hasNext();) {
+      String key=it.next();
+      if (key.startsWith(".routine/")) files.add(key.substring(9),()->source.getString(key));
+    }
+    return files;
+  }
+
   JSONObject reference(JSONObject request) throws Exception {
     String mount=request.getString("path");
     WorkspacePath path=WorkspacePath.resolve(mount);

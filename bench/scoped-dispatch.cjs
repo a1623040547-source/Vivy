@@ -36,7 +36,8 @@ function prompt(frame){
     case 'progress':value=true;break;
     case 'request':latest=q;value=true;break;
     case 'skill':
-      if(q.action==='assets')value={ok:true,assets,source:{}};
+      if(q.action==='fingerprint')value={ok:true,id:'0'.repeat(32)};
+      else if(q.action==='assets')value={ok:true,assets,source:{}};
       else {sent=q;value=true;}
       break;
     default:throw Error('Unexpected bridge call '+q.op);
@@ -50,7 +51,13 @@ const extensions=latest.extensions;
 for(const action of input.actions||[]){
   receive('decision',action);
   if(action.action==='run')assert.match(latest.observation,/"length":6/);
-  else if(['search_public','search','fetch'].includes(action.action)){
+  else if(['routine','save_routine','run_routine'].includes(action.action)){
+    assert.equal(sent.namespace,'skill_creator');
+    assert.equal(sent.action,action.action);
+    assert.equal(sent.owner,'root'); assert.equal(sent.name,'count');
+    if(action.action==='run_routine')assert.equal(sent.input.stdin,'one\ntwo\n');
+    if(action.action==='save_routine')assert.equal(sent.document.prompt,'Review');
+  } else if(['search_public','search','fetch'].includes(action.action)){
     assert.equal(sent.namespace,action.action==='search_public'?'skill_creator':'web');
     assert.equal(sent.action,action.action);
     assert.equal(sent.query??sent.url,action.query??action.url);

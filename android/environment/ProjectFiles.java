@@ -12,18 +12,19 @@ final class ProjectFiles {
   static boolean safe(String path) {
     return path.length() <= 256 && (
         path.matches("(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*/){0,9}[.]skill/skills[.]json")
+        || path.matches("[.]routine/"+RoutineFiles.NAME+"[.]json")
         || path.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*){0,10}"));
   }
 
   private static void path(String path) throws IOException {
     if (!safe(path)
-        || !(path.endsWith("/.skill/skills.json") || path.equals(".skill/skills.json") || path.equals(MavenGraph.PATH) || path.equals("AGENTS.md") || path.startsWith("files/")
+        || !(path.endsWith("/.skill/skills.json") || path.equals(".skill/skills.json") || path.startsWith(".routine/") || path.equals(MavenGraph.PATH) || path.equals("AGENTS.md") || path.startsWith("files/")
             || path.matches("android/(?!app/res/)(?:[A-Za-z0-9_-]+/)*AGENTS[.]md")
             || path.startsWith("android/")
                 && Versions.editable(path)
                 && path.matches(".*[.](java|kt|xml)")))
       throw new IOException(
-          "Use a project Java, Kotlin or XML path under android/, application/native-libraries.json, a note under files/, .skill/skills.json, or AGENTS.md at the root or in a source folder.");
+          "Use a project Java, Kotlin or XML path under android/, application/native-libraries.json, a note under files/, .routine/<name>.json, .skill/skills.json, or AGENTS.md at the root or in a source folder.");
   }
 
   static boolean editable(String key) {
