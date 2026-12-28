@@ -3,6 +3,8 @@ package app.vivy.android
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.*
@@ -32,6 +34,9 @@ import kotlinx.coroutines.*
         val conflict = e as? SkillImport.Conflict
         val target = conflict?.related.orEmpty().ifBlank { t("the dependency","依赖项") }
         error = when (conflict?.message) {
+            "icon_path" -> t("Package icon missing or outside its folder. Choose a complete package.", "图标缺失或路径不正确，请选择完整的技能包。")
+            "icon_sampling" -> t("Unsupported icon scaling. Choose a package with smooth or nearest PNG scaling.", "图标缩放设置无效。PNG 仅支持 smooth 或 nearest。")
+            "icon_png" -> t("Invalid PNG icon. Use a static PNG up to 512 px and 71,994 bytes.", "PNG 图标无效。请使用最长边不超过 512 像素、大小不超过 71,994 字节的静态图。")
             "address" -> t("Enter a public https://github.com/owner/repo URL.", "请输入公开的 https://github.com/作者/仓库 地址。")
             "repository" -> t("Repository or revision not found. Check the link and access.", "未找到仓库或版本。请检查链接和访问权限。")
             "auth" -> t("GitHub denied access. Check repository permissions.", "GitHub 拒绝访问，请检查仓库权限。")
@@ -77,7 +82,7 @@ import kotlinx.coroutines.*
     val item = selected
     val repo = repository
     // Each source, result list and trust review starts at its own heading.
-    // Loading and error feedback within the same step keep the current offset.
+    // Retain the source position, bringing only off-screen errors into view.
     val manual = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val sourceScroll = rememberScrollState()
     val resultScroll = key(repo) { rememberScrollState() }
@@ -261,6 +266,14 @@ import kotlinx.coroutines.*
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (errorRow == null && error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (errorRow == null && error.isNotEmpty()) {
+            val anchor = remember { BringIntoViewRequester() }
+            Text(error, Modifier.bringIntoViewRequester(anchor).semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error)
+            LaunchedEffect(error) {
+                withFrameNanos { }
+                anchor.bringIntoView()
+            }
+        }
     }
 }

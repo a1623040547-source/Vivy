@@ -153,8 +153,10 @@ public final class SkillImport {
       check(incoming.containsKey(entry+".kt") || incoming.containsKey(entry+".java"));
     } else check("runtime".equals(spec.getString("runtime")) && !spec.has("nativeEntry"));
     String icon=spec.optString("icon");
-    if(spec.has("icon"))check(icon.matches("[a-zA-Z0-9_-]{1,48}[.](svg|png)") && incoming.containsKey(dir+icon));
-    if(spec.has("iconSampling"))check(icon.endsWith(".png") && Arrays.asList("nearest","smooth").contains(spec.optString("iconSampling")));
+    if(spec.has("icon") && (!icon.matches("[a-zA-Z0-9_-]{1,48}[.](svg|png)") || !incoming.containsKey(dir+icon)))
+      throw new Conflict("icon_path");
+    if(spec.has("iconSampling") && (!icon.endsWith(".png") || !Arrays.asList("nearest","smooth").contains(spec.optString("iconSampling"))))
+      throw new Conflict("icon_sampling");
     for(Iterator<String> keys=live.keys();keys.hasNext();){
       if(keys.next().startsWith(dir))throw new Conflict("existing");
     }
@@ -162,11 +164,12 @@ public final class SkillImport {
     boolean overlay=false;
     for(Map.Entry<String,String> file:incoming.entrySet()){
       String path=file.getKey(), value=file.getValue();
-      check(SourceTree.editable(path) && !value.trim().isEmpty() && value.length()<=96000);
       if(path.startsWith(ROOT) && path.endsWith(".png")){
-        check(path.equals(dir+icon));
-        SkillPng.bytes(value);
+        if(!path.equals(dir+icon))throw new Conflict("icon_path");
+        try { SkillPng.bytes(value); }
+        catch(IOException invalid){throw new Conflict("icon_png");}
       }
+      check(SourceTree.editable(path) && !value.trim().isEmpty() && value.length()<=96000);
       if(SkillScope.FILE.equals(path)){
         JSONObject declared=new JSONObject(value);
         check(declared.length()==1 && version.equals(declared.get(id)));
