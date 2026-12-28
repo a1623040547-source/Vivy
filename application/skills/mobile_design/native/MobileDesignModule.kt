@@ -138,7 +138,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                             Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Glyph("add",ink,Modifier.size(20.dp))}
                             Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
                                 Box(Modifier.size(38.dp).background(accent,CircleShape),contentAlignment=Alignment.Center){
-                                    Crossfade(step==2,tween(120),label="send or stop"){busy->
+                                    Crossfade(step==2,animationSpec=tween(120),label="send or stop"){busy->
                                         Glyph(if(busy)"stop" else "send",Color.White)
                                     }
                                 }
@@ -165,7 +165,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                     drawLine(active,Offset(x-dx*.28f,center.y),Offset(x+dx*.28f,center.y),2.dp.toPx(),StrokeCap.Round)
                 }
             }
-            Crossfade(step,tween(120),label="design rationale"){index->
+            Crossfade(step,animationSpec=tween(120),label="design rationale"){index->
                 Text(captions[index],Modifier.fillMaxWidth(),fontSize=16.sp,lineHeight=23.sp)
             }
         }
