@@ -372,7 +372,7 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
     val chosen=sessions.effort()
     val owner=s.host.thread
     val profile=s.host.gateway.profileKey()
-    var checked by remember(s,owner,profile,chosen){mutableStateOf(chosen.isEmpty())}
+    var checked by remember(s,owner,profile,chosen){mutableStateOf<Boolean?>(if(chosen.isEmpty())true else null)}
     LaunchedEffect(s,owner,profile,chosen) {
         if(chosen.isEmpty() || !s.current())return@LaunchedEffect
         val provider=s.host.gateway.transport()
@@ -381,9 +381,13 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
         }
         if(!s.current())return@LaunchedEffect
         if(options!=null && chosen !in options.levels)sessions.clearStaleEffort(owner,profile,chosen)
-        checked=true
+        checked=options!=null
     }
-    val level=if(checked)effortLabel(chosen,zh) else if(zh)"核对中" else "Checking…"
+    val level=when(checked){
+        true->effortLabel(chosen,zh)
+        false->if(zh)"未核实" else "Unverified"
+        null->if(zh)"核对中" else "Checking…"
+    }
     val name=if(zh)"会话选项" else "Chat options"
     val planning=if(zh)"计划模式" else "Plan mode"
     val reasoning=if(zh)"推理强度" else "Reasoning effort"
@@ -415,12 +419,15 @@ private fun AttachmentMenu(s: ChatScreen, zh: Boolean, extensions: TextExtension
                 }
                 val options=result.getOrElse { failure ->
                     unavailable=true
+                    if(selected.isNotEmpty())checked=false
                     val denied=failure is ModelFailure && failure.http in listOf(401,403)
                     effortStatus=if(denied) {
                         if(zh)"目录访问被拒绝" else "Catalogue access denied"
                     } else if(zh)"无法读取档位" else "Couldn’t load levels"
                     return@LaunchedEffect
                 }
+                checked=true
+                unavailable=false
                 fallback=options.fallback
                 effortStatus=when{
                     !s.host.gateway.ready()->if(zh)"未配置连接" else "No connection"

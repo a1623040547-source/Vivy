@@ -362,6 +362,7 @@ final class NativeCodex {
       if(closed)return;
       int status=failure instanceof ModelFailure e?e.http:worker.responseStatus;
       String code=failure instanceof ModelFailure e?e.code:"worker_closed";
+      if("effort_unavailable".equals(code))worker.rejectEffort(revision,effort);
       log.event("model","error",span,code,status,0,0,(System.nanoTime()-start)/1000000);
       updates.accept(agents.getOrDefault(id,"Agent")+" · "+code+(status>0?" HTTP "+status:""));
       if(status<400 || status>599)status=502;
