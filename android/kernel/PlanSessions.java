@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.util.*;
 import org.json.*;
 
-// Only a random reference enters the connection book. OAuth secrets and consent
+// Only a registration reference enters the connection book. OAuth secrets and consent
 // never follow a shared folder to a different Android installation.
 final class PlanSessions {
   private final Gateway gateway;
@@ -35,6 +35,13 @@ final class PlanSessions {
     item.put("label","ChatGPT · "+(email.isEmpty()?"":email+" · ")+id.substring(0,6));
     write("account:"+id,item);
     return item;
+  }
+  boolean allowsBackground(JSONObject cfg) {
+    if(!cfg.optBoolean("background"))return false;
+    try {
+      JSONObject auth=read("session:"+cfg.getString("token"));
+      return auth!=null&&auth.optBoolean("background")&&ChatGptOAuth.canUsePlan(auth);
+    } catch(Exception unavailable){return false;}
   }
   List<JSONObject> accounts() {
     List<JSONObject> out=new ArrayList<>();

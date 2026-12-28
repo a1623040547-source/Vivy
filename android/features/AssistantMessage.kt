@@ -139,7 +139,7 @@ private fun MessageBlock(block: Block, spec: ScreenSpec) {
             block.rows.forEachIndexed { index, row ->
                 Row(Modifier.background(if (index == 0) Color(spec.bubble) else Color.Transparent)) {
                     repeat(count) { col ->
-                        Text(prose(row.getOrNull(col).orEmpty(), spec), Modifier.width(if (!compactKey) width else if (col==0) keyWidth else maxOf(150.dp,maxWidth-keyWidth)).padding(9.dp),
+                        Text(prose(row.getOrNull(col).orEmpty(), spec), Modifier.width(if (!compactKey) width else if (col==0) keyWidth else maxOf(150.dp,this@BoxWithConstraints.maxWidth-keyWidth)).padding(9.dp),
                             color = ink, fontSize = (spec.body - 1).sp, lineHeight = (spec.body + 6).sp,
                             fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal)
                     }

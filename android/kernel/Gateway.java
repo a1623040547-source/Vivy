@@ -113,7 +113,7 @@ final class Gateway {
     JSONObject cfg=open(revision);
     String endpoint=ConnectionBook.safe(cfg,"url");
     return new JSONObject().put("displayName",ConnectionBook.safe(cfg,"displayName"))
-        .put("chatgpt",cfg.optBoolean("chatgpt")).put("background",cfg.optBoolean("background"))
+        .put("chatgpt",cfg.optBoolean("chatgpt")).put("background",cfg.optBoolean("chatgpt")&&new PlanSessions(this).allowsBackground(cfg))
         .put("url",endpoint).put("preset",DEEPSEEK_URL.equals(endpoint)&&cfg.optString("pin").isEmpty())
         .put("model",ConnectionBook.safe(cfg,"model")).put("pinned",!cfg.optString("pin").isEmpty())
         .put("imageModel",ConnectionBook.safe(cfg,"imageModel"))
@@ -142,7 +142,7 @@ final class Gateway {
   boolean canSchedule() {
     try {
       JSONObject cfg=config();
-      return !cfg.optBoolean("chatgpt")||cfg.optBoolean("background");
+      return !cfg.optBoolean("chatgpt")||new PlanSessions(this).allowsBackground(cfg);
     } catch(Exception e) { return false; }
   }
 
