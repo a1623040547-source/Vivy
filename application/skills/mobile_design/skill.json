@@ -6,17 +6,43 @@
   "name": "Mobile Design",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Review mobile layouts, gestures, accessibility and transitions",
-  "descriptionZh": "审查移动端布局、手势、无障碍与过渡状态",
-  "agentGuide": "Start from the user's task, existing screen and product identity. Read resources/patterns.json in this Skill for examples. Compare the same interaction before and after, including interruption, back, font scale and text contrast. Use session_log for correlated workload, frame traces for rendering and user feedback for comprehension. Treat reference values as starting points. The development-only disclosure fixture is app.vivy.android.DesignExample in application/skills/mobile_design/native/DesignExample.kt. For this fixture, pass the path relative to the working directory (native/DesignExample.kt inside this Skill) in ui_preview render files and the qualified name as component. Use the actual target for product work; never substitute the fixture for evidence.",
+  "description": "Refine layouts, feedback and data displays",
+  "descriptionZh": "优化界面层级、交互反馈和数据呈现",
+  "agentGuide": "Start from the task and the actual screen. Read patterns for layout, components, motion and data. Compare alternatives on identical inputs. Use contrast for flat sRGB pairs. For trusted code, inspect core_info(member=ui_preview) and use render with relevant states or steps; check covers logic. Compare real device frames for gestures and motion, session_log for timing. Report results, not test instructions.",
   "hostTools": [
     "session_log"
   ],
   "resources": {
     "patterns": "resources/patterns.json"
   },
-  "ui": false,
+  "ui": {
+    "home": "design",
+    "pages": [
+      "design"
+    ]
+  },
   "nativeEntry": "MobileDesignModule",
   "nameZh": "移动设计",
-  "scope": "host"
+  "scope": "host",
+  "actions": [
+    "contrast"
+  ],
+  "actionSpecs": {
+    "contrast": {
+      "description": "Compare two opaque sRGB colors. Supply foreground and background as #RRGGBB after compositing. Returns WCAG contrast ratio and AA text threshold results. Does not measure rendered pixels.",
+      "effect": "read",
+      "fields": [
+        "foreground",
+        "background"
+      ],
+      "required": [
+        "foreground",
+        "background"
+      ],
+      "outputs": {
+        "data": "data"
+      }
+    }
+  },
+  "agentGuideZh": "先看实际页面与使用目的。按需读取 patterns 中的组件、布局、动效和数据方法。同一组数据比较方案。用 contrast 检查合成后的色值。可信源码通过 core_info(member=ui_preview) 发现 render 与 check，验证界面、交互和逻辑。真机逐帧核对手势和动效，用 session_log 关联耗时。向用户呈现结果，不要求用户操作测试。"
 }

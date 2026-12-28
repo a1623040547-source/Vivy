@@ -55,7 +55,7 @@ internal class BuildModule : SkillModule, SkillPages {
             Text(t("Revision","修订"),style=MaterialTheme.typography.labelLarge)
             Text(target.optString("revision"),style=MaterialTheme.typography.bodySmall)
         }
-        SkillNote(if(external)t("The APK is saved in the project. Android asks before installing it.","APK 自动保存在项目中。安装时由你确认。")
-            else t("Confirm the update in Android after signing.","签名后，在 Android 中确认更新。"))
+        SkillNote(if(external)t("The APK is saved in the project. Confirm installation if Android asks.","APK 自动保存在项目中。仅在 Android 提示时确认安装。")
+            else t("After signing, confirm only if Android asks.","签名后，仅在 Android 提示时确认更新。"))
     }
 }
