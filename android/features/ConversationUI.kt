@@ -407,8 +407,8 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
         false->if(zh)"未核实" else "Unverified"
         null->if(zh)"核对中" else "Checking…"
     }
-    val name=if(zh)"会话选项" else "Chat options"
-    val planning=if(zh)"计划模式" else "Plan mode"
+    val name=stringResource(R.string.vi_chat_options)
+    val planning=stringResource(R.string.vi_chat_plan_mode)
     val reasoning=if(zh)"推理强度" else "Reasoning effort"
     val state=if(plan)(if(zh)"开启" else "on") else (if(zh)"关闭" else "off")
     var visible by remember(s){mutableStateOf(false)}
@@ -833,6 +833,7 @@ private fun Composer(
     s:ChatScreen, compact:Boolean, extraLimit:Dp, hasPending:Boolean,
     extensions:TextExtensions, zh:Boolean
 ) {
+    val addLabel=stringResource(R.string.vi_chat_add_attachments)
     var add by remember(s){ mutableStateOf(false) }
     val shape=RoundedCornerShape((s.spec.radius+6).dp)
     val ink=Color(s.spec.ink)
@@ -871,7 +872,7 @@ private fun Composer(
             val sideWidth = ((maxWidth - 48.dp - 48.dp - 68.dp) / sides - 6.dp).coerceIn(0.dp,96.dp)
             val sideHeight = if (compact) 44.dp else 56.dp
             val left=51.dp + if(start.isEmpty()) 0.dp else sideWidth+6.dp
-            val followUp=!s.trial && s.working && !compiling && !selecting && (hasPending || s.draft.isNotBlank())
+            val followUp=!s.trial && (s.working || (compiling && s.host.running)) && !selecting && (hasPending || s.draft.isNotBlank())
             val right=(if(followUp)132.dp else 48.dp) + if(end.isEmpty()) 0.dp else sideWidth+6.dp
             val narrow=with(androidx.compose.ui.platform.LocalDensity.current) {
                 (maxWidth-left-right-8.dp).roundToPx().coerceAtLeast(1)
@@ -921,7 +922,7 @@ private fun Composer(
                             if (s.interactivePreview) s.previewRestriction()
                             else if (!s.trial && s.current()) add = true
                         },modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
-                            contentDescription=if(zh) "添加附件" else "Add attachments"
+                            contentDescription=addLabel
                         }) { Glyph("add", ink,Modifier.size(20.dp)) }
                         if (!s.trial) AttachmentMenu(s,extensions,add,{add=false}) { image ->
                             add=false

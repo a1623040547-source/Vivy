@@ -8,4 +8,7 @@
     <string name="vi_chat_queued">排队中 · %1$d</string>
     <string name="vi_chat_running">执行中</string>
     <string name="vi_chat_stop_task">停止任务</string>
+    <string name="vi_chat_options">会话选项</string>
+    <string name="vi_chat_plan_mode">计划模式</string>
+    <string name="vi_chat_add_attachments">添加附件</string>
 </resources>

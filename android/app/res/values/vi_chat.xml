@@ -8,4 +8,7 @@
     <string name="vi_chat_queued">Queued · %1$d</string>
     <string name="vi_chat_running">Running</string>
     <string name="vi_chat_stop_task">Stop task</string>
+    <string name="vi_chat_options">Chat options</string>
+    <string name="vi_chat_plan_mode">Plan mode</string>
+    <string name="vi_chat_add_attachments">Add attachments</string>
 </resources>

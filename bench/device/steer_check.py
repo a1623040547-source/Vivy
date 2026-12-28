@@ -27,7 +27,7 @@ class SteerCheck {
    return effort;
  }
  String turnId="turnA", threadId="threadA", chat="chatA", task="taskA";
- boolean closed;
+ boolean closed, sendingMedia; Object media;
  Object question;
  int userSeq=4;
  SteerCheck host=this, sessions=this;
@@ -62,6 +62,8 @@ class SteerCheck {
  }
  void test(int mode) throws Exception {
     int prior=TurnStore.published;
+    sendingMedia=true; assert !canSteer(); sendingMedia=false;
+    media=new Object(); assert !canSteer(); media=null;
     assert steer(id,text,results::add);
     assert !steer(id,text,results::add);
     for(int k=0;k<500&&out.toString().indexOf("\\n")<0;k++)Thread.sleep(2);
