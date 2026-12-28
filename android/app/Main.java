@@ -224,7 +224,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   String evidence = "Unchecked";
   volatile boolean running;
   boolean valid, busy;
-  final Verification verification = new Verification(this);
+  Verification verification = new Verification(this);
   final Activation activation = new Activation(this);
   volatile int generation;
   int steps;

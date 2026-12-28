@@ -7,7 +7,7 @@ final class BuildClient {
   private final Main a;
   File ready;
   long unsignedBytes;
-  final LocalBuild device;
+  LocalBuild device;
 
   BuildClient(Main host) {
     a = host;

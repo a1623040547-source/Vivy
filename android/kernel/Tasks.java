@@ -137,7 +137,7 @@ final class Tasks {
   void ready() {
     String pending = recreation;
     recreation = null;
-    if (a.requests.onScreenReady() || UpgradeJournal.resume(a)) return;
+    if (a.requests.onScreenReady() || UpgradeJournal.resume(a) || a.requests.recoverBuild()) return;
     if (a.live!=null && !a.live.getArriving().isEmpty() && (!a.gateway.ready() || a.task.length()!=0))
       a.live.setArriving("");
     if(queued==null && !a.running && !a.busy && a.task.length()==0 && a.gateway.ready()) {

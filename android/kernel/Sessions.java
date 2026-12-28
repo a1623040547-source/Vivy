@@ -503,6 +503,7 @@ final class Sessions {
               "INSERT OR REPLACE INTO chat_state(thread,k,v) VALUES(?,'chat.status',?)",
               new Object[] {prior, a.task.optString("status")});
           if (v.changes().length() == 0) db.execSQL("DELETE FROM kv WHERE k='draft'");
+          a.requests.saveBuild();
           db.execSQL(
               "INSERT OR REPLACE INTO chat_state(thread,k,v) SELECT ?,k,v FROM kv WHERE k IN "
                   + LOCAL,

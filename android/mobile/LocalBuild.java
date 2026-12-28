@@ -138,6 +138,11 @@ final class LocalBuild {
     draft = null;
   }
 
+  void rejoin() {
+    if (draft!=a.versions.draft || exchange==null)throw new IllegalStateException();
+    generation=a.generation;
+  }
+
   void start() {
     generation = a.generation;
     draft = a.versions.draft;
@@ -201,6 +206,7 @@ final class LocalBuild {
             if (!only) UpgradeJournal.issue(a,digest,version);
             exchange = prepared;
             a.buildTip.launch(CompileService.request(a,prepared),REQUEST);
+            a.requests.holdCompilation();
           } catch (Exception stale) {
             a.workspace.execute(prepared::delete);
             a.builder.pause(zh() ? "编译器启动失败或版本已变化，草稿已保留。" : "Compiler launch failed or version changed. Draft saved.");

@@ -56,14 +56,14 @@ final class ChatRequests {
     lifetime.removeCallbacks(endTransfer);
     if(protectedTransfer) a.stopService(new android.content.Intent(a,ModelTransfer.class));
     protectedTransfer=false;
-    if(!a.isDestroyed() && !a.running && !hasWork() && !a.buildTip.getCompiling()) {
+    if(!a.isDestroyed() && !a.running && !hasWork() && !a.buildTip.getOccupied()) {
       Schedules.INSTANCE.done(a);
       a.releaseIdle();
     }
   }
   boolean hasWork(){return !calls.isEmpty();}
   private boolean transferring() {
-    if(a.buildTip.getCompiling())return true;
+    if(a.buildTip.getOccupied())return true;
     for(Call c:calls.values()) {
       NativeCodex engine=engines.get(c.thread);
       if(!c.ready && !c.cancelled && !c.waitingForUser && engine!=null &&
@@ -124,6 +124,11 @@ final class ChatRequests {
     int generation = a.generation;
     NativeTools tools;
     boolean reviewed, reconnecting;
+    boolean building;
+    LocalBuild local;
+    Verification checks;
+    String project;
+    Runnable completion;
     boolean parked, ready, waitingForUser;
     String preview = "";
     long received, detachedAttempt;
@@ -305,6 +310,80 @@ final class ChatRequests {
         && !a.task.optBoolean("manual");
   }
 
+  // Keep the compiler service and one receipt attached to the original
+  // worker. Never run a command bridge in another conversation.
+  private void holdBuild(Call c) {
+    c.building=true;
+    c.ready=false;
+    c.result=null;
+    c.preview="";
+    c.project=a.space.project(c.thread);
+    calls.put(c.thread,c);
+  }
+
+  void holdCompilation() {
+    Call c=new Call(null,"{}","");
+    c.local=a.builder.device;
+    c.checks=a.verification;
+    holdBuild(c);
+  }
+
+  void compiled(String owner,LocalBuild device,int result,android.content.Intent response) {
+    Call c=calls.get(owner);
+    if(c!=null && c.local==device) completeBuild(c,()->c.local.result(result,response));
+  }
+
+  private void completeBuild(Call c,Runnable result) {
+    if(c.cancelled || calls.get(c.thread)!=c || c.ready || a.isDestroyed())return;
+    c.completion=result;
+    c.ready=true;
+    if(c.owns() && a.live.checked) deliver(c);
+    else {
+      a.sessions.changed();
+      if(c.parked)Schedules.INSTANCE.resumePeers(a);
+    }
+    settleTransfer();
+  }
+
+  boolean buildReady(String thread) {
+    Call c=calls.get(thread);
+    return c!=null && c.building && c.parked && c.ready;
+  }
+
+  void saveBuild() throws Exception {
+    Call c=calls.get(a.thread);
+    if(c==null || !c.building || !c.owns())return;
+    // Only the saved copy carries a recovery marker. Never replay a transfer
+    // or installer callback, even when the same version is requested twice.
+    JSONObject wait=new JSONObject().put("key",waitId()).put("project",c.project)
+        .put("draft",a.versions.get("draft","")).put("base",c.base);
+    a.versions.put("task",new JSONObject(a.task.toString()).put("buildWait",wait).toString());
+    a.versions.db.execSQL("INSERT OR REPLACE INTO chat_state VALUES(?,'update.visit',?)",
+        new Object[]{c.thread,c.taskId});
+  }
+
+  boolean recoverBuild() {
+    JSONObject wait=a.task.optJSONObject("buildWait");
+    if(wait==null || !"Interrupted".equals(a.task.optString("status")))return false;
+    a.task.remove("buildWait");
+    a.versions.put("task",a.task.toString());
+    try {
+      if(a.task.optBoolean("userStopped") || a.task.optBoolean("manual") || a.task.optBoolean("sentMedia")
+          || !a.task.has("checkpoint") || !a.gateway.ready() || !a.access.automatic()
+          || wait.optString("key").isEmpty() || !waitId().equals(wait.getString("key"))
+          || wait.getLong("base")!=a.versions.id || !a.thread.equals(a.task.getString("thread"))
+          || !a.space.project(a.thread).equals(wait.getString("project"))
+          || !a.versions.get("draft","").equals(wait.getString("draft")))return false;
+      if(a.task.has("distributionTarget")) {
+        JSONObject paused=new JSONObject(a.task.toString()).put("status","Paused");
+        if(!TurnStore.pausedUpdate(paused))return false;
+        TurnStore.record(a.versions,a.thread,paused,a.versions.get("draft",""));
+      }
+      a.tasks.resumeTurn(a.task.getString("taskId"));
+      return a.running;
+    }catch(Exception stale){return false;}
+  }
+
   boolean canPark() {
     Call c = calls.get(a.thread);
     return c != null
@@ -321,6 +400,10 @@ final class ChatRequests {
   void leave(String previous) {
     Call c = calls.get(previous);
     if (c == null || c.worker != a.agent) return;
+    if(c.local!=null) {
+      a.builder.device=new LocalBuild(a);
+      a.verification=new Verification(a);
+    }
     c.parked = true;
     a.agent = null;
     a.running = false;
@@ -338,10 +421,19 @@ final class ChatRequests {
     if (c == null || !c.parked) return null;
     if (!c.taskId.equals(a.task.optString("taskId"))
         || c.base != a.versions.id
+        || c.building && !c.project.equals(a.space.project(c.thread))
+        || c.local!=null && !UpgradeJournal.digest(c.draft).equals(a.versions.draftDigest())
         || !c.revision.equals(c.transport.modelRevision())) {
       drop(a.thread);
       TurnStore.interrupted(a.versions, a.thread, a.task);
       return null;
+    }
+    if(c.building)a.task.remove("buildWait");
+    if(c.local!=null) {
+      a.versions.draft=c.draft;
+      a.builder.device=c.local;
+      a.verification=c.checks;
+      c.local.rejoin();
     }
     a.gateway.join(c.transport);
     c.parked = false;
@@ -350,6 +442,10 @@ final class ChatRequests {
     a.steps = a.task.optInt("steps");
     a.tasks.cache = c.profile;
     a.live.event("resumed", true);
+    if(c.building) {
+      a.live.event("building",true);
+      return c.worker;
+    }
     if (!c.ready) a.live.streaming(TurnStore.seq(a.task), c.preview);
     JSONObject last = TaskTrace.last(a.task.optJSONArray("activity"));
     if(c.detachedAttempt==0 && !c.ready && !c.waitingForUser && last!=null && "prepare".equals(last.optString("kind")))
@@ -436,6 +532,13 @@ final class ChatRequests {
 
   private void deliver(Call c) {
     if (!c.owns() || !a.running || calls.get(c.thread) != c) return;
+    if(c.building) {
+      if(!c.ready || c.completion==null)return;
+      calls.remove(c.thread);
+      a.versions.put("task",a.task.toString());
+      c.completion.run();
+      return;
+    }
     if (!c.revision.equals(c.transport.modelRevision()) || c.base != a.versions.id)
       c.error = new ModelFailure("changed");
     if(c.error!=null) {
@@ -566,8 +669,12 @@ final class ChatRequests {
             done.accept(new JSONObject().put("error","Installation is on hold by user request. No installer invoked."));
             return;
           }
-          try {a.space.deliverCurrent(c.tools.workspace,"install".equals(decision.optString("action")),done);}
-          catch(Exception stale){done.accept(new JSONObject().put("error","Check project revision and access."));}
+          boolean installing="install".equals(decision.optString("action"));
+          if(!installing)holdBuild(c);
+          java.util.function.Consumer<JSONObject> result=installing ? done :
+              receipt->completeBuild(c,()->done.accept(receipt));
+          try {a.space.deliverCurrent(c.tools.workspace,installing,result);}
+          catch(Exception stale){result.accept(new JSONObject().put("error","Check project revision and access."));}
         } else a.agent.event("decision", decision);
       });
     } catch (Exception invalid) {
@@ -596,6 +703,7 @@ final class ChatRequests {
     settleTransfer();
     if (c == null) return;
     if (c.waitingForUser) a.skills.abandon(thread);
+    if(c.local!=null)c.local.clear();
     c.cancelled = true;
     c.transport.cancelled = true;
     if (c.parked) c.worker.destroy();

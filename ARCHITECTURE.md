@@ -203,7 +203,7 @@ Actions are list, create, update, pause, resume, delete, and signal. Use id for 
 
 Private SQLite stores rules and latest turns. JobScheduler handles wake conditions. JobService routes to Tasks and TaskQueue. Claim the occurrence, task, and first message atomically. Back off if busy or missing the original model or project. Never interrupt another visible chat. Doze, quotas, batching, and force stop can delay work. Reconcile missing jobs on open.
 
-User-started model and build work uses a dataSync foreground service started while visible with bounded partial wake locks. Cold recovery and post-install checks attach the same host to a private virtual display. Resume only safe checkpoints. Resolve uncertain effects, user input, and deliberate stops separately.
+User-started model and build work uses a dataSync foreground service started while visible with bounded partial wake locks. The compiler slot is shared, but its worker, Stop action and result belong to the originating chat. Deliver parked results only after remounting the same task, workspace and draft. The hidden peer job can do this without navigating away from an active screen. After process loss, retry eligible checkpoints, never an unverified APK or a system confirmation. Cold recovery and post-install checks attach the same host to a private virtual display. Resume only safe checkpoints. Resolve uncertain effects, user input, and deliberate stops separately.
 
 Screen dimming requires user confirmation. It overlays black and lowers only the current window’s brightness. Tap for a hint, hold or go back to exit. Backgrounding restores brightness. This leaves system sleep and locking unchanged and offers no guaranteed energy savings.
 

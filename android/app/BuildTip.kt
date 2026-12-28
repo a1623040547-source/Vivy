@@ -20,12 +20,15 @@ internal class BuildTip(private val host: Main) {
     private var label by mutableStateOf("")
     private var step by mutableIntStateOf(0)
     private val expire = Runnable { clear() }
-    val compiling get() = code != 0
+    private var owner by mutableStateOf("")
+    val occupied get() = code != 0
+    val compiling get() = occupied && owner == host.thread
 
     private var link: ServiceConnection? = null
-    fun launch(intent: Intent, request: Int) {
-        check(!compiling)
+    @JvmOverloads fun launch(intent: Intent, request: Int, origin: String = host.thread) {
+        check(!occupied)
         clear()
+        owner = origin
         code = request
         val title = if (host.outcomes.chinese()) "正在编译" else "Building"
         label = title
@@ -36,10 +39,15 @@ internal class BuildTip(private val host: Main) {
                 label = title + " · " + data?.getString("phase").orEmpty()
             }
         }
+        val device = host.builder.device
         val callback = object : ResultReceiver(ui) {
             override fun onReceiveResult(result: Int, data: Bundle?) {
                 if (request != code || this !== done) return
-                host.onActivityResult(request, result, data?.let { Intent().putExtras(it) })
+                val response = data?.let { Intent().putExtras(it) }
+                if (request == LocalBuild.REQUEST) {
+                    clear()
+                    host.requests.compiled(origin, device, result, response)
+                } else host.onActivityResult(request, result, response)
             }
         }
         done = callback
@@ -72,7 +80,7 @@ internal class BuildTip(private val host: Main) {
     private var done: ResultReceiver? = null
 
     fun returned(request: Int) {
-        if (compiling && request == code) clear()
+        if (occupied && request == code) clear()
     }
 
     fun stop() {
@@ -89,6 +97,7 @@ internal class BuildTip(private val host: Main) {
         done=null
         link?.let { host.applicationContext.unbindService(it) }
         link=null
+        owner = ""
         code = 0
         host.requests.protectTransfer()
         label = ""
@@ -96,7 +105,7 @@ internal class BuildTip(private val host: Main) {
     }
 
     private fun display(title: String, detail: String, timeout: Long) {
-        if (host.isDestroyed || host.isFinishing || compiling) return
+        if (host.isDestroyed || host.isFinishing || occupied) return
         clear()
         label = listOf(title, detail).filter(String::isNotBlank).joinToString(" · ")
         if (timeout > 0) ui.postDelayed(expire, timeout)
@@ -108,13 +117,13 @@ internal class BuildTip(private val host: Main) {
         @JvmStatic fun finish(a: Main, title: String, detail: String, success: Boolean) =
             a.runOnUiThread { a.buildTip.display(title, detail, if (success) 4000 else 8000) }
         @JvmStatic fun hide(a: Main) = a.runOnUiThread {
-            if (!a.buildTip.compiling) a.buildTip.clear()
+            if (!a.buildTip.occupied) a.buildTip.clear()
         }
     }
 
     @Composable fun Status(ink: Color) {
         Column(Modifier.fillMaxWidth().animateContentSize()) {
-            if (label.isNotBlank()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            if ((!occupied || compiling) && label.isNotBlank()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(label, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium, color = ink,

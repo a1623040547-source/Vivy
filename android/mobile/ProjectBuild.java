@@ -305,10 +305,11 @@ final class ProjectBuild {
       return;
     }
     target = packageId;
-    a.io.execute(() -> prepare(workspace,packageId,files));
+    String origin=a.thread;
+    a.io.execute(() -> prepare(workspace,packageId,files,origin));
   }
 
-  private void prepare(String workspace, String packageId, JSONObject files) {
+  private void prepare(String workspace, String packageId, JSONObject files, String origin) {
     File inputFile = null;
     try {
       String owner = "owner:" + packageId;
@@ -360,7 +361,7 @@ final class ProjectBuild {
         if (target != packageId || a.isDestroyed()) { prepared.delete(); return; }
         job = prepared;
         version = code;
-        try { a.buildTip.launch(CompileService.request(a, prepared), BUILD); }
+        try { a.buildTip.launch(CompileService.request(a, prepared), BUILD,origin); }
         catch (Exception failure) { fail(failure.getMessage()); }
       });
     } catch (Exception e) {

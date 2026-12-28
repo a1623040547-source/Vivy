@@ -56,9 +56,10 @@ class AgentJob : JobService() {
                     if(a.visible())return finish(false)
                     if(a.requests.waitingForUser())
                         return finish(Schedules.nextPeer(a.versions.db)!=null)
-                    if(a.running || a.busy || a.requests.hasWork()){later();return}
+                    if(a.running || a.busy){later();return}
                     if(a.sessions.restoreVisit()){later();return}
                     val next=Schedules.nextPeer(a.versions.db) ?: return finish(false)
+                    if(a.requests.hasWork() && !a.requests.buildReady(next)){later();return}
                     if(!a.visitScheduled(next)) {
                         // onPause clears visible before the window reaches onStop.
                         if(++mountWaits>4)return finish(true)
