@@ -195,6 +195,6 @@ internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
             if(frame==null && expanded) LaunchedEffect(frame) { expanded=false }
             if(frame!=null) Glyph("arrow",Color(s.spec.ink), Modifier.size(20.dp).rotate(-90f))
         }
-        if (expanded && frame!=null) ImageDetail(frame,caption) { expanded=false }
+        if (expanded && frame!=null) ImageDetail(frame,caption,null) { expanded=false }
     }
 }
