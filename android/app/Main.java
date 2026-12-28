@@ -61,7 +61,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(gateway!=null) sessions.restoreVisit();
   }
   private void mountJobFrame(){
-    SessionLog.start(getNoBackupFilesDir());
+    SessionLog.start(getNoBackupFilesDir(),getPackageName());
     display=new PreviewDisplay();
     android.content.res.Configuration config=new android.content.res.Configuration(getResources().getConfiguration());
     config.screenWidthDp=360; config.screenHeightDp=720;
@@ -249,7 +249,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     screen=owner;
     setBaseContext(owner);
     getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.WHITE));
-    SessionLog.start(getNoBackupFilesDir());
+    SessionLog.start(getNoBackupFilesDir(),getPackageName());
     if(state!=null)logTicket=state.getString("diagnostic");
     owner.getOnBackPressedDispatcher()
         .addCallback(

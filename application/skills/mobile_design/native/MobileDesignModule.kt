@@ -55,7 +55,7 @@ internal class MobileDesignModule : SkillModule, SkillPages {
             }
         }
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Text(t("See what worked at a glance","一眼看清执行结果"),fontSize=21.sp,lineHeight=28.sp,
+            Text(t("From text to chart","把长句变成图表"),fontSize=21.sp,lineHeight=28.sp,
                 fontWeight=FontWeight.SemiBold,modifier=Modifier.semantics{heading()})
             Text(t("Vivy can refine a screen’s layout, contrast and interaction as you develop.",
                 "开发中，Agent 可以调整界面层级、文字对比度和交互反馈。"),
@@ -74,14 +74,14 @@ internal class MobileDesignModule : SkillModule, SkillPages {
         }
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
             HorizontalDivider()
-            Text(if(real)t("Layout comparison · Retained tool results in this chat","排版对照 · 本会话留存的工具回执")
-                else t("Layout example · Illustrative data","排版示例 · 演示数据"),
+            Text(if(real)t("Before · This chat","原始描述 · 本会话")
+                else t("Before · Example","原始描述 · 示例"),
                 fontSize=13.sp,lineHeight=18.sp,color=muted)
             Text(t("Of $total tool calls with results, $ok succeeded and $failed failed.",
                 "工具共返回 $total 次结果，其中成功 $ok 次，失败 $failed 次。"),fontSize=15.sp,lineHeight=22.sp)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceVariant)
                 .padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-                Text(t("Successful tool calls","工具调用成功率"),fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium)
+                Text(if(real)t("After · Success rate","调整后 · 成功率") else t("After · Example success rate","调整后 · 示例成功率"),fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium)
                 Text(percent,fontSize=40.sp,lineHeight=45.sp,fontWeight=FontWeight.SemiBold)
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
                     .background(colors.onSurface.copy(alpha=.16f)).semantics{

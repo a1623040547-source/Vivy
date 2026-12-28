@@ -10,7 +10,13 @@ import org.json.JSONObject;
 final class TraceLinks {
   static void open(SQLiteDatabase db) {
     db.execSQL("CREATE TABLE IF NOT EXISTS trace_alias(thread TEXT,seq INTEGER,job TEXT,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(thread,seq,job,nativeTurn))");
-    db.execSQL("CREATE TABLE IF NOT EXISTS repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,PRIMARY KEY(source,seq,job))");
+    db.execSQL("CREATE TABLE IF NOT EXISTS repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,through INTEGER,base INTEGER,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(source,seq,job))");
+    try(Cursor schema=db.rawQuery("SELECT * FROM repair_link LIMIT 0",null)){
+      if(schema.getColumnIndex("through")<0){
+        for(String column:new String[]{"through INTEGER DEFAULT 0","base INTEGER","project TEXT","nativeThread TEXT","nativeTurn TEXT"})
+          db.execSQL("ALTER TABLE repair_link ADD COLUMN "+column);
+      }
+    }
     db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_trace AFTER DELETE ON chats BEGIN DELETE FROM trace_alias WHERE thread=OLD.id; DELETE FROM repair_link WHERE source=OLD.id OR reader=OLD.id; END");
   }
 
@@ -29,7 +35,14 @@ final class TraceLinks {
   }
 
   static void repair(Main a,String thread,String job) {
-    if(thread.equals(a.thread))a.sessions.repair(thread,job);
+    a.io.execute(()->{
+      try{
+        long through=SessionLog.watermark();
+        a.runOnUiThread(()->{
+          if(!a.isDestroyed() && thread.equals(a.thread))a.sessions.repair(thread,job,through);
+        });
+      }catch(Exception unavailable){a.runOnUiThread(()->a.message("Diagnostic log unavailable"));}
+    });
   }
 
   // No titles, transcript bodies, raw arguments, paths or provider responses.
@@ -52,8 +65,11 @@ final class TraceLinks {
     int sep=ref.lastIndexOf('/');
     if(sep<1)throw new IllegalArgumentException();
     String thread=ref.substring(0,sep),seq=ref.substring(sep+1);
-    boolean linked=ConversationHistory.linkedTurn(db,reader,thread,Integer.parseInt(seq));
-    try(Cursor c=db.rawQuery("SELECT r.job,r.base,a.project,a.nativeThread,a.nativeTurn FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND (r.thread=? OR EXISTS(SELECT 1 FROM repair_link l WHERE l.reader=? AND l.source=r.thread AND l.seq=r.seq AND l.job=r.job) OR ?='yes') ORDER BY a.rowid DESC LIMIT 1",new String[]{thread,seq,reader,reader,linked?"yes":"no"})){
+    boolean own=reader.equals(thread);
+    String sql=own?
+        "SELECT r.job,r.base,a.project,a.nativeThread,a.nativeTurn,NULL FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? ORDER BY a.rowid DESC LIMIT 1":
+        "SELECT job,base,project,nativeThread,nativeTurn,through FROM repair_link WHERE source=? AND seq=? AND reader=?";
+    try(Cursor c=db.rawQuery(sql,own?new String[]{thread,seq}:new String[]{thread,seq,reader})){
       if(!c.moveToFirst())throw new IllegalArgumentException();
       String scope=c.getString(2);
       if(scope==null){
@@ -61,9 +77,16 @@ final class TraceLinks {
           scope=source.moveToFirst()?SessionLog.id(source.getString(0)):"";
         }
       }
+      if(!own)args.put("_through",c.getLong(5));
       JSONObject page=SessionLog.session(scope,thread).query(args.put("subtree",SessionLog.id(c.getString(0))),null);
+      if(!own && !ref.equals(failure(db,reader)))throw new IllegalArgumentException();
       return page.put("turnId",ref).put("base",c.getLong(1)).put("project",scope)
           .put("nativeThread",c.getString(3)).put("nativeTurn",c.getString(4));
+    }
+  }
+  static String failure(SQLiteDatabase db,String reader){
+    try(Cursor c=db.rawQuery("SELECT source,seq FROM repair_link WHERE reader=?",new String[]{reader})){
+      return c.moveToFirst()?c.getString(0)+"/"+c.getInt(1):"";
     }
   }
 }

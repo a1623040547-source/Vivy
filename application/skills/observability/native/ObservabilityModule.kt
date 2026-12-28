@@ -166,7 +166,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
     @Composable private fun ExportRow(host:Main,log:SessionLog,aggregate:Boolean,zh:Boolean){
         fun t(en:String,cn:String)=if(zh)cn else en
         val subject=if(aggregate)t("All chats","全部会话") else t("This chat","当前会话")
-        val save=if(aggregate)t("Export all chats","导出全部会话") else t("Save chat log","保存会话日志")
+        val save=if(aggregate)t("Export all diagnostic logs","导出全部诊断日志") else t("Save chat log","保存会话日志")
         val share=t("Share logs · ","分享日志 · ")+subject
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
             TextButton(onClick={if(aggregate)host.skills.exportAllLogs(false) else LogExport.open(host,log.project,false)},

@@ -446,6 +446,8 @@ final class NativeCodex {
       String checkpoint=proof(source,null);
       requestProof=checkpoint;
       exportSent=false;
+      String linkedFailure=TraceLinks.failure(host.versions.db,chat);
+      if(!linkedFailure.isEmpty())source.put("instructions",source.optString("instructions")+"\nRead the linked failure with session_log ref "+linkedFailure+". The reference is read-only and does not authorize replaying the original task.");
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
       if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". Use session_log for correlated tool results.");
       if(recovery!=null && !recovery.equals(checkpoint)) {

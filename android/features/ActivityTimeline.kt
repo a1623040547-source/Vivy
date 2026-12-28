@@ -301,7 +301,7 @@ internal fun ActivityTimeline(
                     Text(listOfNotNull(if(http>0)"HTTP $http" else null,provider.takeIf { it.isNotEmpty() },
                         ModelFailure(failure.optString("code")).describe(zh)).joinToString(" · "),color=ink,fontSize=14.sp)
                 }
-                if (taskId.isNotBlank()) {
+                if (taskId.isNotBlank() && !s.host.sessions.repairChat) {
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = {
                         if (s.current()) {

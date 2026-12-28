@@ -134,15 +134,22 @@ final class TaskActivity {
           case "Failed","Provider failed"->"failed";
           default->"pending";
         },0,0,0,0);
-      SessionLog.of(a).event("turn",result.matches("Failed|Provider failed|Interrupted")?"error":
-          result.equals("Cancelled")?"cancelled":"end","",row.optString("code"),row.optInt("http"),a.steps,0,0);
+      terminal(SessionLog.of(a),result,row,a.steps);
     } catch (JSONException ignored) {}
   }
 
-  static void detached(JSONObject task, String status, JSONObject sample) {
+  static void terminal(SessionLog scope,String result,JSONObject row,int steps) {
+    try{
+      if(row==null)row=outcome(result);
+      scope.event("turn",result.matches("Failed|Provider failed|Interrupted")?"error":
+          result.matches("Cancelled|Declined")?"cancelled":"end","",row.optString("code"),row.optInt("http"),steps,0,0);
+    }catch(JSONException ignored){}
+  }
+
+  static void detached(JSONObject task, String status, JSONObject sample,SessionLog scope) {
     try {
       usage(task, sample);
-      TaskTrace.append(task, task.optInt("steps"), "end", outcome(status), now());
+      TaskTrace.append(task, task.optInt("steps"), "end", outcome(status).put("scope",scope.project), now());
     } catch (Exception ignored) {}
   }
 

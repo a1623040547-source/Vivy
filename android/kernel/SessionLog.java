@@ -26,7 +26,8 @@ final class SessionLog {
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
       +"|child_exit|rpc_eof|rpc_invalid|rpc_rejected|rpc_unknown|rpc_connect|rpc_stream_connect|rpc_stream_lost|rpc_stream_exhausted|turn_failed|turn_interrupted|turn_invalid|turn_empty|rpc_json|rpc_io|rpc_binding|reply_reused|list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|core_info|response_limit/(?:transport|json|payload|event|tool_name|tool_args)|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|disk_usage|disk_cleanup|schedule|session_log|session_history|workspace_list|workspace_read|workspace_open|workspace_create_android|project_export|project_install|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
       +"|(?:continuation|tool_pair|tool_format|protocol|incomplete_stream|refusal|configuration|context_limit|auth|timeout|plan_limit|plan_background|plan_unavailable|rate_limit|unavailable|service|response_limit|core_start|core_event|core_request|core_receipt|core_response|core_timeout|core_closed|reasoning_only|network|io|changed|tls|truncated|empty|unsupported_tool)(?:/(?:invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request))?");
-  static synchronized void start(File base) {
+  static void start(File base) { start(base,""); }
+  static synchronized void start(File base,String packageName) {
     if(dir!=null)return;
     dir=new File(base,"diagnostics");
     writer.execute(()->{
@@ -55,6 +56,7 @@ final class SessionLog {
     });
     writer.scheduleWithFixedDelay(SessionLog::flush,200,200,TimeUnit.MILLISECONDS);
     SessionLog global=new SessionLog("","","");
+    global.app=id(packageName);
     global.event("startup","ok","","",0,0,0,0);
     Thread.UncaughtExceptionHandler handler=Thread.getDefaultUncaughtExceptionHandler();
     if(handler!=null)Thread.setDefaultUncaughtExceptionHandler((t,e)->{
@@ -110,7 +112,10 @@ final class SessionLog {
   }
   static SessionLog of(Main a) {
     JSONObject t=a.task==null?new JSONObject():a.task;
-    SessionLog scope=new SessionLog(t.optString("projectId"),a.thread,t.optString("taskId"));
+    return forTask(a,a.thread,t);
+  }
+  static SessionLog forTask(Main a,String thread,JSONObject t){
+    SessionLog scope=new SessionLog(t.optString("projectId"),thread,t.optString("taskId"));
     scope.task=id(t.optString("originTaskId",t.optString("taskId")));
     JSONObject transfer=t.optJSONObject("transfer"), receipt=t.optJSONObject("installedReceipt");
     scope.handoff=id(transfer!=null?transfer.optString("id"):receipt!=null?receipt.optString("transaction"):"");
@@ -162,6 +167,9 @@ final class SessionLog {
   }
 
   // A flush barrier fixes both the file list and read lengths. Scans run on callers' workers.
+  static long watermark() throws Exception {
+    return writer.submit(()->{flush();return seq;}).get(5,TimeUnit.SECONDS);
+  }
   private Map<File,Long> snapshot() throws Exception {
     if(dir==null)throw new IOException();
     return writer.submit(()->{
@@ -314,6 +322,7 @@ final class SessionLog {
     Metrics metrics=args.optBoolean("metrics")?new Metrics():null;
     String selected=args.optString("skill");
     long buildFilter=args.optLong("build",-1);
+    long ceiling=args.optLong("_through",Long.MAX_VALUE);
     long after=args.optLong("after",0), single=args.optLong("seq",-1);
     int limit=Math.max(1,Math.min(32,args.optInt("limit",12)));
     String kind=args.optString("kind"),subtree=args.optString("subtree");
@@ -341,7 +350,7 @@ final class SessionLog {
           if(metrics!=null&&row.optInt("schema")!=2)continue;
           if(args.has("status")&&!args.optString("status").equals(row.optString("status")))continue;
           long n=row.getLong("seq");
-          if(n<=after || (single>=0 && n!=single) || !kind.isEmpty()&&!kind.equals(row.getString("kind")))continue;
+          if(n>ceiling || n<=after || (single>=0 && n!=single) || !kind.isEmpty()&&!kind.equals(row.getString("kind")))continue;
           if(!subtree.isEmpty()&&!subtree.equals(row.getString("turn"))&&!subtree.equals(row.getString("span"))&&!subtree.equals(chat))continue;
           if(!selected.isEmpty()&&!selected.equals(row.optString("skill")))continue;
           if(buildFilter>=0&&buildFilter!=row.optLong("build",-1))continue;

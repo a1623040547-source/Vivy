@@ -68,6 +68,7 @@ final class Sessions {
   }
 
   // One initial screen snapshot, consumed when its restored chat mounts.
+  boolean repairChat;
   private String composer;
   private java.util.Map<Integer,JSONObject> initialTurns;
   String takeComposer() {
@@ -102,6 +103,11 @@ final class Sessions {
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
     a.thread = v.get("context.id", "initial");
+    if(a.thread.equals("initial")&&!exists("initial") && v.get("task","{}").equals("{}")){
+      a.thread=UUID.randomUUID().toString();
+      v.put("context.id",a.thread);
+    }
+    repairChat=!TraceLinks.failure(db,a.thread).isEmpty();
     a.task = new JSONObject(v.get("task", "{}"));
     if (!a.thread.equals(a.task.optString("thread", a.thread))) a.task = new JSONObject();
     if (a.gateway != null
@@ -269,7 +275,8 @@ final class Sessions {
       }
       task.put("status", status);
       Schedules.INSTANCE.result(db,task,status);
-      TaskActivity.detached(task, status, usage);
+      SessionLog scope=SessionLog.forTask(a,thread,task);
+      TaskActivity.detached(task, status, usage,scope);
       TurnStore.record(a.versions,thread,task,TurnStore.draft(db,thread));
       TaskHistory.record(db, thread, task);
       db.execSQL(
@@ -279,6 +286,7 @@ final class Sessions {
           "UPDATE chat_state SET v=? WHERE thread=? AND k='task'",
           new Object[] {task.toString(), thread});
       db.setTransactionSuccessful();
+      TaskActivity.terminal(scope,status,null,task.optInt("steps"));
       return true;
     } catch (Exception error) {
       return false;
@@ -647,9 +655,9 @@ final class Sessions {
     });
   }
 
-  void repair(String source,String job) {
+  void repair(String source,String job,long through) {
     navigate(()->{
-      if(!source.equals(a.thread))return;
+      if(!source.equals(a.thread)||repairChat)return;
       int seq;
       String reader;
       try(android.database.Cursor c=db.rawQuery("SELECT r.seq,l.reader FROM turn_runs r LEFT JOIN repair_link l ON l.source=r.thread AND l.seq=r.seq AND l.job=r.job WHERE r.thread=? AND r.job=? AND r.status IN ('Failed','Provider failed','Interrupted')",new String[]{source,job})){
@@ -659,15 +667,14 @@ final class Sessions {
       if(reader!=null && exists(reader)){open(reader);return;}
       if(reader==null){
         reader=UUID.randomUUID().toString();
-        db.execSQL("INSERT INTO repair_link VALUES(?,?,?,?)",new Object[]{source,seq,job,reader});
+        db.execSQL("INSERT INTO repair_link SELECT r.thread,r.seq,r.job,?,?,r.base,a.project,a.nativeThread,a.nativeTurn FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND r.job=? ORDER BY a.rowid DESC LIMIT 1",new Object[]{reader,through,source,seq,job});
       }
       switchTo(reader,false);
       a.restart();
       a.live.created();
-      String ref=source+"/"+seq;
       a.tasks.begin(a.outcomes.chinese()
-          ?"请用 session_log 的 ref 参数读取故障 "+ref+"，诊断并修复 Vivy，验证结果。保留原会话，不要重放原任务。"
-          :"Use session_log with ref "+ref+" to diagnose the failure. Fix Vivy and verify the result. Preserve the original chat and do not replay its task.");
+          ?"请根据这次故障日志修复 Vivy 并验证，保留原会话，不重跑原任务。"
+          :"Diagnose this failure and verify a fix in Vivy. Keep the original conversation intact and do not repeat its task.");
     });
   }
 
