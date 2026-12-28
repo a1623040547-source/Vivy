@@ -51,6 +51,7 @@ internal class SkillSnapshot(
 }
 
 internal class SkillWorkspace(private val host: Main) {
+    private val publicObjects = SkillRepository.PublicObjects(SkillRepository.PUBLIC)
     // The provider is optional. Resolving it again at each read also checks
     // scoped skill references, active-turn pins and revocation.
     private fun readerBinding(): String {
@@ -73,7 +74,7 @@ internal class SkillWorkspace(private val host: Main) {
 
     fun repository(address: String, ref: String, connected: Boolean, current: () -> Boolean = { true }): SkillRepository {
         if (!current()) throw SkillImport.Conflict("stale")
-        val fetch = if (!connected) SkillRepository.PUBLIC else {
+        val fetch = if (!connected) publicObjects else {
             readerBinding()
             val service = host.skills.module("git") as? RepositoryService ?: throw SkillImport.Conflict("auth")
             service.repository(host)

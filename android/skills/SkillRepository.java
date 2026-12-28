@@ -57,6 +57,34 @@ public final class SkillRepository {
     public JSONObject get(String path,BooleanSupplier current)throws Exception { return github(path,current); }
   };
 
+  // Scope to one workspace service. Always resolve commits online, even for
+  // pinned revisions, before reusing their immutable public Git objects.
+  static final class PublicObjects implements Fetch {
+    private final Fetch upstream;
+    private final LinkedHashMap<String,String> objects=new LinkedHashMap<>(16,0.75f,true);
+    private int chars;
+    PublicObjects(Fetch upstream){this.upstream=upstream;}
+    public JSONObject get(String path)throws Exception {return get(path,()->true);}
+    public JSONObject get(String path,BooleanSupplier current)throws Exception {
+      checkCurrent(current);
+      checkPath(path);
+      if(path.contains("/commits/"))return upstream.get(path,current);
+      String cached;
+      synchronized(objects){cached=objects.get(path);}
+      if(cached!=null)return new JSONObject(cached);
+      JSONObject result=upstream.get(path,current);
+      checkCurrent(current);
+      String value=result.toString();
+      if(value.length()<=SkillImport.LIMIT) synchronized(objects){
+        String old=objects.put(path,value);
+        chars+=value.length()-(old==null?0:old.length());
+        while(chars>SkillImport.LIMIT || objects.size()>96)
+          chars-=objects.remove(objects.keySet().iterator().next()).length();
+      }
+      return result;
+    }
+  }
+
   static JSONObject github(String path) throws Exception {
     return github(path,()->true);
   }

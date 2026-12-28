@@ -129,6 +129,17 @@ public final class SkillImportTest {
       fetched.add(path);
       return Objects.requireNonNull(api.get(path.substring("example/test/".length())));
     };
+    boolean[] allowed={true};
+    SkillRepository.Fetch cache=new SkillRepository.PublicObjects(path->{
+      if(!allowed[0])throw new SkillImport.Conflict("auth");
+      return fetch.get(path);
+    });
+    for(int n=0;n<4;n++)new SkillRepository(ORIGIN,"main",cache).prepare("handoff",new JSONObject(),null,null);
+    check(fetched.size()==6 && fetched.stream().filter(p->p.contains("/commits/")).count()==4);
+    allowed[0]=false;
+    reject(()->new SkillRepository(ORIGIN,"main",cache));
+    reject(()->cache.get("example/test/git/blobs/"+hash,()->false));
+    fetched.clear();
     // A cancelled or rejected authorized request must not retry anonymously,
     // switch to a different endpoint or continue fetching the next object.
     SkillRepository.checkPath("example/test/commits/feature/next");

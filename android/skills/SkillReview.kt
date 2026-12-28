@@ -202,7 +202,7 @@ internal class SkillReview(private val host: Main) {
                         val provenance=JSONObject().put("source",repo.origin).put("sha256",item.digest)
                         val indexed=runCatching {
                             LocalEditions.capture(host,written,provenance)
-                        }.isSuccess
+                        }.getOrDefault(false)
                         result.put("historyChecked",indexed)
                         host.runOnUiThread {
                             if(!guide.current()) return@runOnUiThread

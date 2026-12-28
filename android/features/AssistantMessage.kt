@@ -26,7 +26,7 @@ private val localPath = Regex("""(?:file://)?/(?:data|storage|sdcard|vivy|local|
 private fun concise(raw: String) = localPath.replace(raw) {
     it.value.trimEnd('/').substringAfterLast('/').takeLast(64)
 }
-private val inline = Regex("""\[([^\]\n]{1,300})\]\((?:file://)?/[^\n)]*\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`""")
+private val inline = Regex("""\[([^\]\n]{1,300})\]\((?:file://)?/[^\n)]*\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(?<!!)\[([^\]\n]{1,300})\]\((https://[^\s()<>]{1,2048})\)""")
 private val heading = Regex("""^(#{1,4})\s+(.+)$""")
 
 private fun prose(value: String, spec: ScreenSpec): AnnotatedString = buildAnnotatedString {
@@ -41,7 +41,19 @@ private fun prose(value: String, spec: ScreenSpec): AnnotatedString = buildAnnot
         for (match in inline.findAll(line)) {
             append(concise(line.substring(cursor, match.range.first)))
             val code = match.groups[3]?.value
-            if (code != null) withStyle(SpanStyle(fontFamily = FontFamily.Monospace,
+            val url = match.groups[5]?.value
+            if (url != null) {
+                // Presentation only. Do not resolve remote resources or dispatch intents.
+                val host = runCatching { java.net.URI(url) }.getOrNull()
+                    ?.takeIf { it.rawUserInfo == null }?.host
+                if (host == null) append(match.value)
+                else {
+                    val label = concise(match.groupValues[4].trim())
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(label) }
+                    if (!label.equals(host, ignoreCase = true)) append(" · "+host)
+                }
+            }
+            else if (code != null) withStyle(SpanStyle(fontFamily = FontFamily.Monospace,
                 fontSize = (spec.body - 1).sp)) { append(concise(code)) }
             else withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(concise((match.groups[1]?.value ?: match.groupValues[2]).trim('`'))) }
             cursor = match.range.last + 1

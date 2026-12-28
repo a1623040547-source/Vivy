@@ -28,12 +28,16 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun JSONObject.label(zh: Boolean, active: Boolean): String {
+private fun JSONObject.label(zh: Boolean, active: Boolean, streaming: Boolean = false): String {
     fun t(en: String, cn: String) = if (zh) cn else en
     return when (optString("kind")) {
         "end" -> t("Stopped", "已停止")
         "note" -> optString("note")
-        "model" -> if (active) t("Waiting for model", "等待模型回复") else t("Model request", "请求模型")
+        "model" -> when {
+            !active -> t("Model request", "请求模型")
+            streaming -> t("Responding", "正在回复")
+            else -> t("Waiting for model", "等待模型回复")
+        }
         "prepare" -> t("Preparing context", "整理上下文")
         "resume" -> t("Resuming work", "从中断处继续")
         "retry" -> {
@@ -130,7 +134,7 @@ internal fun JSONObject.activityDuration(now: Long, active: Boolean): Long {
 
 @Composable
 private fun ActivityStep(
-    row: JSONObject, active: Boolean, last: Boolean, now: Long, zh: Boolean, ink: Color, count: Int = 1
+    row: JSONObject, active: Boolean, last: Boolean, now: Long, zh: Boolean, ink: Color, count: Int = 1, streaming: Boolean = false
 ) {
     val note = row.optString("kind") == "note"
     val accent = if (active || note) ink else ink.copy(alpha = .68f)
@@ -157,7 +161,7 @@ private fun ActivityStep(
         }
         Column(Modifier.weight(1f).padding(bottom = if (last) 4.dp else 11.dp)) {
             val repeat = if (count > 1) "  ×$count" else ""
-            Text(row.label(zh, active) + repeat, color = accent,
+            Text(row.label(zh, active, streaming) + repeat, color = accent,
                 fontSize = if (note) 15.sp else 14.sp, lineHeight = if (note) 23.sp else 21.sp)
             if (detail != null) Text(detail, color = ink.copy(alpha = .58f), fontSize = 12.sp,
                 lineHeight = 17.sp)
@@ -211,9 +215,10 @@ internal fun ActivityTimeline(
             delay(1000)
         }
     }
+    val streaming = running && s.streamingSeq > 0 && (turn == null || taskId == s.host.task.optString("taskId"))
     val title = when {
         expanded || waiting -> if (zh) "执行记录" else "Activity"
-        running -> current?.label(zh, true)?.substringBefore(" · ") ?: (if (zh) "处理中" else "Working")
+        running -> current?.label(zh, true, streaming)?.substringBefore(" · ") ?: (if (zh) "处理中" else "Working")
         else -> taskStatusLabel(turn?.optString("status").orEmpty(), zh)
     }
     val recent = remember(steps, current, running, zh, failure) {
@@ -347,7 +352,7 @@ internal fun ActivityTimeline(
                 Text(if (zh) "查看更早步骤" else "Show earlier steps", fontSize = 13.sp)
             }
             for (step in steps.takeLast(expandedCount))
-                ActivityStep(step, step === current, step === steps.last(), now, zh, ink)
+                ActivityStep(step, step === current, step === steps.last(), now, zh, ink, streaming = streaming)
         } else {
             if (running && !waiting && note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 .semantics {

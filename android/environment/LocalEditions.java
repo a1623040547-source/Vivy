@@ -213,9 +213,10 @@ final class LocalEditions {
   // Store the original pair while the exact pre-update tree is still available.
   // A rejected install only creates history. Only the source loaded on restart
   // determines which features are actually running.
-  static synchronized void capture(Main host,JSONObject src,JSONObject review) throws Exception {
+  static synchronized boolean capture(Main host,JSONObject src,JSONObject review) throws Exception {
     LocalEditions e=new LocalEditions(host,src);
-    if(!e.self || e.running.equals(e.digest)||e.states.has(e.digest))return;
+    if(!e.self || e.running.equals(e.digest))return false;
+    if(e.states.has(e.digest))return true;
     JSONObject baseline=e.live;
     String after=host.versions.get("binding.after","");
     if(!after.isEmpty() && host.versions.get("draft","").equals(EnvironmentStore.PREFIX+after)){
@@ -232,17 +233,28 @@ final class LocalEditions {
     JSONObject old=new JSONObject(baseline.optString(SkillScope.FILE,"{}"));
     for(String id:(Iterable<String>)refs::keys){
       if(refs.opt(id) instanceof String && !refs.optString(id).equals(old.optString(id))){
-        if(!found.isEmpty())return;
+        if(!found.isEmpty())return false;
         found=id;
       }
     }
-    if(found.isEmpty())return;
+    if(found.isEmpty())return false;
     JSONObject spec=new JSONObject(src.getString("application/skills/"+found+"/skill.json"));
-    if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return;
+    if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return false;
     String name=label(spec.getString("name"));
     String origin=review!=null?review.optString("source")+" · "+review.optString("sha256"):e.digest;
-    if(old.has(found) && !e.members(start).has(name))return;
-    e.save(name,label(spec.getString("version")),start,origin);
+    if(old.has(found) && !e.members(start).has(name))return false;
+    String version=label(spec.getString("version"));
+    JSONObject known=e.lines.optJSONObject(name);
+    if(known!=null && known.has(version)){
+      // Reapplying an unchanged edition to an upgraded host must not overwrite its history.
+      if(!origin.equals(known.getJSONObject(version).optString("origin")))return false;
+      JSONObject restored=e.members(e.digest);
+      if(!version.equals(restored.optString(name)))return false;
+      e.remember(src,restored,"Reapply "+name);
+      e.store();
+      return true;
+    }
+    return e.save(name,version,start,origin).optBoolean("ok");
   }
 
   static synchronized JSONObject execute(Main host,JSONObject q,java.util.function.BooleanSupplier valid) throws Exception {

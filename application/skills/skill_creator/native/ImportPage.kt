@@ -33,7 +33,10 @@ import kotlinx.coroutines.*
         val target = conflict?.related.orEmpty().ifBlank { t("the dependency","依赖项") }
         error = when (conflict?.message) {
             "address" -> t("Enter a public https://github.com/owner/repo URL.", "请输入公开的 https://github.com/作者/仓库 地址。")
-            "repository" -> t("Check public access, revision or GitHub rate limits.", "请检查公开访问权限、版本或 GitHub 请求限额。")
+            "repository" -> t("Repository or revision not found. Check the link and access.", "未找到仓库或版本。请检查链接和访问权限。")
+            "auth" -> t("GitHub denied access. Check repository permissions.", "GitHub 拒绝访问，请检查仓库权限。")
+            "rate_limited" -> t("GitHub’s request limit was reached. Try again later.", "已达到 GitHub 请求限额，请稍后重试。")
+            "unavailable" -> t("GitHub is unavailable. Try again later.", "GitHub 暂时无法访问，请稍后重试。")
             "empty" -> t("No Vivy packages or SKILL.md files found.", "未发现 Vivy 技能包或 SKILL.md。")
             "patch" -> t("Patch does not apply to this version. Use a matching release.", "此补丁无法应用到当前版本。请选择匹配的发行件。")
             "existing" -> t("Already present. Open its workspace to maintain it.", "已有同名技能。请进入其源码工作区维护，未覆盖。")
@@ -223,7 +226,7 @@ import kotlinx.coroutines.*
                 OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
                     singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { load {
-                    repository = withContext(Dispatchers.IO) { SkillRepository(address.trim(), ref.trim(), SkillRepository::github) }
+                    repository = withContext(Dispatchers.IO) { host.skills.workspace.repository(address.trim(), ref.trim(), false) { !host.isDestroyed && !host.isFinishing } }
                 } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                     Text(t("Find apps and skills", "查找应用和技能"))
                 }
