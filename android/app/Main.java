@@ -171,9 +171,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     } catch (Exception e) {
       UpgradeJournal.status(this, -1, "failed");
       builder.pause(
-          "zh".equals(getResources().getConfiguration().getLocales().get(0).getLanguage())
-              ? "无法安装，草稿已保留。"
-              : "Android could not install the update. Your draft was saved.");
+          getString(R.string.vi_install_failed));
     }
   }
 
@@ -356,12 +354,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           if (isDestroyed() || isFinishing()) return;
           if(screen==null){shutdown();return;}
           dismissOpening();
-          boolean zh = outcomes.chinese();
           DialogStyle.builder(this)
-              .setTitle(zh ? "暂时无法启动 Vivy" : "Vivy couldn’t start")
-              .setMessage(zh ? "无法打开本地存储。" : "Couldn’t open local storage.")
-              .setPositiveButton(zh ? "重试" : "Retry", (dialog, which) -> {shutdown();screen.recreate();})
-              .setNegativeButton(zh ? "关闭" : "Close", (dialog, which) -> screen.finish())
+              .setTitle(getString(R.string.vi_start_failed))
+              .setMessage(getString(R.string.vi_storage_unavailable))
+              .setPositiveButton(getString(R.string.vi_retry), (dialog, which) -> {shutdown();screen.recreate();})
+              .setNegativeButton(getString(R.string.vi_close), (dialog, which) -> screen.finish())
               .setOnCancelListener(dialog -> screen.finish())
               .show();
         });
@@ -536,7 +533,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         if (activation.failed(fault)) return;
         long safe = Long.parseLong(versions.get("healthy", "0"));
         if (safe != 0 && safe != versions.id) {
-          restore(safe, outcomes.chinese() ? "上一次通过启动检查的修订" : "Last working revision");
+          restore(safe, getString(R.string.vi_last_working));
         } else recover();
       } else if (live.checked && agent.checked() && live.fault.isEmpty() && agent.fault().isEmpty()) {
         if (activation.ready()) return;
@@ -565,7 +562,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   }
 
   void dialog(String title, String detail, Runnable yes, Runnable no) {
-    dialog(title, detail, outcomes.chinese() ? "允许" : "Allow", yes, no);
+    dialog(title, detail, getString(R.string.vi_allow), yes, no);
   }
 
   void dialog(String title, String detail, String action, Runnable yes, Runnable no) {
@@ -573,7 +570,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     DialogStyle.builder(this)
         .setTitle(title)
         .setMessage(detail)
-        .setNegativeButton(outcomes.chinese() ? "取消" : "Cancel", (d, w) -> no.run())
+        .setNegativeButton(getString(R.string.vi_cancel), (d, w) -> no.run())
         .setOnCancelListener(d -> no.run())
         .setPositiveButton(action, (d, w) -> yes.run())
         .show();
@@ -620,27 +617,22 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     try {
       activation.commit();
     } catch (Exception ex) {
-      message(outcomes.chinese() ? "无法应用该修订，请重新检查。" : "Could not apply changes");
+      message(getString(R.string.vi_apply_failed));
       workspaces.abort();
     }
   }
 
   private void restore(long id, String target) {
-    boolean zh = outcomes.chinese();
-    String effect = id == 0
-        ? (zh ? "将重置应用数据。" : "App data will be reset.")
-        : (zh ? "将恢复该修订的数据和兼容的更改。" : "Data and compatible changes will be restored.");
     dialog(
-        zh ? "恢复 Vivy？" : "Restore Vivy?",
-        target + "\n\n" + effect + (zh ? "会创建新修订并清空草稿，已安装的版本不变。"
-            : " A new revision will be created and drafts cleared. The installed build won’t change."),
-        zh ? "恢复" : "Restore",
+        getString(R.string.vi_restore_confirm),
+        getString(id == 0 ? R.string.vi_restore_reset : R.string.vi_restore_data, target),
+        getString(R.string.vi_restore),
         () -> {
           try {
             versions.restore(id);
             restart();
           } catch (Exception e) {
-            message(zh ? "恢复失败，请选择其他修订。" : "Recovery failed. Choose another revision.");
+            message(getString(R.string.vi_restore_failed));
             recover();
           }
         }, () -> {});
@@ -649,11 +641,10 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   void recover() {
     if(screen==null){shutdown();return;}
     dismissOpening();
-    boolean zh = outcomes.chinese();
     try {
       JSONArray rows = versions.history();
       String[] items = new String[rows.length() + 1];
-      items[0] = zh ? "使用已安装的版本" : "Start fresh with the installed app";
+      items[0] = getString(R.string.vi_fresh);
       java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(
           java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM,
           getResources().getConfiguration().getLocales().get(0));
@@ -661,18 +652,18 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         JSONObject r = rows.getJSONObject(i);
         String title = r.optString("title").trim();
         if (title.matches("Restored #[0-9]+") || title.equals("Restored local interface"))
-          title = zh ? "已恢复的修订" : "Restored revision";
-        if (title.startsWith("Native build ") && zh) title = "安装版本 " + title.substring(13);
-        if (title.isEmpty()) title = zh ? "本地修订" : "Local revision";
+          title = getString(R.string.vi_restored_revision);
+        if (title.startsWith("Native build ")) title = getString(R.string.vi_native_build, title.substring(13));
+        if (title.isEmpty()) title = getString(R.string.vi_local_revision);
         items[i + 1] = title + "\n" + date.format(new java.util.Date(r.getLong("time")));
       }
       DialogStyle.builder(this)
-          .setTitle(zh ? "恢复 Vivy" : "Restore Vivy")
-          .setNegativeButton(zh ? "取消" : "Cancel", null)
+          .setTitle(getString(R.string.vi_restore_title))
+          .setNegativeButton(getString(R.string.vi_cancel), null)
           .setItems(items, (d, i) -> restore(i == 0 ? 0 : rows.optJSONObject(i - 1).optLong("id"), items[i]))
           .show();
     } catch (Exception e) {
-      message(zh ? "无法读取本地修订。" : "Couldn’t load local revisions.");
+      message(getString(R.string.vi_revisions_unavailable));
     }
   }
 

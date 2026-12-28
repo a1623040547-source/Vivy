@@ -165,6 +165,12 @@ Store PNG as binary in Git. Import directly or with a Git binary literal patch. 
 
 SVG requires a square viewBox of 1–8192 units. Use g, path, rect, circle, ellipse, line, polyline, or polygon with solid fills or strokes. Limit files to 16,384 characters and 64 shapes. Reject external links, scripts, entities, transforms, and embedded images. Android uses one decoder for validation and rendering.
 
+### Interface text
+
+Use Android string and plural resources for host UI. Keep complete English defaults in `android/app/res/values`, translated overlays in locale-qualified directories, and stable owner-prefixed names. Resolve by resource ID at display time. Keep numbered arguments intact and let Android select the locale and fall back. See `vi_recovery.xml` for the first migrated surface. Both Gradle and the phone compiler package this resource root.
+
+Skills own their localized copy. Keep configuration labels in their existing module resource contract. Never translate wire values, model instructions, diagnostic identifiers or user messages as UI strings. Dynamic translation memory is separate from shipped resources.
+
 ## Build, installation, and recovery
 
 [Gradle](build.gradle) creates `assets/source.json`. Desktop builds assemble libraries, native tools, compiler inputs, and source. On Android, `android/mobile` coordinates the compiler, which resolves supported fixed Maven versions, links resources, compiles, and signs. See [Building](BUILDING.md) for budgets and plugin limitations.

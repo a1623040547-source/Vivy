@@ -1,0 +1,22 @@
+<resources>
+    <string name="vi_install_failed">Android could not install the update. Your draft was saved.</string>
+    <string name="vi_start_failed">Vivy couldn’t start</string>
+    <string name="vi_storage_unavailable">Couldn’t open local storage.</string>
+    <string name="vi_retry">Retry</string>
+    <string name="vi_close">Close</string>
+    <string name="vi_last_working">Last working revision</string>
+    <string name="vi_allow">Allow</string>
+    <string name="vi_cancel">Cancel</string>
+    <string name="vi_apply_failed">Could not apply changes</string>
+    <string name="vi_restore">Restore</string>
+    <string name="vi_restore_failed">Recovery failed. Choose another revision.</string>
+    <string name="vi_fresh">Start fresh with the installed app</string>
+    <string name="vi_restored_revision">Restored revision</string>
+    <string name="vi_local_revision">Local revision</string>
+    <string name="vi_restore_title">Restore Vivy</string>
+    <string name="vi_revisions_unavailable">Couldn’t load local revisions.</string>
+    <string name="vi_native_build">Native build %1$s</string>
+    <string name="vi_restore_confirm">Restore Vivy?</string>
+    <string name="vi_restore_reset">%1$s\n\nApp data will be reset. A new revision will be created and drafts cleared. The installed build won’t change.</string>
+    <string name="vi_restore_data">%1$s\n\nData and compatible changes will be restored. A new revision will be created and drafts cleared. The installed build won’t change.</string>
+</resources>

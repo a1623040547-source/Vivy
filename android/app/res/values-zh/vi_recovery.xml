@@ -1,0 +1,22 @@
+<resources>
+    <string name="vi_install_failed">无法安装，草稿已保留。</string>
+    <string name="vi_start_failed">暂时无法启动 Vivy</string>
+    <string name="vi_storage_unavailable">无法打开本地存储。</string>
+    <string name="vi_retry">重试</string>
+    <string name="vi_close">关闭</string>
+    <string name="vi_last_working">上一次通过启动检查的修订</string>
+    <string name="vi_allow">允许</string>
+    <string name="vi_cancel">取消</string>
+    <string name="vi_apply_failed">无法应用该修订，请重新检查。</string>
+    <string name="vi_restore">恢复</string>
+    <string name="vi_restore_failed">恢复失败，请选择其他修订。</string>
+    <string name="vi_fresh">使用已安装的版本</string>
+    <string name="vi_restored_revision">已恢复的修订</string>
+    <string name="vi_local_revision">本地修订</string>
+    <string name="vi_restore_title">恢复 Vivy</string>
+    <string name="vi_revisions_unavailable">无法读取本地修订。</string>
+    <string name="vi_native_build">安装版本 %1$s</string>
+    <string name="vi_restore_confirm">恢复 Vivy？</string>
+    <string name="vi_restore_reset">%1$s\n\n将重置应用数据。会创建新修订并清空草稿，已安装的版本不变。</string>
+    <string name="vi_restore_data">%1$s\n\n将恢复该修订的数据和兼容的更改。会创建新修订并清空草稿，已安装的版本不变。</string>
+</resources>
