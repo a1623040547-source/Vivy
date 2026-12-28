@@ -23,6 +23,7 @@ class AgentJob : JobService() {
     private inner class Lease(val p:JobParameters,val a:Main):Runnable {
         var claimed=false
         var waits=0
+        private var mountWaits=0
         private val peers=p.jobId==Schedules.PEERS
         private val watch=peers || Schedules.check(p.jobId)
         private fun finish(retry:Boolean) {
@@ -49,12 +50,22 @@ class AgentJob : JobService() {
                 if(peers) {
                     // Only borrow the existing host while hidden. The mount
                     // transaction consumes the visit, never the queued message.
-                    if(a.visible() || a.requests.waitingForUser())
+                    // A visible chat is not a failed job. Main.onStop re-arms
+                    // unconsumed visits with a deadline. Android drops that
+                    // deadline on jobFinished(true) and starts failure backoff.
+                    if(a.visible())return finish(false)
+                    if(a.requests.waitingForUser())
                         return finish(Schedules.nextPeer(a.versions.db)!=null)
                     if(a.running || a.busy || a.requests.hasWork()){later();return}
                     if(a.sessions.restoreVisit()){later();return}
                     val next=Schedules.nextPeer(a.versions.db) ?: return finish(false)
-                    if(!a.visitScheduled(next))return finish(true)
+                    if(!a.visitScheduled(next)) {
+                        // onPause clears visible before the window reaches onStop.
+                        if(++mountWaits>4)return finish(true)
+                        ui.postDelayed(this,250)
+                        return
+                    }
+                    mountWaits=0
                     later();return
                 }
                 if(!watch && !claimed){
