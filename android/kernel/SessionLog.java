@@ -208,7 +208,7 @@ final class SessionLog {
   private static final class Metrics {
     final Map<String,String[]> endings=new LinkedHashMap<>();
     final Map<String,int[]> bySkill=new TreeMap<>();
-    int events,errors,modelResponses,toolResults,completed,installed;
+    int events,errors,cancelledModels,modelResponses,toolResults,completed,installed;
     long modelMs,first,last,lost,firstFeedbackMs;
     long inTokens,outTokens,loadedBytes;
     int inputs,outputs,reads,repeatedReads,toolSuccess;
@@ -253,6 +253,10 @@ final class SessionLog {
         endings.put(row.optString("session")+"/"+row.optString("turn"),new String[]{day,status});
       }
       if(kind.equals("install")&&status.equals("ok"))installed++;
+      if(kind.equals("model") && status.equals("cancelled")) {
+        cancelledModels++;
+        modelMs+=row.optLong("ms");
+      }
       if(!status.equals("ok")&&!status.equals("error"))return;
       if(kind.equals("tool")&&completedTools.add(cycle+"/"+row.optString("span"))){
         toolResults++;
@@ -302,6 +306,7 @@ final class SessionLog {
           .put("inputTokens",inputs==0?JSONObject.NULL:inTokens).put("inputSamples",inputs)
           .put("outputTokens",outputs==0?JSONObject.NULL:outTokens).put("outputSamples",outputs)
           .put("events",events).put("errorEvents",errors)
+          .put("modelRequests",modelResponses+cancelledModels).put("cancelledModels",cancelledModels)
           .put("modelResponses",modelResponses).put("modelMsTotal",modelMs)
           .put("maxGapBetweenObservedStepsMs",longestGap).put("uniqueToolSuccess",toolSuccess).put("toolResults",toolResults).put("completedTurnEvents",completed).put("installedEvents",installed);
     }

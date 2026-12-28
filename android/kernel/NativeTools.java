@@ -9,6 +9,21 @@ final class NativeTools {
   final boolean checkout, external;
   boolean planning;
 
+  private String importRoute() {
+    return calls.containsKey("skill_creator.discover.") ?
+        "For a Skill repository URL, use skill_creator action discover with args.url. Omit connection for public sources. " : "";
+  }
+
+  String invalidCall(String tool, JSONObject args) {
+    String message="Invalid arguments for "+tool;
+    if(!"skill_call".equals(tool)||args==null||planning)return message;
+    String namespace=args.optString("namespace");
+    Set<String> available=new LinkedHashSet<>();
+    for(String key:calls.keySet())if(key.startsWith(namespace+"."))available.add(key.split("[.]")[1]);
+    return message+". "+(available.isEmpty()?"":("Available actions: "+available+". "))+
+        "Read core_info for registered actions. "+importRoute();
+  }
+
   boolean permits(String name) {
     if(planning)return name.equals("request_user_input") || (names.contains(name) &&
         name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info|disk_usage"));
@@ -255,7 +270,7 @@ final class NativeTools {
         if(calls.isEmpty())continue;
         Set<String> ids=new LinkedHashSet<>();
         for(JSONObject item:calls.values())ids.add(item.optString("skill"));
-        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+(calls.containsKey("ui_preview.render.")?"For trusted code use ui_preview: check runs a Boolean function, render exercises a Compose screen using files, component and optional steps. ":"")+ids);
+        tool.put("description","Call an available namespace and action. Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code use ui_preview: check runs a Boolean function, render exercises a Compose screen using files, component and optional steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. "+new JSONObject(operations));

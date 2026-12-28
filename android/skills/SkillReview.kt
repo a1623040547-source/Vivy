@@ -105,6 +105,10 @@ internal class SkillReview(private val host: Main) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)
                         guide.finish(SkillSpace.failure("conflict").put("data", data))
+                    } else if(reason=="auth" && q.optString("connection")=="github") {
+                        guide.finish(SkillSpace.failure(reason).put("data",JSONObject()
+                            .put("reason","github_connection_unavailable")
+                            .put("hint","For a known public URL omit connection. Do not retry private access anonymously.")))
                     } else guide.fail(reason)
                 }
             }

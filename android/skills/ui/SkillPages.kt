@@ -36,8 +36,10 @@ internal interface SkillPages {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 23.sp)
 }
 
-@Composable internal fun Disclosure(label:String, content:@Composable ()->Unit) {
-    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+@Composable internal fun Disclosure(label:String,
+    state:androidx.compose.runtime.MutableState<Boolean> = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) },
+    content:@Composable ()->Unit) {
+    var expanded by state
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     // AppPages spaces its children. The divider, trigger and body are one layout item.
     Column(Modifier.fillMaxWidth()) {

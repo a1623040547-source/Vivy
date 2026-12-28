@@ -71,6 +71,7 @@ import kotlinx.coroutines.*
     val repo = repository
     // Each source, result list and trust review starts at its own heading.
     // Loading and error feedback within the same step keep the current offset.
+    val manual = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val sourceScroll = rememberScrollState()
     val resultScroll = key(repo) { rememberScrollState() }
     val scroll = when {
@@ -203,7 +204,7 @@ import kotlinx.coroutines.*
             }
             if(snapshot.records.length()==0)SkillNote(t("No skills installed from external sources.",
                 "尚未从外部来源安装技能。"))
-            Disclosure(t("Review source manually","手动审查来源")) {
+            Disclosure(t("Review source manually","手动审查来源"),manual) {
                 SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
                     "从 GitHub 公开仓库查找应用和技能，无需登录。"))
                 OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },

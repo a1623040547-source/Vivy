@@ -315,12 +315,13 @@ internal fun ActivityTimeline(
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top=4.dp), verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(zh)"本会话日志" else "Chat log", Modifier.weight(1f),color=muted,fontSize=14.sp)
+                    val busy=s.host.skills.exportBusy.value
+                    Text(if(busy)(if(zh)"导出中…" else "Exporting…") else if(zh)"本会话日志" else "Chat log", Modifier.weight(1f),color=muted,fontSize=14.sp)
                     val save=if(zh)"保存日志" else "Save log"
                     val share=if(zh)"分享日志" else "Share log"
-                    IconButton(onClick={ if(s.current()) LogExport.open(s.host,scope,false) },
+                    IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,false) },
                         modifier=Modifier.semantics { contentDescription=save }) { Glyph("save",ink,Modifier.size(20.dp)) }
-                    IconButton(onClick={ if(s.current()) LogExport.open(s.host,scope,true) },
+                    IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,true) },
                         modifier=Modifier.semantics { contentDescription=share }) { Glyph("share",ink,Modifier.size(20.dp)) }
                 }
             }

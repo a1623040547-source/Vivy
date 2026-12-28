@@ -1197,7 +1197,7 @@ final class NativeCodex {
             pendingLog.event("tool","error",p.getString("callId"),pendingTool,0,0,0,0);
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
-                .put("type","inputText").put("text","Invalid arguments for "+tool)))));
+                .put("type","inputText").put("text",tools.invalidCall(tool,p.optJSONObject("arguments")))))));
             continue;
           }
           if(tool.equals("install_update"))action.put("updateCall",p.getString("callId"));

@@ -14,6 +14,7 @@ internal class SkillSpace(private val host: Main) {
 
     fun composeInChat() = host.pages.composeInChat()
     fun loggedSkill(id:String) = library.installed().firstOrNull{SessionLog.id(it.id)==id}
+    val exportBusy = androidx.compose.runtime.mutableStateOf(false)
     fun exportAllLogs(share:Boolean) = LogExport.all(host,share)
     val library = SkillLibrary(host)
     val workspace = SkillWorkspace(host)

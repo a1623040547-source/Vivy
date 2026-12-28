@@ -8,8 +8,8 @@
   "version": "1.1.0",
   "runtime": "compiled",
   "nativeEntry": "CreatorModule",
-  "description": "Design, reuse, compose, implement and test reusable Skills",
-  "descriptionZh": "复用、组合、创建与验证可持续使用的技能",
+  "description": "Import or update a Skill from a repository URL with discover. Create and test Skills.",
+  "descriptionZh": "从仓库链接发现、导入或更新技能，创建和测试技能。",
   "ui": {
     "home": "workshop",
     "pages": [

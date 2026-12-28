@@ -63,11 +63,10 @@ internal class MobileDesignModule : SkillModule, SkillPages {
         val body=(spec?.body ?: 17).sp
         val muted=colors.onSurfaceVariant
         val states=listOf(t("Short","短句"),t("Multiline","多行"),t("Sent","已发送"))
-        val short=t("Tidy this screen.","整理这个页面。")
-        val long=t("Tidy this screen. Keep the main action in reach when I type a longer message.",
-            "整理这个页面。发长消息时，让正文有更多空间，发送键仍然留在手边。")
+        val short=t("Tidy up.","整理一下。")
+        val long=t("Tidy up. Keep Send within reach as I type.",
+            "整理一下。长消息向上展开，发送键留在手边。")
         var step by rememberSaveable { mutableIntStateOf(1) }
-        val position by animateFloatAsState(step.toFloat(),tween(180),label="composer study")
         val captions=listOf(
             t("A short draft fits between the two actions.","短句放在两个操作之间，一行就够。"),
             t("Longer drafts grow upward. Both controls stay under your thumbs.","长句向上展开，正文占满行宽。两侧按钮留在原位。"),
@@ -89,6 +88,11 @@ internal class MobileDesignModule : SkillModule, SkillPages {
             val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
             val density=LocalDensity.current
             var drag by remember { mutableFloatStateOf(0f) }
+            val travelWidth=with(density){112.dp.toPx()}
+            val fraction=(drag/travelWidth).coerceIn(-1f,1f)
+            val position by animateFloatAsState(
+                (step+(if(rtl)fraction else -fraction)).coerceIn(0f,2f),
+                tween(if(drag==0f)180 else 0),label="composer study")
             Box(Modifier.fillMaxWidth()
                 .draggable(rememberDraggableState{drag+=it},Orientation.Horizontal,
                     onDragStarted={drag=0f},onDragStopped={velocity->
@@ -111,15 +115,15 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                 contentAlignment=Alignment.BottomCenter){
                 // Measure the longest composition once per constraints change. The guide
                 // endpoints and the action row must not move when the text reflows.
-                Column(Modifier.fillMaxWidth().alpha(0f)){
+                Column(Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}){
                     Text(long,Modifier.padding(horizontal=26.dp,vertical=10.dp),
                         fontSize=body,lineHeight=body*1.45f,maxLines=5,overflow=TextOverflow.Ellipsis)
                     Spacer(Modifier.height(80.dp))
                 }
-                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(14.dp)){
-                    AnimatedVisibility(step==2,enter=fadeIn(tween(160))+expandVertically(expandFrom=Alignment.Bottom,animationSpec=tween(180)),
-                        exit=fadeOut(tween(100))+shrinkVertically(shrinkTowards=Alignment.Bottom,animationSpec=tween(160))){
-                        Text(long,Modifier.padding(start=20.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
+                Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomEnd){
+                    AnimatedVisibility(step==2,enter=fadeIn(tween(130,delayMillis=150)),
+                        exit=fadeOut(tween(60))){
+                        Text(long,Modifier.padding(start=20.dp,bottom=70.dp).background(spec?.let{Color(it.bubble)} ?: colors.surfaceVariant,
                             RoundedCornerShape(radius-6.dp)).padding(horizontal=16.dp,vertical=10.dp),
                             fontSize=body,lineHeight=body*1.45f,color=ink,maxLines=5,overflow=TextOverflow.Ellipsis)
                     }
@@ -129,11 +133,16 @@ internal class MobileDesignModule : SkillModule, SkillPages {
                         .animateContentSize(tween(160),alignment=Alignment.BottomCenter).padding(4.dp),
                         contentAlignment=Alignment.BottomStart){
                         val wide=step==1
-                        Text(when(step){0->short;1->long;else->t("Message Vivy","发消息给 Vivy")},
-                            Modifier.fillMaxWidth().padding(start=if(wide)12.dp else 51.dp,
-                                end=if(wide)12.dp else 56.dp,top=12.dp,bottom=if(wide)60.dp else 12.dp),
+                        // Keep the controls pinned while the text area opens.
+                        AnimatedVisibility(wide,enter=fadeIn(tween(120,delayMillis=145)),exit=ExitTransition.None) {
+                            Text(long,Modifier.fillMaxWidth().padding(horizontal=12.dp).padding(top=12.dp,bottom=60.dp),
+                                color=ink,fontSize=body,lineHeight=24.sp,maxLines=5,overflow=TextOverflow.Ellipsis)
+                        }
+                        if(!wide) Text(when(step){0->short;else->t("Message","发消息")},
+                            Modifier.fillMaxWidth().padding(start=51.dp,
+                                end=56.dp,top=12.dp,bottom=12.dp),
                             color=if(step==2)ink.copy(alpha=.65f)else ink,fontSize=body,lineHeight=24.sp,
-                            maxLines=if(wide)5 else 1,overflow=TextOverflow.Ellipsis)
+                            maxLines=1,overflow=TextOverflow.Ellipsis)
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                             Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Glyph("add",ink,Modifier.size(20.dp))}
                             Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){

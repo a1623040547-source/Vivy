@@ -46,6 +46,14 @@ public class TraceTest {
     JSONObject failure=errors.getJSONArray("rows").getJSONObject(0);
     check(failure.getString("code").equals("tool_format") && failure.getLong("ms")==23);
     check(a.query(new JSONObject("{limit:16}"),null).getJSONArray("rows").length()==16);
+    SessionLog requests=new SessionLog("counts","sample","only");
+    for(String entry:new String[]{"start:0","ok:17","ok:7","cancelled:4813","error:11"}){
+      String[] parts=entry.split(":");
+      requests.event("model",parts[0],SessionLog.span(),"",0,0,0,Integer.parseInt(parts[1]));
+    }
+    JSONObject stats=requests.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
+    check(stats.getInt("modelRequests")==4 && stats.getInt("cancelledModels")==1 &&
+        stats.getLong("modelMsTotal")==4848 && stats.getInt("modelResponses")==3);
     c.skill("sample").event("tool","ok",id,"skill_call",0,0,0,12);
     String skill=c.query(new JSONObject("{kind:tool}"),null).getJSONArray("rows").getJSONObject(0).getString("skill");
     check(!skill.isEmpty()&&!skill.equals("sample"));

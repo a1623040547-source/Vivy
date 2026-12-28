@@ -140,8 +140,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 }){}
             }
             Detail(host,"activity",t("Detailed statistics","详细统计"),""){
-                val requests=m.optInt("modelResponses")
+                val requests=m.optInt("modelRequests")
                 SkillField(t("Model requests","模型请求"),requests.toString())
+                if(m.optInt("cancelledModels")>0)SkillField(t("Of which cancelled","其中已取消"),m.optInt("cancelledModels").toString())
                 if(requests>0)SkillField(t("Total request time","请求总耗时"),duration(m.optLong("modelMsTotal")))
                 SkillField(t("Error events","错误事件"),errors.toString())
                 val counters=listOf("inputTokens" to t("Input tokens","输入 Token"),"outputTokens" to t("Output tokens","输出 Token"),
@@ -164,16 +165,17 @@ internal class ObservabilityModule : SkillModule, SkillPages {
     @Composable private fun ExportRow(host:Main,log:SessionLog,aggregate:Boolean,zh:Boolean){
         fun t(en:String,cn:String)=if(zh)cn else en
         val subject=if(aggregate)t("All chats","全部会话") else t("This chat","当前会话")
-        val save=if(aggregate)t("Export all diagnostic logs","导出全部诊断日志") else t("Save chat log","保存会话日志")
+        val busy=host.skills.exportBusy.value
+        val save=if(busy)t("Exporting…","导出中…") else if(aggregate)t("Export all diagnostic logs","导出全部诊断日志") else t("Save chat log","保存会话日志")
         val share=t("Share logs · ","分享日志 · ")+subject
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(onClick={if(aggregate)host.skills.exportAllLogs(false) else LogExport.open(host,log.project,false)},
+            TextButton(enabled=!busy,onClick={if(aggregate)host.skills.exportAllLogs(false) else LogExport.open(host,log.project,false)},
                 contentPadding=PaddingValues(horizontal=0.dp),modifier=Modifier.weight(1f,fill=false).heightIn(min=48.dp)){
                 SkillIcon(host.skills.artwork(id,"save"),"Save",Modifier.size(19.dp))
                 Spacer(Modifier.width(9.dp))
                 Text(save,color=MaterialTheme.colorScheme.onSurface,fontSize=15.sp)
             }
-            IconButton(onClick={if(aggregate)host.skills.exportAllLogs(true) else LogExport.open(host,log.project,true)},
+            IconButton(enabled=!busy,onClick={if(aggregate)host.skills.exportAllLogs(true) else LogExport.open(host,log.project,true)},
                 modifier=Modifier.semantics{contentDescription=share}){
                 SkillIcon(host.skills.artwork(id,"share"),"Share",Modifier.size(20.dp))
             }

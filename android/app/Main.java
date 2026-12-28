@@ -111,6 +111,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   File pending;
   Delivery.Copy apkCopy;
   String logTicket;
+  boolean awaitingLogDestination;
   final Features features = new Features(this);
 
   protected void onActivityResult(int code, int result, Intent intent) {
@@ -240,7 +241,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
   void save(Bundle state) {
-    state.putString("diagnostic",logTicket);
+    if(awaitingLogDestination)state.putString("diagnostic",logTicket);
     if (gateway != null) state.putString("modelWait", requests.recreation());
   }
 
@@ -250,7 +251,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     setBaseContext(owner);
     getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.WHITE));
     SessionLog.start(getNoBackupFilesDir(),getPackageName());
-    if(state!=null)logTicket=state.getString("diagnostic");
+    if(state!=null && logTicket==null && state.getString("diagnostic")!=null){
+      logTicket=state.getString("diagnostic");
+      awaitingLogDestination=true;
+      skills.getExportBusy().setValue(true);
+    }
     owner.getOnBackPressedDispatcher()
         .addCallback(
             this,
