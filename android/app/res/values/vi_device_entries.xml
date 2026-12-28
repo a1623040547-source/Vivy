@@ -6,4 +6,6 @@
     <string name="vi_device_confirm">Check the package and signing fingerprint with the publisher. Binding identifies this app across updates and grants no data access.</string>
     <string name="vi_device_forget">Vivy will stop recognizing this identity. The app and its data stay on this device.</string>
     <string name="vi_device_unavailable">Couldn’t verify the installed app. Check its identity again.</string>
+    <string name="vi_device_stale">%1$s · Binding unavailable</string>
+    <string name="vi_device_stale_note">This saved identity no longer matches an available installation. Removing the binding will not delete app data.</string>
 </resources>

@@ -139,7 +139,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                     try {
                         withContext(kotlinx.coroutines.Dispatchers.IO) {
                             if (bind) DeviceEntries.changeBinding(host, entry)
-                            else check(entry in DeviceEntries.list(host))
+                            else check(entry.available && entry in DeviceEntries.list(host))
                         }
                         if (bind) refresh++
                         else if (root.isShowing && s.current()) {
@@ -154,23 +154,33 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                     }
                 }
             }
+            val title = host.getString(R.string.vi_device_identity, entry.label)
+            val action = host.getString(if (entry.bound) R.string.vi_device_unbind else R.string.vi_device_bind)
+            fun confirmIdentity() {
+                val details = host.getString(R.string.vi_device_details, entry.id,
+                    entry.component.flattenToShortString(), entry.revision, entry.signer.chunked(8).joinToString(" "))
+                val note = host.getString(when {
+                    !entry.available -> R.string.vi_device_stale_note
+                    entry.bound -> R.string.vi_device_forget
+                    else -> R.string.vi_device_confirm
+                })
+                host.dialog(title, details + "\n\n" + note, action, { operate(true) }, {})
+            }
             Row(Modifier.fillMaxWidth().padding(start=20.dp,end=8.dp), verticalAlignment=Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(role=Role.Button) { operate(false) }
+                Row(Modifier.weight(1f).clickable(enabled=entry.available,role=Role.Button) { operate(false) }
                     .padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                     Glyph("layers", ink, Modifier.size(24.dp))
                     Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
-                        Text(entry.label, fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(if (entry.available) entry.label else host.getString(R.string.vi_device_stale, entry.id),
+                            fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
                         Text(entry.component.packageName, fontSize=12.sp,color=ink.copy(alpha=.65f),maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
-                val title = host.getString(R.string.vi_device_identity, entry.label)
-                val action = host.getString(if (entry.bound) R.string.vi_device_unbind else R.string.vi_device_bind)
-                IconButton(onClick = {
-                    val details = host.getString(R.string.vi_device_details, entry.id,
-                        entry.component.flattenToShortString(), entry.revision, entry.signer.chunked(8).joinToString(" "))
-                    val note = host.getString(if (entry.bound) R.string.vi_device_forget else R.string.vi_device_confirm)
-                    host.dialog(title, details + "\n\n" + note, action, { operate(true) }, {})
-                }, modifier=Modifier.semantics { contentDescription = "$title · $action" }) {
+                if (!entry.available) {
+                    TextButton(onClick = ::confirmIdentity) { Text(action, color = ink) }
+                } else IconButton(onClick = ::confirmIdentity, modifier=Modifier.semantics {
+                    contentDescription = "$title · $action"
+                }) {
                     Glyph(if (entry.bound) "access" else "adjust", ink, Modifier.size(21.dp))
                 }
             }

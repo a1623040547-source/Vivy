@@ -217,6 +217,6 @@ Use `-PskillModules=matsumoto` to select the pinned gitlink explicitly. The buil
 
 An independently installed package owns its code, data, permissions and services. Advertise one exported activity with DEFAULT, `app.vivy.action.OPEN_V1` and activity metadata `app.vivy.id`. Applications resolves explicit components without extras or grants. Ambiguous IDs and in-host collisions do not confer authority. Keep portable data in the existing catalog and use Git only for host source changes.
 
-Local binding pins the ID, component, signing certificate and revision floor. Discovery does not authenticate a publisher. The existing `app_operation` supports listing bound entries, requesting foreground launch from the originating visible chat and reading availability. Launch submission is not proof of use.
+Local binding pins the ID, component, installation time, signing certificate and revision floor. Discovery does not authenticate a publisher. The existing `app_operation` supports listing bound entries, requesting foreground launch from the originating visible chat and reading availability. Launch submission is not proof of use.
 
 An optional exported `app.vivy.action.STATUS_V1` service in that package receives a Messenger message (what 1) and returns what 1 to the one-shot reply channel. arg1 is 1 for ready or 2 for setup required. The host checks UID and binding again and waits at most three seconds. No secrets, input, grants or general commands cross this boundary. Sensitive operations require independent authorization and are outside this protocol.
