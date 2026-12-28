@@ -151,11 +151,19 @@ final class PublicSource {
   }
 
   private static String line(InputStream in) throws IOException {
+    return line(in, false);
+  }
+
+  private static String line(InputStream in, boolean trailer) throws IOException {
     StringBuilder s = new StringBuilder();
     for (int i = 0; i < 8192; i++) {
       int b = in.read();
       if (b < 0) break;
-      if (b == '\n') return s.toString().trim();
+      if (b == '\n') {
+        if (!trailer) return s.toString().trim();
+        if (i == 0 || s.charAt(i - 1) != '\r') throw new IOException();
+        return s.substring(0, i - 1);
+      }
       s.append((char) b);
     }
     throw new IOException();
@@ -187,11 +195,17 @@ final class PublicSource {
       if (header.startsWith("content-type:"))
         type = header.substring(13).trim().split(";", 2)[0].trim();
       if (header.startsWith("content-length:")) {
-        length = Integer.parseInt(header.substring(15).trim());
+        String value = header.substring(15).trim();
+        if (chunked || !value.matches("[0-9]+")) throw new IOException();
+        int declared;
+        try { declared = Integer.parseInt(value); }
+        catch (NumberFormatException invalid) { throw new IOException(invalid); }
+        if (length != -1 && length != declared) throw new IOException();
+        length = declared;
         if (length < 0 || length > MAX_BYTES) return error("too_large", "Use a narrower source or API page.");
       }
       if (header.startsWith("transfer-encoding:")) {
-        if (!header.substring(18).trim().equals("chunked")) throw new IOException();
+        if (chunked || length != -1 || !header.substring(18).trim().equals("chunked")) throw new IOException();
         chunked = true;
       }
       if (header.startsWith("content-encoding:") && !header.substring(17).trim().equals("identity"))
@@ -204,7 +218,20 @@ final class PublicSource {
     for (int chunks = 0; ; chunks++) {
       if (chunks >= 4096) throw new IOException();
       int n = chunked ? Integer.parseInt(line(in).split(";", 2)[0], 16) : length;
-      if (chunked && n == 0) break;
+      if (chunked && n == 0) {
+        // The zero chunk begins the trailer section. Only an empty line ends the body.
+        for (int remaining = 32768; ; ) {
+          String trailer = line(in, true);
+          if (trailer.isEmpty()) break;
+          remaining -= trailer.length() + 2;
+          int colon = trailer.indexOf(':');
+          if (remaining < 0 || colon <= 0) throw new IOException();
+          String name = trailer.substring(0, colon).trim();
+          if (name.equalsIgnoreCase("Content-Length") || name.equalsIgnoreCase("Transfer-Encoding"))
+            throw new IOException();
+        }
+        break;
+      }
       if (chunked && (n < 0 || n > MAX_BYTES - bytes.size())) return error("too_large", "Use a narrower source or API page.");
       while (n != 0) {
         int len = in.read(buf, 0, n < 0 ? buf.length : Math.min(n, buf.length));

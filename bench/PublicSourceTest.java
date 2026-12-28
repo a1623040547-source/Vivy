@@ -17,6 +17,13 @@ public final class PublicSourceTest {
         new ByteArrayInputStream(bytes), PublicSource.destination(uri), uri.contains("search"));
   }
 
+  static void rejectFrame(String headers, String body) throws Exception {
+    try {
+      parse("https://example.org/", 200, "Content-Type: application/json\r\n" + headers, body);
+      throw new AssertionError("Accepted invalid HTTP framing: " + headers);
+    } catch (IOException expected) {}
+  }
+
   public static void main(String[] args) throws Exception {
     for (String address : new String[]{"http://example.org/", "https://user@example.org/",
         "https://127.0.0.1/", "https://printer.local/", "https://example.org:8080/",
@@ -47,6 +54,20 @@ public final class PublicSourceTest {
     check(!PublicSource.page(raw,4000,true).getBoolean("ok"));
     String json = "Content-Type: application/json";
     check(parse(url,200,json+"\r\nTransfer-Encoding: chunked","2\r\n{}\r\n0\r\n\r\n").getString("text").equals("{}"));
+    String chunked = "Transfer-Encoding: chunked";
+    String end = "2\r\n{}\r\n0\r\n";
+    rejectFrame("Content-Length: 3\r\nContent-Length: 2", "{}");
+    rejectFrame("Content-Length: 2\r\nContent-Length: 1", "{}");
+    check(parse(url,200,json+"\r\nContent-Length: 2\r\nContent-Length: 2","{}").getBoolean("ok"));
+    rejectFrame(chunked + "\r\nContent-Length: 2", end + "\r\n");
+    rejectFrame("Content-Length: 2\r\n" + chunked, end + "\r\n");
+    rejectFrame(chunked, end);
+    rejectFrame(chunked, end + "\n");
+    rejectFrame(chunked, end + "X-Info: ok\r\n");
+    rejectFrame(chunked, end + "\r");
+    rejectFrame(chunked, end + "Content-Length: 2\r\n\r\n");
+    rejectFrame(chunked, end + "X: abcdefghijklmnop\r\n".repeat(2048) + "\r\n");
+    check(parse(url,200,json+"\r\n"+chunked,end+"X-Info: ok\r\n\r\n").getString("text").equals("{}"));
     check(parse(url,200,json+"\r\nContent-Length: 900000","").getString("reason").equals("too_large"));
     String row = "<a href='https://example.org/' class='result-link'>Example</a><td class='result-snippet'>Read</td>";
     JSONObject hits = parse(url+"search",200,html,row.repeat(6));
