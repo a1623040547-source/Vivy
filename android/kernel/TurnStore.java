@@ -12,6 +12,7 @@ final class TurnStore {
   private TurnStore() {}
 
   static void open(SQLiteDatabase db) {
+    db.execSQL("CREATE INDEX IF NOT EXISTS update_visits ON chat_state(k) WHERE k='update.visit'");
     db.execSQL("CREATE TABLE IF NOT EXISTS turn_public(thread TEXT,seq INTEGER,job TEXT,item TEXT,body TEXT,UNIQUE(thread,job,item))");
     db.execSQL("CREATE INDEX IF NOT EXISTS public_sequence ON turn_public(thread,seq)");
     db.execSQL(
@@ -120,6 +121,9 @@ final class TurnStore {
           "thread",
           "taskId",
           "installedReceipt",
+          "readOnly",
+          "waitBuild",
+          "waitBase",
           "targetId",
           "planMode",
           "executionPlanSeq",
@@ -318,6 +322,51 @@ final class TurnStore {
         } catch(Exception stale) { /* keep the original, inaccessible checkpoint */ }
       }
     }
+  }
+
+  // Called in the seed transaction. The installer owns kv.task. Other chats are
+  // parked in chat_state and have no turn_runs continuation until interrupted.
+  static void upgradePeers(Versions v, long oldBase) throws Exception {
+    JSONObject h = new JSONObject(v.get("upgrade","{}"));
+    String owner = h.getJSONObject("task").getString("thread");
+    if (!owner.equals(v.get("context.id","initial")) || oldBase != h.optLong("base")) return;
+    Map<String,JSONObject> waiting = new HashMap<>();
+    try (Cursor rows = v.db.rawQuery(
+        "SELECT t.thread,t.v FROM chat_state t JOIN chat_state s ON s.thread=t.thread AND s.k='chat.status' AND s.v='Running' WHERE t.k='task' AND t.thread<>? AND NOT EXISTS(SELECT 1 FROM chat_state d WHERE d.thread=t.thread AND d.k='draft')",
+        new String[]{owner})) {
+      while (rows.moveToNext()) {
+        String chat = rows.getString(0);
+        try {
+          JSONObject t = new JSONObject(rows.getString(1));
+          if (!canCarry(t,oldBase) || !matches(v.db,chat,t)) continue;
+          // Keep task history and completion receipts, not old verification results.
+          t.getJSONObject("checkpoint").remove("results");
+          t.put("waitBuild",t.optLong("waitBuild",h.getLong("previousBuild")))
+              .put("waitBase",t.optLong("waitBase",oldBase)).put("base",v.id);
+          for (String key : new String[]{"verification","checks","selectors","requestLiveChecks","turnProposal","offeredDraft","contracts"}) t.remove(key);
+          waiting.put(chat,t);
+        } catch (JSONException invalid) { /* Keep a malformed peer isolated from the installer. */ }
+      }
+    }
+    for (var entry : waiting.entrySet()) {
+      v.db.execSQL("UPDATE chat_state SET v=? WHERE thread=? AND k='task'",
+          new Object[]{entry.getValue().toString(),entry.getKey()});
+      v.db.execSQL("INSERT OR REPLACE INTO chat_state VALUES(?,'update.visit',?)",
+          new Object[]{entry.getKey(),entry.getValue().getString("taskId")});
+    }
+    // A detached response can finish immediately before replacement. Do not
+    // resubmit its turn. TaskQueue checks predecessor, profile and directory.
+    v.db.execSQL("INSERT OR REPLACE INTO chat_state SELECT s.thread,'update.visit',q.predecessor FROM chat_state s JOIN task_queue q ON q.thread=s.thread WHERE s.k='chat.status' AND s.v IN ('Completed','Answered','Draft saved','Activated','Exported') AND s.thread<>?",new Object[]{owner});
+  }
+
+  private static boolean canCarry(JSONObject t,long base) {
+    JSONObject cp=t.optJSONObject("checkpoint");
+    return "Running".equals(t.optString("status")) && t.optLong("base")==base
+        && cp!=null && (t.has("projectId") || (cp.optInt("changed")==0 && cp.optInt("revision")==0))
+        && !t.optBoolean("manual") && !t.optBoolean("userStopped") && !t.optBoolean("sentMedia")
+        && !t.optBoolean("selectedDraft") && !t.has("transfer") && !t.has("distributionTarget")
+        && !t.has("deliveryStarted") && !t.has("distributionPin") && !t.has("saveApk")
+        && !t.has("inFlightOp") && !t.has("mergeHead") && !t.has("reviewInstalled");
   }
 
   static JSONObject restore(Main a, String job, String project) throws Exception {

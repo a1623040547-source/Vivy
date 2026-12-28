@@ -157,6 +157,8 @@ internal class TaskQueue(private val host: Main) {
     }
 
     fun ready() {
+        // Activation is intermediate when Core still owns a post-install review.
+        if(host.task.has("updateCall") && host.task.optString("status")=="Activated") return
         if(!reviewing && host.task.optString("status").matches(Regex("Completed|Answered|Draft saved|Activated|Exported")) &&
             entries().firstOrNull()?.after==host.task.optString("taskId")) start()
     }

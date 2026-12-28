@@ -11,6 +11,18 @@ import java.util.UUID
 /** Android owns wakeups and constraints. Only the queue's transaction may consume an occurrence. */
 internal object Schedules {
     private const val WATCH = 47000
+    const val PEERS = 47001
+    fun nextPeer(db:SQLiteDatabase):String? =
+        db.rawQuery("SELECT m.thread FROM chat_state m JOIN chats c ON c.id=m.thread WHERE m.k='update.visit' ORDER BY m.rowid LIMIT 1",null)
+            .use { if(it.moveToFirst())it.getString(0) else null }
+
+    // Separate lease so normal end-of-turn cleanup cannot cancel other chats.
+    fun resumePeers(a:Main) {
+        runCatching {
+            if(nextPeer(a.versions.db)!=null && scheduler(a).getPendingJob(PEERS)==null)
+                scheduler(a).schedule(base(a,PEERS).setMinimumLatency(0).setOverrideDeadline(5000).build())
+        }
+    }
     private const val OFFSET = 48000
     private const val TABLE = "agent_schedule"
     fun open(db: SQLiteDatabase) {

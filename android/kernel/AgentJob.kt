@@ -23,7 +23,8 @@ class AgentJob : JobService() {
     private inner class Lease(val p:JobParameters,val a:Main):Runnable {
         var claimed=false
         var waits=0
-        private val watch=Schedules.check(p.jobId)
+        private val peers=p.jobId==Schedules.PEERS
+        private val watch=peers || Schedules.check(p.jobId)
         private fun finish(retry:Boolean) {
             active.remove(p.jobId)
             jobFinished(p,retry)
@@ -43,6 +44,17 @@ class AgentJob : JobService() {
                 a.runDetached()
                 if(a.live?.checked!=true || a.agent?.checked()!=true){
                     if(++waits>45)return finish(!claimed)
+                    later();return
+                }
+                if(peers) {
+                    // Only borrow the existing host while hidden. The mount
+                    // transaction consumes the visit, never the queued message.
+                    if(a.visible() || a.requests.waitingForUser())
+                        return finish(Schedules.nextPeer(a.versions.db)!=null)
+                    if(a.running || a.busy || a.requests.hasWork()){later();return}
+                    if(a.sessions.restoreVisit()){later();return}
+                    val next=Schedules.nextPeer(a.versions.db) ?: return finish(false)
+                    if(!a.visitScheduled(next))return finish(true)
                     later();return
                 }
                 if(!watch && !claimed){

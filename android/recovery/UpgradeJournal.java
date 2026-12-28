@@ -116,6 +116,15 @@ final class UpgradeJournal {
     }
     v.db.beginTransaction();
     try {
+      JSONObject active = read(v.db, KEY);
+      // Permission -> submission is a continuation of the same ticket only.
+      if (active.optString("state").matches("permission|submitted|approval|confirming|installed|checking")
+          && active.optLong("version") >= v.code
+          && !(session >= 0 && "permission".equals(active.optString("state"))
+              && ticket.getString("id").equals(active.getJSONObject("task").getJSONObject("transfer").optString("id"))
+              && a.thread.equals(active.getJSONObject("task").getString("thread"))
+              && a.task.getString("taskId").equals(active.optString("taskId"))))
+        throw new IllegalStateException("An installation is already pending");
       AcceptanceLedger.save(v.db, a.thread, brief);
       v.put(KEY, journal.toString());
       a.task.put("status", "Installing");

@@ -59,8 +59,9 @@ final class Versions {
         WorkspaceLedger.preserve(this, get("context.id", "initial"));
         JSONObject incoming = new JSONObject(seed);
         UpgradeJournal.reconcileInstalled(c,this,incoming);
-        JSONObject carried = UpgradeJournal.matches(this, incoming)
-            ? null : recoveryOverlay(id, incoming);
+        boolean replacing = UpgradeJournal.matches(this, incoming);
+        long oldBase = id;
+        JSONObject carried = replacing ? null : recoveryOverlay(id, incoming);
         save(incoming, data, "Native build " + code, "Packaged seed", true);
         if (carried != null)
           save(
@@ -70,6 +71,7 @@ final class Versions {
               "Compatible changes from previous build",
               false);
         if (hasTurns()) TurnStore.rebind(this);
+        if (replacing) TurnStore.upgradePeers(this, oldBase);
         db.setTransactionSuccessful();
       } finally {
         db.endTransaction();

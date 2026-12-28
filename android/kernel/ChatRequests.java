@@ -108,6 +108,7 @@ final class ChatRequests {
 
   private final class Call {
     final String thread = a.thread, taskId = a.task.optString("taskId");
+    final boolean migrated = a.task.has("waitBuild");
     final String receipt;
     final String goal;
     final long base = a.versions.id;
@@ -224,7 +225,7 @@ final class ChatRequests {
     core.tools.buildContext=c.tools.buildContext;
     core.tools.gitReview=c.tools.gitReview;
     core.tools.workspace=c.tools.workspace;
-    core.requireWait=c.reconnecting;
+    core.requireWait=c.reconnecting || (core!=current && c.migrated);
     if(c.reconnecting)core.takeReply(current);
     pool.execute(
         () -> {
@@ -291,7 +292,10 @@ final class ChatRequests {
   // No connection material, request body or tool arguments enter the Bundle.
   private String waitId() {
     try {
-      JSONArray identity = new JSONArray().put(a.versions.code).put(a.versions.id)
+      // Preserve the original wait key, never substitute a new request for a
+      // missing proof. NativeCodex also checks history and workspace revision.
+      JSONArray identity = new JSONArray().put(a.task.optLong("waitBuild",a.versions.code))
+          .put(a.task.optLong("waitBase",a.versions.id))
           .put(a.thread).put(a.task.getString("taskId"))
           .put(a.gateway.modelRevision());
       return Gateway.hash(identity.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));

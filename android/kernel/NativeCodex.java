@@ -136,11 +136,22 @@ final class NativeCodex {
     if (!file.isFile() || !root.isDirectory()) return false;
     check(!Files.isSymbolicLink(root.toPath()) && file.length()<=Versions.MAX_BYTES*6L);
     JSONObject saved=new JSONObject(new String(Files.readAllBytes(file.toPath()),"UTF-8"));
-    if(saved.getLong("version")!=installedCode) return false;
+    boolean migrating = saved.getLong("version")!=installedCode;
+    if(migrating) {
+      if (!requireWait || !task.equals(saved.optString("task"))) return false;
+      if (!baseHash.equals(saved.optString("base"))) {
+        // Never abandon edits left by a completed tool in the parked checkout.
+        if (saved.getJSONObject("changes").length()!=0) throw new ModelFailure("changed");
+        return false;
+      }
+    }
     if(tools.external && (!task.equals(saved.optString("task")) ||
         !tools.workspace.getString("id").equals(saved.optString("project")) ||
         !tools.workspace.getString("revision").equals(saved.optString("revision")) ||
-        !baseHash.equals(saved.optString("base"))))return false;
+        !baseHash.equals(saved.optString("base")))) {
+      if (migrating) throw new ModelFailure("changed");
+      return false;
+    }
     JSONObject pending=saved.getJSONObject("changes");
     if(!baseHash.equals(saved.getString("base"))) return delta().length()==0;
     JSONObject actual=delta();

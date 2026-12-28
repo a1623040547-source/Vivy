@@ -345,6 +345,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         Schedules.INSTANCE.restore(this);
         attachments.open();
         sessions.restore();
+        Schedules.INSTANCE.resumePeers(this);
         space.open();
         space.currentProject();
         builder.refresh();
@@ -695,6 +696,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
 
   protected void onStop() {
     if (live != null) sessions.queueInput();
+    if (gateway != null) Schedules.INSTANCE.resumePeers(this);
 
   }
 

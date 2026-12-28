@@ -193,7 +193,7 @@ The pinned Apache-2.0 [Codex core](https://github.com/openai/codex/tree/f8cc658d
 
 Use `turn/steer` for immediate text with a matching native thread and expectedTurnId. Acknowledgment means acceptance only. Never resend an uncertain request automatically. Answer structured questions inline.
 
-[TaskQueue](android/kernel/TaskQueue.kt) persists later tasks per chat with working directory, attachments, and connection. Start each native turn through the ordinary path. Claim the queued item atomically with the user message. On cancellation or failure retain the queue for user resumption. After switching chats wait for return and prior success.
+[TaskQueue](android/kernel/TaskQueue.kt) persists later tasks per chat with working directory, attachments, and connection. Start each native turn through the ordinary path. Claim the queued item atomically with the user message. On cancellation or failure retain the queue for user resumption. After switching chats wait for return and prior success. A verified self-update migrates parked model waits inside the seed transaction. Keep each original provider wait key and tool receipts. The installer reviews its own result before draining its queue. While the app is hidden, JobScheduler visits eligible peers through the existing chat mount and restores the original selection. Opening the peer directly consumes the same visit. Missing wait proofs, incompatible checkouts, pending effects, and user stops never trigger automatic replay.
 
 ## Scheduling and display
 
