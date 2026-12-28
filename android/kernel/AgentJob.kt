@@ -47,6 +47,7 @@ class AgentJob : JobService() {
                 }
                 if(!watch && !claimed){
                     val row=Schedules.row(a,p) ?: return finish(false)
+                    if(Schedules.blocked(a,row).isNotEmpty())return finish(false)
                     if(!Schedules.satisfied(a,row))return finish(true)
                     if(row.getString("thread")!=a.thread) {
                         // Never navigate away from an open window to fulfil a job.

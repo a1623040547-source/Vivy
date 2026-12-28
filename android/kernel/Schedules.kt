@@ -40,9 +40,32 @@ internal object Schedules {
             }
         }
     }
-    private fun arm(c:Context,r:JSONObject) {
+    // The vault re-encrypts a record on selection. Bind to its durable book ID
+    // and immutable destination, never a display name or the randomized ciphertext.
+    // Only a Keystore-sealed digest lives in the local scheduler database.
+    private fun destination(g:Gateway):String {
+        val selected=g.context.getSharedPreferences("vault",0).getString("activeProfile","").orEmpty()
+        require(selected.isNotEmpty()){"Reconnect before scheduling"}
+        val cfg=g.config()
+        val fields=JSONArray().put(selected).put(cfg.optBoolean("chatgpt"))
+        for(key in listOf("url","pin","token","model"))fields.put(cfg.optString(key))
+        return Gateway.hash(fields.toString().toByteArray())
+    }
+    fun blocked(a:Main,row:JSONObject):String {
+        if(row.optString("state") !in listOf("armed","waiting","paused"))return ""
+        return try {
+            val selected=Gateway(a)
+            val identity=selected.open(row.getString("profile")).getString("destination")
+            when {
+                !selected.ready() || identity!=destination(selected)->"connection"
+                !selected.canSchedule()->"background"
+                else->""
+            }
+        } catch(_:Exception){"connection"}
+    }
+    private fun arm(c:Main,r:JSONObject) {
         val id=OFFSET+r.getInt("id")
-        if(r.getString("state")!="armed") {
+        if(r.getString("state")!="armed" || blocked(c,r).isNotEmpty()) {
             scheduler(c).cancel(id)
             return
         }
@@ -79,8 +102,13 @@ internal object Schedules {
     fun restore(a:Main) {
         prune(a)
         rows(a.versions.db).filter{it.getString("state")=="armed"}.forEach {
-            if(scheduler(a).getPendingJob(it.getInt("id")+OFFSET)?.extras?.getInt("revision")!=it.getInt("revision"))
-                runCatching{ arm(a,it) }
+            runCatching {
+                val id=it.getInt("id")+OFFSET
+                val pending=scheduler(a).getPendingJob(id)
+                if(blocked(a,it).isNotEmpty()){
+                    if(pending!=null)scheduler(a).cancel(id)
+                } else if(pending?.extras?.getInt("revision")!=it.getInt("revision"))arm(a,it)
+            }
         }
     }
     fun remove(a:Main,thread:String) {
@@ -99,6 +127,7 @@ internal object Schedules {
         val op=input.getString("action")
         val list=rows(db,thread)
         fun summary()=JSONObject().put("schedules",JSONArray(rows(db,thread).map { row ->
+            blocked(a,row).takeIf{it.isNotEmpty()}?.let{row.put("blocked",it)}
             row.remove("profile");row.remove("thread");row.remove("revision");row
         }))
         if(op=="list")return summary()
@@ -139,7 +168,9 @@ internal object Schedules {
                         put("thread",thread)
                         if(op=="create"){
                             put("target",target.getString("id"))
-                            put("profile",a.gateway.profileKey())
+                            require(a.gateway.ready() && a.gateway.modelRevision()==a.gateway.defaultRevision()){"Connection changed. Retry in the original account."}
+                            require(a.gateway.canSchedule()){"Background use is off. Only the user can authorize background and scheduled tasks in Connection."}
+                            put("profile",a.gateway.seal(JSONObject().put("destination",destination(a.gateway))))
                         }
                         put("body",body);put("due",due.coerceAtLeast(now));put("period",interval*60000)
                         put("network",input.optBoolean("network",prior?.optInt("network")==1))
@@ -184,7 +215,7 @@ internal object Schedules {
         if(a.thread!=row.getString("thread") || a.tasks.queue.saving || a.sessions.planning() || a.tasks.busyForMessage() || a.tasks.queue.entries().isNotEmpty() ||
             a.attachments.hasPending() || a.workspaces.editing()!=null || a.live.pending() ||
             a.task.optString("status") in setOf("Installing","Checking update","Waiting","Review required","Interrupted") ||
-            !a.gateway.ready() || !a.gateway.canSchedule() || !a.access.full() || a.gateway.profileKey()!=row.getString("profile") ||
+            !a.gateway.ready() || a.gateway.modelRevision()!=a.gateway.defaultRevision() || !a.access.full() || blocked(a,row).isNotEmpty() ||
             a.space.target().let{it.optBoolean("unavailable")||it.getString("id")!=target}) return false
         val entry=TaskQueue.Entry(UUID.randomUUID().toString(),row.getString("body"),emptyList(),emptyList(),
             target,"",false,a.sessions.effort(),a.gateway.profileKey())

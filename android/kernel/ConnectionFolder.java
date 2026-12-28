@@ -142,6 +142,7 @@ final class ConnectionFolder {
     String wrapped=g.seal(new JSONObject().put("key",Gateway.encode(folder.key)));
     if(!folder.prefs.edit().remove("localBook").putString("tree",uri.toString()).putString("unlock",wrapped)
         .putString("verified",Gateway.hash(folder.record)).putString("model",cache)
+        .putString("activeProfile",book.active())
         .putLong("disconnectEpoch",g.epoch()+1).commit()) throw new IOException();
     if(!previous.isEmpty()&&!previous.equals(uri.toString())) {
       try {folder.resolver.releasePersistableUriPermission(Uri.parse(previous),flags);}
@@ -160,9 +161,19 @@ final class ConnectionFolder {
   }
 
   static synchronized void verify(Gateway g,JSONObject config) throws ModelFailure {
-    if(!g.folderEnabled()) return;
     try {
-      ConnectionBook book=new ConnectionBook(current(g).decode());
+      // Upgrade pre-scheduler installations during the existing background
+      // connection check, never by reading a document provider on the UI thread.
+      SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+      boolean external=g.folderEnabled();
+      if(!external && prefs.contains("activeProfile"))return;
+      ConnectionBook book=external?new ConnectionBook(current(g).decode()):local(g);
+      if(!prefs.contains("activeProfile")){
+        SharedPreferences.Editor edit=prefs.edit().putString("activeProfile",book.active());
+        if(!external&&!prefs.contains("localBook"))edit.putString("localBook",g.seal(book.data));
+        edit.apply();
+      }
+      if(!external)return;
       Iterator<String> ids=book.entries.keys();
       while(ids.hasNext())if(ConnectionBook.sameTransport(book.entries.getJSONObject(ids.next()),config))return;
       throw new IOException();
@@ -201,6 +212,7 @@ final class ConnectionFolder {
       book.update(prepared.isEmpty()?null:g.open(prepared),add,choose);
       if(add || choose!=null || deleting)book.inheritImage(legacyImage(g));
       JSONObject selected=book.selected();
+      edit.putString("activeProfile",book.active());
       if(selected==null)prepared="";
       else if(prepared.isEmpty()||!g.open(prepared).toString().equals(selected.toString()))prepared=g.seal(selected);
       if(external){
