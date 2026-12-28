@@ -556,6 +556,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if (part.role != "user" || s.trial) continue
                 val seq = part.seq
                 for (entry in s.publicRows[seq].orEmpty()) row(seq,when {
+                    MessageContent.extension(entry.key) -> "extension"
                     entry.key.endsWith("/render") -> "render"
                     "/ask:" in entry.key -> "question"
                     "/steer:" in entry.key -> "steer"
@@ -649,6 +650,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
           when (part.role) {
+            "extension" -> {
+                val content=MessageContent.decode(part.key.substringAfter("/public/"),part.body)
+                val provider=content?.let { s.host.skills.module(it.source) as? MessageProvider }
+                if(content==null || provider==null || content.version!=1 || content.type !in provider.types)
+                    Text(if(zh)"内容暂不可用" else "Content unavailable",color=Color(spec.ink).copy(alpha=.65f))
+                else provider.Render(content,MessageRenderContext(s,part.seq,zh))
+            }
             "render" -> key(part.body) { RenderEvidence(s,part.body,zh) }
             "steer" -> SteeringReceipt(part.body,zh,Color(spec.ink))
             "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body,zh)

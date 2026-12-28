@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <service android:name=".WebAgentService" android:exported="false" android:process=":web_agent" />
+        <activity android:name=".WebAgentActivity" android:exported="false" android:process=":web_agent"
+            android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".WebBrowserActivity" android:exported="false" android:process=":browser"
             android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
     </application>

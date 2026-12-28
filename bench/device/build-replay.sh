@@ -2,7 +2,7 @@
 # Build an instrumentation APK, never part of Vivy's source snapshot.
 set -eu
 cd "$(dirname "$0")"
-case "${1:-}" in replay|install-replay) suite=$1 ;; *) echo "usage: $0 replay|install-replay OUTPUT.apk" >&2; exit 2;; esac
+case "${1:-}" in replay|install-replay|web-replay) suite=$1 ;; *) echo "usage: $0 replay|install-replay|web-replay OUTPUT.apk" >&2; exit 2;; esac
 : "${2:?Provide an absolute output path}"
 case "$2" in /*.apk) ;; *) exit 2 ;; esac
 test ! -e "$2"

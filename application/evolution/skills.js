@@ -133,7 +133,7 @@ function skillPackage(source, id) {
   const actions = m?.actions === undefined ? [] : m.actions;
   if (![1,2].includes(m?.schema) || m.id !== id || !short(m.name) || !short(m.description) ||
       !/^\d+\.\d+\.\d+$/.test(m.version) || !Array.isArray(actions) ||
-      actions.length > 16 || !actions.every(skillName) || new Set(actions).size !== actions.length)
+      actions.length > 24 || !actions.every(skillName) || new Set(actions).size !== actions.length)
     fail("Check the schema, id, version, name, description and actions.");
   checkSkillContract(m,actions,root,source,asset,fail);
   if (m.icon !== undefined && !validSkillIcon(source,root,m.icon))

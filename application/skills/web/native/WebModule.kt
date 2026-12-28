@@ -7,15 +7,18 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.net.URI
 import org.json.JSONObject
 
-internal class WebModule : SkillModule, BrowserService, SkillPages {
+internal class WebModule : MessageProvider, BrowserService, SkillPages {
+    private val sessions=mutableStateMapOf<String,WebSession>()
+    override val types=setOf("browser")
+    @Composable override fun Render(message:MessageContent,context:MessageRenderContext){
+        WebCard(message,context,sessions[message.job])
+    }
     override val routes = setOf("browse")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
         fun t(en:String, cn:String) = if (zh) cn else en
-        SkillTitle(t("Browse the web", "浏览网页"))
-        SkillNote(t("Sign in or verify your account on the website.", "在网站上完成登录或验证。"))
+        SkillTitle(t("Open a website", "打开网站"))
         var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("https://") }
         var error by remember { mutableStateOf(false) }
         fun browse() { error = !WebBrowser.open(host,address.trim()) }
@@ -33,7 +36,8 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
         Button(::browse, Modifier.fillMaxWidth().heightIn(min=50.dp),
             shape=MaterialTheme.shapes.large,
             colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.onSurface)) { Text(t("Browse","浏览")) }
-        SkillNote(t("Keep passwords out of chat.","请勿把密码发到聊天里。"))
+        SkillNote(t("For an Agent task, take over the page in chat to sign in.","如需帮 Agent 登录，请在会话中接管对应网页。"))
+        WebSettingsPanel(host,zh)
         val resources=remember { host.skills.library.installed().find{it.id==id}?.resources.orEmpty() }
         if(resources.isNotEmpty()) {
             var shown by remember { mutableStateOf(false) }
@@ -42,10 +46,11 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
         }
     }
     override val id = "web"
-    override val actions = setOf("status", "open", "guide")
+    override val actions = setOf("status","open","guide","switch","tabs","close","navigate","snapshot","read","find",
+        "click","fill","select","press","scroll","wait","screenshot")
 
     override fun status(host: Main): JSONObject =
-        JSONObject().put("ok", true).put("https", true).put("isolated", true)
+        JSONObject().put("ok", android.webkit.WebView.getCurrentWebViewPackage()!=null).put("https", true).put("isolated", true)
 
     override fun onResult(host: Main, code: Int, result: Int) = WebBrowser.result(host, code, result)
 
@@ -56,22 +61,10 @@ internal class WebModule : SkillModule, BrowserService, SkillPages {
         WebBrowser.guide(host, url, brief) { done(it) }
 
     override fun execute(guide: SkillGuide, request: JSONObject) {
-        val url = request.optString("url")
-        if (!WebBrowser.allowed(url)) return guide.fail("invalid")
-        val ok = JSONObject().put("ok", true)
-        when (request.optString("action")) {
-            "guide" -> {
-                val brief = request.optString("brief").trim().take(240)
-                if (brief.isEmpty()) return guide.fail("invalid")
-                guide.external(URI(url).host, brief, guide.t("Open website", "前往网页"), { done ->
-                    if (!browse(guide.host, url, brief, done)) done(false)
-                }) { guide.finish(ok.put("status", "userReported").put("userReported", true)) }
-            }
-            "open" -> {
-                if (!WebBrowser.open(guide.host, url)) return guide.fail("invalid")
-                guide.finish(ok.put("status", "opened").put("origin", "https://" + URI(url).rawAuthority))
-            }
-            else -> guide.fail("unavailable")
-        }
+        val session=sessions.getOrPut(guide.taskKey){WebSession(guide.host,guide.taskKey)}
+        session.execute(guide,request)
+    }
+    override fun cancel(thread:String){
+        sessions.values.filter{it.thread==thread}.forEach { it.stop();sessions.remove(it.job) }
     }
 }

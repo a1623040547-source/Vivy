@@ -1007,7 +1007,7 @@ final class NativeCodex {
             if(!item.optString("text").trim().isEmpty())log.event("feedback","ok",item.optString("id"),"",0,0,0,0);
             if ("commentary".equals(item.optString("phase"))) {
               preview.accept("");
-              TurnStore.publish(host,chat,userSeq,task,item.getString("id"),item.getString("text"));
+              TurnStore.publish(host,chat,userSeq,task,"comment:"+item.getString("id"),item.getString("text"));
             } else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));
