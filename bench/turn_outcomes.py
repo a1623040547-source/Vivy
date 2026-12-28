@@ -6,10 +6,10 @@ import sys
 def category(code):
     code = code.split('/')[0]
     if code.startswith(('core_', 'rpc_', 'child_exit')): return 'runtime'
-    if code in {'auth','configuration','plan_limit','plan_background','plan_unavailable','refusal'}: return 'access'
+    if code in {'auth','configuration','plan_limit','plan_background','plan_unavailable','refusal','quota'}: return 'access'
     if code in {'network','timeout','io','unavailable','rate_limit','incomplete_stream'}: return 'transport'
     if code in {'protocol','tool_format','tool_pair','tools_unsupported','service','continuation'}: return 'protocol_or_service'
-    if code in {'context_limit','response_limit'}: return 'size_limit'
+    if code in {'context_limit','response_limit','truncated'}: return 'size_limit'
     return 'unknown'
 
 def summarize(paths):
@@ -19,7 +19,10 @@ def summarize(paths):
         with open(path) as f:
             for line in f:
                 r = json.loads(line)
+                if not isinstance(r,dict): raise ValueError('Invalid event object')
                 if "record" in r and "kind" not in r: continue
+                if not all(k in r for k in ('eventId','turn','session','seq','kind','status','code')):
+                    raise ValueError('Incomplete event')
                 identity = r['eventId']
                 if identity in seen:
                     if seen[identity] != r: raise ValueError('Conflicting event. Check the export source.')
@@ -42,7 +45,11 @@ def summarize(paths):
         if end['status']=='error':
             # Model failures can be recovered. Report the terminal code separately
             # from the last observed failure, which need not be the root cause.
-            signals['terminal_'+category(end['code'])] += 1
+            code = category(end['code'])
+            http = end.get('http')
+            if type(http) is int and 400<=http<=599:
+                code += '_http_'+str(http)
+            signals['terminal_'+code] += 1
             prior = next((r for r in reversed(rows) if r['seq']<end['seq'] and
                           r['status']=='error' and r['kind'] in {'tool','build','model','recovery'}),None)
             if prior:
