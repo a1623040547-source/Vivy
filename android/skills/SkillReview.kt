@@ -49,6 +49,7 @@ internal class SkillReview(private val host: Main) {
     suspend fun install(item: SkillImport) {
         if (owner != host.thread || revision != host.versions.id || item !== reviewed)
             throw SkillImport.Conflict("stale")
+        if (item.dataOnly && !canManage()) throw SkillImport.Conflict("root")
         if (item.dataOnly) withContext(Dispatchers.IO) {
             shelf.install(original, item, ::canManage)
             original = shelf.snapshot()

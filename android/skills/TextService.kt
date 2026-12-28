@@ -45,7 +45,7 @@ internal data class TextAction(
 
 /** An explicit UI action sends just the chosen input to the user's configured model. */
 internal class TextService(private val host: Main) {
-    fun actions(target: String) = host.skills.library.installed()
+    fun actions(target: String) = host.skills.library.forProject()
         .flatMap { it.extensions }.filter { target in it.targets }
 
     suspend fun perform(action: TextAction, text: String): String {
@@ -57,7 +57,7 @@ internal class TextService(private val host: Main) {
         val thread = host.thread
         fun checkActive() {
             check(!host.isDestroyed && host.thread == thread &&
-                host.skills.library.installed().any { action in it.extensions }) {
+                host.skills.library.forProject().any { action in it.extensions }) {
                 t("This action is no longer available.", "原会话或操作已变更。")
             }
         }

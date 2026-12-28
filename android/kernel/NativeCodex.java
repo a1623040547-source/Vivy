@@ -1051,9 +1051,11 @@ final class NativeCodex {
                 } else result=host.sessions.createAndroid(chat,task,args);
               } else if(tool.equals("workspace_read")) {
                 problem="Check Full access, mount and file. List again with empty file and revision if the source changed.";
-                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full())throw new IOException();
+                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full()
+                    || !task.equals(host.task.optString("taskId")))throw new IOException();
                 result=host.space.reference(args);
-                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full())throw new IOException();
+                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full()
+                    || !task.equals(host.task.optString("taskId")))throw new IOException();
               } else {
                 String requested=args.getString("path");
                 if(!host.access.full() || moving && requested.isEmpty())throw new IOException();

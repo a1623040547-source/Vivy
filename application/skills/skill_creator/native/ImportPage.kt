@@ -59,24 +59,28 @@ import kotlinx.coroutines.*
     val repo = repository
     if (item != null) {
         SkillTitle(item.name)
-        Text(item.id + " · " + item.version)
-        SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
         val prior = review.previous(item)
-        if (item.dataOnly) {
-            if (prior != null) SkillNote(t("Replace saved version ", "替换已保存版本 ") + prior.getString("version"))
-            SkillNote(t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
-        } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
         val document = item.source.endsWith("SKILL.md")
-        if (document) SkillNote(t("Reference only. The agent can read this document on demand. No scripts, linked files or app page.",
-            "仅导入说明，助手可按需查阅。不导入脚本、链接文件或应用页面。"))
+        if (item.dataOnly) {
+            val manifest = org.json.JSONObject(item.files.getValue("application/skills/${item.id}/skill.json"))
+            Text(if (zh) manifest.optString("descriptionZh").ifBlank { manifest.getString("description") }
+                else manifest.getString("description"))
+            if (prior != null) SkillNote(t("Replaces ", "替换 ") + prior.getString("name") + " · " + prior.getString("version"))
+            SkillNote(if (document) t("New tasks can look up this reference. No code is installed.",
+                "新任务可按需查阅此文档，不安装代码。")
+                else t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
+        } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
         if (item.hostChanges) Text(t("This release also changes Vivy’s own interface. Review the host files below.",
             "此发行件会同时修改 Vivy 自身界面，请逐项检查宿主变更。"), color = MaterialTheme.colorScheme.error)
-        Text(t("Review source", "核对源码"), style = MaterialTheme.typography.titleMedium)
-        for ((path, content) in item.files) key(path) {
-            Disclosure(path) {
-                SelectionContainer {
-                    Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodySmall)
+        Text(item.source.substringBefore(" @ ") + " · " + item.version, style = MaterialTheme.typography.labelLarge)
+        Disclosure(t("Source and contents", "来源与内容")) {
+            SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
+            for ((path, content) in item.files) key(path) {
+                Disclosure(path.removePrefix("application/skills/${item.id}/")) {
+                    SelectionContainer {
+                        Text(content, Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -140,6 +144,8 @@ import kotlinx.coroutines.*
                             if (enabled) t("Enabled", "已启用") else t("Disabled", "已停用"))
                     }
                     Switch(enabled, { value -> load { review.change(snapshot, id, value) } },
+                        colors = SwitchDefaults.colors(uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant),
                         enabled = !loading, modifier = Modifier.semantics { contentDescription = row.getString("name") })
                     TextButton({ removing = !removing }, enabled = !loading) {
                         Text(if (removing) t("Cancel", "取消") else t("Remove", "移除"))

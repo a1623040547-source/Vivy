@@ -153,12 +153,20 @@ final class SharedSpace {
     JSONObject files=filesAt(path);
     if(!path.root.isEmpty())path.snapshot(files);
     JSONArray mounts=new JSONArray().put(WorkspacePath.HOST);
-    for(SpaceHistory.Entry e:localProjects())if(e.item.startsWith("app/"))mounts.put("/local/"+e.item.substring(4));
-    if(connected())for(SpaceHistory.Entry e:rows(null,false))
-      if(e.item.startsWith("app/"))mounts.put("/shared/"+e.item.substring(4));
+    JSONObject names=new JSONObject().put(WorkspacePath.HOST,"Vivy");
+    for(SpaceHistory.Entry e:localProjects())if(e.item.startsWith("app/")){
+      String mount="/local/"+e.item.substring(4);
+      mounts.put(mount);
+      names.put(mount,e.title);
+    }
+    if(!sharedScope().isEmpty())for(SpaceHistory.Entry e:rows(null,false))if(e.item.startsWith("app/")){
+      String mount="/shared/"+e.item.substring(4);
+      mounts.put(mount);
+      names.put(mount,e.title);
+    }
     String scope=path.host()?WorkspacePath.HOST:historyFor(path).scope;
     return new JSONObject().put("path",path.path).put("scope",scope)
-        .put("projects",mounts).put("folders",new JSONArray(path.folders(files)));
+        .put("projects",mounts).put("projectNames",names).put("folders",new JSONArray(path.folders(files)));
   }
 
   List<String> folders(String directory) throws Exception {

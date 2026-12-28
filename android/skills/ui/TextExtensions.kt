@@ -84,7 +84,8 @@ internal class TextExtensions(val screen: ChatScreen, val zh: Boolean, private v
 @Composable
 internal fun rememberTextExtensions(s: ChatScreen, zh: Boolean): TextExtensions {
     val scope = rememberCoroutineScope()
-    val extensions = remember(s, zh) { TextExtensions(s, zh, scope) }
+    val packages = if (s.trial) null else s.host.skills.library.shelf.snapshot()
+    val extensions = remember(s, zh, packages) { TextExtensions(s, zh, scope) }
     DisposableEffect(extensions) { onDispose { extensions.dispose() } }
     if (extensions.result(0) != null) LaunchedEffect(s.draft) {
         if (extensions.result(0)?.original != s.draft) extensions.dismiss(0)

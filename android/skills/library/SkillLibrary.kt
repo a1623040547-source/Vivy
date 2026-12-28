@@ -160,6 +160,7 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
         for (entry in resolve(pin=false)) put(entry.id, entry.binding)
     }
 
+    fun forProject() = resolve(pin=false)
     fun forTurn() = resolve()
     fun directory() = JSONArray().also { resolve(it) }
     fun catalog() = JSONArray(forTurn().map { it.manifest() })
