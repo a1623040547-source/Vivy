@@ -94,9 +94,29 @@ public final class SkillImportTest {
     check(item.dataOnly && !item.files.containsKey(SkillScope.FILE));
     RuntimePackages installed=new RuntimePackages("{}").install(item);
     check(installed.active.has(MANIFEST));
+    // Two project consumers share a single data package. Trial updates never mutate their input.
+    JSONObject refs=new JSONObject().put(SkillScope.FILE,"{handoff:'1.0.0'}")
+        .put("other/"+SkillScope.FILE,"{handoff:'1.0.1'}");
+    SkillScope project=new SkillScope(refs,"");
+    check(project.reason(item.id,item.version,false).isEmpty());
+    check(!new SkillScope(refs,"other").reason(item.id,item.version,false).isEmpty());
+    String peerPath=MANIFEST.replace("handoff","peer");
+    SkillImport peer=new SkillImport(basis,ORIGIN,"peer1",Map.of(peerPath,TEXT.replace("handoff","peer")));
+    RuntimePackages pair=installed.install(peer);
+    check(pair.records.length()==2 && installed.records.length()==1);
+    check(pair.change(peer.id,peer.digest,null).active.has(MANIFEST));
+    check(!pair.change(item.id,item.digest,false).active.has(MANIFEST));
+    check(pair.active.has(MANIFEST) && pair.active.has(peerPath));
+    reject(()->new SkillImport(basis,ORIGIN,"group",Map.of(peerPath,
+        new JSONObject(TEXT.replace("handoff","peer")).put("members",new JSONArray().put(item.id)).toString())));
+    reject(()->new SkillImport(new JSONObject().put(peerPath,TEXT),ORIGIN,"collision",peer.files));
+    JSONObject task=new JSONObject().put("skillBindings",new JSONObject().put(item.id,item.digest).put(peer.id,peer.digest));
+    SkillScope.resume(task,new JSONObject().put(item.id,"replacement").put(peer.id,peer.digest).put("extra","unknown"));
+    check(task.getJSONObject("skillBindings").length()==1 && task.getJSONObject("skillBindings").has(peer.id));
     RuntimePackages paused=installed.change(item.id,item.digest,false);
     check(!paused.active.has(MANIFEST) && installed.active.has(MANIFEST));
     SkillImport update=new SkillImport(basis,ORIGIN,"new",Map.of(MANIFEST,TEXT.replace("1.0.0","1.0.1")));
+    check(project.reason(item.id,update.version,false).equals("version_mismatch"));
     RuntimePackages newer=new RuntimePackages(paused.install(update).records.toString());
     check(!newer.active.has(MANIFEST));
     reject(()->newer.change(item.id,item.digest,true));
