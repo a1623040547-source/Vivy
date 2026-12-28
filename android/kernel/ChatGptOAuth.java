@@ -172,8 +172,14 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
     if(Looper.myLooper()==Looper.getMainLooper())finish(null,"cancelled");
     else main.post(()->finish(null,"cancelled"));
   }
+  // Exchange may have succeeded just as the owner cancelled or was destroyed.
+  // Only the callback takes ownership of a live grant.
+  private static void discard(JSONObject result){
+    if(result!=null&&!result.optString("refresh_token").isEmpty())
+      new Thread(()->revoke(result),"Vivy discard sign-in").start();
+  }
   private void finish(JSONObject result,String reason){
-    if(ended)return;
+    if(ended){discard(result);return;}
     ended=true;
     main.removeCallbacks(deadline);
     app.unregisterActivityLifecycleCallbacks(this);
@@ -188,6 +194,7 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
     if(http!=null)new Thread(http::disconnect,"Vivy end sign-in").start();
     if(callback!=null && activity!=null && !activity.isDestroyed() && !activity.isFinishing())
       callback.accept(result,reason);
+    else discard(result);
   }
   @Override public void onActivityDestroyed(Activity a){if(a==owner.get()){done=null;cancel();}}
   @Override public void onActivityCreated(Activity a,Bundle state){}
