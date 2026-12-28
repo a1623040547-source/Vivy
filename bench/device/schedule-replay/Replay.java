@@ -20,10 +20,11 @@ public final class Replay extends Instrumentation {
   private static long count(SQLiteDatabase db,String where){
     return android.database.DatabaseUtils.longForQuery(db,"SELECT count(*) FROM agent_schedule WHERE "+where,null);
   }
-  private static void rejected(Method manage,Object instance,Object host,String thread,JSONObject op)throws Exception{
+  private static Throwable rejected(Method manage,Object instance,Object host,String thread,JSONObject op)throws Exception{
     try { manage.invoke(instance,host,thread,op);throw new AssertionError("not rejected"); }
     catch(InvocationTargetException failure){
       check(failure.getCause() instanceof IllegalArgumentException || failure.getCause() instanceof SecurityException,"unexpected exception");
+      return failure.getCause();
     }
   }
   public void onStart(){
@@ -41,18 +42,61 @@ public final class Replay extends Instrumentation {
           Class<?> type=Class.forName("app.vivy.android.Schedules",true,host.getClassLoader());
           Object instance=type.getField("INSTANCE").get(null);
           Method manage=type.getMethod("manage",host.getClass(),String.class,JSONObject.class);
+          String prefix="replay-"+UUID.randomUUID();
+          SharedPreferences scratch=original.getSharedPreferences(prefix,0);
+          Object gateway=get(host,"gateway");
+          Method seal=gateway.getClass().getDeclaredMethod("seal",JSONObject.class);
+          seal.setAccessible(true);
+          int job=-1;
           try{
             long before=count(db,"1");
-            host.setBaseContext(new ContextWrapper(original){
+            Context isolated=new ContextWrapper(original){
+              public SharedPreferences getSharedPreferences(String name,int mode) {
+                if("vault".equals(name))return scratch;
+                if("local_oauth".equals(name))return original.getSharedPreferences(prefix+"-oauth",0);
+                return super.getSharedPreferences(name,mode);
+              }
+            };
+            host.setBaseContext(isolated);
+            JSONObject create=new JSONObject().put("action","create").put("prompt","Synthetic future task")
+                .put("atMs",System.currentTimeMillis()+86400000);
+            JSONObject account=new JSONObject().put("model","fixture").put("url","https://example.invalid/v1/responses")
+                .put("token",UUID.randomUUID().toString()).put("background",true).put("chatgpt",true);
+            scratch.edit().putString("activeProfile","A").putString("model",(String)seal.invoke(gateway,account)).apply();
+            check(rejected(manage,instance,host,thread,create).getMessage().contains("Background use"),"Local consent was not enforced");
+            check(count(db,"1")==before,"Declined task persisted");
+            result.putString("consent","no local grant, blocked");
+            account.remove("chatgpt");
+            scratch.edit().putString("model",(String)seal.invoke(gateway,account)).apply();
+            host.setBaseContext(new ContextWrapper(isolated){
               public Object getSystemService(String name){
                 if(Context.JOB_SCHEDULER_SERVICE.equals(name))throw new SecurityException("Simulated scheduler refusal");
                 return super.getSystemService(name);
               }
             });
-            rejected(manage,instance,host,thread,new JSONObject().put("action","create").put("prompt","Synthetic future task"));
+            check(rejected(manage,instance,host,thread,create) instanceof SecurityException,"Did not reach scheduler");
             check(count(db,"1")==before,"Rejected rule survived");
             result.putString("reject","rolled back");
             db.beginTransaction();
+            host.setBaseContext(isolated);
+            JSONObject created=(JSONObject)manage.invoke(instance,host,thread,create);
+            JSONArray list=created.getJSONArray("schedules");
+            long id=list.getJSONObject(list.length()-1).getLong("id");
+            job=48000+(int)id;
+            JobScheduler jobs=original.getSystemService(JobScheduler.class);
+            check(jobs.getPendingJob(job)!=null,"Future rule not armed");
+            Method restore=type.getMethod("restore",host.getClass());
+            scratch.edit().putString("activeProfile","B").apply();
+            restore.invoke(instance,host);
+            check(jobs.getPendingJob(job)==null,"Second profile inherited the first profile job");
+            JSONObject alternate=new JSONObject(account.toString()).put("token",UUID.randomUUID().toString());
+            scratch.edit().putString("activeProfile","A").putString("model",(String)seal.invoke(gateway,alternate)).apply();
+            restore.invoke(instance,host);
+            check(jobs.getPendingJob(job)==null,"Replacement credential inherited job");
+            scratch.edit().putString("model",(String)seal.invoke(gateway,account)).apply();
+            restore.invoke(instance,host);
+            check(jobs.getPendingJob(job)!=null&&count(db,"id="+id+" AND state='armed'")==1,"Failed to restore original profile job");
+            result.putString("binding","switched, isolated and rearmed");
             host.setBaseContext(original);
             db.execSQL("INSERT INTO agent_schedule(id,thread,body,state,event,due,period,revision) VALUES(-1,?,'test','paused','',0,0,1)",new Object[]{thread});
             manage.invoke(instance,host,thread,new JSONObject().put("action","update").put("id",-1).put("prompt","New prompt"));
@@ -70,7 +114,10 @@ public final class Replay extends Instrumentation {
             result.putString("removed","retired");
           } finally {
             host.setBaseContext(original);
+            if(job>=0)original.getSystemService(JobScheduler.class).cancel(job);
             if(db.inTransaction())db.endTransaction();
+            original.deleteSharedPreferences(prefix);
+            original.deleteSharedPreferences(prefix+"-oauth");
           }
         }catch(Throwable t){result.putString("error",android.util.Log.getStackTraceString(t));}
       });
