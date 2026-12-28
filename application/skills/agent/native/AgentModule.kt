@@ -41,14 +41,21 @@ internal class AgentModule : SkillModule, SkillPages {
             current.optBoolean("reply") -> t("Answered","已回复")
             else -> current.optString("status").ifBlank { t("Idle","空闲") }
         }
-        SkillTitle(t("Current task", "当前任务"))
-        val title by produceState("", host.thread) {
-            value = host.skills.sessionTitle()
+        val thread = host.thread
+        val seq = current.optInt("requestSeq")
+        val empty = current.optBoolean("empty") && !current.optBoolean("running")
+        SkillTitle(when {
+            empty -> t("No tasks yet", "还没有任务")
+            current.optBoolean("running") -> t("Current task", "当前任务")
+            else -> t("Latest task", "最近任务")
+        })
+        if (!empty && seq > 0) key(thread, seq) {
+            val title by produceState("") { value = host.skills.requestTitle(thread, seq) }
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleLarge,
+                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Text(title.ifBlank { t("New chat","新对话") }, style = MaterialTheme.typography.titleLarge,
-            maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Column {
-            SkillField(t("Current chat","当前会话"), status)
+            if (!empty) SkillField(t("Status","状态"), status)
             SkillField(t("Connection","模型连接"), if(host.skills.connectionConfigured)t("Configured","已配置") else t("Not configured","未配置"))
         }
         Disclosure(t("Session details","会话信息")) {

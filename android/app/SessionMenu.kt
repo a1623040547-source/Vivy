@@ -393,7 +393,7 @@ private fun ChatItem(
     referenceState: () -> Int, onReference: (Boolean) -> Unit,
     onCopyId: () -> Unit, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
-    val status = listOf(chat.subtitle(zh),chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
+    val status = listOf(chat.subtitle(zh),chat.distinction,chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
         .background(if (current) Color(0xffeceff2) else Color.Transparent)
@@ -411,12 +411,18 @@ private fun ChatItem(
         .clickable(role = Role.Button, onClick = onOpen)
         .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(chat.title, modifier = Modifier.weight(1f).alignByBaseline(), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
+                if (chat.clock.isNotEmpty()) Text(chat.clock, modifier = Modifier.alignByBaseline(),
+                    color = ink.copy(alpha = .68f), fontSize = 12.sp, maxLines = 1, softWrap = false)
+            }
             if (status.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (chat.status == "Running") Box(Modifier.size(6.dp).background(Color(0xff245db3), CircleShape))
-                Text(status, color = ink.copy(alpha = .68f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(status, color = ink.copy(alpha = .68f), fontSize = 13.sp, lineHeight = 18.sp,
+                    maxLines = 1, overflow = if (chat.distinction.isBlank()) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
             }
         }
         Box {
@@ -426,7 +432,7 @@ private fun ChatItem(
             AnchoredMenu(options, { options = false }) {
                 Column(Modifier.widthIn(max=244.dp).padding(horizontal=16.dp,vertical=8.dp)){
                     Text(chat.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
-                    Text(chat.excerpt.ifBlank{chat.project},maxLines=2,overflow=TextOverflow.Ellipsis,
+                    Text(listOf(chat.excerpt.ifBlank{chat.project},chat.clock,chat.distinction).filter { it.isNotBlank() }.joinToString(" · "),maxLines=2,overflow=TextOverflow.Ellipsis,
                         color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
                 }
                 HorizontalDivider()

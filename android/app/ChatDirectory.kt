@@ -13,7 +13,8 @@ internal data class ChatRow(
     val title: String,
     val updated: Long,
     val status: String,
-    val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val project:String=""
+    val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val project:String="", val clock:String="",
+    val distinction:String=""
 ) {
     fun subtitle(zh: Boolean) = when (status) {
         "Running" -> if (zh) "进行中" else "Working"
@@ -140,7 +141,8 @@ internal class ChatDirectory {
                         chat.count == 1 -> "1 message"
                         else -> "${chat.count} messages"
                     }
-                    chat.copy(excerpt = listOf(chat.project,time.format(java.util.Date(chat.updated)),snippet).filter{it.isNotBlank()}.joinToString(" · "))
+                    chat.copy(clock = time.format(java.util.Date(chat.updated)),
+                        excerpt = chat.project, distinction = snippet)
                 }
                 val today=midnight.timeInMillis
                 midnight.add(Calendar.DAY_OF_YEAR,-1)

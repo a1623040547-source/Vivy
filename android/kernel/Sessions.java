@@ -155,6 +155,16 @@ final class Sessions {
     }
   }
 
+  // Read the visible request, never the expanded instructions sent to a worker.
+  String requestTitle(String thread, int seq) {
+    if (seq <= 0) return "";
+    try (Cursor c = db.rawQuery(
+        "SELECT substr(body,1,256) FROM turns WHERE thread=? AND seq=? AND role='user'",
+        new String[] {thread, Integer.toString(seq)})) {
+      return c.moveToFirst() ? title(c.getString(0)) : "";
+    }
+  }
+
   boolean exists(String id) {
     try (Cursor c = db.rawQuery("SELECT 1 FROM chats WHERE id=?", new String[] {id})) {
       return c.moveToFirst();

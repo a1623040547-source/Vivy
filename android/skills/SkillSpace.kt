@@ -57,10 +57,9 @@ internal class SkillSpace(private val host: Main) {
         if (id !in modules || !name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return null
         return host.versions.live.optString("application/skills/$id/$name.svg").ifEmpty { null }
     }
-    suspend fun sessionTitle(): String {
-        val thread = host.thread
+    suspend fun requestTitle(thread: String, seq: Int): String {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            host.sessions.titleForChat(thread)
+            host.sessions.requestTitle(thread, seq)
         }
     }
     fun sessionInfo(): JSONObject {
@@ -71,7 +70,9 @@ internal class SkillSpace(private val host: Main) {
         val error=task.optJSONObject("providerError")
         val seq=TurnStore.seq(task)
         val last=host.conversation.optJSONObject(host.conversation.length()-1)
-        return JSONObject().put("status",task.optString("status")).put("running",host.running)
+        return JSONObject().put("requestSeq", if (host.thread == task.optString("thread")) seq else 0)
+            .put("empty",host.sessions.count()==0)
+            .put("status",task.optString("status")).put("running",host.running)
             .put("reply",seq>0 && host.sessions.count()==seq+1 && last?.optString("role")=="assistant")
             .put("elapsedMs",end?.optJSONObject("totals")?.optLong("elapsedMs"))
             .put("failure",error?.let { ModelFailure(it.optString("code")).describe(host.resources.configuration.locales[0].language == "zh") })
