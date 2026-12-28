@@ -99,20 +99,47 @@ public final class SkillRepository {
   private static JSONObject github(String path,BooleanSupplier current) throws Exception {
     checkCurrent(current);
     checkPath(path);
-    HttpURLConnection http=(HttpURLConnection)new URL("https://api.github.com/repos/"+path).openConnection();
-    http.setInstanceFollowRedirects(false);
-    http.setUseCaches(false);
-    http.setRequestMethod("GET");
-    http.setConnectTimeout(8000);
-    http.setReadTimeout(12000);
-    http.setRequestProperty("Accept","application/vnd.github+json");
-    http.setRequestProperty("User-Agent","Vivy-Skill-Creator");
-    try {
-      int status=http.getResponseCode();
-      if(status!=200)throw new SkillImport.Conflict(failure(status,http.getHeaderField("X-RateLimit-Remaining"),
-          http.getHeaderField("Retry-After")));
-      return readResponse(http.getInputStream(),current);
-    }finally{http.disconnect();}
+    return readPublic(path,current,(attempt)->(HttpURLConnection)new URL("https://api.github.com/repos/"+path).openConnection());
+  }
+
+  interface Open { HttpURLConnection open(int attempt) throws IOException; }
+
+  static JSONObject readPublic(String path,BooleanSupplier current,Open open)throws Exception {
+    String object=path.split("/",3)[2];
+    String kind=object.startsWith("commits/")?"commit":object.startsWith("git/trees/")?"tree":"blob";
+    for(int attempt=1;;attempt++){
+      checkCurrent(current);
+      String phase="connect";
+      HttpURLConnection http=open.open(attempt);
+      try {
+        http.setInstanceFollowRedirects(false);
+        http.setUseCaches(false);
+        http.setRequestMethod("GET");
+        http.setConnectTimeout(8000);
+        http.setReadTimeout(attempt==1?12000:24000);
+        http.setRequestProperty("Accept","application/vnd.github+json");
+        http.setRequestProperty("User-Agent","Vivy-Skill-Creator");
+        http.connect();
+        phase="headers";
+        int status=http.getResponseCode();
+        if(status!=200){
+          String retry=http.getHeaderField("Retry-After");
+          if(attempt==1 && retry==null && (status==502 || status==503 || status==504))continue;
+          throw new SkillImport.Conflict(failure(status,http.getHeaderField("X-RateLimit-Remaining"),retry),
+              kind+":http:"+status+":"+attempt);
+        }
+        phase="body";
+        return readResponse(http.getInputStream(),current);
+      } catch(SocketTimeoutException e) {
+        if(attempt==2)throw new SkillImport.Conflict("unavailable",kind+":"+phase+"_timeout:0:"+attempt);
+      } catch(SkillImport.Conflict e) {
+        throw e;
+      } catch(JSONException e) {
+        throw new SkillImport.Conflict("unavailable",kind+":invalid_json:200:"+attempt);
+      } catch(IOException e) {
+        throw new SkillImport.Conflict("unavailable",kind+":"+phase+"_io:0:"+attempt);
+      } finally { http.disconnect(); }
+    }
   }
 
   private final Fetch fetch;

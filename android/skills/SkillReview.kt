@@ -119,10 +119,14 @@ internal class SkillReview(private val host: Main) {
                 if(guide.current()) guide.finish(JSONObject().put("ok",true).put("data",data))
             }
         }
-        fun fail(reason:String, dependency:String? = null) {
+        fun fail(reason:String, dependency:String? = null, read:List<String>? = null) {
             host.runOnUiThread {
                 if (guide.current()) {
-                    if (reason in setOf("dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced")) {
+                    if (read != null) {
+                        guide.finish(SkillSpace.failure(reason).put("data",JSONObject()
+                            .put("object",read[0]).put("phase",read[1]).put("http",read[2].toInt())
+                            .put("attempts",read[3].toInt())))
+                    } else if (reason in setOf("dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced")) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)
                         guide.finish(SkillSpace.failure("conflict").put("data", data))
@@ -250,7 +254,8 @@ internal class SkillReview(private val host: Main) {
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"
-                }, e.related.takeIf { e.message != "referenced" && it.isNotEmpty() })
+                }, e.related.takeIf { e.message != "referenced" && it.isNotEmpty() },
+                    e.related.takeIf { it.matches(Regex("(commit|tree|blob):[a-z_]+:[0-9]{1,3}:[12]")) }?.split(':'))
             }
               catch(_:Exception) { fail("unavailable") }
         }

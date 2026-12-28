@@ -108,7 +108,41 @@ public final class SkillImportTest {
     conflict("dependency",()->start.plan(consumer,installed,null));
     System.out.println("Pinned cross-repository dependencies: diamond, rollback, lifecycle and native boundary passed");
   }
+  static void publicRead()throws Exception {
+    String path="org/repo/git/blobs/"+REV;
+    for(int scenario:new int[]{0,1,2,3,4,5}){
+      int[] closed={0};
+      SkillRepository.Open open=n->new java.net.HttpURLConnection(new java.net.URL("https://example.invalid")){
+        public boolean usingProxy(){return false;}
+        public void connect(){}
+        public void disconnect(){closed[0]++;}
+        public String getHeaderField(String key){return null;}
+        public int getResponseCode()throws java.io.IOException{
+          if(scenario==2)return 403;
+          if(scenario==3)return 429;
+          if(scenario==4)return n==1?503:200;
+          if(n==1 || scenario==1)throw new java.net.SocketTimeoutException("private-marker");
+          return 200;
+        }
+        public java.io.InputStream getInputStream(){return new java.io.ByteArrayInputStream("{}".getBytes(UTF_8));}
+      };
+      try{
+        SkillRepository.readPublic(path,()->scenario!=5 || closed[0]==0,open);
+        check((scenario==0 || scenario==4) && closed[0]==2);
+      }catch(SkillImport.Conflict e){
+        check(switch(scenario){
+          case 1 -> closed[0]==2 && "blob:headers_timeout:0:2".equals(e.related);
+          case 2 -> closed[0]==1 && "auth".equals(e.getMessage());
+          case 3 -> closed[0]==1 && "rate_limited".equals(e.getMessage());
+          case 5 -> closed[0]==1 && "stale".equals(e.getMessage());
+          default -> false;
+        });
+      }
+    }
+  }
+
   public static void main(String[] args)throws Exception{
+    publicRead();
     check("rate_limited".equals(SkillRepository.failure(403,"0",null)));
     check("rate_limited".equals(SkillRepository.failure(429,null,null)));
     check("auth".equals(SkillRepository.failure(403,"8",null)));
