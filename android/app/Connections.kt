@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.io.IOException
 import java.net.MalformedURLException
 
@@ -511,6 +512,8 @@ internal class Connections(private val host: Main) {
             loading=true
             choices=emptyList()
             try {
+                // The loopback callback can arrive while the browser is still on top.
+                host.lifecycle.currentStateFlow.first { it==androidx.lifecycle.Lifecycle.State.RESUMED }
                 val items=withContext(Dispatchers.IO){
                     val models=host.gateway.planModels(current)
                     List(models.length()){i->
