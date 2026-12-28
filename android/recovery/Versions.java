@@ -64,10 +64,12 @@ final class Versions {
         JSONObject carried = replacing ? null : recoveryOverlay(id, incoming);
         // An unrelated self-build on an empty official seed says nothing
         // about packages lost in an earlier external replacement.
-        boolean withdrawal = replacing && oldBase > 0
-            && InstalledChanges.withdrawn(store.read(store.ref(packagedBase(oldBase))), incoming);
+        if(replacing && oldBase>0){
+          JSONObject limits=new JSONObject(get("installed.withdrawals","{}"));
+          InstalledModules.withdrawals(limits,store.read(store.ref(packagedBase(oldBase))),incoming,oldBase);
+          put("installed.withdrawals",limits.toString());
+        }
         save(incoming, data, "Native build " + code, "Packaged seed", true);
-        if (withdrawal) put("installed.floor", Long.toString(id));
         if (carried != null)
           save(
               carried,

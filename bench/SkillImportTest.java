@@ -114,6 +114,17 @@ public final class SkillImportTest {
     conflict("native_dependency",()->start.plan(data("consumer",new JSONObject().put("native_app",pin(compiled))),live,(id,url,rev)->compiled));
     JSONObject installed=new JSONObject().put(manifest,spec).put(entry,"class Example");
     JSONObject recovery=new JSONObject(installed.toString()).put(SkillScope.FILE,"{\"native_app\":\"1.0.0\"}");
+    JSONObject limits=new JSONObject(), clean=new JSONObject().put(SkillScope.FILE,"{}");
+    JSONObject other=new JSONObject().put(RuntimePackages.path("other"),new JSONObject(spec).put("id","other").toString())
+        .put(SkillScope.FILE,"{\"other\":\"1.0.0\"}");
+    InstalledModules.withdrawals(limits,clean,other,4);
+    InstalledModules.withdrawals(limits,other,other,5);
+    check(InstalledModules.missing(limits,other,InstalledModules.pinned(other),5).isEmpty());
+    check(InstalledModules.missing(limits,other,InstalledModules.pinned(recovery),1).containsKey("native_app"));
+    InstalledModules.withdrawals(limits,other,clean,6);
+    check(InstalledModules.missing(limits,clean,InstalledModules.pinned(other),5).isEmpty());
+    check(InstalledModules.missing(limits,clean,InstalledModules.pinned(recovery),1).size()==1);
+    check(InstalledModules.missing(limits,clean,InstalledModules.pinned(other),8).size()==1);
     String original=recovery.toString();
     SkillImport batch=new SkillImport(live,recovery,"Previously installed",REV);
     check(batch.files.size()==3 && batch.id.isEmpty() && batch.hostChanges && !batch.dataOnly);

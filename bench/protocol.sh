@@ -26,7 +26,7 @@ javac -cp "$1:$out" -d "$out" android/quality/QualityPlan.java bench/DispatchTes
 java -cp "$1:$out" app.vivy.android.DispatchTest
 javac -cp "$1" -d "$out" android/kernel/ConnectionBook.java bench/ConnectionBookTest.java
 java -cp "$1:$out" app.vivy.android.ConnectionBookTest
-javac -cp "$1:$out" -d "$out" android/environment/SourceReference.java android/skills/RuntimePackages.java android/skills/icons/SkillPng.java android/skills/SkillImport.java android/skills/SkillRepository.java android/skills/SkillDocument.java bench/SkillImportTest.java
+javac -cp "$1:$out" -d "$out" android/environment/SourceReference.java android/skills/RuntimePackages.java android/skills/icons/SkillPng.java android/skills/SkillImport.java android/skills/SkillRepository.java android/skills/SkillDocument.java android/recovery/InstalledModules.java bench/SkillImportTest.java
 java -cp "$1:$out" app.vivy.android.SkillImportTest
 # LocalHistory's desktop constructor uses real Git, without an Android runtime.
 printf '%s\n' 'package android.content; public abstract class Context { public abstract java.io.File getNoBackupFilesDir(); public abstract Info getApplicationInfo(); public static class Info { public String nativeLibraryDir; } }' > "$out/Context.java"

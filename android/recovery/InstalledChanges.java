@@ -22,54 +22,35 @@ final class InstalledChanges {
     return keys;
   }
 
-  static boolean withdrawn(JSONObject old,JSONObject next) {
-    if(!old.has(SkillScope.FILE))return false;
-    try {
-      JSONObject refs=new JSONObject(old.getString(SkillScope.FILE));
-      for(String id:paths(refs)){
-        String path=RuntimePackages.path(id);
-        if(old.has(path) && !next.has(path) &&
-            "compiled".equals(new JSONObject(old.getString(path)).optString("runtime")))return true;
-      }
-    } catch(JSONException ignored) {
-      // Malformed history is not a withdrawal receipt.
-    }
-    return false;
-  }
-
   // Called on the workspace executor. Only a verified withdrawal is a barrier.
   static InstalledChanges previous(Versions v,RuntimePackages shelf) throws Exception {
     long base=Long.parseLong(v.get("apk.base","0"));
-    long floor=Long.parseLong(v.get("installed.floor","0"));
-    if(base<=floor)return null;
+    JSONObject limits=new JSONObject(v.get("installed.withdrawals","{}"));
     JSONObject now=v.live;
     boolean historical=false;
-    try(Cursor rows=v.db.rawQuery("SELECT id FROM versions WHERE evidence='Packaged seed' AND id<? AND id>=? ORDER BY id DESC",
-        new String[]{""+base,""+floor})){
+    try(Cursor rows=v.db.rawQuery("SELECT id FROM versions WHERE evidence='Packaged seed' AND id<? ORDER BY id DESC",
+        new String[]{""+base})){
       while(rows.moveToNext()) {
-        String rev=v.store.ref(rows.getLong(0));
-        JSONObject old=v.store.read(rev);
-        if(!old.has(SkillScope.FILE)){
-          if(rows.getLong(0)==floor)return null;
-          historical=true; // Legacy empty seeds may also indicate a deliberate withdrawal.
-          continue;
+        long row=rows.getLong(0);
+        String rev=v.store.ref(row);
+        String cacheKey="installed.pins."+rev;
+        String summary=v.get(cacheKey,"");
+        JSONObject old=null;
+        Map<String,String> pinsAtRow=new TreeMap<>();
+        if(summary.isEmpty()){
+          old=v.store.read(rev);
+          pinsAtRow=InstalledModules.pinned(old);
+          v.put(cacheKey,new JSONObject(pinsAtRow).toString());
+        } else {
+          JSONObject index=new JSONObject(summary);
+          for(String key:paths(index))pinsAtRow.put(key,index.getString(key));
         }
-        JSONObject refs=new JSONObject(old.getString(SkillScope.FILE));
-        if(refs.length()==0)return null;
+        Map<String,String> versions=InstalledModules.missing(limits,now,pinsAtRow,row);
+        if(versions.isEmpty()){historical=true;continue;}
+        if(old==null)old=v.store.read(rev);
         List<String> names=new ArrayList<>();
-        Map<String,String> versions=new TreeMap<>();
-        for(Iterator<String> it=refs.keys();it.hasNext();) {
-          String id=it.next();
-          if(!id.matches(SkillImport.ID)||!(refs.get(id) instanceof String))continue;
-          String path=RuntimePackages.path(id);
-          if(!old.has(path) || now.has(path))continue;
-          JSONObject spec=new JSONObject(old.getString(path));
-          if(!id.equals(spec.optString("id"))||!"compiled".equals(spec.optString("runtime"))||
-              !refs.getString(id).equals(spec.optString("version")))continue;
-          names.add(spec.getString("name"));
-          versions.put(id,refs.getString(id));
-        }
-        if(names.isEmpty())return null;
+        for(String id:versions.keySet())
+          names.add(new JSONObject(old.getString(RuntimePackages.path(id))).getString("name"));
         String title=String.join(", ",names);
         try {
           JSONObject next=EnvironmentStore.copy(now);
