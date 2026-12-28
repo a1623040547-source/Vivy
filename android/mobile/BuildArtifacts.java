@@ -18,8 +18,12 @@ final class BuildArtifacts {
   // The installer borrows managed exports. Only the compiler's temporary
   // candidate belongs to the attempt and can be removed on cancel or submit.
   static void releaseCandidate(File cache, File candidate) {
-    if (candidate.toPath().normalize().startsWith(cache.toPath()))
-      candidate.delete();
+    try {
+      // Android user 0 exposes both /data/user/0 and /data/data for the same private tree.
+      if (!Files.isSymbolicLink(candidate.toPath()) &&
+          candidate.getCanonicalFile().toPath().startsWith(cache.getCanonicalFile().toPath()))
+        candidate.delete();
+    } catch(IOException ignored){ /* The job sweeper handles abandoned inputs. */ }
   }
 
   static String digest(File file) throws Exception {

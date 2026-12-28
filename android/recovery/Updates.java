@@ -256,6 +256,8 @@ public class Updates extends BroadcastReceiver {
         if (!expected.equals(transfer(in, out))) throw new SecurityException("APK changed");
         s.fsync(out);
       }
+      // A successful self-update can terminate this process during commit().
+      if(target==null)BuildArtifacts.releaseCandidate(context.getCacheDir(),file);
       Intent i = new Intent(context, Updates.class).putExtra("vivySession", id);
       if(target!=null)i.putExtra("projectTarget",target);
       s.commit(

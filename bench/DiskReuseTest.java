@@ -55,6 +55,13 @@ public final class DiskReuseTest {
     check(!review.take(candidate));
     review.save(Files.writeString(candidate.toPath(),"verified").toFile());
     check(review.take(candidate) && !review.take(new File(job,"replay")));
+    Path alias=Files.createSymbolicLink(base.resolve("alias"),cache.toPath());
+    File exchange=Files.writeString(cache.toPath().resolve("exchange"),"signed").toFile();
+    BuildArtifacts.releaseCandidate(alias.toFile(),exchange);
+    check(!exchange.exists());
+    Path linked=Files.createSymbolicLink(cache.toPath().resolve("borrowed"),candidate.toPath());
+    BuildArtifacts.releaseCandidate(cache,linked.toFile());
+    check(Files.isSymbolicLink(linked) && candidate.exists());
     String pin=BuildArtifacts.digest(candidate);
     File signed=BuildArtifacts.promote(root,app,1,pin,candidate);
     check(!candidate.exists() && signed.isFile());

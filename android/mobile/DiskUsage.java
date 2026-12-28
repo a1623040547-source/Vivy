@@ -26,7 +26,7 @@ final class DiskUsage {
   }
 
   static JSONObject run(Main host,boolean clean) throws Exception {
-    File root=host.getNoBackupFilesDir(),cache=host.getCacheDir();
+    File root=host.getNoBackupFilesDir().getCanonicalFile(),cache=host.getCacheDir().getCanonicalFile();
     JSONObject out=new JSONObject().put("unit","bytes").put("operation",clean?"cleanup":"usage")
         .put("projects",bytes(new File(root,"local-history")))
         .put("sessionWorkspaces",bytes(new File(root,"codex")))
