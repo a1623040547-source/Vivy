@@ -54,6 +54,8 @@ public final class CompileService extends android.app.Service {
   private final Messenger jobs=new Messenger(new Handler(Looper.getMainLooper(), message->{
     if(message.sendingUid!=android.os.Process.myUid())return true;
     Bundle request=message.getData();
+    // Messenger bundles default to the platform loader. Both receivers are app subclasses.
+    request.setClassLoader(getClassLoader());
     android.os.ResultReceiver done=request.getParcelable("done");
     if(done==null)return true;
     File file;
