@@ -60,7 +60,11 @@ final class SkillScope {
     for (Iterator<String> keys=source.keys(); keys.hasNext();) {
       String path=keys.next();
       if (!path.equals(FILE) && !path.endsWith("/"+FILE)) continue;
-      JSONObject refs=new JSONObject(source.getString(path));
+      // An unparsable declaration has no effective pins (see read). It cannot
+      // prevent changes to unrelated packages in every other workspace.
+      JSONObject refs;
+      try { refs=new JSONObject(source.getString(path)); }
+      catch (JSONException malformed) { continue; }
       for (Iterator<String> it=refs.keys();it.hasNext();) {
         String id=it.next();
         if (changes.containsKey(id) && refs.opt(id) instanceof String version &&
