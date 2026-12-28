@@ -2,6 +2,11 @@ package app.vivy.android
 
 import android.content.Intent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -109,39 +114,104 @@ import org.json.JSONObject
 
 @Composable internal fun WebSettingsPanel(host:Main,zh:Boolean){
     fun t(en:String,cn:String)=if(zh)cn else en
+    val colors=MaterialTheme.colorScheme
+    val ink=colors.onSurface
+    val muted=colors.onSurfaceVariant
     var sites by remember {mutableStateOf(listOf<String>())}
+    var pending by remember {mutableStateOf("")}
+    var selected by remember {mutableStateOf("")}
+    var last by remember {mutableStateOf("")}
     var notice by remember {mutableStateOf("")}
-    var confirm by remember {mutableStateOf(false)}
+    var failed by remember {mutableStateOf(false)}
     fun run(action:String,origin:String=""){
+        if(pending.isNotEmpty())return
+        selected=""
+        pending=action
+        notice=""
         WebClient.send(host,JSONObject().put("action",action).put("origin",origin)){data,_->
-            if(data.has("error"))notice=t("Unavailable","操作未完成") else {
-                if(action!="sites")notice=t("Done","已完成")
+            pending=""
+            last=action
+            failed=data.has("error")
+            if(failed){
+                notice=t("Couldn’t confirm the result.","未能确认操作结果。")
+            } else {
+                notice=when(action){
+                    "closeAll"->t("All tabs closed","已关闭全部标签页")
+                    "cache"->t("Cache cleared","缓存已清除")
+                    "clear"->t("Site data and permissions cleared","已清除网站数据和授权")
+                    "revoke"->t("Access revoked","已撤销授权")
+                    else->""
+                }
                 if(action=="clear")sites=emptyList()
                 if(action=="revoke")sites=sites-origin
-                data.optJSONArray("sites")?.let { rows->sites=List(rows.length()){rows.getString(it)} }
+                data.optJSONArray("sites")?.let { rows->sites=List(rows.length()){rows.getString(it)}.sorted() }
             }
         }
     }
     LaunchedEffect(host){run("sites")}
-    HorizontalDivider()
-    SkillTitle(t("Agent browser","Agent 浏览器"))
-    SkillNote(t("Site permissions apply to the selected connection and model. Revoking removes access for all connections.","站点权限仅用于授权时的连接和模型。撤销将取消所有连接对该站点的授权。"))
-    if(sites.isNotEmpty())SkillNote(t("Remembered sites","已授权站点"))
-    for(site in sites)Row(verticalAlignment=Alignment.CenterVertically){
-        Text(site,Modifier.weight(1f));TextButton({run("revoke",site)}){Text(t("Revoke","撤销"))}
+    val ready=pending.isEmpty()
+    @Composable fun outcome(key:String){
+        if(last==key && notice.isNotEmpty())Text(notice,Modifier.padding(start=34.dp,bottom=8.dp)
+            .semantics{liveRegion=LiveRegionMode.Polite},fontSize=14.sp,lineHeight=20.sp,
+            color=if(failed)colors.error else muted)
     }
-    Column(Modifier.fillMaxWidth()){
-        for((action,label) in listOf("closeAll" to t("Close all tabs","关闭全部标签页"),
-                "cache" to t("Clear cached files","清除缓存文件"),
-                "clear" to t("Clear site data and sign-ins","清除网站数据和登录状态"))){
-            TextButton({if(action=="clear")confirm=true else run(action)},Modifier.fillMaxWidth(),
-                contentPadding=PaddingValues(vertical=10.dp)){
-                Text(label,Modifier.weight(1f),color=if(action=="clear")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+    @Composable fun action(key:String,icon:String,label:String,detail:String="",confirmation:String="",origin:String=""){
+        val danger=key=="clear"
+        val ask=selected==key+origin
+        val tone=if(danger)colors.error else ink
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled=ready,role=Role.Button){
+            if(confirmation.isEmpty())run(key,origin) else selected=if(ask)"" else key+origin
+        }.heightIn(min=54.dp).padding(vertical=10.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)){
+            Glyph(icon,tone,Modifier.size(21.dp))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Text(label,fontWeight=FontWeight.Medium,color=tone,fontSize=16.sp,lineHeight=22.sp)
+                if(detail.isNotEmpty())Text(detail,fontSize=14.sp,lineHeight=19.sp,color=muted)
+            }
+            if(pending==key && key!="revoke")CircularProgressIndicator(Modifier.size(18.dp),color=ink,strokeWidth=2.dp)
+            else if(key=="revoke")Text(t("Revoke","撤销"),fontSize=14.sp,color=muted)
+            else if(confirmation.isNotEmpty())Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(ask))
+        }
+        if(confirmation.isNotEmpty())CollapseBody(ask){
+            Column(Modifier.fillMaxWidth().padding(start=34.dp)){
+                Text(confirmation,fontSize=14.sp,lineHeight=20.sp,color=muted)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                    TextButton({selected=""}){Text(t("Cancel","取消"),color=ink)}
+                    TextButton({run(key,origin)},enabled=ready){
+                        Text(when(key){
+                            "revoke"->t("Revoke","撤销授权")
+                            "clear"->t("Clear data","清除数据")
+                            else->t("Close all","全部关闭")
+                        },color=colors.error)
+                    }
+                }
             }
         }
+        if(key!="revoke")outcome(key)
     }
-    if(notice.isNotEmpty())SkillNote(notice)
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(t("Close all tabs and clear site data and grants?","关闭所有标签页并清除网站数据和授权？"))},
-        confirmButton={TextButton({confirm=false;run("clear")}){Text(t("Clear","清除"))}},
-        dismissButton={TextButton({confirm=false}){Text(t("Cancel","取消"))}})
+    Column(Modifier.fillMaxWidth()){
+        HorizontalDivider()
+        Text(t("Agent browser","Agent 浏览器"),Modifier.padding(top=20.dp,bottom=4.dp).semantics{heading()},
+            fontSize=17.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
+        if(sites.isNotEmpty()){
+            Text(t("Site access is specific to the connection and model.","站点授权仅对当时的连接和模型生效。"),
+                fontSize=14.sp,lineHeight=20.sp,color=muted)
+            for(site in sites)key(site){
+                action("revoke","access",site.removePrefix("https://"),
+                    confirmation=t("Revoke access to this site for all connections?","撤销所有连接对此站点的授权？"),origin=site)
+            }
+        }
+        if(last=="sites" && failed)TextButton({run("sites")},enabled=ready){
+            Text(t("Retry loading site permissions","重新读取网站授权"))
+        }
+        outcome("revoke")
+        action("closeAll","layers",t("Close all tabs","关闭全部标签页"),
+            confirmation=t("This can interrupt browsing tasks in other chats.","这可能中断其他会话的网页任务。"))
+        HorizontalDivider(Modifier.padding(start=34.dp))
+        action("cache","folder",t("Clear cached files","清除缓存文件"),t("Keeps you signed in","保留网站登录状态"))
+        HorizontalDivider(Modifier.padding(start=34.dp))
+        action("clear","delete",t("Clear site data","清除网站数据"),
+            confirmation=t("Closes all agent tabs, signs out of websites and removes site permissions.",
+                "将关闭全部 Agent 标签页，退出网站登录并移除网站授权。"))
+    }
 }

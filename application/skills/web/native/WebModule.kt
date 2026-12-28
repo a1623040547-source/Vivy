@@ -6,6 +6,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -18,25 +21,43 @@ internal class WebModule : MessageProvider, BrowserService, SkillPages {
     override val routes = setOf("browse")
     @Composable override fun Page(host:Main,route:String,zh:Boolean,open:(String)->Unit) {
         fun t(en:String, cn:String) = if (zh) cn else en
-        SkillTitle(t("Open a website", "打开网站"))
-        var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("https://") }
-        var error by remember { mutableStateOf(false) }
-        fun browse() { error = !WebBrowser.open(host,address.trim()) }
-        OutlinedTextField(address,{address=it;error=false},modifier=Modifier.fillMaxWidth(),singleLine=true,
-            label={Text(t("HTTPS address","HTTPS 地址"))},isError=error,
-            leadingIcon={ SkillIcon(host.skills.artwork(id,"icon"),"Web",Modifier.size(22.dp)) },
-            keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
-                keyboardType=androidx.compose.ui.text.input.KeyboardType.Uri,
-                imeAction=androidx.compose.ui.text.input.ImeAction.Go,autoCorrectEnabled=false),
-            keyboardActions=androidx.compose.foundation.text.KeyboardActions(onGo={browse()}),
-            shape=MaterialTheme.shapes.medium,
-            colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=MaterialTheme.colorScheme.onSurface))
-        if(error) Text(if(WebBrowser.allowed(address.trim())) t("Unable to open. Your address has been kept.","未能打开网页，地址已保留。")
-            else t("Enter a complete HTTPS address.","请输入完整的 HTTPS 地址。"),color=MaterialTheme.colorScheme.error)
-        Button(::browse, Modifier.fillMaxWidth().heightIn(min=50.dp),
-            shape=MaterialTheme.shapes.large,
-            colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.onSurface)) { Text(t("Browse","浏览")) }
-        SkillNote(t("For an Agent task, take over the page in chat to sign in.","如需帮 Agent 登录，请在会话中接管对应网页。"))
+        val colors=MaterialTheme.colorScheme
+        var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+        var error by remember { mutableStateOf("") }
+        fun browse() {
+            val input=address.trim()
+            val url=if(input.contains("://"))input else "https://$input"
+            error=when{
+                !WebBrowser.allowed(url)->t("Enter an HTTPS address.","请输入 HTTPS 网址。")
+                !WebBrowser.open(host,url)->t("Couldn’t open this page. Try again.","未能打开网页，请重试。")
+                else->""
+            }
+        }
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            val label=t("HTTPS address","HTTPS 网址")
+            TextField(address,{address=it;error=""},modifier=Modifier.fillMaxWidth().semantics{contentDescription=label},
+                singleLine=true,placeholder={Text(label)},isError=error.isNotEmpty(),
+                leadingIcon={SkillIcon(host.skills.artwork(id,"icon"),"Web",Modifier.size(21.dp))},
+                trailingIcon={
+                    val action=t("Browse","浏览")
+                    IconButton(::browse,Modifier.semantics{contentDescription=action},enabled=address.isNotBlank(),
+                        colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.onSurface,contentColor=colors.surface,
+                            disabledContainerColor=androidx.compose.ui.graphics.Color.Transparent,disabledContentColor=colors.onSurfaceVariant)){
+                        Glyph("send",LocalContentColor.current,Modifier.size(20.dp).rotate(90f))
+                    }
+                },
+                keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType=androidx.compose.ui.text.input.KeyboardType.Uri,
+                    imeAction=androidx.compose.ui.text.input.ImeAction.Go,autoCorrectEnabled=false),
+                keyboardActions=androidx.compose.foundation.text.KeyboardActions(onGo={browse()}),
+                shape=androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                colors=TextFieldDefaults.colors(focusedContainerColor=colors.surfaceVariant,unfocusedContainerColor=colors.surfaceVariant,
+                    errorContainerColor=colors.surfaceVariant,focusedIndicatorColor=androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor=androidx.compose.ui.graphics.Color.Transparent,errorIndicatorColor=androidx.compose.ui.graphics.Color.Transparent))
+            if(error.isNotEmpty())Text(error,color=colors.error,fontSize=14.sp,lineHeight=20.sp)
+            Text(t("To sign in for an agent task, take over the tab in chat.","为任务登录网站时，请在会话中接管对应标签页。"),
+                color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
+        }
         WebSettingsPanel(host,zh)
         val resources=remember { host.skills.library.installed().find{it.id==id}?.resources.orEmpty() }
         if(resources.isNotEmpty()) {
