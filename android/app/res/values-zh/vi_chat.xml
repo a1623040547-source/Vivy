@@ -1,0 +1,11 @@
+<resources>
+    <string name="vi_chat_sidebar">打开侧边栏</string>
+    <string name="vi_chat_workspace">切换工作空间，当前 %1$s</string>
+    <string name="vi_chat_new">新对话</string>
+    <string name="vi_chat_photos">照片</string>
+    <string name="vi_chat_files">文件</string>
+    <string name="vi_chat_resuming">正在恢复会话…</string>
+    <string name="vi_chat_queued">排队中 · %1$d</string>
+    <string name="vi_chat_running">执行中</string>
+    <string name="vi_chat_stop_task">停止任务</string>
+</resources>
