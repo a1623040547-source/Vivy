@@ -159,6 +159,7 @@ public final class SkillImport {
     id=SkillAssembly.appId(manifest);
     String dir=ROOT+id+"/";
     JSONObject spec=new JSONObject(incoming.get(manifest));
+    if("device".equals(spec.optString("runtime")))throw new Conflict("device_package");
     name=spec.getString("name");
     version=spec.getString("version");
     check(id.equals(spec.getString("id")) && spec.getInt("schema")==2 && spec.getInt("hostApi")==1

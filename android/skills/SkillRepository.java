@@ -269,6 +269,14 @@ public final class SkillRepository {
     return bytes;
   }
 
+  JSONObject deviceManifest(String key)throws Exception {
+    if(!key.matches(SkillImport.ID) || !ids.contains(key))return null;
+    String hash=blobs.get(SkillImport.ROOT+key+"/skill.json");
+    if(hash==null)return null;
+    JSONObject spec=new JSONObject(SkillImport.text(blob(hash)));
+    return "device".equals(spec.optString("runtime")) ? spec : null;
+  }
+
   String reviewPatch(String id) throws Exception {
     SkillImport.check(ids.contains(id) && id.matches(SkillImport.ID));
     String hash=blobs.get("dist/"+id+".patch.txt");

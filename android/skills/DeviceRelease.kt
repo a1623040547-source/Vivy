@@ -1,0 +1,190 @@
+package app.vivy.android
+
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+import javax.net.ssl.HttpsURLConnection
+
+/** A device release is a signed Android package, never source to apply to the host. */
+internal class DeviceRelease(val id:String, repository:String, manifest:JSONObject) {
+    private val name = manifest.getString("package")
+    private val revision = manifest.getLong("versionCode")
+    private val signer = manifest.getString("signerSha256")
+    val digest = manifest.getString("sha256")
+    private val size = manifest.getLong("bytes")
+    private val tag = manifest.getString("tag")
+    private val asset = manifest.getString("asset")
+    private val url = "https://github.com/$repository/releases/download/$tag/$asset"
+    init {
+        require(manifest.getString("id")==id && manifest.getInt("hostApi")==1 &&
+            manifest.getString("runtime")=="device" && manifest.length()==10)
+        require(name.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+")))
+        require(revision>0 && size in 1L..(128L shl 20))
+        require(listOf(signer,digest).all { it.matches(Regex("[a-f0-9]{64}")) })
+        require(tag.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")))
+        require(asset.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,90}\\.apk")))
+    }
+
+    private val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+    private fun checkIdentity(pkg:PackageInfo) {
+        require(pkg.packageName==name)
+        val cert = pkg.signingInfo!!.apkContentsSigners.single().toByteArray()
+        require(MessageDigest.getInstance("SHA-256").digest(cert).hex()==signer)
+    }
+    private fun component(pkg:PackageInfo):String {
+        require(pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0)
+        val entry=pkg.activities.orEmpty().single { it.metaData?.containsKey("app.vivy.id")==true }
+        require(entry.exported && entry.enabled && entry.permission.isNullOrEmpty() &&
+            entry.metaData.getString("app.vivy.id")==id)
+        return entry.name
+    }
+
+    fun inspect(host:Main, result:JSONObject):JSONObject {
+        if(name==host.packageName || host.skills.library.installed().any { it.id==id })
+            throw SkillImport.Conflict("existing")
+        val installed = try { host.packageManager.getPackageInfo(name,flags) }
+            catch(_:PackageManager.NameNotFoundException) { null }
+        val entries=DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
+        require(entries.size<=1 && entries.all { it.id==id && it.available && it.component.packageName==name && it.signer==signer })
+        installed?.let {
+            checkIdentity(it)
+            require(it.longVersionCode<=revision && entries.singleOrNull()?.component?.className==component(it))
+            if(it.longVersionCode==revision) {
+                val source=File(it.applicationInfo!!.sourceDir)
+                require(entries.size==1 && source.length()==size && it.splitNames.isNullOrEmpty())
+                val sha=MessageDigest.getInstance("SHA-256")
+                source.inputStream().use { stream ->
+                    val bytes=ByteArray(65536)
+                    while(true) {
+                        val n=stream.read(bytes)
+                        if(n<0) break
+                        sha.update(bytes,0,n)
+                    }
+                }
+                require(sha.digest().hex()==digest)
+            }
+        }
+        return result.put("runtime","device").put("key",id).put("package",name)
+            .put("versionCode",revision).put("digest",digest).put("bytes",size)
+            .put("installed",installed?.longVersionCode==revision)
+            .put("bound",entries.singleOrNull()?.bound==true)
+    }
+
+    data class Prepared(val intent:Intent,val file:File?=null)
+    fun prepare(host:Main, current:()->Boolean):Prepared {
+        if(!host.packageManager.canRequestPackageInstalls())
+            return Prepared(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+host.packageName)))
+        val dir=File(host.cacheDir,"device-install").apply { mkdirs() }
+        dir.listFiles()?.filter { it.name.startsWith("release-") && it.name.endsWith(".apk") &&
+            System.currentTimeMillis()-it.lastModified()>86400000L }?.forEach { it.delete() }
+        val file=File.createTempFile("release-", ".apk",dir)
+        try {
+            var location=URL(url)
+            for(hop in 0..3) {
+                require(location.protocol=="https" && location.port in setOf(-1,443) && location.userInfo==null &&
+                    location.host in setOf("github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"))
+                val http=location.openConnection() as HttpsURLConnection
+                try {
+                    http.instanceFollowRedirects=false
+                    http.connectTimeout=10000
+                    http.readTimeout=20000
+                    http.setRequestProperty("Accept-Encoding","identity")
+                    if(http.responseCode in setOf(301,302,303,307,308)) {
+                        location=URL(location,requireNotNull(http.getHeaderField("Location")))
+                        continue
+                    }
+                    check(http.responseCode==200)
+                    val hash=MessageDigest.getInstance("SHA-256")
+                    http.inputStream.use { input -> file.outputStream().use { out ->
+                        val bytes=ByteArray(65536)
+                        var count=0L
+                        while(true) {
+                            if(!current()) throw SkillImport.Conflict("stale")
+                            val n=input.read(bytes)
+                            if(n<0) break
+                            count+=n
+                            require(count<=size)
+                            hash.update(bytes,0,n)
+                            out.write(bytes,0,n)
+                        }
+                        require(count==size && hash.digest().hex()==digest)
+                    } }
+                    val info=requireNotNull(host.packageManager.getPackageArchiveInfo(file.path,flags))
+                    checkIdentity(info)
+                    require(info.longVersionCode==revision)
+                    val entry=component(info)
+                    if(inspect(host,JSONObject()).getBoolean("installed")) throw SkillImport.Conflict("stale")
+                    val previous=DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
+                    if(previous.any { it.component.className!=entry || it.id!=id || it.signer!=signer })
+                        throw SkillImport.Conflict("existing")
+                    val uri=FileProvider.getUriForFile(host,host.packageName+".diagnostics",file)
+                    return Prepared(Intent(Intent.ACTION_INSTALL_PACKAGE,uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_RETURN_RESULT,true),file)
+                } finally { http.disconnect() }
+            }
+            error("Redirect limit")
+        } catch(e:Exception) { file.delete(); throw e }
+    }
+}
+
+/** Only the active request may consume its activity result. Never infer success from RESULT_OK. */
+internal class DeviceInstallRoute {
+    private var pending:Pair<Int,()->Unit>?=null
+    private var next=22400
+    fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, writable:()->Boolean) {
+        val host=guide.host
+        fun failure(reason:String) {
+            host.runOnUiThread { guide.finish(SkillSpace.failure("denied").put("data",result.put("reason",reason))) }
+        }
+        fun attempt(asked:Boolean) {
+            if(!writable())return failure("stale")
+            if(asked && !host.packageManager.canRequestPackageInstalls())return failure("permission_denied")
+            val prepared=try { apk.prepare(host,writable) }
+            catch(_:SkillImport.Conflict) { host.runOnUiThread { guide.fail("conflict") }; return }
+            catch(_:IllegalArgumentException) { host.runOnUiThread { guide.fail("conflict") }; return }
+            catch(_:Exception) {
+                host.runOnUiThread { guide.fail("unavailable") }
+                return
+            }
+            val file=prepared.file
+            host.runOnUiThread {
+                if(!guide.current() || !writable() || !host.visible() || !host.hasWindow() ||
+                    pending!=null || next>=24400 || (asked && file==null)) {
+                    file?.delete()
+                    return@runOnUiThread guide.fail("conflict")
+                }
+                val code=next++
+                pending=code to {
+                    kotlin.concurrent.thread(name="DeviceReceipt") {
+                        file?.delete()
+                        if(file==null) attempt(true)
+                        else try {
+                            apk.inspect(host,result)
+                            if(!result.getBoolean("installed"))failure("cancelled_or_failed")
+                            else host.runOnUiThread { guide.finish(JSONObject().put("ok",true).put("data",result)) }
+                        }catch(_:Exception) { host.runOnUiThread { guide.fail("conflict") } }
+                    }
+                    Unit
+                }
+                try { host.startActivityForResult(prepared.intent,code) }
+                catch(_:Exception) { pending=null; file?.delete(); guide.fail("unavailable") }
+            }
+        }
+        attempt(false)
+    }
+    fun returned(code:Int):Boolean {
+        val request=pending ?: return false
+        if(code!=request.first)return false
+        pending=null
+        request.second()
+        return true
+    }
+}

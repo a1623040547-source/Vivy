@@ -136,12 +136,12 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         }
     }
 
-    fun repositorySkill(request: JSONObject) {
+    fun repositorySkill(request: JSONObject, route:DeviceInstallRoute) {
         if (page != null || !current() || (request.optString("action") != "search_public" && workspacePath != WorkspacePath.HOST)) {
             fail("denied")
             return
         }
-        SkillReview(host).resolve(this, request)
+        SkillReview(host).resolve(this, request,route)
     }
 
     fun localVersion(request:JSONObject) {
