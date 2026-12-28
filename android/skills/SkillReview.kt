@@ -101,8 +101,11 @@ internal class SkillReview(private val host: Main) {
         fun fail(reason:String, dependency:String? = null) {
             host.runOnUiThread {
                 if (guide.current()) {
-                    if (dependency == null) guide.fail(reason)
-                    else guide.finish(SkillSpace.failure(reason).put("dependency",dependency))
+                    if (reason in setOf("dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced")) {
+                        val data = JSONObject().put("reason", reason)
+                        if (dependency != null) data.put("dependency", dependency)
+                        guide.finish(SkillSpace.failure("conflict").put("data", data))
+                    } else guide.fail(reason)
                 }
             }
         }
