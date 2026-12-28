@@ -189,6 +189,27 @@ final class LocalEditions {
     return new LocalEditions(host,null).describe();
   }
 
+  // Only an exact, previously reviewed repository commit in both trees is current.
+  // The same Skill ID or display version alone does not prove source identity.
+  static synchronized JSONObject installedRelease(Main host,JSONObject draft,String id,String origin) throws Exception {
+    String path=SkillImport.ROOT+id+"/skill.json";
+    if(!draft.has(path)||!host.versions.live.has(path))return null;
+    LocalEditions e=new LocalEditions(host,draft);
+    if(!e.self)return null;
+    JSONObject spec=new JSONObject(draft.getString(path));
+    String name=spec.getString("name"),version=spec.getString("version");
+    JSONObject line=e.lines.optJSONObject(name);
+    if(!id.equals(spec.getString("id")) || line==null || !line.has(version))return null;
+    String recorded=line.getJSONObject(version).optString("origin");
+    String prefix=origin+" · ";
+    if(!recorded.startsWith(prefix)||!recorded.substring(prefix.length()).matches("[a-f0-9]{64}"))return null;
+    if(!version.equals(e.members(e.running).optString(name)) ||
+        !version.equals(e.members(e.digest).optString(name)))return null;
+    return new JSONObject().put("id",id).put("name",name).put("version",version)
+        .put("digest",recorded.substring(prefix.length())).put("installed",true)
+        .put("sameRevision",true).put("staged",false);
+  }
+
   // Store the original pair while the exact pre-update tree is still available.
   // A rejected install only creates history. Only the source loaded on restart
   // determines which features are actually running.
@@ -259,7 +280,12 @@ final class LocalEditions {
       if(!states.has(start))return failure("stale","Call editions before editing.");
       return save(name,label(version),start,"local");
     }
-    if(line==null)return failure("not_found","Call editions in this project first.");
+    if(line==null) {
+      for(String existing:(Iterable<String>)lines::keys)
+        if(name.equalsIgnoreCase(existing))
+          return failure("not_found","Names are case-sensitive. Use the exact name from editions: "+existing);
+      return failure("not_found","Unknown change name. Read editions for exact names, not Skill IDs.");
+    }
     if(version.isEmpty())version=line.names().getString(line.length()-1);
     if(!line.has(version))return failure("not_found","Unknown version.");
     if(op.equals("versions_diff")){

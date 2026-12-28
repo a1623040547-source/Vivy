@@ -149,6 +149,12 @@ internal class SkillReview(private val host: Main) {
                     return@thread finish(result.put("untrusted",true).put("length",raw.length)
                         .put("content",raw.substring(start,minOf(start+2400,raw.length))))
                 }
+                if(op=="inspect_skill" && q.optString("path").isEmpty() && key in repo.ids &&
+                    key.matches(Regex(SkillImport.ID)) && guide.workspacePath==WorkspacePath.HOST){
+                    val installed=LocalEditions.installedRelease(host,draft,key,repo.origin)
+                    if(!current() || draft!==host.versions.draft) return@thread fail("stale")
+                    if(installed!=null) return@thread finish(installed.put("commit",commit))
+                }
                 val item=try { repo.prepare(key,draft,cache,git) }
                 catch(e:SkillImport.Conflict) {
                     if(e.message!="patch" && e.message!="existing")throw e
@@ -212,7 +218,7 @@ internal class SkillReview(private val host: Main) {
             } catch(e:SkillImport.Conflict) {
                 fail(when(e.message){
                     "dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced" -> e.message!!
-                    "auth" -> "auth"
+                    "auth","rate_limited","unavailable" -> e.message!!
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"

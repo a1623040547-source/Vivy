@@ -109,6 +109,11 @@ public final class SkillImportTest {
     System.out.println("Pinned cross-repository dependencies: diamond, rollback, lifecycle and native boundary passed");
   }
   public static void main(String[] args)throws Exception{
+    check("rate_limited".equals(SkillRepository.failure(403,"0",null)));
+    check("rate_limited".equals(SkillRepository.failure(429,null,null)));
+    check("auth".equals(SkillRepository.failure(403,"8",null)));
+    check("repository".equals(SkillRepository.failure(404,null,null)));
+    check("unavailable".equals(SkillRepository.failure(503,null,null)));
     dependencies();
     String rev="1".repeat(40),tree="2".repeat(40),hash=oid(TEXT),doc=oid(DOC),patch=oid(PATCH);
     JSONArray rows=new JSONArray().put(entry(MANIFEST,hash)).put(entry("skills/hand/SKILL.md",doc))

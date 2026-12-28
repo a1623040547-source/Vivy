@@ -301,6 +301,13 @@ internal fun ActivityTimeline(
                         ModelFailure(failure.optString("code")).describe(zh)).joinToString(" · "),color=ink,fontSize=14.sp)
                 }
                 if (taskId.isNotBlank() && !s.host.sessions.repairChat) {
+                    val source=s.host.thread
+                    val linked by produceState<Boolean?>(null, source, taskId) {
+                        val db=s.host.versions.db
+                        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { TraceLinks.hasRepair(db,source,taskId) }.getOrNull()
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = {
                         if (s.current()) {
@@ -309,9 +316,13 @@ internal fun ActivityTimeline(
                         }
                     }, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { testTag="repairChat" },
                         colors = ButtonDefaults.buttonColors(containerColor=ink, contentColor=Color(s.spec.paper))) {
-                        Glyph("new", Color(s.spec.paper), Modifier.size(18.dp))
+                        Glyph(if(linked==true) "steer" else "new", Color(s.spec.paper), Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (zh) "新建修复会话" else "Start a repair chat", fontWeight=FontWeight.SemiBold)
+                        Text(when(linked) {
+                            true -> if(zh) "打开修复会话" else "Open repair chat"
+                            false -> if(zh) "新建修复会话" else "Start a repair chat"
+                            null -> if(zh) "修复会话" else "Repair chat"
+                        }, fontWeight=FontWeight.SemiBold)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top=4.dp), verticalAlignment=Alignment.CenterVertically) {

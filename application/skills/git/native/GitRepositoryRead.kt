@@ -28,8 +28,8 @@ internal object GitRepositoryRead {
                     validate(current)
                     when (http.responseCode) {
                         200 -> Unit
-                        401, 403 -> throw SkillImport.Conflict("auth")
-                        else -> throw SkillImport.Conflict("repository")
+                        else -> throw SkillImport.Conflict(SkillRepository.failure(http.responseCode,
+                            http.getHeaderField("X-RateLimit-Remaining"),http.getHeaderField("Retry-After")))
                     }
                     val data = SkillRepository.readResponse(http.inputStream, current)
                     validate(current)

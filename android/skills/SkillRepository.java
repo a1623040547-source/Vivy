@@ -61,6 +61,13 @@ public final class SkillRepository {
     return github(path,()->true);
   }
 
+  static String failure(int status,String remaining,String retry) {
+    if(status==429 || (status==403 && ("0".equals(remaining) || retry!=null)))return "rate_limited";
+    if(status==401 || status==403)return "auth";
+    if(status==404)return "repository";
+    return "unavailable";
+  }
+
   private static JSONObject github(String path,BooleanSupplier current) throws Exception {
     checkCurrent(current);
     checkPath(path);
@@ -73,7 +80,9 @@ public final class SkillRepository {
     http.setRequestProperty("Accept","application/vnd.github+json");
     http.setRequestProperty("User-Agent","Vivy-Skill-Creator");
     try {
-      if(http.getResponseCode()!=200)throw new SkillImport.Conflict("repository");
+      int status=http.getResponseCode();
+      if(status!=200)throw new SkillImport.Conflict(failure(status,http.getHeaderField("X-RateLimit-Remaining"),
+          http.getHeaderField("Retry-After")));
       return readResponse(http.getInputStream(),current);
     }finally{http.disconnect();}
   }

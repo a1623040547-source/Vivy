@@ -50,6 +50,12 @@ final class TraceLinks {
     return null;
   }
 
+  static boolean hasRepair(SQLiteDatabase db,String source,String job) {
+    try(Cursor c=db.rawQuery("SELECT 1 FROM repair_link l JOIN chats c ON c.id=l.reader WHERE l.source=? AND l.job=? LIMIT 1",new String[]{source,job})){
+      return c.moveToFirst();
+    }
+  }
+
   static void repair(Main a,String thread,String job) {
     a.io.execute(()->{
       try{
