@@ -20,11 +20,18 @@ internal class RoomPort(private val screen: ChatScreen) {
 
     fun active(job: String) = job.isNotBlank() && host.running && job == this.job()
 
+    fun blocker(): String? = when {
+        !current() || !host.pages.active -> "context"
+        screen.draft.isNotBlank() -> "draft"
+        host.attachments.hasPending() || host.attachments.awaitingRequest() -> "attachment"
+        !host.gateway.ready() -> "connection"
+        !screen.checked || !host.agent.checked() || host.agent.fault().isNotEmpty() -> "agent"
+        host.tasks.busyForMessage() || host.tasks.queue.entries().isNotEmpty() -> "busy"
+        else -> null
+    }
+
     fun submit(text: String): Int {
-        if (!current() || !host.pages.active || !screen.checked || !host.agent.checked() ||
-            host.agent.fault().isNotEmpty() || !host.gateway.ready() || host.tasks.busyForMessage() ||
-            screen.draft.isNotBlank() || host.attachments.hasPending() || host.attachments.awaitingRequest() ||
-            host.tasks.queue.entries().isNotEmpty() || text.isBlank() || text.length > 4000 ||
+        if (blocker() != null || text.isBlank() || text.length > 4000 ||
             text.trimStart().startsWith("/")) return -1
         val cursor = host.sessions.count()
         val previous = job()

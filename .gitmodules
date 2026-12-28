@@ -2,3 +2,4 @@
 	path = modules/matsumoto
 	url = ../vivy-matsumoto.git
 	branch = dev
+	update = none

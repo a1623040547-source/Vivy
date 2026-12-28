@@ -99,7 +99,7 @@ After interruption, check `/exec git status` in the original chat. For an interr
 
 Use a normal, non-recursive clone for public builds. Even initialized submodules are excluded by default.
 
-Authorized maintainers can run `git submodule update --init -- modules/matsumoto` and add `-PskillModules=matsumoto` to the build. Use a separate `VIVY_OUT` per configuration. Multiple module names are comma-separated. Git and Python 3 are required. Use only the commit pinned by the host gitlink. Missing or mismatched modules, duplicate packages, and uncommitted package changes stop assembly. Test and commit module changes first, then review and advance the host gitlink. Never track a floating remote branch.
+Authorized maintainers can run `git submodule update --init --checkout -- modules/matsumoto` and add `-PskillModules=matsumoto` to the build. Use a separate `VIVY_OUT` per configuration. Multiple module names are comma-separated. Git and Python 3 are required. Use only the commit pinned by the host gitlink. Missing or mismatched modules, duplicate packages, and uncommitted package changes stop assembly. Test and commit module changes first, then review and advance the host gitlink. Never track a floating remote branch.
 
 The module supplies `application/skills` and optionally `integration/android`. A module with sidebar integration supplies its capitalized `RoomModule` entry, such as `MatsumotoRoomModule`. See [Architecture](ARCHITECTURE.md). The resulting snapshot uses the same on-device compiler without a GitHub login or a fresh submodule fetch.
 
