@@ -30,9 +30,29 @@ def summarize(paths):
                 seen[identity] = r
                 if r['turn']:
                     turns[r['session'],r['turn']].append(r)
-    outcomes, signals = collections.Counter(), collections.Counter()
+    outcomes, signals, attempts = collections.Counter(), collections.Counter(), collections.Counter()
     for group in turns.values():
         rows = sorted(group,key=lambda r:r['seq'])
+        # A different in-flight request may have logged HTTP 200. Match usage
+        # and completions by span, including failed attempts in a resumed turn.
+        active, usage = set(), set()
+        for r in rows:
+            span = r.get('span')
+            if r['kind']=='model' and span:
+                if r['status']=='start':
+                    if active: attempts['overlapping_start'] += 1
+                    active.add(span)
+                else:
+                    active.discard(span)
+                    usage.discard(span)
+            elif r['kind']=='usage' and span in active:
+                usage.add(span)
+            elif r['kind']=='turn' and r['status'] in {'error','cancelled','end'}:
+                if r['status']=='error':
+                    attempts['error'] += 1
+                    if usage: attempts['error_with_unpaired_usage'] += 1
+                active.clear()
+                usage.clear()
         ends = [r for r in rows if r['kind']=='turn' and r['status'] in {'error','cancelled','end'}]
         if not ends:
             outcomes['no_terminal_in_export'] += 1
@@ -54,7 +74,7 @@ def summarize(paths):
                           r['status']=='error' and r['kind'] in {'tool','build','model','recovery'}),None)
             if prior:
                 signals['preceding_'+prior['kind']+'_'+category(prior['code'])] += 1
-    return dict(unique_events=len(seen),turns=len(turns),last_recorded=outcomes,error_signals=signals,
+    return dict(attempt_signals=attempts,unique_events=len(seen),turns=len(turns),last_recorded=outcomes,error_signals=signals,
                 dropped=sum(r.get('lost',0) for r in seen.values()))
 
 if __name__ == '__main__':
