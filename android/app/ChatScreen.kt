@@ -10,6 +10,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One renderer, with a bound store for the lifetime of each screen.
  * A manual visit cannot read the user's transcript, the draft or a verifier fixture.
@@ -120,9 +128,14 @@ internal class ChatScreen private constructor(
         rows.groupBy({ it[0].toInt() }, { PublicItem(it[1], it[2]) })
 
     // Query absolute sequence ranges. An arriving assistant reply cannot shift this cursor.
+    // UI projections read committed rows; do not queue them behind workspace
+    // snapshots, Git operations or compiler preparation. Cancel on unmount.
+    private val reads=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    private var pageRead:Job?=null
     private var requestId=0
     fun latest() {
         requestId++
+        pageRead?.cancel()
         history=null
         paging=false
         pageError=false
@@ -149,15 +162,16 @@ internal class ChatScreen private constructor(
         if (initial) historyReady=false
         paging=true
         pageError=false
-        host.workspace.execute {
+        pageRead=reads.launch {
             val page=runCatching {
                 val rows=TurnStore.transcript(db,thread,first,end)
+                ensureActive()
                 check(rows.size==end-first+1)
                 Triple(History(first,rows) to host.attachments.refs(thread,first,end),groupPublic(TurnStore.publicPage(db,thread,first,end)),
                     TurnStore.activityPage(db,thread,base,first,end))
             }
-            host.runOnUiThread {
-                if (!current() || thread!=host.thread || id!=requestId) return@runOnUiThread
+            withContext(Dispatchers.Main.immediate) {
+                if (!current() || thread!=host.thread || id!=requestId) return@withContext
                 page.onSuccess { (slice,loaded,activities) ->
                     trimHistory(first,end)
                     history=slice.first
@@ -179,14 +193,14 @@ internal class ChatScreen private constructor(
         if (initial) historyReady=false
         val thread=host.thread
         val db=host.versions.db
-        host.workspace.execute {
-            if(!db.isOpen)return@execute
+        reads.launch {
+            if(!db.isOpen)return@launch
             val page = runCatching {
                 groupPublic(TurnStore.publicPage(db,thread,first,last)) to host.attachments.refs(thread,first,last)
             }
 
-            host.runOnUiThread {
-                if (!current() || thread!=host.thread) return@runOnUiThread
+            withContext(Dispatchers.Main.immediate) {
+                if (!current() || thread!=host.thread) return@withContext
                 page.onSuccess { (rows,refs) ->
                     media.putAll(refs)
                     rows.forEach { (seq,items) ->
@@ -311,6 +325,7 @@ internal class ChatScreen private constructor(
 
     fun dispose() {
         disposed = true
+        reads.cancel()
         view.removeCallbacks(startupTimeout)
         behavior.dispose()
         view.disposeComposition()

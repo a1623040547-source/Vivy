@@ -579,13 +579,24 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 add(MessagePart(total+1,"live","","",0,true))
         }
     }
+    // A streamed part or transient activity may have disappeared. Recover
+    // its message rather than silently dropping a valid reading position.
+    val savedIndex=remember(s) {
+        if(anchor==null) -1 else {
+            val key=anchor.key()
+            val exact=rows.indexOfFirst { it.key==key }
+            val sequence=key.substringBefore('/').toIntOrNull()
+            if(exact>=0) exact else rows.indexOfFirst { it.seq==sequence }
+        }
+    }
     val state = remember(s) {
-        val index = anchor?.let { saved -> rows.indexOfFirst { it.key == saved.key() } } ?: -1
-        if (index >= 0) LazyListState(index + (if (more) 1 else 0), anchor!!.offset())
-        else LazyListState(rows.size + (if (more) 1 else 0))
+        if (savedIndex >= 0) {
+            val offset=if(rows[savedIndex].key==anchor!!.key())anchor.offset() else 0
+            LazyListState(savedIndex + (if (more) 1 else 0), offset)
+        } else LazyListState(rows.size + (if (more) 1 else 0))
     }
     val dragging by state.interactionSource.collectIsDraggedAsState()
-    var follow by remember(s) { mutableStateOf(anchor == null) }
+    var follow by remember(s) { mutableStateOf(savedIndex<0) }
     var previous by remember(s) { mutableIntStateOf(total) }
     fun pinEnd() {
         if (follow && !state.isScrollInProgress && !dragging && state.canScrollForward)
@@ -594,7 +605,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     LaunchedEffect(state) {
         if (s.trial) return@LaunchedEffect
         snapshotFlow {
-            if (state.isScrollInProgress) null else state.layoutInfo.visibleItemsInfo
+            if (state.isScrollInProgress || s.paging) null else state.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.key != "earlier" && it.key != "end" }?.let { it.key.toString() to -it.offset }
         }.collect { position ->
             if (position != null && s.current() && !follow)

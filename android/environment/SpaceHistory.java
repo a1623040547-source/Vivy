@@ -53,8 +53,17 @@ final class SpaceHistory {
   private static final String SELECT =
       "SELECT rev,item,parent,merged,title,at,sent FROM space_nodes n WHERE scope=? ";
   private static final String HEADS =
-      " AND NOT EXISTS(SELECT 1 FROM space_nodes k WHERE k.scope=n.scope AND (k.parent=n.rev OR"
-          + " k.merged=n.rev)) ";
+      " AND NOT EXISTS(SELECT 1 FROM space_nodes k WHERE k.scope=n.scope AND k.parent=n.rev)"
+          + " AND NOT EXISTS(SELECT 1 FROM space_nodes k WHERE k.scope=n.scope AND k.merged=n.rev) ";
+
+  // Keep both ancestry probes indexable. The drawer only needs the name of the
+  // newest head for a referenced mount, never a list of unrelated nodes or data.
+  String projectTitle(String id) {
+    try (Cursor row = db.rawQuery("SELECT title FROM space_nodes n WHERE scope=? AND item=?"
+        + HEADS + " ORDER BY at DESC,rev DESC LIMIT 1",new String[]{scope,"app/"+id})) {
+      return row.moveToFirst() ? row.getString(0) : null;
+    }
+  }
 
   List<Entry> list(String item, boolean history) {
     List<Entry> out = new ArrayList<>();

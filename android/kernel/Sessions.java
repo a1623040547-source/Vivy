@@ -96,6 +96,8 @@ final class Sessions {
     db.execSQL("CREATE TABLE IF NOT EXISTS workspace_creations(thread TEXT,task TEXT,receipt TEXT NOT NULL,"
         +"PRIMARY KEY(thread,task))");
     db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
+    db.execSQL("CREATE INDEX IF NOT EXISTS chats_recent ON chats(updated)");
+    db.execSQL("CREATE INDEX IF NOT EXISTS chat_pins ON chat_state(thread) WHERE k='pin'");
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
     a.thread = v.get("context.id", "initial");
@@ -180,36 +182,6 @@ final class Sessions {
     });
   }
 
-  JSONArray storedRows() throws Exception {
-    JSONArray items = new JSONArray();
-    try (Cursor c =
-        db.rawQuery(
-            "SELECT id,title,updated,n,cs.v,sc.project,EXISTS(SELECT 1 FROM chat_state WHERE thread=chats.id AND k='pin') AS pinned,"
-                + " (SELECT substr(body,1,256) FROM turns WHERE thread=chats.id AND role='user' ORDER BY seq DESC LIMIT 1) FROM chats LEFT JOIN space_context sc ON sc.thread=chats.id LEFT JOIN chat_state cs ON"
-                + " cs.thread=chats.id AND cs.k='chat.status' ORDER BY pinned DESC,updated DESC,chats.rowid"
-                + " DESC",
-            null)) {
-      while (c.moveToNext())
-        items.put(
-            new JSONObject()
-                .put("id", c.getString(0))
-                .put("title", c.getString(1))
-                .put("directory", c.isNull(5) ? "" : WorkspacePath.resolve(c.getString(5)).path)
-                .put("pinned",c.getInt(6)!=0)
-                .put("excerpt",c.getString(7))
-                .put("updated", c.getLong(2))
-                .put("status", c.getString(4))
-                .put("count", c.getInt(3)));
-    }
-    return items;
-  }
-
-  private JSONArray older(int offset, int limit) throws Exception {
-    int last = size - Math.max(0, offset);
-    if (last <= 0) return new JSONArray();
-    return new JSONArray(TurnStore.transcript(db,a.thread,Math.max(1,last-Math.min(60,Math.max(1,limit))+1),last));
-  }
-
   JSONObject history(JSONObject q) throws Exception {
     if (!a.thread.equals(a.task.optString("thread"))) throw new IllegalStateException();
     return new ConversationHistory(db, a.thread, Math.min(size, a.task.optInt("historyEnd")))
@@ -229,10 +201,22 @@ final class Sessions {
     changed();
   }
 
-  JSONArray window(int end) throws Exception {
-    JSONArray rows = older(Math.max(0, size - end), 60);
-    while (rows.length() > 1 && rows.toString().length() > 90000) rows.remove(0);
-    return rows;
+  // Read backwards and stop at the serialized window budget. Never repeatedly
+  // serialize the entire transcript (or materialize the discarded prefix).
+  private JSONArray window(int end) throws JSONException {
+    java.util.ArrayList<JSONObject> kept = new java.util.ArrayList<>();
+    int length = 2;
+    try (Cursor c=db.rawQuery("SELECT role,body FROM turns WHERE thread=? AND seq<=? ORDER BY seq DESC LIMIT 60",
+        new String[]{a.thread, Integer.toString(end)})) {
+      while (c.moveToNext()) {
+        JSONObject row=new JSONObject().put("role",c.getString(0)).put("text",c.getString(1));
+        length+=row.toString().length()+(kept.isEmpty()?0:1);
+        if (!kept.isEmpty() && length>90000) break;
+        kept.add(row);
+      }
+    }
+    java.util.Collections.reverse(kept);
+    return new JSONArray(kept);
   }
 
   private static String title(String text) {
@@ -355,6 +339,7 @@ final class Sessions {
           saveInput(thread,count,draft,pending);
         db.setTransactionSuccessful();
       } finally { db.endTransaction(); }
+      if (count==0) a.runOnUiThread(this::changed);
     });
   }
 

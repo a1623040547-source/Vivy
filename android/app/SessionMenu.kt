@@ -1,6 +1,5 @@
 package app.vivy.android
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,10 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.util.Calendar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 
 // Main pass runs after content (selection, scrolling) and before the Material drawer.
 // Only hand an inward horizontal drag from the leading edge to its anchored drag state.
@@ -89,6 +87,7 @@ internal fun ChatNavigation(
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val history = rememberLazyListState()
+    val directory = remember(s) { ChatDirectory() }
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var sheetWidth by remember { mutableIntStateOf(0) }
@@ -97,6 +96,13 @@ internal fun ChatNavigation(
             drawer.isOpen || drawer.isAnimationRunning || drawer.targetValue == DrawerValue.Open ||
                 (sheetWidth > 0 && drawer.currentOffset > -sheetWidth.toFloat())
         }
+    }
+    // Warm the first page once, then let the sheet reuse it across open/close.
+    val locale = LocalConfiguration.current.locales[0]
+    val revision = s.host.sessions.observe()
+    val space = s.host.space.observe()
+    LaunchedEffect(s, showing, revision, space, locale, directory.limit, directory.filter) {
+        if (showing || !directory.loaded || directory.resetSearch) directory.refresh(s, locale, revision, space)
     }
     LaunchedEffect(drawer.isOpen) {
         if (drawer.isOpen) focus.clearFocus()
@@ -128,7 +134,7 @@ internal fun ChatNavigation(
                     drawerContentColor = Color(s.spec.ink),
                     windowInsets = WindowInsets.safeDrawing
                 ) {
-                    if (showing) ChatList(s, history, ::dismiss) { openSkillLibrary(s) }
+                    if (showing) ChatList(s, history, directory, ::dismiss) { openSkillLibrary(s) }
                 }
             }
         ) {
@@ -145,136 +151,34 @@ internal fun ChatNavigation(
     }
 }
 
-private data class ChatRow(
-    val id: String,
-    val title: String,
-    val updated: Long,
-    val status: String,
-    val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val project:String=""
-) {
-    constructor(item: JSONObject) : this(
-        item.getString("id"), item.getString("title"),
-        item.getLong("updated"), item.optString("status"), item.optString("directory"),item.optBoolean("pinned"),
-        item.optString("excerpt").replace(Regex("""\s+"""), " ").trim(), item.optInt("count")
-    )
-
-    fun subtitle(zh: Boolean) = when (status) {
-        "Running" -> if (zh) "进行中" else "Working"
-        "Ready" -> if (zh) "可继续" else "Ready to continue"
-        "Interrupted", "Paused" -> if (zh) "已暂停" else "Paused"
-        "Waiting" -> if (zh) "等待回复" else "Awaiting reply"
-        "Review required" -> if (zh) "等待审核" else "Needs review"
-        "Awaiting evidence" -> if (zh) "等待实测" else "Needs a live check"
-        else -> ""
-    }
-}
-
 @Composable
-private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
+private fun ChatList(s: ChatScreen, history: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
     val sessions = s.host.sessions
     val scope=rememberCoroutineScope()
-    val revision = sessions.observe()
-    var refresh by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ChatRow?>(null) }
     var deleting by remember { mutableStateOf<ChatRow?>(null) }
     var linking by remember { mutableStateOf<ChatRow?>(null) }
-    // Database work follows pending workspace writes. Only the UI thread
-    // reads the current call registry when overlaying live task status.
-    val dispatcher = remember(s) { s.host.workspace.asCoroutineDispatcher() }
-    var rows by remember(s) { mutableStateOf<List<ChatRow>?>(emptyList()) }
-    var loaded by remember(s) { mutableStateOf(false) }
-    LaunchedEffect(s, revision, refresh, s.host.space.observe(), zh) {
-        val stored = withContext(dispatcher) {
-            runCatching {
-                val all = sessions.storedRows()
-                val storedChats=List(all.length()) { ChatRow(all.getJSONObject(it)) }
-                // Resolve display names once per storage scope, never one lookup per row.
-                val names=mutableMapOf(WorkspacePath.HOST to s.spec.title)
-                for(local in listOf(true,false)){
-                    val prefix=if(local)"/local/" else "/shared/"
-                    if(storedChats.none{it.directory.startsWith(prefix)})continue
-                    val projects=runCatching {
-                        if(local)s.host.space.localProjects() else s.host.space.rows(null,false)
-                    }.getOrNull().orEmpty()
-                    projects.filter{it.item.startsWith("app/")}.forEach{
-                        names[prefix+it.item.removePrefix("app/")]=it.title
-                    }
-                }
-                val duplicateNames=names.values.groupingBy{it}.eachCount()
-                val multi=storedChats.map { it.directory.ifBlank { WorkspacePath.HOST } }.distinct().size>1
-                val chats=storedChats.map { chat ->
-                    val path=WorkspacePath.resolve(chat.directory)
-                    val name=names[path.mount] ?: if(zh)"工程不可用" else "Unavailable project"
-                    val context=when{
-                        path.root.isNotEmpty() -> path.leaf()
-                        (duplicateNames[name] ?: 0)>1 -> path.project.substringAfterLast('.')
-                        else -> ""
-                    }
-                    chat.copy(project=listOf(name,context).filter{it.isNotEmpty()}.joinToString(" · "))
-                }
-                val collisions = chats.groupBy { it.title.take(18) }.filterValues { it.size > 1 }
-                val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                val hints = collisions.mapValues { (_, group) ->
-                    val prefix = group.map { it.excerpt }.reduce { a, b -> a.commonPrefixWith(b) }
-                    prefix to group.map { it.directory.ifBlank { "/vivy" } }.distinct().size
-                }
-                chats.map { chat ->
-                    val hint = hints[chat.title.take(18)] ?: return@map chat.copy(excerpt = if(multi)chat.project else "")
-                    val (prefix, folders) = hint
-                    val difference = chat.excerpt.removePrefix(prefix).trim()
-                    val snippet = when {
-                        folders > 1 -> ""
-                        difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
-                        chat.count == 0 -> if (zh) "草稿" else "Draft"
-                        zh -> "${chat.count} 条消息"
-                        chat.count == 1 -> "1 message"
-                        else -> "${chat.count} messages"
-                    }
-                    chat.copy(excerpt = listOf(chat.project,time.format(java.util.Date(chat.updated)),snippet).filter{it.isNotBlank()}.joinToString(" · "))
-                }
-            }.getOrNull()
-        }
-        rows = stored?.map { it.copy(status = sessions.status(it.id, it.status)) }
-        loaded = true
+    DisposableEffect(directory) { onDispose { directory.filter="" } }
+    LaunchedEffect(query) {
+        if(query!=directory.filter && (history.firstVisibleItemIndex>0 || history.firstVisibleItemScrollOffset>0))history.scrollToItem(0)
+        directory.filter=query
     }
-    val matches = remember(rows, query) {
-        val needle = query.trim()
-        if (needle.isEmpty()) rows.orEmpty()
-        else rows.orEmpty().filter { it.title.contains(needle, ignoreCase = true) || it.directory.contains(needle, ignoreCase = true) || it.project.contains(needle,ignoreCase=true) }
-    }
-    LaunchedEffect(query) { if(history.firstVisibleItemIndex>0 || history.firstVisibleItemScrollOffset>0)history.scrollToItem(0) }
-    val groups = remember(matches, zh) {
-        val midnight = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val today = midnight.timeInMillis
-        midnight.add(Calendar.DAY_OF_YEAR, -1)
-        val yesterday = midnight.timeInMillis
-        midnight.add(Calendar.DAY_OF_YEAR, -6)
-        val lastWeek = midnight.timeInMillis
-        matches.groupBy {
-            when {
-                it.pinned -> if (zh) "置顶" else "Pinned"
-                it.updated >= today -> if (zh) "今天" else "Today"
-                it.updated >= yesterday -> if (zh) "昨天" else "Yesterday"
-                it.updated >= lastWeek -> if (zh) "过去 7 天" else "Previous 7 days"
-                else -> DateUtils.formatDateTime(s.host, it.updated,
-                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_NO_MONTH_DAY)
-            }
+    val groups=directory.groups
+    LaunchedEffect(groups,directory.more,directory.failed) {
+        if(directory.more && !directory.failed) {
+            snapshotFlow { history.layoutInfo.visibleItemsInfo.any { it.key.toString() in directory.nearEnd } }
+                .first { it }
+            directory.limit+=CHAT_PAGE
         }
     }
     fun update(action: () -> Unit) {
         if (!s.current()) return
         try {
             action()
-            refresh++
         } catch (_: Exception) {
             s.host.message(if (zh) "无法更新会话，请重试。" else "Couldn't update chats. Please try again.")
         }
@@ -291,7 +195,6 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
             }) { Glyph("sidebar", ink) }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
-            if (!loaded) item(key="loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if(query.isBlank()) item(key="destinations") {
                 MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {
                     dismiss { WorkspacePanel(s.host).show() }
@@ -305,10 +208,10 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                 }
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }
-            if (loaded && matches.isEmpty()) item {
+            if (directory.loaded && groups.isEmpty()) item {
                 Text(
                     when {
-                        rows == null -> if (zh) "无法读取会话" else "Couldn't load chats"
+                        directory.failed -> if (zh) "无法读取会话" else "Couldn't load chats"
                         query.isNotBlank() -> if (zh) "没有匹配的会话" else "No matching chats"
                         else -> if (zh) "还没有会话记录" else "No chats yet"
                     },
@@ -322,7 +225,10 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                         color = muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 }
                 items(chats.size, key = { chats[it].id }) { index ->
-                    val chat = chats[index]
+                    sessions.observe() // Live status changes do not require replacing immutable headers.
+                    val stored = chats[index]
+                    val chat = stored.copy(status=sessions.status(stored.id,stored.status))
+
                     val current = chat.id == s.host.thread
                     ChatItem(chat, current, ink, zh,
                         onOpen = { dismiss { update { sessions.open(chat.id) } } },
@@ -334,8 +240,8 @@ private fun ChatList(s: ChatScreen, history: LazyListState, dismiss: (() -> Unit
                         },
                         onPin = {
                             scope.launch {
-                                val saved=withContext(dispatcher) { runCatching { sessions.pin(chat.id,!chat.pinned) }.isSuccess }
-                                if(saved) refresh++ else s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
+                                val saved=withContext(Dispatchers.IO) { runCatching { sessions.pin(chat.id,!chat.pinned) }.isSuccess }
+                                if(saved) sessions.changed() else s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
                             }
                         },
                         onRename = { editing = chat },
