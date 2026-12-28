@@ -637,7 +637,7 @@ internal class Connections(private val host: Main) {
                                 else t("Sign-in timed out. Try again.","登录超时，请重试。")
                             else->t("Couldn’t sign in. Check your connection and try again.","登录失败，请检查网络后重试。")
                         }
-                        if(error.isNotEmpty() && reason.matches(Regex("[a-z_]{1,32}")))
+                        if(reason !in setOf("access_denied","identity","browser","timeout") && error.isNotEmpty() && reason.matches(Regex("[a-z_]{1,32}")))
                             error += " · $stage/$reason"
                     } else {
                         identifying=true
