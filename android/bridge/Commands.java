@@ -13,6 +13,7 @@ import org.json.*;
 final class Commands {
   final Main a;
   final UiTools ui;
+  final DeviceAuthorization authorization = new DeviceAuthorization();
 
   Commands(Main a) {
     this.a = a;
@@ -263,7 +264,7 @@ final class Commands {
           a.executor.invoke(args);
           return true;
         }
-        if (name.equals("device.list") || name.equals("device.open") || name.equals("device.status")) {
+        if (name.equals("device.list") || name.equals("device.open") || name.equals("device.authorize") || name.equals("device.status")) {
           if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")
               || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")) throw new IOException();
           String job=a.task.getString("taskId"), owner=a.task.getString("thread");
@@ -278,7 +279,7 @@ final class Commands {
               for(String key:DeviceEntries.boundIds(a)){
                 DeviceEntry item=DeviceEntries.trusted(a,key);
                 if(item!=null)items.put(new JSONObject().put("id",key).put("name",item.getLabel())
-                    .put("revision",item.getRevision()));
+                    .put("revision",item.getRevision()).put("canAuthorize",DeviceAuthorization.supported(a,item)));
               }
               answer.put("applications",items);
             }else if(entry==null) answer.put("error","not_bound_or_unavailable");
@@ -286,14 +287,19 @@ final class Commands {
               answer.put("availability",DeviceStatus.query(a,entry));
             return () -> {
               if(!a.running || !a.access.automatic() || !job.equals(a.task.optString("taskId")))throw new IOException();
-              if(entry!=null && name.equals("device.open")){
+              if(entry!=null && (name.equals("device.open") || name.equals("device.authorize"))){
                 if(!a.visible() || !owner.equals(a.thread))answer.put("error","foreground_required");
                 else try {
                   if((binding&1)!=0 || binding!=DeviceEntries.INSTANCE.getGeneration() ||
                       !DeviceStatus.sameInstallation(a,entry))
                     throw new SecurityException();
-                  a.startActivity(new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent()));
-                  answer.put("launchRequested",true);
+                  if(name.equals("device.authorize")){
+                    if(authorization.begin(a,entry,binding))return true;
+                    answer.put("error","authorization_unavailable");
+                  } else {
+                    a.startActivity(new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent()));
+                    answer.put("launchRequested",true);
+                  }
                 }catch(Exception revoked){answer.put("error","unavailable");}
               }
               a.agent.event("invoke",answer);

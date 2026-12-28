@@ -223,6 +223,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
 
   protected void onActivityResult(int code, int result, Intent intent) {
 
+    if (bridge.authorization.route.result(this,code,result)) return;
     if (connections.returned(code,result,intent)) return;
     buildTip.returned(code);
     if(code==LogExport.SAVE){LogExport.saved(this,result,intent);return;}

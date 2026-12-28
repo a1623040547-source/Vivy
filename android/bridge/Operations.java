@@ -21,6 +21,7 @@ final class Operations {
         .put(PlatformExecutor.NAME, "Agent only. skill, tool (words|bytes|upper|sort), key. Requires an in-scope skill, ask policy and one explicit approval. Never request credentials. Denied means stop.")
         .put("device.list", "List locally bound device apps. No arguments. Unbound packages are not accessible.")
         .put("device.status", "Read a bound app's availability. args: {id} from device.list. No permissions granted.")
+        .put("device.authorize", "Open a bound app’s local consent page for the user’s requested task, args: {id}. Only the person selects scope and confirms Android permissions. On active continue the original task within scope. Never retry denial or infer task completion.")
         .put("device.open", "Launch a bound app only if the user asked to open it now. args: {id}. Not proof of usage.")
         .put("describe", "read platform and build, including in preview")
         .put("model.info", "read current provider and model, including in preview")
