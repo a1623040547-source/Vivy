@@ -152,7 +152,7 @@ internal fun ChatNavigation(
 }
 
 @Composable
-private fun ChatList(s: ChatScreen, history: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
+private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
@@ -162,13 +162,12 @@ private fun ChatList(s: ChatScreen, history: LazyListState, directory: ChatDirec
     var editing by remember { mutableStateOf<ChatRow?>(null) }
     var deleting by remember { mutableStateOf<ChatRow?>(null) }
     var linking by remember { mutableStateOf<ChatRow?>(null) }
+    // A search result must never anchor the unfiltered list above its navigation rows.
+    val history = if (query.isBlank()) browsing else remember(query) { LazyListState() }
     DisposableEffect(directory) { onDispose { directory.filter="" } }
-    LaunchedEffect(query) {
-        if(query!=directory.filter && (history.firstVisibleItemIndex>0 || history.firstVisibleItemScrollOffset>0))history.scrollToItem(0)
-        directory.filter=query
-    }
+    LaunchedEffect(query) { directory.filter=query }
     val groups=directory.groups
-    LaunchedEffect(groups,directory.more,directory.failed) {
+    LaunchedEffect(history,groups,directory.more,directory.failed) {
         if(directory.more && !directory.failed) {
             snapshotFlow { history.layoutInfo.visibleItemsInfo.any { it.key.toString() in directory.nearEnd } }
                 .first { it }
@@ -188,7 +187,10 @@ private fun ChatList(s: ChatScreen, history: LazyListState, directory: ChatDirec
         Row(Modifier.fillMaxWidth().padding(start=3.dp,top=10.dp,bottom=4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                SearchBox(zh,query,ink,if(zh)"搜索会话或路径" else "Search chats or paths"){query=it}
+                SearchBox(zh,query,ink,if(zh)"搜索会话或路径" else "Search chats or paths") {
+                    if (query.isBlank() && it.isNotBlank()) browsing.requestScrollToItem(0)
+                    query=it
+                }
             }
             IconButton(onClick = { dismiss {} }, modifier = Modifier.semantics {
                 contentDescription = if (zh) "关闭侧边栏" else "Close sidebar"
