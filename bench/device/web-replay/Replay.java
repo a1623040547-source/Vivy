@@ -39,10 +39,10 @@ public final class Replay extends Instrumentation implements ServiceConnection {
         return result;
     }
     private JSONObject observe(String action)throws Exception{
-        long limit=SystemClock.elapsedRealtime()+15000;
+        long limit=SystemClock.elapsedRealtime()+10000;
         JSONObject data;
         do {
-            Thread.sleep(200);
+            Thread.sleep(300);
             data=send(action);
         }while(data.optString("error").equals("loading") && SystemClock.elapsedRealtime()<limit);
         return data;
@@ -75,6 +75,55 @@ public final class Replay extends Instrumentation implements ServiceConnection {
         check(send("sites").getJSONArray("sites").length()==0,"revoked site not listed");
         send("stop");
     }
+    private int firstOK,firstCalls,retries,recovered,complete;
+    private void observation(String host,String action,int attempt,JSONObject o,boolean ok,long start) {
+        if(attempt==1){firstCalls++;if(ok)firstOK++;}
+        report.append(host).append(' ').append(action).append(" attempt=").append(attempt)
+            .append(" result=").append(ok?"ok":o.optString("error",o.optString("ask","incomplete")))
+            .append(" http=").append(o.optInt("http")).append(" webViewCode=").append(o.optInt("webViewCode"))
+            .append(" elapsedMs=").append(SystemClock.elapsedRealtime()-start).append('\n');
+    }
+    private boolean visit(String site,int attempt)throws Exception{
+        String host=android.net.Uri.parse(site).getHost();
+        long start=SystemClock.elapsedRealtime();
+        JSONObject opened=attempt==1?send("open","url",site):send("navigate","url",site);
+        JSONObject snapshot=opened.has("error")?opened:observe("snapshot");
+        if("example.org".equals(host) && "site".equals(snapshot.optString("ask"))){
+            // An earlier isolated run deliberately revoked the grant. Use only
+            // a one-task consent in this disposable, synthetic example.org profile.
+            snapshot=send("snapshot","allow","https://example.org","permit",snapshot.getString("permit"));
+        }
+        boolean ok=snapshot.has("elements");
+        observation(host,"snapshot",attempt,snapshot,ok,start);
+        if(!ok){
+            if(attempt==1 && opened.has("tab") && snapshot.optInt("http")==0
+                && Arrays.asList("dns","connect","network","network_timeout").contains(snapshot.optString("error"))){
+                retries++;
+                Thread.sleep(1500);
+                boolean recoveredNow=visit(site,2);
+                if(recoveredNow)recovered++;
+                return recoveredNow;
+            }
+            report.append(host).append(" read skipped after failed observation\n");
+            return false;
+        }
+        start=SystemClock.elapsedRealtime();
+        JSONObject read=observe("read");
+        boolean readable=read.optString("text").length()>20;
+        observation(host,"read",attempt,read,readable,start);
+        if("example.org".equals(host) && readable){
+            check(snapshot.optString("title").equalsIgnoreCase("Example Domain") && read.optString("text").toLowerCase(Locale.ROOT).contains("documentation"),"example content");
+            check(send("find","query","example").optInt("textOffset",-1)>=0,"find");
+            check(send("screenshot").optBoolean("image"),"capture");
+            check("stale".equals(send("click","revision","bad","ref","e1").optString("error")),"old revision");
+            send("pause");
+            check("paused".equals(send("read").optString("error")),"paused");
+            send("resume");
+            check(send("read").has("ask"),"manual content stays private");
+        }
+        return readable;
+    }
+
     public void onStart(){
         Context app=getTargetContext();
         Bundle result=new Bundle();
@@ -86,28 +135,32 @@ public final class Replay extends Instrumentation implements ServiceConnection {
             send("clear");
             check(send("open","url","http://example.org/").has("error"),"https-only");
             check(send("open","url","https://user@example.org/").has("error"),"reject-userinfo");
+            boolean grantsReady=false;
             for(String site:new String[]{"https://example.org/","https://www.iana.org/domains/reserved","https://www.w3.org/","https://developer.android.com/","https://www.wikipedia.org/"}){
-                String host=android.net.Uri.parse(site).getHost();
-                send("open","url",site);
-                JSONObject snapshot=observe("snapshot");
-                check(snapshot.has("elements"),host+" snapshot "+snapshot.optString("error")+snapshot.optString("ask"));
-                JSONObject read=observe("read");
-                check(read.optString("text").length()>20,host+" read "+read.optString("error")+read.optString("ask"));
-                if(site.contains("example.org")){
-                    check(snapshot.optString("title").equalsIgnoreCase("Example Domain") && read.optString("text").toLowerCase(Locale.ROOT).contains("documentation"),"example content");
-                    check(send("find","query","example").optInt("textOffset",-1)>=0,"find");
-                    check(send("screenshot").optBoolean("image"),"capture");
-                    check("stale".equals(send("click","revision","bad","ref","e1").optString("error")),"old revision");
-                    send("pause");
-                    check("paused".equals(send("read").optString("error")),"paused");
-                    send("resume");
-                    check(send("read").has("ask"),"manual content stays private");
-                }
+                if(visit(site,1)){complete++;if(site.equals("https://example.org/"))grantsReady=true;}
             }
+            report.append("planned=10 firstCalls=").append(firstCalls).append(" firstOK=").append(firstOK)
+                .append(" retries=").append(retries).append(" recoveredSites=").append(recovered)
+                .append(" completeSites=").append(complete).append("/5\n");
+            check(complete==5,"all public sites observable");
             check(send("tabs").optInt("count")==5,"tabs");
             send("stop");
             check(send("snapshot").has("error"),"stopped");
-            testGrants();
+            if(grantsReady)testGrants();else report.append("grant checks skipped: example unavailable\n");
+            if("true".equals(args.getString("loopback"))){
+                job=UUID.randomUUID().toString();
+                send("open","url","https://127.0.0.1:39888/");
+                JSONObject down=observe("snapshot");
+                check("connect".equals(down.optString("error")) && down.optInt("webViewCode")!=0,"closed port "+down.optString("error")+":"+down.optInt("webViewCode"));
+                send("navigate","url","https://127.0.0.1:38491/");
+                JSONObject failed=observe("snapshot");
+                check("tls".equals(failed.optString("error")),"untrusted certificate "+failed.optString("error"));
+                if(grantsReady){
+                    send("navigate","url","https://example.org/");
+                    check(observe("snapshot").has("ask"),"error cleared on fresh navigation");
+                }
+                send("stop");
+            }
             send("clear");
             app.unbindService(this);
         }catch(Throwable ex){report.append("FAIL ").append(ex.getClass().getSimpleName());}

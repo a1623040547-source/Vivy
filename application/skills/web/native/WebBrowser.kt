@@ -88,7 +88,8 @@ class WebBrowserActivity : ComponentActivity() {
     private var problem by mutableStateOf("")
     private var clearing by mutableStateOf(false)
     private val ink = Color(0xff191919)
-    private fun t(en: String, zh: String) = if (resources.configuration.locales[0].language == "zh") zh else en
+    private val chinese get()=resources.configuration.locales[0].language == "zh"
+    private fun t(en: String, zh: String) = if (chinese) zh else en
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -204,18 +205,18 @@ class WebBrowserActivity : ComponentActivity() {
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (request.isForMainFrame) {
                     loaded = false
-                    problem = t("Page unavailable","网页不可用") + " · HTTP " + response.statusCode
+                    problem = WebFailure.label(WebFailure.http(response.statusCode),response.statusCode,chinese)
                 }
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
-                problem = t("Could not verify this site.", "无法验证网站证书。")
+                if(error.url==view.url)problem=WebFailure.label("tls",0,chinese)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame)
-                    problem = t("Couldn’t load this page. Check the address and try again.", "网页加载失败，请检查地址后重试。")
+                if (request.isForMainFrame && problem.isEmpty())
+                    problem = WebFailure.label(WebFailure.transport(error.errorCode),0,chinese)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

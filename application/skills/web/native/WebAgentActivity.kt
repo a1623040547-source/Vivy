@@ -22,7 +22,7 @@ class WebAgentActivity:ComponentActivity(){
     internal lateinit var box:FrameLayout
     private var origin by mutableStateOf("")
     private var manual by mutableStateOf(false)
-    private var failed by mutableStateOf(false)
+    private var failure by mutableStateOf("")
     private val runtime get()=WebAgentService.live
     private fun t(en:String,zh:String)=if(resources.configuration.locales[0].language=="zh")zh else en
     private val update=object:Runnable {
@@ -62,7 +62,7 @@ class WebAgentActivity:ComponentActivity(){
                             Column(Modifier.weight(1f).padding(vertical=6.dp)){
                                 Text(origin.removePrefix("https://"),fontSize=15.sp,lineHeight=20.sp)
                                 Text(when {
-                                    failed->t("Page unavailable","网页不可用")
+                                    failure.isNotEmpty()->failure
                                     manual->t("You have control","由你操作")
                                     else->t("Viewing only","仅查看")
                                 },fontSize=12.sp,lineHeight=17.sp,color=ink.copy(alpha=.68f))
@@ -74,7 +74,7 @@ class WebAgentActivity:ComponentActivity(){
                                     handoff.send(1,null)
                                     finish()
                                 }else refresh()
-                            },enabled=!failed || !manual || handoff==null) {
+                            },enabled=failure.isEmpty() || !manual || handoff==null) {
                                 Text(if(manual)t("Hand back","交还") else t("Take over","接管"))
                             }
                         }
@@ -96,7 +96,7 @@ class WebAgentActivity:ComponentActivity(){
     internal fun refresh(){
         val tab=runtime?.tab(job)?.takeUnless {it.dead} ?: return finish()
         origin=tab.origin
-        failed=tab.failed
+        failure=if(tab.failed)WebFailure.label(tab.failure,tab.http,resources.configuration.locales[0].language=="zh") else ""
         tab.appLink.show(this,origin)
         manual=runtime?.manual(job)==true
         if(manual)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

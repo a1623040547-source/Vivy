@@ -53,7 +53,14 @@ internal class WebTab(val job:String,val recipient:String,context:Context) {
     var failure=""
     val failed get()=failure.isNotEmpty()
     var http=0
+    var transport=0
     private fun fail(reason:String){failure=reason;ready=false;invalidate()}
+    fun navigate(load:()->Unit){
+        // Clear the last document's error before returning the navigation receipt.
+        // WebView posts onPageStarted later; an immediate read must see loading.
+        ready=false;failure="";http=0;transport=0;invalidate()
+        load()
+    }
     var revision=nonce()
     var stamp=""
     var frame:Bitmap?=null
@@ -106,7 +113,7 @@ internal class WebTab(val job:String,val recipient:String,context:Context) {
                 return WebResourceResponse("text/plain","UTF-8",403,"Blocked",emptyMap(),java.io.ByteArrayInputStream(ByteArray(0)))
             }
             override fun onPageStarted(v:WebView,url:String,icon:Bitmap?) {
-                appLink.navigating();invalidate();finished=false;ready=false;origin=webOrigin(url);http=0;failure=if(origin.isEmpty())"redirect" else ""
+                appLink.navigating();invalidate();finished=false;ready=false;origin=webOrigin(url);http=0;transport=0;failure=if(origin.isEmpty())"redirect" else ""
                 if(failed)v.stopLoading()
             }
             override fun doUpdateVisitedHistory(v:WebView,url:String?,reload:Boolean){
@@ -120,16 +127,21 @@ internal class WebTab(val job:String,val recipient:String,context:Context) {
                 if(url!=v.url)return
                 finished=true;origin=webOrigin(url);ready=!failed && origin.isNotEmpty()
             }
-            override fun onReceivedError(v:WebView,r:WebResourceRequest,error:WebResourceError){if(r.isForMainFrame)fail("network")}
+            override fun onReceivedError(v:WebView,r:WebResourceRequest,error:WebResourceError){
+                if(r.isForMainFrame && http==0){
+                    transport=error.errorCode
+                    if(failure!="tls")fail(WebFailure.transport(transport))
+                }
+            }
             override fun onReceivedHttpError(v:WebView,r:WebResourceRequest,response:WebResourceResponse){
                 if(r.isForMainFrame){
                     http=response.statusCode
-                    fail(when(http){401,403->"denied";404->"not_found";429->"rate_limit";else->"network"})
+                    transport=0;fail(WebFailure.http(http))
                 }
             }
-            override fun onReceivedSslError(v:WebView,h:SslErrorHandler,error:android.net.http.SslError){h.cancel();if(error.url==v.url)fail("network")}
+            override fun onReceivedSslError(v:WebView,h:SslErrorHandler,error:android.net.http.SslError){h.cancel();if(http==0 && error.url==v.url)fail("tls")}
             override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean {
-                appLink.clear();dead=true;fail("unavailable");detach();v.destroy();return true
+                appLink.clear();dead=true;fail("renderer");detach();v.destroy();return true
             }
         }
         view.loadUrl(url)
@@ -214,6 +226,7 @@ class WebAgentService:Service(){
             .put("externalApp",t?.appLink?.label)
             .put("count",tabs.values.count { it.job==job }).put("paused",manual(job))
             .put("ready",t?.observable()==true).put("failed",t?.failed==true)
+            .put("reason",t?.failure).put("http",t?.http)
             .put("progress",if(t==null || t.dead)0 else t.view.progress)
     }
     // Unscoped grants from older versions never authorize a recipient. A changed profile
@@ -291,20 +304,24 @@ class WebAgentService:Service(){
             selected[job]=t.id;tabs[t.id]=t;mount(t);t.start(url)
             return r.sendData(info(job))
         }
-        val t=tab(job)?.takeUnless { it.dead } ?: return r.error("stale")
+        val t=tab(job) ?: return r.error("stale")
+        if(t.dead)return r.error("renderer")
         if(a=="guide")return r.sendData(info(job))
         if(a=="navigate"){
-            t.invalidate();val v=t.view
+            val v=t.view
             when {
-                WebBrowser.allowed(url)->{t.origin=webOrigin(url);t.ready=false;v.loadUrl(url)}
-                q.optString("mode")=="back" && v.canGoBack()->{t.ready=false;v.goBack()}
-                q.optString("mode")=="forward" && v.canGoForward()->{t.ready=false;v.goForward()}
-                q.optString("mode")=="reload"->{t.ready=false;v.reload()}
+                WebBrowser.allowed(url)->t.navigate { t.origin=webOrigin(url);v.loadUrl(url) }
+                q.optString("mode")=="back" && v.canGoBack()->t.navigate { v.goBack() }
+                q.optString("mode")=="forward" && v.canGoForward()->t.navigate { v.goForward() }
+                q.optString("mode")=="reload"->t.navigate { v.reload() }
                 else->return r.error("invalid")
             }
             return r.sendData(info(job))
         }
-        if(t.failed)return r.sendData(JSONObject().put("error",t.failure).apply {if(t.http>0)put("http",t.http)})
+        if(t.failed)return r.sendData(JSONObject().put("error",t.failure).apply {
+            if(t.http>0)put("http",t.http)
+            if(t.transport!=0)put("webViewCode",t.transport)
+        })
         if(!t.observable() || t.origin!=webOrigin(t.view.url))return r.error("loading")
         if(!authorized(t)){
             // Only fresh public profiles may be read without a user decision.
@@ -358,8 +375,8 @@ class WebAgentService:Service(){
                 if(a=="scroll"){t.invalidate();data.remove("revision")}
                 for(key in listOf("view","title","text","next","elements","ready","textOffset","limited","truncated"))
                     if(result.has(key))data.put(key,result.get(key))
-                if(data.toString().length>50000)r.error("invalid") else r.sendData(data)
-            }.onFailure { r.error(if(write)"unconfirmed" else "unavailable") }
+                if(data.toString().length>50000)r.error("response_limit") else r.sendData(data)
+            }.onFailure { r.error(if(write)"unconfirmed" else "protocol") }
         }
     }
 }

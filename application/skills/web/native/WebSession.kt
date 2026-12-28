@@ -34,21 +34,27 @@ internal class WebSession(private val owner:Main,val job:String){
         var deadline=SystemClock.elapsedRealtime()+10000
         webOrigin(request.optString("url")).takeIf { it.isNotEmpty() }?.let { origin=it }
         fun valid()=!stopped && guide.current()
-        fun show(state:String){
+        fun show(state:String,reason:String="",http:Int=0){
             guide.publish("browser",JSONObject().put("state",state).put("origin",origin)
-                .put("action",action).put("steps",count).toString())
+                .put("reason",reason).put("http",http).put("action",action).put("steps",count).toString())
         }
-        fun fail(reason:String,http:Int=0){
-            show(if(reason=="declined")"declined" else "error")
+        fun fail(reason:String,http:Int=0,transport:Int=0){
+            show(if(reason=="declined")"declined" else "error",reason,http)
             val recovery=when(reason){
                 "stale"->"Refresh tabs and snapshot. Use the returned ref and revision together. Do not replay an uncertain action."
                 "limit"->"List tabs and close an unused tab first."
-                "network","rate_limit","timeout"->"Check the current page state. Do not resend a write."
+                "site_denied","rate_limit","authentication","unsafe","tls"->"Stop. Do not retry or bypass the site's access or security controls."
+                "network","network_timeout","connect","dns"->"Check connectivity and the requested address. Only retry safe navigation after a transient failure, never resend a write."
+                "timeout"->"Read the current tab state before deciding whether to wait. Do not repeat a write."
+                "http"->"Check the HTTP status before proceeding. Do not replay a write."
+                "protocol","renderer","response_limit"->"The browser did not return a usable observation. Do not infer a page result."
                 "unconfirmed"->"An event may have fired. Observe the outcome without repeating it."
                 else->null
             }
-            if(http>0 || recovery!=null)guide.finish(SkillSpace.failure(reason).put("data",JSONObject().apply {
+            if(http>0 || transport!=0 || recovery!=null)guide.finish(SkillSpace.failure(WebFailure.category(reason)).put("data",JSONObject().apply {
+                put("reason",reason)
                 if(http>0)put("http",http)
+                if(transport!=0)put("webViewCode",transport)
                 if(recovery!=null)put("next",recovery)
             }))
             else if(reason=="not_found")guide.finish(SkillSpace.failure(reason).put("data",JSONObject().put("next","Refresh snapshot and find the named link or visible text instead. No event sent.")))
@@ -92,7 +98,7 @@ internal class WebSession(private val owner:Main,val job:String){
                     if(SystemClock.elapsedRealtime()<deadline)main.postDelayed({runStep()},300) else fail("timeout")
                     return@send
                 }
-                if(error.isNotEmpty())return@send fail(error,data.optInt("http"))
+                if(error.isNotEmpty())return@send fail(error,data.optInt("http"),data.optInt("webViewCode"))
                 when(data.optString("ask")){
                     "site"->{
                         ask("site",guide.t("Allow this chat’s model to read and interact with this site?","允许本次会话的模型读取并操作此网站？")){
