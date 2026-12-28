@@ -43,3 +43,5 @@ javac -d "$out" android/features/AnswerBlocks.java bench/AnswerBlocksTest.java
 java -cp "$out" app.vivy.android.AnswerBlocksTest
 javac -d "$out" android/compiler/RuntimeCache.java bench/RuntimeCacheTest.java
 java -cp "$out" app.vivy.android.RuntimeCacheTest
+javac -d "$out" android/kernel/CheckpointHome.java bench/CheckpointHomeTest.java
+java -cp "$out" app.vivy.android.CheckpointHomeTest "$out"

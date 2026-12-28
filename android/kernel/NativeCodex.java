@@ -11,7 +11,8 @@ import org.json.*;
 final class NativeCodex {
   final String task;
   private final String effort;
-  private final File home, binary, store;
+  private final File home, binary;
+  private File store;
   private volatile Thread proxyThread;
   private final String route = "/" + UUID.randomUUID() + "/v1";
   private volatile ServerSocket listener;
@@ -841,6 +842,19 @@ final class NativeCodex {
 
   private void start(String goal, Gateway transport, String revision) throws Exception {
     check((!tools.checkout || host.access.full()) && binary.canExecute() && home.mkdir());
+    if(requireWait && waitBuild>0 && waitBuild<installedCode && !tools.external &&
+        host.getSharedPreferences("native_wait",0).contains(waitToken)) {
+      String nativeId;
+      try(android.database.Cursor c=host.versions.db.rawQuery(
+          "SELECT nativeThread FROM trace_alias WHERE thread=? AND seq=? AND job=? ORDER BY rowid DESC LIMIT 1",
+          new String[]{chat,Integer.toString(userSeq),task})){
+        nativeId=c.moveToFirst()?c.getString(0):null;
+      }
+      File retained=CheckpointHome.find(chatDirectory(host,chat),nativeId);
+      if(retained==null)throw new ModelFailure("checkpoint_missing");
+      if(!retained.equals(store))log.event("recovery","start","","catalog_change",0,0,0,0);
+      store=retained;
+    }
     check(store.isDirectory() || store.mkdirs());
     wire.state=transport.continuation(store);
     lease=java.nio.channels.FileChannel.open(new File(store,"lease").toPath(),
@@ -881,7 +895,7 @@ final class NativeCodex {
         if(!verify.isDirectory() || Files.isSymbolicLink(verify.toPath()) ||
             !digest(original).equals(marker.getString("base")) ||
             SourceTree.diff(verify.toPath(),original,Versions.MAX_BYTES, ignored->{}, SourceTree::editable).length()!=0)
-          throw new ModelFailure("changed");
+          throw new ModelFailure("checkout_changed");
         if(verify==root)Files.move(root.toPath(),retained.toPath());
         else if(root.exists())Files.move(root.toPath(),new File(store,"previous-"+UUID.randomUUID()).toPath());
         previousCheckout=retained;
