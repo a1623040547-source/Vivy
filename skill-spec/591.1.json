@@ -1,0 +1,67 @@
+{
+  "version": "591.1",
+  "hostBuild": 591,
+  "sourceCommit": "e5ed525414be4295b79adcc33f0bc4e7338bd427",
+  "skill": {
+    "schema": 2,
+    "hostApi": 1,
+    "manifest": "application/skills/{id}/skill.json",
+    "optionalPatch": "dist/{id}.patch.txt",
+    "projectRefs": ".skill/skills.json",
+    "dependencies": {
+      "installed": [
+        "version"
+      ],
+      "publicData": [
+        "version",
+        "repository",
+        "commit",
+        "digest"
+      ],
+      "review": "additionalPackages",
+      "policy": "Exact versions. Public data dependencies only for automatic fetch. Never grant permissions or turn on disabled providers."
+    }
+  },
+  "resources": {
+    "guide": {
+      "path": "../ARCHITECTURE.md",
+      "sha256": "c32f94b7fc79524bd89607894a0b532b010d82b9367feaf68d6b2b3881db532b",
+      "sections": [
+        "Skill 的两个使用面",
+        "工程范围与工具",
+        "依赖、发现与撤回",
+        "验证与应用空间",
+        "调用与恢复",
+        "目录与图标"
+      ]
+    },
+    "scope": {
+      "path": "../android/kernel/SkillScope.java",
+      "sha256": "19dcf2c2a8f2d4b5a5c70b3e23bd17f996f16e2392d3b63392e8bfc33edfa763"
+    },
+    "creator": {
+      "path": "../android/skills/SkillImport.java",
+      "sha256": "a5fb70c944adfab5cee42e5280e6f0eeecd370574fd55e977de3d447a91ce501"
+    },
+    "repository": {
+      "path": "../android/skills/SkillRepository.java",
+      "sha256": "43356dcbb5274665cc505bbb8882671d6899deac1c492b10ad4d2fc59309d08f"
+    },
+    "native": {
+      "path": "../android/skills/SkillModule.kt",
+      "sha256": "2c649e43a3316958c3091a557e9cc9b76762b97d7f9783dac608270458f3adb4"
+    },
+    "assembly": {
+      "path": "../android/compiler/SkillAssembly.java",
+      "sha256": "759a0644e48860ef5a7603cc5a2962e91d9ff7415e048821cc3b3947b496b105"
+    },
+    "example": {
+      "path": "../application/skills/git/skill.json",
+      "sha256": "b0e7ae0a0dcc2d014c655a51848c99679ab573be0c919203c073b1971b62c237"
+    },
+    "contract": {
+      "path": "../application/skills/skill_creator/skill.json",
+      "sha256": "49718b2f7cb3732809182df6fb725fae5e38dfd84591c2190021249a8dac6da8"
+    }
+  }
+}
