@@ -120,7 +120,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             val none=t("No samples","暂无样本")
             measure(Modifier.weight(1f),t("First feedback","首次反馈"),
                 if(n>0)duration(m.optDouble("firstPublicMeanMs").toLong()) else "—",
-                if(n>0)t("Mean · $n turns","$n 轮平均") else none)
+                if(n==1)t("1 turn","1 轮") else if(n>1)t("Mean · $n turns","$n 轮平均") else none)
             measure(Modifier.weight(1f),t("Tool calls","工具调用"),
                 if(tools>0)"${m.optInt("uniqueToolSuccess")} / $tools" else "—",
                 if(tools>0)t("Succeeded / results","成功 / 去重回执") else none)
@@ -202,7 +202,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(if(selected!=null)"$day UTC" else if(dates.isNotBlank())"$dates UTC" else t("Retained activity","留存记录"),
                 fontSize=13.sp,lineHeight=18.sp,color=muted)
-            Text(if(total>0)t("$completed of $total turns completed","完成 $completed / $total 轮")
+            Text(if(total>0)t("$completed of $total completed","完成 $completed / $total 轮")
                 else t("No finished turns","暂无已结束轮次"),fontWeight=FontWeight.SemiBold,fontSize=21.sp,lineHeight=27.sp)
             Text(t("$failed failed · $cancelled cancelled separately","失败 $failed 轮 · 另取消 $cancelled 轮"),
                 fontSize=14.sp,lineHeight=19.sp,color=if(failed>0)colors.error else muted)
