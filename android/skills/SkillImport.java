@@ -15,7 +15,7 @@ public final class SkillImport {
   static final int LIMIT=4*1024*1024;
   static final String ID="[a-z][a-z0-9_]{0,30}";
   final String id, version, name, source, digest;
-  final boolean hostChanges;
+  final boolean hostChanges, dataOnly;
   final Map<String,String> files;
 
   static void check(boolean ok) throws IOException {
@@ -94,6 +94,14 @@ public final class SkillImport {
     }
     hostChanges=overlay;
     String reason=new SkillScope(live,"").reason(id,version,false);
+    dataOnly=!overlay && spec.getString("runtime").equals("runtime") &&
+        !spec.has("sources") && !spec.has("modules") && !spec.has("rules");
+    if(dataOnly){
+      check(!spec.has("members") && !spec.has("hostTools") && !spec.has("nativeEntry"));
+      check(reason.isEmpty() || reason.equals("outside_project"));
+      files=Collections.unmodifiableMap(changes);
+      return;
+    }
     if(!reason.isEmpty()){
       if(!"outside_project".equals(reason))throw new Conflict("binding");
       JSONObject refs=new JSONObject(live.optString(SkillScope.FILE,"{}"));

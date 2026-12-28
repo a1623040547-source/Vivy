@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 internal class CreatorModule : SkillModule, SkillPages {
     override val id = "skill_creator"
-    override val actions = setOf("discover", "inspect_skill", "stage_skill")
+    override val actions = setOf("discover", "inspect_skill", "stage_skill", "install_data")
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.repositorySkill(request)
     override val routes = setOf("workshop","import_skill")
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
@@ -24,7 +24,7 @@ internal class CreatorModule : SkillModule, SkillPages {
         SkillNote(t("Keep repeated instructions in the project. Next time, just describe the goal.",
             "把反复交代的步骤留在工程里。下次只说目标，助手就能按约定处理。"))
         OutlinedButton({ open("import_skill") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(t("Import from GitHub or a file", "从 GitHub 或文件导入"))
+            Text(t("Import and manage skills", "导入与管理技能"))
         }
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.large)
             .padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {

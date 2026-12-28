@@ -23,7 +23,7 @@ Vivy 把聊天、项目开发和应用运行放在同一部 Android 设备上。
 
 [SharedSpace](android/environment/SharedSpace.java) 将 /vivy 映射到当前应用源码，将 /local/包名、/shared/包名映射到本机或共享版本存储。目录绑定跟随会话。聊天标题按目录和存储范围选择最近会话，包括未发送草稿。无历史时新建会话。自动交接在活动末项记录目标会话 ID，目标会话的 workspace.link 保存来源 ID。模型连接位于侧栏。共享空间身份或修订失效时先重新连接。项目文件访问和构建不借用其他工程的身份。
 
-在完全访问的开发会话中，workspace_list 返回项目和子目录。workspace_open 的 create 在指定目录建立新会话，关联来源会话与任务，继续处理原需求。switch 打开该目录已有的最近会话，return 按来源 ID 返回。这两种切换不代发消息。当前回合尚有未提交编辑时，先结束这一轮。人从目录选择器、技能开发页进入同一套会话和目录绑定。
+在完全访问的开发会话中，workspace_list 返回项目和子目录。要从其他工程复用源码，workspace_read 以挂载点为 path，空 file 和 revision 列出已保存文件，再按返回的 revision、file 和 next 偏移读取。源工程变更后重列。它不切换会话、不读取未保存草稿，也不写入原项目。workspace_open 的 create 在指定目录建立新会话，关联来源会话与任务，继续处理原需求。switch 打开该目录已有的最近会话，return 按来源 ID 返回。这两种切换不代发消息。当前回合尚有未提交编辑时，先结束这一轮。人从目录选择器、技能开发页进入同一套会话和目录绑定。
 
 Vivy 检出完整源码，Git 索引与工具共用工作树，子目录作为 app-server 和 thread 的 cwd。Codex 沿根目录至工作目录读取 AGENTS.md。完全访问的独立工程也可使用隔离检出和原生 Git。受限会话只映射祖先指引。独立项目文件经版本校验写回，使用 project_list、project_read、project_search、project_edit。workspace_create_android 沿用工作空间的新建能力，在 /local 下生成带 AGENTS.md 的独立工程并关联原任务。创建与回执按源会话、任务 ID 同事务保存。中断续跑复用已有工程和目标会话。切换时同步写入源任务终态与目标链接，目标首条消息和接收任务 ID 一同提交。仅接收任务继承原请求的已开路径、已建工程和实际包名。重放已完成的创建只返回回执。若同一请求明确需要另一独立工程，以 additional 指明其稳定用途。新用户任务可另建同名工程。project_export 核对工程、当前修订和访问状态，使用项目自己的签名和版本序列。签名校验后在应用私有目录按包名、版本及 SHA-256 保存，临时文件同步并复核后原子发布。回执带 storage=managed、sha256、实际字节数、包名、版本和源码修订。旧安装的缓存回执仍可复核。project_install 仅在完全访问的独立工程中可用。它核对工作空间、修订、包名、签名与产物摘要，复用 Updates 的 PackageInstaller 提交和确认回调，独立安装不进入宿主升级事务。项目规范与源码一起版本化。编译器读取编译输入，目录指引保留在工程快照中。
 
@@ -84,9 +84,12 @@ render 接收顶层 Compose 函数限定名，宽高为 dp。check 接收顶层�
 
 技能空间默认展示根节点。搜索可直达可见成员。ui.home 选择入口，ui.pages 声明页面。组合首页列出各成员的用途，点击进入成员自身页面，设置和源码入口随页面提供。成员可继续组合。
 
-[Skill Creator](application/skills/skill_creator/skill.json) 的 importContract 1.0.0 对应 schema 2、hostApi 1。收到仓库链接后，discover 返回宿主契约和候选，inspect_skill 按固定提交读取来源，stage_skill 核对同一提交与摘要后仅写入 Vivy 草稿。远端文本不能改变宿主规则。无法访问或版本不匹配时停止，不使用本机旧文件替代。由 Agent 结合目标验证后再按用户意图申请安装。
+[Skill Creator](application/skills/skill_creator/skill.json) 的 importContract 1.0.0 对应 schema 2、hostApi 1。收到仓库链接后，discover 返回宿主契约和候选，inspect_skill 按固定提交读取来源，按返回的 dataOnly 分流。两条路径都核对同一提交与摘要。远端文本不能改变宿主规则。无法访问或版本不匹配时停止，不使用本机旧文件替代。由 Agent 结合目标验证后再按用户意图申请安装。
 
-Skill Creator 可匿名扫描公开 GitHub 仓库，固定分支、标签或 HEAD 的一次提交，再读取对应的 application/skills/<id>/ 与可选 dist/<id>.patch.txt。存在发行补丁时以其为完整输入，逐字节核对技能目录。也可从系统文件选择器打开同格式 Git 补丁或独立 skill.json。仅首次导入工程范围的技能，已有同 ID 时转源码维护。补丁在临时目录经 git apply --check 核对，宿主变更限界面与资源，须明确同意。安装源码可拥有 Vivy 权限。验证阶段不运行仓库提供的安装脚本。Android 来源授权或安装确认取消时，导入所在会话保留同一基线上的已审核源码修订。可在该会话使用 `/build export draft` 重新验证并导出，安装授权不随草稿复用。
+Skill Creator 可匿名扫描公开 GitHub 仓库，固定分支、标签或 HEAD 的一次提交，再读取对应的 application/skills/<id>/ 与可选 dist/<id>.patch.txt。存在发行补丁时以其为完整输入，逐字节核对技能目录。也可从系统文件选择器打开同格式 Git 补丁或独立 skill.json。源码型包经 stage_skill 首次导入 Vivy 草稿，已有同 ID 时转源码维护。补丁在临时目录经 git apply --check 核对，宿主变更限界面与资源，须明确同意。安装源码可拥有 Vivy 权限。验证阶段不运行仓库提供的安装脚本。Android 来源授权或安装确认取消时，导入所在会话保留同一基线上的已审核源码修订。可在该会话使用 `/build export draft` 重新验证并导出，安装授权不随草稿复用。
+
+- 纯数据包经 install_data 校验后存入应用私有目录。沿用已安装的 Skill 校验器及工具测试，仅解析数据。技能开发的「导入与管理技能」可更新、停用、启用或移除，不编译、不写入 Git。按 ID 更新，保留停用状态。已安装到 Vivy 的数据在新任务中可发现，其他工程可在 .skill/skills.json 引用同一版本。目录禁用、版本冲突和任务摘要仍生效。数据不能注册原生动作、宿主工具或成员，也不生成空的页面入口。
+- 新增原生功能、修改宿主资源或注入源码走原有代码审查、LocalEditions 和安装链路。将已有应用转为内置空间时，按目标复用原工程逻辑和资源，调整包名与 Android 生命周期。在已声明的路由上实现 SkillPages.launchActivity，打开宿主包内私有 Activity 并返回 true。普通页面沿用 Page。SkillUserSpace 的 config 和 data 分开保存设置与用户数据，不写进源码。编译模块共享 Android UID，命名分区不提供权限隔离。需要系统绑定的服务、权限和元数据必须在宿主工程单独审查，不能靠数据包授予。
 
 公开仓的 SKILL.md 和用户选择的同格式文件支持 UTF-8、最多 64 KiB、含 name 和 description 的常用前言。只将文档转成按需查阅的分段 JSON 资源，使用 doc_ 前缀、固定本地格式版本 1.0.0、ui:false。正文不进入系统指令，不复制配套脚本或自动取链接。文档内容不构成授权。
 
@@ -99,7 +102,7 @@ Agent 通过 core_info 查询简要目录和成员详情。CoreCatalog 根据当
 - `runtime` 取 `runtime` 时可以只提供 `agentGuide`。按需声明 `requires`、`tools`、`scripts`、`rules` 和 `sources`。注入仅修改候选版本。依赖声明用于描述需要的服务，不能授予 Android 权限。
 - `extensions` 描述人可以在哪些对象上做什么。首批通用入口支持 `target=text`，`on` 可组合 `selection`、`message` 和 `draft`。每项指定唯一 `id`、`label`、`service=model.text` 和包内 `prompt` 路径，文件提供 `instruction` 和可选的 `instructionZh`。在 `requires` 声明同一服务。没有声明时保持系统原有交互。
 - `runtime` 取 `compiled` 时，`nativeEntry` 指向包内 `native/` 下实现 [SkillModule](android/skills/SkillModule.kt) 的同名类。`actions` 与 `actionSpecs` 一一对应，描述字段、读写影响、回执和证据。只暴露清单与实现共同支持的动作。应用可另外实现账号或浏览器服务。宿主通过接口发现服务，不导入应用类。
-- Gradle 和手机端 [Engine](android/compiler/Engine.java) 共用 [SkillAssembly](android/compiler/SkillAssembly.java)，按清单生成注册表，合并包内 Kotlin、Java 和仅包含私有 Activity 或 Service 的清单片段。原生代码和入口变更需要重编译。运行时改动先在候选中验证，生效后才进入当前目录。
+- Gradle 和手机端 [Engine](android/compiler/Engine.java) 共用 [SkillAssembly](android/compiler/SkillAssembly.java)，按清单生成注册表，合并包内 Kotlin、Java 和仅包含私有 Activity 或 Service 的清单片段。原生代码和入口变更需要重编译。涉及源码的改动先在候选中验证，生效后才进入当前目录。
 
 ## 调用与恢复
 

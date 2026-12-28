@@ -28,7 +28,7 @@ internal fun openSkillLibrary(s: ChatScreen) {
     val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
     val ink = Color(s.spec.ink)
-    val all = library.installed().filter { it.visible }
+    val all = library.installed().filter { it.visible && !it.portable }
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members }.sortedBy { it.id != CoreCatalog.ID }
 
@@ -37,6 +37,14 @@ internal fun openSkillLibrary(s: ChatScreen) {
         val provider = host.skills.module(item.id) as? SkillPages
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
         fun supported(key: String) = key in item.pages && provider != null && key in provider.routes
+        if (supported(route)) {
+            try {
+                if (provider?.launchActivity(host, route) == true) return
+            } catch (_: android.content.ActivityNotFoundException) {
+                host.message(t("This skill is unavailable in this build.", "当前版本无法打开此技能。"))
+                return
+            }
+        }
         host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true), action = { page ->
             SkillOptions(host, item, zh) {
                 if (s.current() && page.isShowing) {

@@ -13,6 +13,9 @@ internal class SkillReview(private val host: Main) {
     private val cache = host.cacheDir.toPath()
     private val git = host.applicationInfo.nativeLibraryDir + "/libgit.so"
     private var reviewed: SkillImport? = null
+    val shelf = host.skills.library.shelf
+    private var original = shelf.snapshot()
+    fun previous(item: SkillImport) = original.records.optJSONObject(item.id)
     val target get() = "/vivy · r$revision"
 
     suspend fun fromRepo(repo: SkillRepository, id: String) = withContext(Dispatchers.IO) {
@@ -34,10 +37,25 @@ internal class SkillReview(private val host: Main) {
         } else SkillImport.patch(base, "Git patch", raw, cache, git)
     }.also { reviewed = it }
 
-    fun install(item: SkillImport) {
+    private fun canManage() = owner == host.thread && revision == host.versions.id &&
+        host.access.full() && host.space.target().getString("path") == WorkspacePath.HOST &&
+        !host.isFinishing && !host.isDestroyed
+
+    suspend fun change(expected: RuntimePackages, id: String, enabled: Boolean?) = withContext(Dispatchers.IO) {
+        shelf.change(expected, id, enabled, ::canManage)
+        original = shelf.snapshot()
+    }
+
+    suspend fun install(item: SkillImport) {
         if (owner != host.thread || revision != host.versions.id || item !== reviewed)
             throw SkillImport.Conflict("stale")
-        host.tasks.installSkill(item)
+        if (item.dataOnly) withContext(Dispatchers.IO) {
+            shelf.install(original, item, ::canManage)
+            original = shelf.snapshot()
+        } else {
+            if (previous(item) != null) throw SkillImport.Conflict("existing")
+            host.tasks.installSkill(item)
+        }
         reviewed = null
     }
 
@@ -59,7 +77,7 @@ internal class SkillReview(private val host: Main) {
         fun fail(reason:String) {
             host.runOnUiThread { if(guide.current()) guide.fail(reason) }
         }
-        if(op=="stage_skill" && !writable()) { fail("denied"); return }
+        if(op in setOf("install_data","stage_skill") && !writable()) { fail("denied"); return }
         kotlin.concurrent.thread(name="SkillRepository") {
             try {
                 val contract=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
@@ -82,7 +100,7 @@ internal class SkillReview(private val host: Main) {
                 if(commit!=ref) return@thread fail("stale")
                 val item=repo.prepare(q.getString("key"),draft,cache,git)
                 result.put("digest",item.digest).put("id",item.id).put("version",item.version)
-                    .put("hostChanges",item.hostChanges)
+                    .put("hostChanges",item.hostChanges).put("dataOnly",item.dataOnly)
                 if(op=="inspect_skill") {
                     val path=q.optString("path")
                     if(path.isEmpty()) result.put("paths",org.json.JSONArray(item.files.keys))
@@ -94,7 +112,13 @@ internal class SkillReview(private val host: Main) {
                     }
                     return@thread finish(result)
                 }
-                if(op!="stage_skill" || q.getString("digest")!=item.digest) return@thread fail("stale")
+                if(q.getString("digest")!=item.digest) return@thread fail("stale")
+                if(op=="install_data" && item.dataOnly) {
+                    shelf.install(original,item) { writable() && canManage() }
+                    return@thread finish(result.put("installed",true)
+                        .put("enabled",shelf.snapshot().records.getJSONObject(item.id).getBoolean("enabled")))
+                }
+                if(op!="stage_skill" || item.dataOnly || previous(item)!=null) return@thread fail("conflict")
                 host.workspace.execute {
                     try {
                         if(!writable() || guide.workspacePath!=WorkspacePath.HOST) return@execute fail("stale")

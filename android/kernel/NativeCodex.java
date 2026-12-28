@@ -1026,11 +1026,11 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_create_android|project_export|project_install|workspace_open|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation")?tool:"dynamic";
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
           boolean creating=tool.equals("workspace_create_android");
-          if(creating||tool.equals("workspace_list")||tool.equals("workspace_open")) {
+          if(creating||tool.equals("workspace_read")||tool.equals("workspace_list")||tool.equals("workspace_open")) {
             JSONObject result;
             boolean moving=creating||tool.equals("workspace_open");
             String problem="Check the workspace path and access.";
@@ -1049,6 +1049,11 @@ final class NativeCodex {
                   result=new JSONObject().put("alreadyCreated",existing).put("currentPath",here.getString("path"))
                       .put("next","Creation complete. Continue the remaining work without creating or transferring again.");
                 } else result=host.sessions.createAndroid(chat,task,args);
+              } else if(tool.equals("workspace_read")) {
+                problem="Check Full access, mount and file. List again with empty file and revision if the source changed.";
+                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full())throw new IOException();
+                result=host.space.reference(args);
+                if(closed || !chat.equals(host.thread) || !host.running || !host.access.full())throw new IOException();
               } else {
                 String requested=args.getString("path");
                 if(!host.access.full() || moving && requested.isEmpty())throw new IOException();

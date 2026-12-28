@@ -8,9 +8,10 @@
   "runtime": "compiled",
   "description": "Check the project and access scope",
   "descriptionZh": "核对项目与访问范围",
-  "agentGuide": "Use the offered Codex tools in the checkout. Use workspace_create_android for new standalone apps. External projects use scoped project tools and project_export for a signed APK. Use workspace_list to locate folders. workspace_open creates a chat for the requested work or switches to an existing chat. Check the new session, path and its instructions before editing. Generated files stay in the workspace.",
+  "agentGuide": "Use the offered Codex tools in the checkout. Use workspace_create_android for new standalone apps. External projects use scoped project tools and project_export for a signed APK. Use workspace_list for project mounts and workspace_read to reuse saved files across projects in place. Keep the source intact. Do not request a ZIP for an existing project. workspace_open creates a chat for the requested work or switches to an existing chat. Check the new session, path and its instructions before editing. Generated files stay in the workspace.",
   "hostTools": [
     "workspace_list",
+    "workspace_read",
     "workspace_open",
     "workspace_create_android",
     "project_export",

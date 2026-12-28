@@ -5,7 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -61,7 +61,11 @@ import kotlinx.coroutines.*
         SkillTitle(item.name)
         Text(item.id + " · " + item.version)
         SelectionContainer { SkillNote(item.source + "\nSHA-256 · " + item.digest) }
-        SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
+        val prior = review.previous(item)
+        if (item.dataOnly) {
+            if (prior != null) SkillNote(t("Replace saved version ", "替换已保存版本 ") + prior.getString("version"))
+            SkillNote(t("Available to new tasks in Vivy when enabled. No app update.", "启用后可供 Vivy 新任务使用，无需更新应用。"))
+        } else SkillNote(review.target + t(" · Available to this project after installation.", " · 安装后由本工程发现。"))
         val document = item.source.endsWith("SKILL.md")
         if (document) SkillNote(t("Reference only. The agent can read this document on demand. No scripts, linked files or app page.",
             "仅导入说明，助手可按需查阅。不导入脚本、链接文件或应用页面。"))
@@ -76,7 +80,7 @@ import kotlinx.coroutines.*
                 }
             }
         }
-        if (!document) SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
+        if (!item.dataOnly) SkillNote(t("Installed code runs with Vivy’s permissions. Continue only with a trusted source. Android will ask before installation.",
             "安装后的代码拥有 Vivy 的权限。仅继续处理可信来源。安装前还需在 Android 中确认。"))
         var trusted by remember(item) { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
@@ -86,11 +90,21 @@ import kotlinx.coroutines.*
             Text(if (item.hostChanges) t("I trust this source and approve host changes", "我信任此来源，并同意修改宿主界面")
                  else t("I trust this source", "我信任此来源"))
         }
-        Button(onClick = { try { review.install(item) } catch (e: Exception) { report(e) } },
-            enabled = trusted, modifier = Modifier.fillMaxWidth()) {
-            Text(t("Verify and build update", "验证并构建更新"))
+        Button(onClick = { load {
+            review.install(item)
+            if (item.dataOnly) {
+                selected = null
+                repository = null
+                host.message(t("Saved ", "已保存 ") + item.name)
+            }
+        } }, enabled = trusted && !loading, modifier = Modifier.fillMaxWidth()) {
+            Text(when {
+                !item.dataOnly -> t("Verify and build update", "验证并构建更新")
+                prior != null -> t("Update skill", "更新技能")
+                else -> t("Install skill", "安装技能")
+            })
         }
-        TextButton({ selected = null; error = "" }) { Text(t("Cancel import", "取消导入")) }
+        TextButton({ selected = null; error = "" }, enabled = !loading) { Text(t("Cancel import", "取消导入")) }
     } else if (repo != null) {
         SkillTitle(t("Choose one skill", "选择一个技能"))
         SkillNote(repo.origin.substringBefore(" @ ") + " · " + repo.origin.substringAfter(" @ ").take(8))
@@ -111,7 +125,33 @@ import kotlinx.coroutines.*
         }
         TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
     } else {
-        SkillTitle(t("Import a skill", "导入技能"))
+        val snapshot = review.shelf.snapshot()
+        if (snapshot.records.length() > 0) {
+            SkillTitle(t("Installed in Vivy", "已安装到 Vivy"))
+            for (id in snapshot.records.keys().asSequence().sorted()) key(id) {
+                val row = snapshot.records.getJSONObject(id)
+                val enabled = row.getBoolean("enabled")
+                var removing by remember(snapshot) { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(row.getString("name"), style = MaterialTheme.typography.titleMedium)
+                        SkillNote(row.getString("version") + " · " +
+                            if (enabled) t("Enabled", "已启用") else t("Disabled", "已停用"))
+                    }
+                    Switch(enabled, { value -> load { review.change(snapshot, id, value) } },
+                        enabled = !loading, modifier = Modifier.semantics { contentDescription = row.getString("name") })
+                    TextButton({ removing = !removing }, enabled = !loading) {
+                        Text(if (removing) t("Cancel", "取消") else t("Remove", "移除"))
+                    }
+                }
+                if (removing) TextButton({ load { review.change(snapshot, id, null) } }, enabled = !loading) {
+                    Text(t("Remove ", "确认移除 ") + row.getString("name"), color = MaterialTheme.colorScheme.error)
+                }
+                HorizontalDivider()
+            }
+        }
+        SkillTitle(t("Import or update", "导入或更新"))
         SkillNote(t("Find Vivy packages or SKILL.md in a public GitHub repository. No sign-in required.",
             "查找 GitHub 公开仓库中的 Vivy 技能包或 SKILL.md，无需登录。"))
         OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },

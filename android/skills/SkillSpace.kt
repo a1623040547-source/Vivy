@@ -141,14 +141,14 @@ internal class SkillSpace(private val host: Main) {
         if (action == "resource") {
             val name = request.optString("name")
             if (request.optString("scope") != "active" || name !in active.resources) return reply(failure("invalid"))
-            val live = host.versions.live
+            val live = library.assets(active)
             val root = "application/skills/$namespace/"
             val file = JSONObject(live.getString(root+"skill.json")).getJSONObject("resources").getString(name)
             return reply(JSONObject().put("ok",true).put("resource",JSONObject(live.getString(root+file))))
         }
         if (action == "assets") {
             if (request.optString("scope") != "active") return reply(failure("invalid"))
-            val live = host.versions.live
+            val live = library.assets(active)
             val root = "application/skills/$namespace/"
             val assets = JSONObject()
             for (path in live.keys()) {

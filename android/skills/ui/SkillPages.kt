@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 /** Only compiled modules supply pages. Route IDs are local to their installed binding. */
 internal interface SkillPages {
     val routes:Set<String>
+    fun launchActivity(host: Main, route: String) = false
     fun ownsScroll(route:String) = false
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit) {}
     @Composable fun Page(host:Main, route:String, zh:Boolean,open:(String)->Unit) {}

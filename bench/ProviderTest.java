@@ -271,7 +271,7 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
-    for(String name:new String[]{"workspace_open","workspace_list","workspace_create_android"}) {
+    for(String name:new String[]{"workspace_open","workspace_list","workspace_read","workspace_create_android"}) {
       check(full.definitions.toString().contains(name));
       for(NativeTools scope:new NativeTools[]{limited,inspect,project})
         try { scope.action(name,new JSONObject());throw new AssertionError(); }

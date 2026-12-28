@@ -11,7 +11,7 @@ final class NativeTools {
 
   boolean permits(String name) {
     if(planning)return name.equals("request_user_input") || (names.contains(name) &&
-        name.matches("list|read|search|workspace_list|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info"));
+        name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info"));
     return checkout || names.contains(name);
   }
   volatile String buildContext="";
@@ -33,6 +33,7 @@ final class NativeTools {
       add("schedule","Manage this chat’s authorized background tasks, only when requested. action list/create/update/pause/resume/delete/signal. For create supply prompt plus atMs (Unix ms, default now), optional everyMinutes (>=15), network or charging constraints, or event (named signal, one run per coalesced trigger). Other mutations need id. signal takes event. Android may defer execution. Use list to check last outcome.","{action:string,id:integer,prompt:string,atMs:integer,everyMinutes:integer,network:boolean,charging:boolean,event:string}");
       add("workspace_list","List project mounts and child folders. Use path empty for current folder or an absolute virtual path. No changes.","{path:string}");
       add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string}");
+      add("workspace_read","Read saved source from any accessible project without changing chats. Use a mount from workspace_list for path. Pass file and revision as empty strings to list paths, then a returned file and revision to read it in chunks. offset starts at 0. No draft or write access.","{path:string,file:string,revision:string,offset:integer}");
       add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
     }
     if(!inspect) {
@@ -208,7 +209,7 @@ final class NativeTools {
     if(!planning && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
           ? "This is an independent Android project. Use project_edit or native checkout tools for source changes, and project_export to save an APK. Read before replacing. Shell and Git act on a private snapshot. Up to 32 supported source changes inside the selected folder sync at the next project/Skill call or final answer. Do not edit the same file with project_edit in that call. Tool paths are project-root-relative. Build output, scratch files and local commits are private to this checkout. For project dependencies see core_info(member=build). When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior."
-          : "This checkout builds Vivy itself. For an existing independent app use workspace_list and workspace_open.";
+          : "This checkout builds Vivy itself. For existing projects use workspace_list then workspace_read for source reuse or migration without switching or asking for uploads. To run an Android app inside Vivy, adapt the source as a compiled Skill with a private in-app activity and preserve the original. Only use workspace_open to move work to another directory.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           (workspace!=null && workspace.has("progress")
               ? " This is a continuation of the original request. The opened paths and created Android projects in progress are already complete. Use the actual current path and package. Continue remaining work here. Do not recreate or reopen a completed target, even under another package. Use workspace_create_android only for a distinct requested deliverable."

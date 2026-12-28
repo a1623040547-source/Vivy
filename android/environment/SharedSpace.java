@@ -131,6 +131,22 @@ final class SharedSpace {
     return h.data(entry);
   }
 
+  JSONObject reference(JSONObject request) throws Exception {
+    String mount=request.getString("path");
+    WorkspacePath path=WorkspacePath.resolve(mount);
+    if(!mount.equals(path.mount))throw new IOException("Expected a project mount");
+    if(path.host()){
+      JSONObject live=a.versions.live;
+      String revision=String.valueOf(a.versions.id);
+      if(live!=a.versions.live)throw new IOException("Source changed");
+      return SourceReference.read(request,live,revision);
+    }
+    SpaceHistory history=historyFor(path);
+    SpaceHistory.Entry entry=history.one("app/"+path.project);
+    String revision=EnvironmentStore.hash(history.scope+"/"+entry.rev);
+    return SourceReference.read(request,history.data(entry),revision);
+  }
+
   JSONObject directory(String directory) throws Exception {
     if(!directory.startsWith("/"))throw new IOException("Use an absolute workspace path");
     WorkspacePath path=WorkspacePath.resolve(directory);

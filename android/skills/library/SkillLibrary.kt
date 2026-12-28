@@ -12,11 +12,11 @@ internal data class InstalledSkill(
     val members:List<String> = emptyList(), val pages:List<String> = emptyList(),
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
     val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
-    val entrySpecs:JSONObject=JSONObject()
+    val entrySpecs:JSONObject=JSONObject(), val portable:Boolean=false
 ) {
     val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
-        .put("name", name).put("description", description).put("workspace",workspace)
+        .put("name", name).put("description", description).put("workspace",if (portable) null else workspace)
         .put("members",JSONArray(members)).put("hostTools",JSONArray(hostTools)).put("requires",JSONArray(requires))
         .put("actions", JSONArray(actions)).put("tools", JSONArray(tools)).put("scripts", JSONArray(scripts))
         .put("entrySpecs",entrySpecs).put("resources",JSONObject(resources)).put("agentGuide", agentGuide).put("actionSpecs", actionSpecs)
@@ -29,6 +29,7 @@ internal fun interface SkillSource {
 internal class LiveSkillSource(private val host: Main) : SkillSource {
     private val svg = Regex("[a-zA-Z0-9_-]{1,48}[.]svg")
     private var revision: JSONObject? = null
+    private var installedData: RuntimePackages? = null
     private var chinese = false
     private var cached: List<InstalledSkill> = emptyList()
 
@@ -44,13 +45,15 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
         return android.util.Base64.encodeToString(hash.digest(), android.util.Base64.NO_WRAP)
     }
 
-    override fun installed(): List<InstalledSkill> {
-        val source = host.versions.live
+    @Synchronized override fun installed(): List<InstalledSkill> {
+        val live = host.versions.live
+        val packages = host.skills.library.shelf.snapshot()
         val zh = host.resources.configuration.locales[0].language == "zh"
-        if (revision === source && chinese == zh) return cached
-        val next = source.keys().asSequence().sorted().mapNotNull { path ->
+        if (revision === live && installedData === packages && chinese == zh) return cached
+        val next = (live.keys().asSequence() + packages.active.keys().asSequence()).distinct().sorted().mapNotNull { path ->
             val id = SkillAssembly.appId(path) ?: return@mapNotNull null
             val root = "application/skills/$id/"
+            val source = if (live.has(path)) live else packages.active
             runCatching {
                 val entry = JSONObject(source.getString(path))
                 val schema = entry.getInt("schema")
@@ -98,18 +101,25 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
                     entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
-                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries)
+                    entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live)
             }.getOrNull()
         }.toList()
         cached = next
-        revision = source
+        installedData = packages
+        revision = live
         chinese = zh
         return next
     }
 }
 
 internal class SkillLibrary(private val host: Main, private val source: SkillSource = LiveSkillSource(host)) {
+    val shelf = RuntimeShelf(host)
     fun installed() = source.installed()
+    fun assets(item: InstalledSkill): JSONObject {
+        val source = if (item.portable) shelf.snapshot().active else host.versions.live
+        require(forTurn().any { it.id == item.id && it.binding == item.binding })
+        return source
+    }
 
     // The host version owns code. The active directory can reference or narrow it, never supply code.
     private fun resolve(directory: JSONArray? = null, pin: Boolean = true): List<InstalledSkill> {
@@ -126,7 +136,7 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
         val scope = SkillScope(source,path.root)
         val entries = installed()
         val active = entries.filter { item ->
-            val reason = scope.reason(item.id,item.version,item.global).ifEmpty {
+            val reason = scope.reason(item.id,item.version,item.global || (item.portable && path.host())).ifEmpty {
                 when {
                     task != null && task.optJSONObject("skillBindings")?.optString(item.id) != item.binding -> "not_in_turn"
                     item.rootOnly && path.root.isNotEmpty() -> "project_root_required"
