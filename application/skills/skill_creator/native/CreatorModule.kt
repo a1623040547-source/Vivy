@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 internal class CreatorModule : SkillModule, SkillPages {
     override val id = "skill_creator"
-    override val actions = setOf("discover", "inspect_skill", "stage_skill", "install_data")
+    override val actions = setOf("search_public", "discover", "inspect_skill", "stage_skill", "install_data")
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.repositorySkill(request)
     override val routes = setOf("workshop","import_skill")
     override fun ownsScroll(route: String) = route == "import_skill"

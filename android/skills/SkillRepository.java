@@ -107,6 +107,73 @@ public final class SkillRepository {
   static JSONObject readPublic(String path,BooleanSupplier current,Open open)throws Exception {
     String object=path.split("/",3)[2];
     String kind=object.startsWith("commits/")?"commit":object.startsWith("git/trees/")?"tree":"blob";
+    return request(kind,current,open);
+  }
+
+  static final Catalog SEARCH=new Catalog();
+  static final class Catalog {
+    private final Map<Integer,String> pages=new HashMap<>();
+    private long expires, retryAt;
+    private SkillImport.Conflict limited;
+
+    JSONObject find(String query,int offset,BooleanSupplier current)throws Exception {
+      return find(query,offset,current,attempt->(HttpURLConnection)new URL(
+          "https://api.github.com/search/repositories?q=topic%3Avivy-skill+is%3Apublic&per_page=50&page="+(offset/50+1)
+          ).openConnection(),System::nanoTime);
+    }
+
+    // Cache only compact public metadata. Neither credentials nor user keywords leave the device.
+    synchronized JSONObject find(String query,int offset,BooleanSupplier current,Open open,
+                                 java.util.function.LongSupplier clock)throws Exception {
+      checkCurrent(current);
+      long now=clock.getAsLong();
+      if(!pages.isEmpty() && now>=expires)pages.clear();
+      boolean cached=pages.containsKey(offset);
+      if(!cached) {
+        if(limited!=null && now<retryAt)throw limited;
+        JSONObject body;
+        try { body=request("search",current,open); }
+        catch(SkillImport.Conflict e) {
+          if("rate_limited".equals(e.getMessage())) {
+            limited=e;
+            retryAt=clock.getAsLong()+Math.max(1,Long.parseLong(e.related.split(":")[4])
+                -System.currentTimeMillis()/1000)*1_000_000_000L;
+          }
+          throw e;
+        }
+        JSONArray rows=body.getJSONArray("items"), compact=new JSONArray();
+        for(int i=0;i<rows.length() && i<50;i++) {
+          JSONObject row=rows.getJSONObject(i);
+          String name=row.optString("full_name");
+          if(!name.matches(REPO) || row.optBoolean("private",true) || row.optBoolean("disabled")
+              || row.optBoolean("archived"))continue;
+          String desc=row.isNull("description")?"":row.optString("description");
+          compact.put(new JSONObject().put("url","https://github.com/"+name)
+              .put("description",desc.substring(0,Math.min(180,desc.length()))));
+        }
+        checkCurrent(current);
+        JSONObject page=new JSONObject().put("candidates",compact).put("untrusted",true)
+            .put("incomplete",body.optBoolean("incomplete_results") || body.getInt("total_count")>1000);
+        if(offset+50<Math.min(1000,body.getInt("total_count")))page.put("next",offset+50);
+        if(pages.isEmpty())expires=clock.getAsLong()+300_000_000_000L;
+        pages.put(offset,page.toString());
+      }
+      JSONObject page=new JSONObject(pages.get(offset)).put("cached",cached);
+      JSONArray rows=page.getJSONArray("candidates"), hits=new JSONArray();
+      String[] terms=query.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+");
+      for(int i=0;i<rows.length();i++){
+        JSONObject item=rows.getJSONObject(i);
+        String text=(item.getString("url").substring("https://github.com/".length())+" "+item.getString("description")).toLowerCase(Locale.ROOT);
+        for(String term:terms)if(!term.isEmpty() && text.contains(term)){hits.put(item);break;}
+      }
+      // A translated request may not share any literal words with the publisher's copy.
+      boolean fallback=hits.length()==0;
+      if(fallback)hits=rows;
+      return page.put("candidates",hits).put("keywordMatch",!fallback);
+    }
+  }
+
+  private static JSONObject request(String kind,BooleanSupplier current,Open open)throws Exception {
     for(int attempt=1;;attempt++){
       checkCurrent(current);
       String phase="connect";
@@ -125,8 +192,17 @@ public final class SkillRepository {
         if(status!=200){
           String retry=http.getHeaderField("Retry-After");
           if(attempt==1 && retry==null && (status==502 || status==503 || status==504))continue;
-          throw new SkillImport.Conflict(failure(status,http.getHeaderField("X-RateLimit-Remaining"),retry),
-              kind+":http:"+status+":"+attempt);
+          String reason=failure(status,http.getHeaderField("X-RateLimit-Remaining"),retry);
+          String detail=kind+":http:"+status+":"+attempt;
+          if("rate_limited".equals(reason)){
+            long now=System.currentTimeMillis()/1000;
+            String reset=http.getHeaderField("X-RateLimit-Reset");
+            long until=retry!=null && retry.matches("[0-9]{1,7}") ? now+Long.parseLong(retry) : now+60;
+            if("0".equals(http.getHeaderField("X-RateLimit-Remaining")) &&
+                reset!=null && reset.matches("[0-9]{1,10}"))until=Math.max(until,Long.parseLong(reset));
+            detail+=":"+until;
+          }
+          throw new SkillImport.Conflict(reason,detail);
         }
         phase="body";
         return readResponse(http.getInputStream(),current);

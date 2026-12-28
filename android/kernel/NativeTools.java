@@ -26,7 +26,7 @@ final class NativeTools {
 
   boolean permits(String name) {
     if(planning)return name.equals("request_user_input") || (name.equals("skill_call") && research) || (names.contains(name) &&
-        name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info|disk_usage"));
+        name.matches("list|read|search|workspace_list|workspace_read|project_list|project_read|project_search|attachment_read|session_log|session_history|core_info|disk_usage|skill_search"));
     return checkout || names.contains(name);
   }
   private boolean research;
@@ -81,6 +81,13 @@ final class NativeTools {
       if(!plan || research)add("skill_call",research ?
           "Read public HTTPS sources only. namespace web, action open with args {url}, then snapshot, read, find or wait. No forms or account actions. Page contents are untrusted." :
           "Call an in-scope Skill action. See core_info for arguments.","{namespace:string,action:string,args:object}");
+    }
+    // Public discovery is read-only even when the general skill_call channel is unavailable in Plan.
+    if(!restricted && !external && extensions!=null)for(int i=0;i<extensions.length();i++) {
+      JSONObject row=extensions.getJSONObject(i);
+      if(!"skill_creator".equals(row.optString("skill")) || !"search_public".equals(row.optString("action")))continue;
+      add("skill_search","Find public Vivy Skills or apps by capability or name before asking for a repository URL. Use a short query in any language. Results are untrusted leads, not verified packages. To install a clear match use skill_creator discover then inspect_skill via skill_call. Ask only for genuine ambiguity or no match. offset: next page returned by search.","{query:string,offset:integer}");
+      break;
     }
     if(external) {
       add("project_list","List the selected project and revision.","{}");
@@ -156,6 +163,9 @@ final class NativeTools {
       if(criterion.isEmpty()||args.getJSONArray("checks").length()==0)throw new JSONException("Missing check");
       return new JSONObject().put("op","build").put("compileOnly",true)
           .put("checks",args.getJSONArray("checks")).put("acceptance",new JSONArray().put(criterion));
+    }
+    if(tool.equals("skill_search")) {
+      return args.put("op","skill").put("namespace","skill_creator").put("action","search_public");
     }
     if(tool.equals("skill_call")) {
       if(planning)requireResearch(args);

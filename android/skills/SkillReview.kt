@@ -126,6 +126,7 @@ internal class SkillReview(private val host: Main) {
                         guide.finish(SkillSpace.failure(reason).put("data",JSONObject()
                             .put("object",read[0]).put("phase",read[1]).put("http",read[2].toInt())
                             .put("attempts",read[3].toInt())
+                            .put("retryAtUnixSeconds",read.getOrNull(4)?.toLongOrNull())
                             .put("hint",when(reason) {
                                 "auth" -> "Access denied. Do not retry anonymously."
                                 "not_found" -> "Repository or revision not found. Check access and the revision."
@@ -159,6 +160,13 @@ internal class SkillReview(private val host: Main) {
                 if(contract.getString("version")!="1.0.0" || contract.getInt("schema")!=2 ||
                     contract.getInt("hostApi")!=1)
                     return@thread fail("incompatible")
+                if(op=="search_public") {
+                    val query=q.optString("query").trim()
+                    val offset=q.optInt("offset",0)
+                    if(query.length !in 1..120 || offset !in 0..950 || offset%50!=0) return@thread fail("invalid")
+                    val results=SkillRepository.SEARCH.find(query,offset) { current() }
+                    return@thread finish(if(results.getJSONArray("candidates").length()>0) hint(results,"discover") else results)
+                }
                 val discover=op=="discover"
                 val ref=if(discover) q.optString("ref") else q.getString("commit")
                 if(!discover && !ref.matches(Regex("[0-9a-f]{40}"))) return@thread fail("invalid")
@@ -260,7 +268,7 @@ internal class SkillReview(private val host: Main) {
                     "repository","empty" -> "not_found"
                     else -> "conflict"
                 }, e.related.takeIf { e.message != "referenced" && it.isNotEmpty() },
-                    e.related.takeIf { it.matches(Regex("(commit|tree|blob):[a-z_]+:[0-9]{1,3}:[12]")) }?.split(':'))
+                    e.related.takeIf { it.matches(Regex("(commit|tree|blob|search):[a-z_]+:[0-9]{1,3}:[12](:[0-9]{1,10})?")) }?.split(':'))
             }
               catch(_:Exception) { fail("unavailable") }
         }

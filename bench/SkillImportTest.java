@@ -174,7 +174,40 @@ public final class SkillImportTest {
     }
   }
 
+  static void publicCatalog()throws Exception {
+    int[] reads={0}; long[] time={0};
+    SkillRepository.Catalog catalog=new SkillRepository.Catalog();
+    SkillRepository.Open open=n->new java.net.HttpURLConnection(new java.net.URL("https://example.invalid")){
+      public boolean usingProxy(){return false;}
+      public void connect(){reads[0]++;}
+      public void disconnect(){}
+      public String getHeaderField(String name){return "Retry-After".equals(name)?"90":null;}
+      public int getResponseCode(){return reads[0]==2?429:200;}
+      public java.io.InputStream getInputStream(){
+        return new java.io.ByteArrayInputStream(("{total_count:4,items:["+
+            "{full_name:'org/lang',private:false,description:'本地化 translation'},"+
+            "{full_name:'org/theme',private:false},{full_name:'org/hidden',private:true},"+
+            "{full_name:'org/name?x',private:false}]}").getBytes(UTF_8));
+      }
+    };
+    JSONObject first=catalog.find("本地化",0,()->true,open,()->time[0]);
+    check(first.getJSONArray("candidates").length()==1 && first.getBoolean("untrusted"));
+    JSONObject fallback=catalog.find("unknown",0,()->true,open,()->time[0]);
+    check(fallback.getBoolean("cached") && !fallback.getBoolean("keywordMatch")
+        && fallback.getJSONArray("candidates").length()==2 && reads[0]==1);
+    conflict("stale",()->catalog.find("theme",0,()->false,open,()->time[0]));
+    time[0]+=301_000_000_000L;
+    conflict("rate_limited",()->catalog.find("theme",0,()->true,open,()->time[0]));
+    time[0]+=65_000_000_000L;
+    conflict("rate_limited",()->catalog.find("theme",0,()->true,open,()->time[0]));
+    check(reads[0]==2);
+    time[0]+=30_000_000_000L;
+    check(!catalog.find("theme",0,()->true,open,()->time[0]).getBoolean("cached") && reads[0]==3);
+    System.out.println("Public Skill search: scope, matching, cache, stale, rate limit and recovery passed");
+  }
+
   public static void main(String[] args)throws Exception{
+    publicCatalog();
     String pixels="base64:iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGMQVDJmAGEAA8EAzSvquIYAAAAASUVORK5CYII=", asset=MANIFEST.replace("skill.json","sample.png");
     String marked=new JSONObject(TEXT).put("icon","sample.png").put("iconSampling","nearest").toString();
     check(SourceTree.editable(asset));

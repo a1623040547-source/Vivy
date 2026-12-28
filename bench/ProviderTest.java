@@ -351,6 +351,17 @@ final class ProviderTest {
       return;
     }
     durableRetry();
+    for(boolean plan:new boolean[]{true,false}) {
+      JSONArray rows=new JSONArray("[{skill:skill_creator,action:search_public}]");
+      NativeTools search=new NativeTools(true,false,false,plan,rows);
+      JSONObject query=search.action("skill_search",new JSONObject().put("query","本地化"));
+      check(query.getString("op").equals("skill") && query.getString("namespace").equals("skill_creator")
+          && query.getString("action").equals("search_public") && query.getString("query").equals("本地化"));
+      try {search.action("skill_search",new JSONObject().put("action","stage_skill"));throw new AssertionError();}
+      catch(JSONException expected){}
+      try {new NativeTools(true,false,false,plan,null).action("skill_search",new JSONObject());throw new AssertionError();}
+      catch(ModelFailure expected){}
+    }
     toolRejections();
     planTransport();
     planHandoff();
