@@ -96,7 +96,7 @@ internal class GitModule : SkillModule, AccountService, SkillPages, RepositorySe
             scope.launch {
                 val snapshot=source ?: withContext(Dispatchers.IO){runCatching{host.skills.workspace.pin()}.getOrNull()}
                 if(!page.isShowing || host.thread!=thread || snapshot==null || !snapshot.current() ||
-                    target.optString("revision")!=snapshot.revision || host.space.target().optString("id")!=target.optString("id")){
+                    target.optString("revision")!=snapshot.revision || host.skills.target().optString("id")!=target.optString("id")){
                     result=SkillSpace.failure("stale")
                     running=""
                     return@launch

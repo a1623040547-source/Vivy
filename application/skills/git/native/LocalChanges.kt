@@ -24,7 +24,7 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
         SkillIcon(host.skills.artwork("git","icon"),"Git",Modifier.size(24.dp))
         Column(Modifier.weight(1f)){
             Text(title,fontSize=18.sp,lineHeight=24.sp,fontWeight=FontWeight.SemiBold)
-            Text(if(target.optString("path")==WorkspacePath.HOST)t("Running build ","运行版本 ")+host.versions.code
+            Text(if(target.optString("path")==WorkspacePath.HOST)t("Running build ","运行版本 ")+host.skills.installedBuild
                 else t("Current project","当前工程"),color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
         }
     }
