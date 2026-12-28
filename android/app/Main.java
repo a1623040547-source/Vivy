@@ -12,6 +12,56 @@ import org.json.*;
 
 public class Main extends MutableContextWrapper implements androidx.lifecycle.LifecycleOwner {
   private static Main instance;
+  private Main peer;
+  String recoveryThread;
+  boolean recovering(String id){return peer!=null && peer.recoveryThread.equals(id);}
+  boolean ownsRecovery(Main owner,String id){return peer==owner && recovering(id);}
+  // A restored conversation uses the same workspace engine, but never borrows
+  // the Activity or exchanges the open chat's keys with its own.
+  void viewRecovery(String id){
+    if(recovering(id))ConversationUIKt.showRecovery(this,peer,id);
+  }
+  private String visitTask;
+  boolean recoverPeer(String id) {
+    if(peer!=null || id.equals(thread) || requests.state(id)!=null)return false;
+    try(android.database.Cursor c=versions.db.rawQuery(
+        "SELECT t.v,m.v,EXISTS(SELECT 1 FROM task_queue q WHERE q.thread=t.thread AND q.predecessor=m.v) FROM chat_state t JOIN chat_state m ON m.thread=t.thread AND m.k='update.visit' WHERE t.thread=? AND t.k='task'",
+        new String[]{id})) {
+      if(!c.moveToFirst())return false;
+      JSONObject source=new JSONObject(c.getString(0));
+      String job=c.getString(1);
+      if(job==null || job.isEmpty() || !job.equals(source.optString("taskId"))
+          || !id.equals(source.optString("thread")))return false;
+      boolean queue=c.getInt(2)!=0 && TaskQueue.canContinue(source);
+      if(!queue && (!source.has("waitBuild") || source.optBoolean("userStopped")
+          || !("Running".equals(source.optString("status")) || "Interrupted".equals(source.optString("status")))))return false;
+      peer=new Main(app);
+      peer.recoveryThread=id;
+      peer.visitTask=job;
+      peer.runDetached();
+      sessions.changed();
+      return true;
+    }catch(Exception unavailable){
+      if(peer!=null)peer.shutdown();
+      peer=null;
+      return false;
+    }
+  }
+  boolean peerActive(){
+    if(peer==null)return false;
+    if(!peer.destroyed && (!peer.readyForQueue || peer.running || peer.busy || peer.requests.hasWork() || peer.tasks.queue.getDispatchPending()))return true;
+    String id=peer.recoveryThread;
+    if(peer.readyForQueue) {
+      tasks.queue.takeBack(id,peer.tasks.queue);
+      versions.db.delete("chat_state","thread=? AND k='update.visit' AND v=?",new String[]{id,peer.visitTask});
+    }
+    peer.shutdown();
+    peer=null;
+    sessions.changed();
+    return false;
+  }
+  private boolean readyForQueue;
+
   private final Context app;
   private ShellActivity screen;
   private final Handler ui = new Handler(Looper.getMainLooper());
@@ -57,7 +107,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
   }
   boolean visitScheduled(String target) throws Exception {
-    if (foreground || running || busy || pages.getActive() || !sessions.available()
+    if (recovering(target) || foreground || running || busy || pages.getActive() || !sessions.available()
         || (screen!=null && screen.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)))
       return false;
     if(display==null){
@@ -103,7 +153,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     releaseFrame();
     setBaseContext(app);
     if(destroyed)return;
-    if(running || busy || requests.hasWork() || !started || gateway==null){
+    if(peer!=null || running || busy || requests.hasWork() || !started || gateway==null){
       try { runDetached(); }
       catch(RuntimeException failure){ shutdown(); }
     }
@@ -112,7 +162,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private boolean idleAfterMount;
   void releaseIdle(){
     idleAfterMount=false;
-    if(running || busy || requests.hasWork() || gateway==null)return;
+    if(peer!=null || running || busy || requests.hasWork() || gateway==null)return;
     if(screen==null)shutdown();
     else if(display!=null){
       // Restoring the original chat starts a new composition. A stopped Activity
@@ -356,13 +406,13 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if (state != null) tasks.recreation = state.getString("modelWait");
     workspace.execute(() -> {
       try {
-        versions = new Versions(this);
+        versions = new Versions(this,recoveryThread);
         scheduler.open();
         Schedules.INSTANCE.open(versions.db);
-        Schedules.INSTANCE.restore(this);
+        if(recoveryThread==null)Schedules.INSTANCE.restore(this);
         attachments.open();
         sessions.restore();
-        Schedules.INSTANCE.resumePeers(this);
+        if(recoveryThread==null)Schedules.INSTANCE.resumePeers(this);
         space.open();
         space.currentProject();
         builder.refresh();
@@ -563,6 +613,8 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           if (versions.id == healthy) versions.put("healthy", Long.toString(healthy));
         });
         tasks.ready();
+        readyForQueue=true;
+        if(recoveryThread!=null)sessions.changed();
         if(foreground && !running && !busy) sessions.restoreVisit();
         if(idleAfterMount)ui.post(this::releaseIdle);
       }

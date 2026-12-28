@@ -156,10 +156,36 @@ internal class TaskQueue(private val host: Main) {
         return save(entries().filterNot{it.id==id},removed=id)
     }
 
+    companion object {
+        @JvmStatic fun canContinue(task:org.json.JSONObject):Boolean {
+            val status=task.optString("status")
+            return !(task.has("updateCall") && status=="Activated") &&
+                status in setOf("Completed","Answered","Draft saved","Activated","Exported")
+        }
+    }
+
+    // Only the detached owner could mutate this thread. Its snapshot reflects
+    // committed claims, including the last claim leaving an empty queue.
+    fun takeBack(thread:String, owner:TaskQueue) {
+        check(owner.host.thread==thread && owner.host.recoveryThread==thread)
+        val remaining=owner.entries()
+        if(remaining.isEmpty()) waiting.remove(thread) else waiting[thread]=remaining
+    }
+
+    var dispatchPending=false
+        private set
+    fun afterTurn() {
+        if(entries().isEmpty()) return
+        val owner=host.thread
+        dispatchPending=true
+        if(!host.frame.post {
+            dispatchPending=false
+            if(owner==host.thread && !host.isDestroyed && !host.isFinishing) ready()
+        }) dispatchPending=false
+    }
+
     fun ready() {
-        // Activation is intermediate when Core still owns a post-install review.
-        if(host.task.has("updateCall") && host.task.optString("status")=="Activated") return
-        if(!reviewing && host.task.optString("status").matches(Regex("Completed|Answered|Draft saved|Activated|Exported")) &&
+        if(!reviewing && canContinue(host.task) &&
             entries().firstOrNull()?.after==host.task.optString("taskId")) start()
     }
 

@@ -49,12 +49,7 @@ final class Tasks {
         a.live.loadActivities(seq,seq);
       a.sessions.changed();
       TaskHistory.record(a.versions.db, a.thread, a.task);
-      if (!queue.entries().isEmpty()) {
-        String owner = a.thread;
-        a.frame.post(() -> {
-          if (owner.equals(a.thread) && !a.isDestroyed() && !a.isFinishing()) queue.ready();
-        });
-      }
+      queue.afterTurn();
       // Bounded process history, independent of prompts and document contents.
       JSONArray journal = new JSONArray(a.versions.get("journal", "[]"));
       JSONArray actions = a.task.optJSONArray("actions");
@@ -153,7 +148,7 @@ final class Tasks {
     }
     if(queued==null && !a.running && !a.busy && !a.hasCandidate() && a.gateway.ready()) {
       try {
-        if(UpgradeJournal.claim(a)) {
+        if(a.recoveryThread==null && UpgradeJournal.claim(a)) {
           a.authorized=true;
           launch(a.task.getString("requirement"),true,false);
           return;

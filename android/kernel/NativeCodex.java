@@ -144,6 +144,7 @@ final class NativeCodex {
   }
   private java.nio.channels.FileChannel lease;
   private final String chat, waitToken;
+  private File previousCheckout;
 
   private static String digest(JSONObject snapshot) throws Exception {
     TreeMap<String,String> files=new TreeMap<>();
@@ -498,7 +499,8 @@ final class NativeCodex {
         String first=NativeTools.shellOrigin(source.getJSONArray("input"),marker.getJSONObject("calls"));
         if(!proof(source,first).equals(marker.getString("before")))throw new ModelFailure("changed");
         source.put("instructions",source.optString("instructions")+
-            "\nCommands were interrupted. Missing or aborted receipts do not imply failure. Inspect the effects read-only before continuing. Do not repeat an uncertain operation.");
+            "\nCommands were interrupted. Missing or aborted receipts do not imply failure. Inspect the effects read-only before continuing. Do not repeat an uncertain operation."+
+            (previousCheckout==null?"":" Inspect any missing artifacts in the retained pre-update directory (read only): "+previousCheckout));
         recovery=proof(source,null);
         log.event("recovery","start",first,"shell_check",0,0,0,0);
       }
@@ -859,10 +861,10 @@ final class NativeCodex {
     boolean reuse=tools.checkout && restore();
     if(pending.startsWith("shell:")) {
       JSONObject marker=new JSONObject(pending.substring(6));
-      if(!tools.checkout || !root.isDirectory() || Files.isSymbolicLink(root.toPath()) ||
+      if(!tools.checkout || Files.isSymbolicLink(root.toPath()) ||
           !task.equals(marker.getString("task"))) throw new ModelFailure("changed");
       if(installedCode==marker.getLong("version")) {
-        if(!baseHash.equals(marker.getString("base")) ||
+        if(!root.isDirectory() || !baseHash.equals(marker.getString("base")) ||
             (!reuse && (new File(store,"completed.json").isFile() || delta().length()!=0)))
           throw new ModelFailure("changed");
         reuse=true;
@@ -873,10 +875,16 @@ final class NativeCodex {
             || waitBuild>=installedCode) throw new ModelFailure("changed");
         Versions v=host.versions;
         JSONObject original=v.store.read(v.store.ref(waitBase));
-        if(!digest(original).equals(marker.getString("base")) ||
-            SourceTree.diff(root.toPath(),original,Versions.MAX_BYTES, ignored->{}, SourceTree::editable).length()!=0)
+        // The checkpoint survives process death between rename and materialization.
+        File retained=new File(store,"previous-"+Gateway.hash(pending.getBytes("UTF-8")));
+        File verify=retained.exists()?retained:root;
+        if(!verify.isDirectory() || Files.isSymbolicLink(verify.toPath()) ||
+            !digest(original).equals(marker.getString("base")) ||
+            SourceTree.diff(verify.toPath(),original,Versions.MAX_BYTES, ignored->{}, SourceTree::editable).length()!=0)
           throw new ModelFailure("changed");
-        Files.move(root.toPath(),new File(store,"previous-"+UUID.randomUUID()).toPath());
+        if(verify==root)Files.move(root.toPath(),retained.toPath());
+        else if(root.exists())Files.move(root.toPath(),new File(store,"previous-"+UUID.randomUUID()).toPath());
+        previousCheckout=retained;
         reuse=false;
       }
     }

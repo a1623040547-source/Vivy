@@ -26,6 +26,7 @@ class AgentJob : JobService() {
         private var mountWaits=0
         private val peers=p.jobId==Schedules.PEERS
         private val watch=peers || Schedules.check(p.jobId)
+        private val attempted=mutableSetOf<String>()
         private fun finish(retry:Boolean) {
             active.remove(p.jobId)
             jobFinished(p,retry)
@@ -48,11 +49,9 @@ class AgentJob : JobService() {
                     later();return
                 }
                 if(peers) {
-                    // Only borrow the existing host while hidden. The mount
-                    // transaction consumes the visit, never the queued message.
-                    // A visible chat is not a failed job. Main.onStop re-arms
-                    // unconsumed visits with a deadline. Android drops that
-                    // deadline on jobFinished(true) and starts failure backoff.
+                    // Recovery owns its chat even when the window stays open.
+                    // Live parked builds still need their original worker below.
+                    if(a.peerActive() || Schedules.startPeer(a,attempted)){later();return}
                     if(a.visible())return finish(false)
                     if(a.requests.waitingForUser())
                         return finish(Schedules.nextPeer(a.versions.db)!=null)

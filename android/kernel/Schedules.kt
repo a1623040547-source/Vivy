@@ -16,6 +16,21 @@ internal object Schedules {
         db.rawQuery("SELECT m.thread FROM chat_state m JOIN chats c ON c.id=m.thread WHERE m.k='update.visit' ORDER BY m.rowid LIMIT 1",null)
             .use { if(it.moveToFirst())it.getString(0) else null }
 
+    // The first visit can still belong to a live worker. Do not let it
+    // hide an unrelated, independently recoverable conversation.
+    fun startPeer(host:Main,attempted:MutableSet<String>):Boolean =
+        host.versions.db.rawQuery("SELECT m.thread FROM chat_state m JOIN chats c ON c.id=m.thread WHERE m.k='update.visit' ORDER BY m.rowid",null)
+            .use { rows ->
+                while(rows.moveToNext()) {
+                    val id=rows.getString(0)
+                    if(id !in attempted && host.recoverPeer(id)) {
+                        attempted.add(id)
+                        return true
+                    }
+                }
+                false
+            }
+
     // Separate lease so normal end-of-turn cleanup cannot cancel other chats.
     fun resumePeers(a:Main) {
         runCatching {

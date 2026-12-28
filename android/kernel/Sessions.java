@@ -10,7 +10,7 @@ import org.json.*;
 // The transcript is independent of application snapshots, agent checkpoints and preview data.
 // Only the selected chat's work is mounted in the existing worker/installer keyspace.
 final class Sessions {
-  private static final String LOCAL =
+  static final String LOCAL =
       "('task','draft','unfinished','journal','dialogue','last.activation','composer','editing','goal.open','workspace.link','plan.mode','effort')";
   private final Main a;
   private SQLiteDatabase db;
@@ -172,6 +172,7 @@ final class Sessions {
   }
 
   String status(String id, String saved) {
+    if(a.recovering(id))return "Running";
     String status = a.requests.state(id);
     if (status != null) return status;
     String value = a.thread.equals(id) ? a.task.optString("status") : saved == null ? "" : saved;
@@ -341,7 +342,7 @@ final class Sessions {
           a.versions.put("task",a.task.toString());
         }
       }
-      if ("user".equals(role) && !a.tasks.queue.sending()) db.execSQL("DELETE FROM kv WHERE k='composer'");
+      if (a.recoveryThread==null && "user".equals(role) && !a.tasks.queue.sending()) db.execSQL("DELETE FROM kv WHERE k='composer'");
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
@@ -484,6 +485,7 @@ final class Sessions {
   }
 
   private void switchTo(String id, boolean eraseCurrent,JSONObject move) throws Exception {
+    if(a.recoveryThread!=null || a.recovering(id))throw new IllegalStateException();
     Versions v = a.versions;
     navigation++;
     String prior = a.thread;
@@ -721,6 +723,11 @@ final class Sessions {
   }
 
   void open(String id) {
+    if(a.recovering(id)){
+      navigation++;
+      a.viewRecovery(id);
+      return;
+    }
     if (id.equals(a.thread)) { navigation++; return; }
     navigate(() -> {
       if (!exists(id)) return;
@@ -730,6 +737,7 @@ final class Sessions {
   }
 
   void delete(String id) {
+    if(a.recovering(id))return;
     if (!exists(id) || id.equals(a.thread) && !available()) return;
     try {
       if (id.equals(a.thread)) {

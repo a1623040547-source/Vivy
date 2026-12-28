@@ -29,7 +29,11 @@ final class Versions {
   // Individual transport frames and edits remain bounded independently.
   static final int MAX_FILES = 512, MAX_BYTES = 4 * 1024 * 1024;
 
-  Versions(Context c) throws Exception {
+  private final String session;
+  Versions(Context c) throws Exception { this(c,null); }
+
+  Versions(Context c,String session) throws Exception {
+    this.session=session;
     code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
     try (InputStream in = c.getAssets().open("source.json")) {
       ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -142,7 +146,15 @@ final class Versions {
     return merged;
   }
 
+  private boolean local(String key) {
+    return session!=null && Sessions.LOCAL.contains("'"+key+"'");
+  }
+
   String get(String k, String fallback) {
+    if(session!=null && "context.id".equals(k))return session;
+    if(local(k))try(Cursor c=db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k=?",new String[]{session,k})){
+      return c.moveToFirst()?c.getString(0):fallback;
+    }
     try (Cursor c = db.rawQuery("SELECT v FROM kv WHERE k=?", new String[] {k})) {
       return c.moveToFirst() ? c.getString(0) : fallback;
     }
@@ -157,15 +169,21 @@ final class Versions {
             live != null && EnvironmentStore.same(next, live)
                 ? store.ref(id)
                 : store.commit(next, store.ref(id), "");
-        db.execSQL(
-            "INSERT OR REPLACE INTO kv VALUES('draft',?)",
-            new Object[] {EnvironmentStore.PREFIX + rev});
+        put("draft",EnvironmentStore.PREFIX + rev);
         db.setTransactionSuccessful();
       } catch (Exception ex) {
         throw new IllegalStateException("Cannot save workspace", ex);
       } finally {
         db.endTransaction();
       }
+      return;
+    }
+    if(local(k)){
+      db.execSQL("INSERT OR REPLACE INTO chat_state VALUES(?,?,?)",new Object[]{session,k,v});
+      if(k.equals("task"))try {
+        db.execSQL("INSERT OR REPLACE INTO chat_state VALUES(?,'chat.status',?)",
+            new Object[]{session,new JSONObject(v).optString("status")});
+      } catch(JSONException invalid){throw new IllegalArgumentException(invalid);}
       return;
     }
     db.execSQL("INSERT OR REPLACE INTO kv VALUES(?,?)", new Object[] {k, v});

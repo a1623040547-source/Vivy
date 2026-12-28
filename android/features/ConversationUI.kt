@@ -1070,3 +1070,61 @@ private fun LiveText(s: ChatScreen, seq: Int) {
         fontSize=spec.body.sp,lineHeight=(spec.body+8).sp,
         letterSpacing=(-.12).sp, color=Color(spec.ink))
 }
+
+// Observe the detached owner's live window. Never mount its SQLite keys or
+// create a second worker just to read progress from the foreground Activity.
+internal fun showRecovery(host:Main, owner:Main, thread:String) {
+    val zh=host.resources.configuration.locales[0].language=="zh"
+    host.pages.open(host.sessions.titleForChat(thread),scroll=false) { page ->
+        host.sessions.observe()
+        owner.sessions.observe()
+        val live=owner.live
+        if(!host.ownsRecovery(owner,thread) || owner.isDestroyed) {
+            LaunchedEffect(page) {
+                if(page.isShowing) {
+                    page.dismiss()
+                    host.sessions.open(thread)
+                }
+            }
+        } else if(live==null || owner.thread!=thread) {
+            Text(if(zh)"正在恢复会话…" else "Resuming conversation…")
+        } else {
+            val messages=live.messages
+            val count=messages.length()
+            val job=owner.task.optString("taskId")
+            val running=live.working || owner.running
+            val stream=live.streamingText
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),reverseLayout=true,
+                verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                if(running) item {
+                    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        val turn=live.activity(TurnStore.seq(owner.task))
+                        if(turn==null || turn.optString("status")=="Running")
+                            ActivityTimeline(live,zh,turn,false)
+                        if(stream.isNotBlank()) AssistantMessage(stream,live.spec)
+                    }
+                }
+                items(count) { index ->
+                    val message=messages.getJSONObject(count-index-1)
+                    val body=message.optString("text")
+                    if(message.optString("role")=="user") {
+                        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd) { UserBubble(body,live.spec) }
+                    } else if(body.isNotBlank()) AssistantMessage(body,live.spec)
+                }
+            }
+            if(running && job.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    val queued=owner.tasks.queue.entries().size
+                    Text(if(queued>0) { if(zh)"排队中 · $queued" else "Queued · $queued" }
+                         else if(zh)"执行中" else "Running",Modifier.weight(1f),
+                         color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilledTonalButton(onClick={
+                        if(host.ownsRecovery(owner,thread) && !owner.isDestroyed && owner.thread==thread &&
+                            owner.live===live && owner.running && owner.task.optString("taskId")==job)
+                            owner.tasks.cancel()
+                    }) { Text(if(zh)"停止任务" else "Stop task") }
+                }
+            }
+        }
+    }
+}
