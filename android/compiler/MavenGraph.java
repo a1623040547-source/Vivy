@@ -15,6 +15,17 @@ import org.xml.sax.InputSource;
 /** Resolve a bounded, fixed-version Maven graph. No repository or build code from a POM runs. */
 final class MavenGraph {
   static final String PATH = "application/native-libraries.json";
+  static final String GODOT = "org.godotengine:godot:4.4.1.stable";
+  static final String GODOT_HASH = "eea688de108d7d72ed157e98a53f640ca8b4db33a4fd560d1b6774c9e4456926";
+
+  // One reviewed host runtime, separate from user-controlled graph budgets. GodotHost
+  // uses the kit's Kotlin runtime directly, not the optional FragmentActivity adapter.
+  static File godot(File home) throws Exception {
+    MavenGraph graph = new MavenGraph(home, new JSONObject().put(GODOT+"@aar", GODOT_HASH),
+        true, new JSONObject(), 1);
+    graph.remaining = graph.network = 100*MIB;
+    return graph.fetch(GODOT, "aar", 100*MIB);
+  }
   private static final String CENTRAL = "https://repo.maven.apache.org/maven2/";
   private static final String GOOGLE = "https://dl.google.com/dl/android/maven2/";
   final Map<String,File> binaries = new LinkedHashMap<>();
@@ -121,6 +132,10 @@ final class MavenGraph {
   }
 
   private File fetch(String id, String ext) throws Exception {
+    return fetch(id,ext,ext.equals("pom") ? 524288 : maxFile);
+  }
+
+  private File fetch(String id, String ext, int limit) throws Exception {
     String[] p = parts(id);
     String key = id + "@" + ext;
     String expected = pins == null ? "" : pins.optString(key);
@@ -130,7 +145,6 @@ final class MavenGraph {
     boolean hit = !expected.isEmpty() && existing.isFile();
     File tmp = hit ? null : File.createTempFile("lib-", ".tmp", cache);
     HttpsURLConnection http = null;
-    int limit=ext.equals("pom") ? 524288 : maxFile;
     try {
       if (!hit) {
         if (cache.getUsableSpace()<Math.min(limit,remaining)+128L*MIB)

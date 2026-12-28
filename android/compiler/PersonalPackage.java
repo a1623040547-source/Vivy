@@ -225,6 +225,11 @@ public final class PersonalPackage {
 
   public static void pack(File host, File linked, File appDexDir, File kit, File output)
       throws Exception {
+    pack(host,linked,appDexDir,kit,output,Collections.emptyMap());
+  }
+
+  static void pack(File host, File linked, File appDexDir, File kit, File output,
+      Map<String,File> nativeFiles) throws Exception {
     File pending = File.createTempFile("pack-", ".apk", output.getAbsoluteFile().getParentFile());
     try {
       try (Archive archive = new Archive(pending)) {
@@ -232,6 +237,11 @@ public final class PersonalPackage {
         archive.dexFiles(appDexDir);
         archive.dexFiles(new File(kit, "runtime"));
         archive.resources(new File(kit, "resources.jar"), false);
+        for (Map.Entry<String,File> lib : nativeFiles.entrySet()) {
+          try (InputStream in=Files.newInputStream(lib.getValue().toPath())) {
+            archive.add(lib.getKey(),in,null);
+          }
+        }
         if (host != null)
           try (ZipFile parent = new ZipFile(host)) {
             for (String path :

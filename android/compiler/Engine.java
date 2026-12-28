@@ -344,7 +344,12 @@ final class Engine {
         }
         graph=MavenGraph.load(store,body);
       }
-      return new AndroidLibraries(job,kit,graph,target);
+      File engine=null;
+      if (update && AppIdentity.VIVY.equals(target) && source.has("application/skills/godot/skill.json")) {
+        progress.show(2,"Verifying Godot ARM64 runtime","正在校验 Godot ARM64 引擎");
+        engine=MavenGraph.godot(context.getNoBackupFilesDir());
+      }
+      return new AndroidLibraries(job,kit,graph,target,engine);
     } catch(Exception dependency) {
       throw new IOException(MavenGraph.PATH+": "+dependency.getMessage(),dependency);
     }
@@ -592,6 +597,6 @@ final class Engine {
           new File(job, "linked.apk"),
           dex,
           kit,
-          unsigned);
+          unsigned,libraries.nativeFiles);
   }
 }

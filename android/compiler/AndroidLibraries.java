@@ -12,16 +12,22 @@ final class AndroidLibraries {
   private static final String NS = "http://schemas.android.com/apk/res/android";
   final List<String> jars = new ArrayList<>(), packages = new ArrayList<>();
   final List<File> resources = new ArrayList<>();
+  final Map<String,File> nativeFiles = new LinkedHashMap<>();
   private final List<Element> manifests = new ArrayList<>();
   private int entries = 24000;
   private long remaining = 96L * 1024 * 1024;
 
   AndroidLibraries(File job, File kit, MavenGraph graph, String applicationId) throws Exception {
+    this(job,kit,graph,applicationId,null);
+  }
+
+  AndroidLibraries(File job, File kit, MavenGraph graph, String applicationId, File engine) throws Exception {
     int index=0;
-    if (graph==null || graph.binaries.isEmpty()) return;
-    for (File file : graph.binaries.values()) {
+    if (engine!=null) extract(engine,new File(job,"engine"),applicationId,true);
+    else if (graph==null || graph.binaries.isEmpty()) return;
+    if (graph!=null) for (File file : graph.binaries.values()) {
       if (file.getName().endsWith(".jar")) jars.add(file.toString());
-      else extract(file,new File(job,"aar"+index++),applicationId);
+      else extract(file,new File(job,"aar"+index++),applicationId,false);
     }
     Set<String> classes = new HashSet<>();
     for (String path : jars) {
@@ -58,16 +64,28 @@ final class AndroidLibraries {
       throw new IOException("Invalid or oversized library entry");
   }
 
-  private void extract(File file, File dir,String applicationId) throws Exception {
+  static String engineLibrary(String path) throws IOException {
+    if (!path.matches("jni/(arm64-v8a|armeabi-v7a|x86|x86_64)/lib(godot_android|c[+][+]_shared)[.]so"))
+      throw new IOException("Unexpected engine library: "+path);
+    return path.startsWith("jni/arm64-v8a/") ? "lib/"+path.substring(4) : null;
+  }
+
+  private void extract(File file, File dir,String applicationId,boolean engine) throws Exception {
     try (ZipFile zip=new ZipFile(file)) {
       Enumeration<? extends ZipEntry> items=zip.entries();
       while (items.hasMoreElements()) {
         ZipEntry e=items.nextElement();
-        validate(e);
-        if (e.isDirectory()) continue;
         String n=e.getName();
+        String nativePath=null;
+        if (engine && n.startsWith("jni/") && !e.isDirectory()) {
+          nativePath=engineLibrary(n);
+          if (nativePath==null) continue;
+          if (--entries<0 || e.getSize()<64 || e.getSize()>72L*1024*1024 || (remaining-=e.getSize())<0)
+            throw new IOException("Invalid engine size");
+        } else validate(e);
+        if (e.isDirectory()) continue;
         boolean jar=n.equals("classes.jar") || n.matches("libs/[^/]+[.]jar");
-        if (n.equals("AndroidManifest.xml") || n.startsWith("res/") || jar) {
+        if (nativePath!=null || n.equals("AndroidManifest.xml") || n.startsWith("res/") || jar) {
           File dest=new File(dir,n);
           Files.createDirectories(dest.getParentFile().toPath());
           try (InputStream in=zip.getInputStream(e);
@@ -76,12 +94,14 @@ final class AndroidLibraries {
             int count;
             long left=e.getSize();
             while ((count=in.read(bytes))!=-1) {
+              if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
               if ((left-=count)<0) throw new IOException("Invalid AAR length");
               out.write(bytes,0,count);
             }
             if (left!=0) throw new IOException("Truncated AAR");
           }
           if (jar) jars.add(dest.toString());
+          if (nativePath!=null) nativeFiles.put(nativePath,dest);
         } else if (!n.matches("R.txt|public.txt|proguard.txt|lint.jar|annotations.zip|META-INF/.*"))
           throw new IOException("Unsupported AAR input: "+n);
       }
@@ -96,7 +116,11 @@ final class AndroidLibraries {
     if (!root.getTagName().equals("manifest") || !pkg.matches("[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)+")
         || packages.contains(pkg) || pkg.equals(AppIdentity.NAMESPACE))
       throw new IOException("Invalid or duplicate library namespace");
-    manifests.add(root);
+    // The pinned adapter needs neither the downloader nor a second FileProvider.
+    if (engine) {
+      if (!pkg.equals("org.godotengine.godot") || nativeFiles.size()!=2)
+        throw new IOException("Incomplete Godot ARM64 runtime");
+    } else manifests.add(root);
     packages.add(pkg);
     File res=new File(dir,"res");
     if (res.isDirectory()) resources.add(res);
