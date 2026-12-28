@@ -49,7 +49,7 @@ public final class Replay extends Instrumentation {
           String block=String.join(" ",Collections.nCopies(75,"Compare the forecast to the last approved estimate. Check the expenses and validate the running totals."));
           for(int i=1;i<=n;i++){
             String body=i==n?"Final entry "+k:i==n-1?"Receipts "+k:"Item "+i+" "+title+" "+(k==0&&heavy?block:"baseline");
-            db.execSQL("INSERT OR REPLACE INTO turns VALUES(?,?,?,?)",new Object[]{id,i,i%2==0?"assistant":"user",body});
+            db.execSQL("INSERT OR REPLACE INTO turns(thread,seq,role,body) VALUES(?,?,?,?)",new Object[]{id,i,i%2==0?"assistant":"user",body});
           }
         }
       }

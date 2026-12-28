@@ -318,6 +318,7 @@ final class Sessions {
         if (a.running && a.thread.equals(a.task.optString("thread")) &&
             TurnStore.seq(a.task)==size+1 && text.equals(a.task.optString("requirement"))) {
           if(size==0)claimTransfer(text);
+          TraceLinks.start(db,a.thread,size+1,a.task);
           TurnStore.start(a);
           if (a.task.has("executionPlanSeq")) a.versions.put("plan.mode","false");
           a.versions.put("task",a.task.toString());
@@ -668,7 +669,7 @@ final class Sessions {
       if(reader!=null && exists(reader)){open(reader);return;}
       if(reader==null){
         reader=UUID.randomUUID().toString();
-        db.execSQL("INSERT INTO repair_link(source,seq,job,reader,through,base,project,nativeThread,nativeTurn) SELECT r.thread,r.seq,r.job,?,?,r.base,a.project,a.nativeThread,a.nativeTurn FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND r.job=? ORDER BY a.rowid DESC LIMIT 1",new Object[]{reader,through,source,seq,job});
+        db.execSQL("INSERT INTO repair_link(source,seq,job,reader,through,base,project,nativeThread,nativeTurn) SELECT r.thread,r.seq,r.job,?,?,COALESCE(t.startBase,r.base),COALESCE(t.startProject,a.project),a.nativeThread,a.nativeTurn FROM turn_runs r JOIN turns t ON t.thread=r.thread AND t.seq=r.seq LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? AND r.job=? ORDER BY a.rowid DESC LIMIT 1",new Object[]{reader,through,source,seq,job});
       }
       switchTo(reader,false);
       a.restart();

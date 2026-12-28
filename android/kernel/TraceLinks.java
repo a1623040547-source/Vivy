@@ -12,12 +12,27 @@ final class TraceLinks {
     db.execSQL("CREATE TABLE IF NOT EXISTS trace_alias(thread TEXT,seq INTEGER,job TEXT,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(thread,seq,job,nativeTurn))");
     db.execSQL("CREATE TABLE IF NOT EXISTS repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,through INTEGER,base INTEGER,project TEXT,nativeThread TEXT,nativeTurn TEXT,PRIMARY KEY(source,seq,job))");
     java.util.Set<String> columns=new java.util.HashSet<>();
+    // Existing turns retain NULL when no historical origin can be established.
+    try(Cursor schema=db.rawQuery("PRAGMA table_info(turns)",null)){
+      while(schema.moveToNext())columns.add(schema.getString(1));
+    }
+    for(String column:new String[]{"startJob TEXT","startProject TEXT","startBase INTEGER"})
+      if(!columns.contains(column.split(" ")[0]))db.execSQL("ALTER TABLE turns ADD COLUMN "+column);
+    columns.clear();
     try(Cursor schema=db.rawQuery("PRAGMA table_info(repair_link)",null)){
       while(schema.moveToNext())columns.add(schema.getString(1));
     }
     for(String column:new String[]{"through INTEGER DEFAULT 0","base INTEGER","project TEXT","nativeThread TEXT","nativeTurn TEXT"})
       if(!columns.contains(column.split(" ")[0]))db.execSQL("ALTER TABLE repair_link ADD COLUMN "+column);
     db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_trace AFTER DELETE ON chats BEGIN DELETE FROM trace_alias WHERE thread=OLD.id; DELETE FROM repair_link WHERE source=OLD.id OR reader=OLD.id; END");
+  }
+
+  // Called inside the originating message transaction, before any provider callback.
+  static void start(SQLiteDatabase db,String thread,int seq,JSONObject task) {
+    String job=task.optString("taskId");
+    if(job.isEmpty() || !task.has("base"))return;
+    db.execSQL("UPDATE turns SET startJob=?,startProject=?,startBase=? WHERE thread=? AND seq=? AND role='user' AND startJob IS NULL",
+        new Object[]{job,SessionLog.id(task.optString("projectId")),task.optLong("base"),thread,seq});
   }
 
   static void bind(SQLiteDatabase db,String thread,int seq,String job,String project,String nativeThread,String nativeTurn) {
@@ -41,7 +56,7 @@ final class TraceLinks {
       while(chats.moveToNext()){
         String thread=chats.getString(0);
         if(!SessionLog.id(thread).equals(session))continue;
-        try(Cursor jobs=db.rawQuery("SELECT seq,job FROM trace_alias WHERE thread=? UNION ALL SELECT seq,job FROM turn_runs WHERE thread=?",new String[]{thread,thread})){
+        try(Cursor jobs=db.rawQuery("SELECT seq,job FROM trace_alias WHERE thread=? UNION ALL SELECT seq,job FROM turn_runs WHERE thread=? UNION ALL SELECT seq,startJob FROM turns WHERE thread=? AND startJob IS NOT NULL",new String[]{thread,thread,thread})){
           while(jobs.moveToNext())if(SessionLog.id(jobs.getString(1)).equals(turn))
             return new String[]{chats.getString(1),thread+"/"+jobs.getInt(0)};
         }
@@ -69,7 +84,7 @@ final class TraceLinks {
 
   // No titles, transcript bodies, raw arguments, paths or provider responses.
   static void writeIndex(SQLiteDatabase db,OutputStream out) throws Exception {
-    try(Cursor c=db.rawQuery("SELECT t.thread,t.seq,r.job,r.base,a.job,a.project,a.nativeThread,a.nativeTurn,l.source,l.seq FROM turns t LEFT JOIN turn_runs r ON r.thread=t.thread AND r.seq=t.seq LEFT JOIN trace_alias a ON a.thread=t.thread AND a.seq=t.seq LEFT JOIN repair_link l ON l.reader=t.thread WHERE t.role='user'",null)){
+    try(Cursor c=db.rawQuery("SELECT t.thread,t.seq,COALESCE(r.job,t.startJob),COALESCE(t.startBase,r.base),a.job,COALESCE(t.startProject,a.project),a.nativeThread,a.nativeTurn,l.source,l.seq FROM turns t LEFT JOIN turn_runs r ON r.thread=t.thread AND r.seq=t.seq LEFT JOIN trace_alias a ON a.thread=t.thread AND a.seq=t.seq LEFT JOIN repair_link l ON l.reader=t.thread WHERE t.role='user'",null)){
       while(c.moveToNext()){
         String id=c.getString(0);
         JSONObject row=new JSONObject().put("record","turn_ref").put("threadId",id).put("turnId",id+"/"+c.getInt(1))
@@ -89,7 +104,7 @@ final class TraceLinks {
     String thread=ref.substring(0,sep),seq=ref.substring(sep+1);
     boolean own=reader.equals(thread);
     String sql=own?
-        "SELECT r.job,r.base,a.project,a.nativeThread,a.nativeTurn,NULL FROM turn_runs r LEFT JOIN trace_alias a ON a.thread=r.thread AND a.seq=r.seq AND a.job=r.job WHERE r.thread=? AND r.seq=? ORDER BY a.rowid DESC LIMIT 1":
+        "SELECT COALESCE(r.job,t.startJob),COALESCE(t.startBase,r.base),COALESCE(t.startProject,a.project),a.nativeThread,a.nativeTurn,NULL FROM turns t LEFT JOIN turn_runs r ON r.thread=t.thread AND r.seq=t.seq LEFT JOIN trace_alias a ON a.thread=t.thread AND a.seq=t.seq AND a.job=COALESCE(r.job,t.startJob) WHERE t.thread=? AND t.seq=? AND t.role='user' AND COALESCE(r.job,t.startJob) IS NOT NULL ORDER BY a.rowid DESC LIMIT 1":
         "SELECT job,base,project,nativeThread,nativeTurn,through FROM repair_link WHERE source=? AND seq=? AND reader=?";
     try(Cursor c=db.rawQuery(sql,own?new String[]{thread,seq}:new String[]{thread,seq,reader})){
       if(!c.moveToFirst())throw new IllegalArgumentException();
