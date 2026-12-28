@@ -123,6 +123,7 @@
   "a reported guide step is remembered without reopening the page",
   "a cancelled guide cannot reopen the site through web open",
   "cancelled guides retain the assistant reply without suggesting a retry",
+  "static PNG stays outside tools and agent context",
   "an optional icon and composer suggestion stay outside the model catalog",
   "skill icons are local static assets only",
   "an SVG cannot be loaded as a JSON recipe",
