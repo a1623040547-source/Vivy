@@ -223,7 +223,35 @@ final class ProviderTest {
     catch(ModelFailure e){check(e.code.equals("plan_limit"));}
   }
 
+  static void toolRejections() throws Exception {
+    for(int status:new int[]{400,422}){
+      JSONObject err=new JSONObject().put("code","unsupported_parameter").put("param","tools")
+          .put("message","Bearer synthetic-private tool_calls");
+      JSONObject body=new JSONObject().put("error",err);
+      ModelFailure rejection=ModelFailure.service(status,body.toString(),null);
+      check(rejection.code.equals("tools_unsupported") && !rejection.temporary());
+      check(rejection.providerCode.equals("unsupported_parameter"));
+      check(rejection.describe(true).contains("不支持工具调用") && rejection.describe(false).contains("tool calls"));
+      check(!rejection.describe(true).contains("synthetic-private") && !rejection.describe(false).contains("synthetic-private"));
+      check(ModelFailure.planService(status,body.toString(),null).code.equals("tools_unsupported"));
+      check(ModelFailure.service(403,body.toString(),null).code.equals("auth"));
+      err.put("message","This model does not support tools");
+      for(String param:new String[]{"tools[0].function","tools.1","tool_choice","temperature",""}){
+        err.put("param",param);
+        check(ModelFailure.service(status,body.toString(),null).code.equals("service"));
+      }
+      err.put("param","tools").put("code","unsupported_value");
+      check(ModelFailure.service(status,body.toString(),null).code.equals("service"));
+      err.put("type","unsupported_parameter").remove("code");
+      check(ModelFailure.service(status,body.toString(),null).code.equals("service"));
+      err.put("param","tools[0].function.parameters").put("code","invalid_json_schema");
+      check(ModelFailure.service(status,body.toString(),null).code.equals("tool_format"));
+      check(ModelFailure.service(status,"tools unsupported_parameter",null).code.equals("service"));
+    }
+  }
+
   public static void main(String[] ignored) throws Exception {
+    toolRejections();
     planTransport();
     planHandoff();
     effortCatalog();

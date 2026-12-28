@@ -50,6 +50,21 @@ public class TraceTest {
     JSONObject failure=errors.getJSONArray("rows").getJSONObject(0);
     check(failure.getString("code").equals("tool_format") && failure.getLong("ms")==23);
     check(a.query(new JSONObject("{limit:16}"),null).getJSONArray("rows").length()==16);
+    SessionLog rejected=new SessionLog("p","capability","one");
+    JSONObject error=new JSONObject().put("param","tools").put("code","unsupported_parameter")
+        .put("message","Bearer synthetic-private");
+    ModelFailure reason=ModelFailure.service(422,new JSONObject().put("error",error).toString(),null);
+    rejected.event("model","error",id,reason.code+"/"+reason.providerCode,reason.http,0,0,1);
+    String prior=new SessionLog("p","capability","two").previousFailure();
+    check(prior.contains("HTTP 422 tools_unsupported/unsupported_parameter"));
+    rejected.event("model","error",id,"tools_unsupported/synthetic-private",422,0,0,1);
+    ByteArrayOutputStream export=new ByteArrayOutputStream();
+    rejected.query(new JSONObject(),export);
+    check(!export.toString("UTF-8").contains("synthetic-private"));
+    JSONObject step=new JSONObject().put("kind","model").put("message",error.getString("message"));
+    TaskTrace.problem(step,reason.code,reason.http,false);
+    JSONObject safe=TaskTrace.export(new JSONArray().put(step)).getJSONObject(0);
+    check(safe.getString("code").equals("tools_unsupported") && safe.getInt("http")==422 && !safe.has("message"));
     SessionLog requests=new SessionLog("counts","sample","only");
     requests.event("model","start",id,"",0,0,0,0);
     requests.event("model","ok",id,"",200,0,0,17);

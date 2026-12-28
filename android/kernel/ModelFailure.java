@@ -77,8 +77,6 @@ final class ModelFailure extends IOException {
         };
     if (http == 200 || http == 400 || http == 422) {
       String message = body.toLowerCase(Locale.ROOT);
-      if ((http==400 || http==422) && message.contains("tool") &&
-          (message.contains("not support") || message.contains("unsupported") || message.contains("unknown parameter"))) code="tool_format";
       if (message.contains("context_length")
           || message.contains("context length")
           || message.contains("context window")
@@ -111,13 +109,20 @@ final class ModelFailure extends IOException {
       String message=error.optString("message").toLowerCase(Locale.ROOT);
       if(http==400 || http==422) {
         String param=error.optString("param");
-        if((param.equals("reasoning_effort") || param.equals("reasoning.effort")) &&
+        // Only a rejection of the entire parameter establishes a capability mismatch.
+        // A single invalid schema or choice says nothing about other tools.
+        if(param.equals("tools") && "unsupported_parameter".equals(error.opt("code"))) {
+          code="tools_unsupported";
+          safe="unsupported_parameter";
+        } else if((param.equals("reasoning_effort") || param.equals("reasoning.effort")) &&
             (value.equals("unsupported_value") || value.equals("unsupported_parameter") ||
              message.contains("not supported") || message.contains("does not support") ||
              message.contains("unsupported value") || message.contains("unsupported parameter")))code="effort_unavailable";
         else if(message.contains("reasoning_content"))code="continuation";
         else if(message.contains("tool_call_id"))code="tool_pair";
-        else if(message.contains("tool_calls")||message.contains("tool_choice"))code="tool_format";
+        else if(message.contains("tool_calls") || message.contains("tool_choice") ||
+            ((param.equals("tools") || param.startsWith("tools[") || param.startsWith("tools.")) &&
+             value.matches("invalid_type|invalid_tool|invalid_function_parameters|invalid_json_schema")))code="tool_format";
       }
     } catch(JSONException ignored){}
     ModelFailure failure=new ModelFailure(code, http, wait);
@@ -169,6 +174,7 @@ final class ModelFailure extends IOException {
           case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
           case "continuation" -> zh ? "模型服务拒绝了历史消息的 reasoning_content 字段。" : "Provider rejected the reasoning_content history field.";
           case "tool_pair" -> zh ? "模型服务拒绝了工具回执关联 ID。" : "Provider rejected tool_call_id.";
+          case "tools_unsupported" -> zh ? "当前模型接口不支持工具调用。请切换到支持工具的连接或模型。" : "This endpoint doesn’t support tool calls. Choose a connection or model that supports tools.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";
           case "plan_background" -> zh ? "请返回 Vivy，或在连接设置中允许后台使用 ChatGPT。" : "Return to Vivy or allow background ChatGPT usage in Connection.";
