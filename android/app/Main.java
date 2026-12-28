@@ -39,6 +39,23 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(screen!=null || display!=null)return;
     mountJobFrame();
   }
+  // A replacement can reach the first layout after the Activity has stopped.
+  // Keep the same session and checks, but give Compose a resumed render target.
+  boolean mountStoppedCheck(ChatScreen owner) {
+    if (owner!=live || owner.checked || foreground || display!=null || screen==null ||
+        screen.getLifecycle().getCurrentState()!=androidx.lifecycle.Lifecycle.State.CREATED ||
+        isDestroyed() || isFinishing()) return false;
+    releaseFrame();
+    try {
+      mountJobFrame();
+      android.util.Log.i("VivyRecovery","Checking stopped window on private display");
+      return true;
+    } catch(RuntimeException unavailable) {
+      restoreWindow();
+      android.util.Log.w("VivyRecovery","Private check display unavailable");
+      return false;
+    }
+  }
   boolean visitScheduled(String target) throws Exception {
     if (foreground || running || busy || pages.getActive() || !sessions.available()
         || (screen!=null && screen.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)))
@@ -531,6 +548,9 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     boolean ok = checked && fault.isEmpty();
     if (!trial) {
       if (!ok) {
+        android.util.Log.w("VivyRecovery","Startup check failed: "+
+            (live!=null && !live.fault.isEmpty()?"screen":"worker")+
+            " foreground="+foreground+" private="+(display!=null));
         if (activation.failed(fault)) return;
         long safe = Long.parseLong(versions.get("healthy", "0"));
         if (safe != 0 && safe != versions.id) {

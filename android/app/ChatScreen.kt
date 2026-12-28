@@ -295,7 +295,18 @@ internal class ChatScreen private constructor(
         if (role != "notice") behavior.submit("message",role,text.take(16000))
     }
     fun created() = behavior.submit("new")
-    private val startupTimeout = Runnable { if(current() && !checked) failed("Startup timed out") }
+    private var remounted = false
+    private val startupTimeout = Runnable {
+        if(current() && !checked && !retryStoppedLayout()) failed("Startup timed out")
+    }
+    private fun retryStoppedLayout(): Boolean {
+        if (!loaded || trial || visit != null || remounted || !host.mountStoppedCheck(this)) return false
+        remounted = true
+        view.removeCallbacks(startupTimeout)
+        view.postDelayed(startupTimeout, 10000)
+        view.postOnAnimation { checkLayout(12) }
+        return true
+    }
     fun start() {
         if (!trial) {
             val n = host.sessions.count()
@@ -346,7 +357,10 @@ internal class ChatScreen private constructor(
                 .firstOrNull { !visibleNow(it) }
         if (missing!=null) {
             if (remaining>0) view.postOnAnimation { checkLayout(remaining-1) }
-            else failed("Missing Compose control $missing")
+            else if (!retryStoppedLayout()) {
+                android.util.Log.w("VivyRecovery","Missing startup control; mounted="+rendered.size)
+                failed("Missing Compose control $missing")
+            }
             return
         }
         checked=true
