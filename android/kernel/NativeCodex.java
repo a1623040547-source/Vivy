@@ -37,7 +37,7 @@ final class NativeCodex {
   private SessionLog pendingLog;
   private long pendingAt;
   private JSONObject baseline;
-  private final long installedCode;
+  private final long installedCode, waitBuild, waitBase;
   private String threadId;
   private volatile String turnId;
   private String baseHash;
@@ -257,6 +257,8 @@ final class NativeCodex {
     pendingReview=a.task.optBoolean("reviewInstalled");
     installedReceipt=a.task.optString("installedReceipt","");
     installedCode=a.versions.code;
+    waitBuild=a.task.optLong("waitBuild",-1);
+    waitBase=a.task.optLong("waitBase",-1);
     catalog=new CoreCatalog(a.skills.getLibrary().directory(),installedCode,a.gateway.ready(),a.task.optString("status"),
         a.task.has("projectId"),tools.planning||a.task.optBoolean("readOnly")||a.task.optBoolean("draftQuestion"),tools.checkout);
     tools.skillIndex=catalog.index();
@@ -858,11 +860,25 @@ final class NativeCodex {
     if(pending.startsWith("shell:")) {
       JSONObject marker=new JSONObject(pending.substring(6));
       if(!tools.checkout || !root.isDirectory() || Files.isSymbolicLink(root.toPath()) ||
-          !baseHash.equals(marker.getString("base")) || !task.equals(marker.getString("task")) ||
-          installedCode!=marker.getLong("version") ||
-          (!reuse && (new File(store,"completed.json").isFile() || delta().length()!=0)))
-        throw new ModelFailure("changed");
-      reuse=true;
+          !task.equals(marker.getString("task"))) throw new ModelFailure("changed");
+      if(installedCode==marker.getLong("version")) {
+        if(!baseHash.equals(marker.getString("base")) ||
+            (!reuse && (new File(store,"completed.json").isFile() || delta().length()!=0)))
+          throw new ModelFailure("changed");
+        reuse=true;
+      } else {
+        // Never replay a command to learn its outcome. Verify the previous checkout
+        // against the original snapshot before opening a new one for reconciliation.
+        if(!requireWait || tools.external || waitBase<=0 || waitBuild!=marker.getLong("version")
+            || waitBuild>=installedCode) throw new ModelFailure("changed");
+        Versions v=host.versions;
+        JSONObject original=v.store.read(v.store.ref(waitBase));
+        if(!digest(original).equals(marker.getString("base")) ||
+            SourceTree.diff(root.toPath(),original,Versions.MAX_BYTES, ignored->{}, SourceTree::editable).length()!=0)
+          throw new ModelFailure("changed");
+        Files.move(root.toPath(),new File(store,"previous-"+UUID.randomUUID()).toPath());
+        reuse=false;
+      }
     }
     if (!reuse) {
       if(root.exists()) {
