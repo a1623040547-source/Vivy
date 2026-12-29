@@ -125,6 +125,33 @@ public final class RouteReplay {
     return groups;
   }
 
+  // Ephemeral inventory aliases; no connection or provider access.
+  static Map<String,Candidate> snapshot(Cohort c)throws Exception{
+    ConnectionBook book=new ConnectionBook(null);
+    Map<String,JSONArray> catalogs=new HashMap<>();
+    Map<String,String> ids=new TreeMap<>();
+    List<String> names=new ArrayList<>(c.runs.keySet());
+    if(!names.remove(c.base))throw new IllegalArgumentException("Missing baseline");
+    names.add(c.base);
+    for(String name:names){
+      book.update(new JSONObject().put("model",name).put("token","fixture")
+          .put("url","https://offline.invalid/v1/responses"),true,null);
+      ids.put(name,book.active());
+      if("text".equals(c.input.get(name)))
+        catalogs.put(book.active(),new JSONArray().put(new JSONObject().put("id",name)
+            .put("input_modalities",new JSONArray().put("text"))));
+    }
+    Map<String,Candidate> snapshot=RouteEvaluation.inventory(book,catalogs),byName=new TreeMap<>();
+    for(String name:names){
+      byName.put(name,snapshot.get(ids.get(name)));
+    }
+    return Map.copyOf(byName);
+  }
+
+  static Criteria criteria(String task){
+    return new Criteria(task,Set.of("text"),true,10,.9,.8,.9,5000,50);
+  }
+
   public static void main(String[] args)throws Exception{
     for(Cohort c:read(Path.of(args[0])).values()){
       if(c.selectionOnly()){
@@ -141,31 +168,16 @@ public final class RouteReplay {
         }
         continue;
       }
-      // Ephemeral inventory aliases; no connection or provider access.
-      ConnectionBook book=new ConnectionBook(null);
-      Map<String,JSONArray> catalogs=new HashMap<>();
-      Map<String,String> ids=new TreeMap<>();
-      List<String> names=new ArrayList<>(c.runs.keySet());
-      if(!names.remove(c.base))throw new IllegalArgumentException("Missing baseline");
-      names.add(c.base);
+      Map<String,Candidate> byName=snapshot(c);
+      Set<String> names=c.runs.keySet();
       for(String name:names){
-        book.update(new JSONObject().put("model",name).put("token","fixture")
-            .put("url","https://offline.invalid/v1/responses"),true,null);
-        ids.put(name,book.active());
-        if(c.input.get(name).equals("text"))
-          catalogs.put(book.active(),new JSONArray().put(new JSONObject().put("id",name)
-              .put("input_modalities",new JSONArray().put("text"))));
-      }
-      Map<String,Candidate> snapshot=RouteEvaluation.inventory(book,catalogs),byName=new TreeMap<>();
-      for(String name:names){
-        byName.put(name,snapshot.get(ids.get(name)));
         Set<String> train=new TreeSet<>(c.training);train.retainAll(c.runs.get(name).keySet());
         if(train.isEmpty())continue;
         Summary s=c.summary(name,train);
         System.out.printf(Locale.ROOT,"%s %s success=%d/%d Wilson95=[%.3f,%.3f] calls=%d tasksWithToolReceipt=%d unknownCost=%d quality=%s%n",
             c.task,name,s.wins,train.size(),s.low,s.high,s.calls,s.withReceipt,s.unknownCosts,value(s.evidence.quality()));
       }
-      Decision d=c.compare(byName,new Criteria(c.task,Set.of("text"),true,10,.9,.8,.9,5000,50));
+      Decision d=c.compare(byName,criteria(c.task));
       String selected=null;
       for(String name:names)if(byName.get(name)==d.candidate())selected=name;
       System.out.println("offline="+d.reason()+" selected="+selected+" duplicates="+c.duplicates+" uncertain="+c.unresolved+
