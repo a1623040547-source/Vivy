@@ -149,6 +149,7 @@ final class ConversationHistory {
     for (java.util.Iterator<String> keys = q.keys(); keys.hasNext();) {
       String key = keys.next();
       Object value = q.get(key);
+      if (!single && key.equals("speaker") && ("user".equals(value) || "assistant".equals(value))) continue;
       if (!single && key.equals("query") && value instanceof String) continue;
       if (!key.matches(single ? "seq|around|length|offset" : "before|limit")
           || !(value instanceof Integer) || (int)value < (key.matches("around|offset") ? 0 : 1))
@@ -233,10 +234,15 @@ final class ConversationHistory {
     if (query.length() > 100) throw new IllegalArgumentException("Use a shorter search string.");
     JSONArray rows = new JSONArray();
     int used = 0, next = 0, scanned = 0;
+    String speaker = switch(q.optString("speaker")){
+      case "user" -> " AND role='user'";
+      case "assistant" -> " AND role='assistant'";
+      default -> "";
+    };
     try (Cursor c =
         db.rawQuery(
             "SELECT seq,role,body,instr(lower(body),lower(?)) FROM turns"
-                + " WHERE thread=? AND seq<? AND role!='notice' AND instr(lower(body),lower(?))>0"
+                + " WHERE thread=? AND seq<? AND role!='notice'" + speaker + " AND instr(lower(body),lower(?))>0"
                 + " ORDER BY seq DESC LIMIT ?",
             new String[] {query, source, "" + before, query, "" + (limit + 17)})) {
       while (c.moveToNext()) {

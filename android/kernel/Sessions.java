@@ -290,6 +290,7 @@ final class Sessions {
         if (task.optInt("historyEnd", -2) + 1 != count) return false;
         String text = answer.substring(0, Math.min(16000, answer.length()));
         insert(thread, count + 1, "assistant", text);
+        bindAnswer(thread,count+1,task);
         if (finalPlan) task.put("finalPlanSeq",count+1);
         task.put("summary", text.substring(0, Math.min(160, text.length())));
         task.getJSONArray("actions").put("answer");
@@ -330,10 +331,19 @@ final class Sessions {
     } catch(JSONException invalid){throw new IllegalStateException(invalid);}
   }
 
+  // A resumed turn can finish after newer user and assistant messages.
+  private void bindAnswer(String thread,int seq,JSONObject task) {
+    if(task==null || !thread.equals(task.optString("thread")) || !task.optBoolean("roomForeground"))return;
+    db.execSQL("UPDATE turns SET replyJob=? WHERE thread=? AND seq=? AND role='assistant' AND EXISTS "+
+        "(SELECT 1 FROM room_turns WHERE thread=? AND job=? AND seq=?)",
+        new Object[]{task.optString("taskId"),thread,seq,thread,task.optString("taskId"),TurnStore.seq(task)});
+  }
+
   void append(String role, String text) {
     db.beginTransaction();
     try {
       insert(size + 1, role, text);
+      if("assistant".equals(role))bindAnswer(a.thread,size+1,a.task);
       if ("user".equals(role)) {
         if (a.tasks.queue.sending()) a.tasks.queue.claim(size + 1);
         else a.attachments.record(size + 1);

@@ -16,8 +16,9 @@ final class TraceLinks {
     try(Cursor schema=db.rawQuery("PRAGMA table_info(turns)",null)){
       while(schema.moveToNext())columns.add(schema.getString(1));
     }
-    for(String column:new String[]{"startJob TEXT","startProject TEXT","startBase INTEGER"})
+    for(String column:new String[]{"startJob TEXT","startProject TEXT","startBase INTEGER","replyJob TEXT"})
       if(!columns.contains(column.split(" ")[0]))db.execSQL("ALTER TABLE turns ADD COLUMN "+column);
+    db.execSQL("CREATE INDEX IF NOT EXISTS reply_origin ON turns(thread,replyJob) WHERE replyJob IS NOT NULL");
     columns.clear();
     try(Cursor schema=db.rawQuery("PRAGMA table_info(repair_link)",null)){
       while(schema.moveToNext())columns.add(schema.getString(1));

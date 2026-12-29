@@ -32,6 +32,16 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
             if(it.moveToFirst())it.getString(0) else null
         }
     }
+    // Only published commentary for this exact originating job. Internal
+    // activities, private model reasoning and tool output never enter parts.
+    private fun parts(thread:String,seq:Int,job:String):org.json.JSONArray {
+        val out=org.json.JSONArray()
+        db.rawQuery("SELECT item,body FROM turn_public WHERE thread=? AND seq=? AND job=? " +
+            "AND item LIKE 'comment:%' ORDER BY rowid",arrayOf(thread,seq.toString(),job)).use { rows ->
+            while(rows.moveToNext())out.put(JSONObject().put("id",job+"/"+rows.getString(0)).put("text",rows.getString(1)))
+        }
+        return out
+    }
     fun receipt(owner:String,sourceUid:String):JSONObject? =
             db.rawQuery("""SELECT b.thread,b.job,b.seq,u.body,r.status,f.body,
                 (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job
@@ -40,12 +50,15 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 FROM room_turns b JOIN room_agents a ON (a.scope=b.scope OR a.scope=b.scope||'/concurrent') AND a.thread=b.thread
                 JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user'
                 JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
-                LEFT JOIN turns f ON f.thread=b.thread AND f.seq=b.seq+1 AND f.role='assistant'
+                LEFT JOIN turns f ON f.thread=b.thread AND f.seq=COALESCE(
+                    (SELECT MAX(t.seq) FROM turns t WHERE t.thread=b.thread AND t.replyJob=b.job), b.seq+1)
+                    AND f.role='assistant' AND (f.replyJob=b.job OR f.replyJob IS NULL)
                 WHERE b.scope=? AND b.origin=?""",arrayOf(owner,sourceUid)).use { row ->
                 if(!row.moveToFirst())null else JSONObject().put("sourceUid",sourceUid)
                     .put("thread",row.getString(0)).put("job",row.getString(1)).put("seq",row.getInt(2))
                     .put("goal",row.getString(3)).put("status",row.getString(4))
                     .put("text",row.getString(5).orEmpty()).put("comment",row.getString(6).orEmpty())
+                    .put("parts",parts(row.getString(0),row.getInt(2),row.getString(1)))
                     .put("connectionIssue",connectionIssue(row.getString(7)))
             }
 

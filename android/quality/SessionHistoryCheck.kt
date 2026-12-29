@@ -17,6 +17,7 @@ fun sessionHistoryCheck(): Boolean = SQLiteDatabase.create(null).use { db ->
     fun page(args: String) = history.currentMessages(JSONObject(args))
     val latest = page("{query:'test/',limit:1}")
     check(latest.getJSONArray("messages").getJSONObject(0).getInt("seq") == 4)
+    check(page("{query:'test/',speaker:'user',limit:1}").getJSONArray("messages").getJSONObject(0).getInt("seq")==1)
     val prior = page("{query:'test/',before:${latest.getInt("before")}}")
     check(!prior.getBoolean("more") && prior.getJSONArray("messages").length() == 1)
     check(prior.getJSONArray("messages").getJSONObject(0).getInt("seq") == 1)
@@ -27,7 +28,7 @@ fun sessionHistoryCheck(): Boolean = SQLiteDatabase.create(null).use { db ->
     val part = rows.getJSONObject(1)
     val rest = page("{seq:4,offset:${part.getInt("next")}}").getJSONArray("messages").getJSONObject(0)
     check(part.getString("text") + rest.getString("text") == "分支 Test/two")
-    listOf("{thread:'b'}", "{path:'history/b'}", "{action:'tasks'}", "{seq:5}", "{seq:1,query:'a'}").all {
+    listOf("{speaker:'other'}","{thread:'b'}", "{path:'history/b'}", "{action:'tasks'}", "{seq:5}", "{seq:1,query:'a'}").all {
         runCatching { page(it) }.exceptionOrNull() is IllegalArgumentException
     }
 }

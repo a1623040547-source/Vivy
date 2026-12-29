@@ -148,6 +148,7 @@ final class NativeCodex {
   }
   private java.nio.channels.FileChannel lease;
   private final String chat, waitToken;
+  private final boolean roomWindow;
   private File previousCheckout;
 
   private static String digest(JSONObject snapshot) throws Exception {
@@ -257,6 +258,8 @@ final class NativeCodex {
     waitToken=token;
     host = a;
     receiptJob=a.task.optString("roomReceipt");
+    roomWindow=a.task.optBoolean("roomForeground") && receiptJob.isEmpty()
+        && !a.task.has("scheduledBy") && !a.task.has("executionPlanSeq") && !tools.planning;
     replyLanguage=a.settings.inspect().optJSONObject("config").optString("agent.language","auto");
     task = id;
     // Queue entries capture their own effort. Later chat preferences apply to new work.
@@ -1045,7 +1048,11 @@ final class NativeCodex {
     if(requireWait && recovery==null)throw new ModelFailure("changed");
     check(recovery==null || state.isFile());
     if(recovery!=null)log.event("recovery","start","","",0,0,0,0);
-    if (state.isFile()) {
+    String carry="";
+    if(roomWindow && !requireWait && recovery==null && !pendingReview && installedReceipt.isEmpty()
+        && state.isFile() && media==null)
+      carry=RoomWindow.carry(host.versions.db,chat,userSeq,new String(Files.readAllBytes(state.toPath()),"UTF-8"),log.project);
+    if (state.isFile() && carry.isEmpty()) {
       String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
       UUID.fromString(id);
       try {
@@ -1071,6 +1078,7 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     if(replacedEmptySession)remember(true);
+    goal+=carry;
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);
     JSONObject settings=new JSONObject().put("model","gpt-5.5")
@@ -1081,6 +1089,7 @@ final class NativeCodex {
     turnId=request(3,"turn/start",paramsForTurn
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
+    if(!carry.isEmpty())remember(true);
     TraceLinks.bind(host.versions.db,chat,userSeq,task,log.project,threadId,turnId);
     if(replacedEmptySession)log.event("recovery","ok","","empty_session",0,0,0,0);
     host.runOnUiThread(host.sessions::changed);

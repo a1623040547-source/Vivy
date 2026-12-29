@@ -6,6 +6,15 @@ import org.json.JSONObject
 internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = null, private val source:SkillModule?=null, private val completed: (JSONObject) -> Unit) {
     private val thread = host.thread
     private val worker = host.agent
+    // Only an active room can reference its own foreground message.
+    // No transcript, other room identity, worker event or schedule is exposed.
+    fun roomMessageId():String? {
+        if(!current() || page!=null || source==null)return null
+        val task=host.task
+        if(!task.optBoolean("roomForeground") || task.has("roomReceipt") || task.has("scheduledBy") ||
+            task.optString("roomOwner").substringBefore('/')!=source.id)return null
+        return task.optString("roomOrigin").takeIf{it.isNotBlank()}
+    }
     val messageSeq get() = TurnStore.seq(host.task)
     val workspacePath get() = host.space.target().getString("path")
     val automaticAccess get() = current() && host.access.automatic()
