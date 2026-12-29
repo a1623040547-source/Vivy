@@ -178,7 +178,8 @@ final class AgentWorker extends WebView {
   // and no new request from this worker can overtake an uncommitted edit.
   record Encoded(String value) {}
   interface Work { Result run() throws Exception; }
-  // Waiting for Android callbacks does not need the serialized workspace.
+  // Only invoke actions whose JS caller returns waiting and resumes on an event.
+  // Keeping a WebView prompt open here also pauses other rooms in its renderer.
   interface DeviceWait extends Work {}
   interface Result { Object publish() throws Exception; }
 
@@ -202,9 +203,22 @@ final class AgentWorker extends WebView {
       reply.confirm(result instanceof Encoded e ? e.value() : new JSONObject().put("value",result).toString());
       return;
     }
-    java.util.concurrent.Executor executor=work instanceof DeviceWait
-        ? AndroidEnvironment.INSTANCE.getWaitExecutor() : host.workspace;
-    executor.execute(() -> {
+    if (work instanceof DeviceWait) {
+      String job = host.task.getString("taskId");
+      AndroidEnvironment.INSTANCE.getWaitExecutor().execute(() -> {
+        try {
+          if (generation != host.generation) return;
+          Result ready = work.run();
+          host.runOnUiThread(() -> finishWait(generation, job, ready));
+        } catch (Exception failure) {
+          host.runOnUiThread(() -> finishWait(generation, job, null));
+        }
+      });
+      // The prompt acknowledges dispatch only. The checked invoke event carries the result.
+      reply.confirm("{\"value\":true}");
+      return;
+    }
+    host.workspace.execute(() -> {
       try {
         if (generation != host.generation) throw new IOException();
         Result ready = work.run();
@@ -217,6 +231,18 @@ final class AgentWorker extends WebView {
       } catch (Exception ignored) { host.runOnUiThread(() -> reject(reply)); }
     });
 
+  }
+
+  private void finishWait(int generation, String job, Result ready) {
+    if (!current() || generation != host.generation || !host.running ||
+        host.task == null || !job.equals(host.task.optString("taskId"))) return;
+    try {
+      if (ready != null) {
+        ready.publish();
+        return;
+      }
+    } catch (Exception ignored) { /* report only to the still-current caller */ }
+    event("operationError", "Device operation failed");
   }
 
   private void reject(JsPromptResult reply) {
