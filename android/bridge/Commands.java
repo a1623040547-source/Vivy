@@ -269,13 +269,14 @@ final class Commands {
           String job=a.task.getString("taskId");
           JSONObject params=q.getJSONObject("args");
           boolean discovery=name.equals("android.catalog");
+          AndroidEnvironment.Scope scope=new AndroidEnvironment.Scope(a,params);
           return (AgentWorker.Work) () -> {
             if(!a.running || !job.equals(a.task.optString("taskId")))throw new IOException();
             JSONObject answer=discovery ? AndroidEnvironment.INSTANCE.catalog(params) :
-                AndroidEnvironment.INSTANCE.run(a,params);
+                AndroidEnvironment.INSTANCE.run(a,params,scope);
             return () -> {
               if(!a.running || !job.equals(a.task.optString("taskId"))) throw new IOException();
-              a.agent.event("invoke",answer);
+              a.agent.event("invoke",discovery ? answer : scope.publish(answer));
               return true;
             };
           };

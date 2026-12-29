@@ -36,17 +36,18 @@ internal object RoomShares {
                 } ?: error("destination")
                 val target=host.skills.module(entry.id) as SideRoom
                 val live=host.live
+                val origin=host.thread
                 val project=host.space.currentProject()
                 phase="identity"
                 val id=UUID.randomUUID().toString()
                 val dir=folder(host,id)
                 val signal=CancellationSignal()
                 phase="stage"
-                val copy=async(Dispatchers.IO) { runCatching{stage(host,intent,dir,id,entry.id,live.host.thread,signal)} }
+                val copy=async(Dispatchers.IO) { runCatching{stage(host,intent,dir,id,entry.id,origin,signal)} }
                 try {
                     withTimeout(60000){copy.await().getOrThrow()}
                     phase="attach"
-                    check(live.current() && host.visible() && project==host.space.currentProject())
+                    check(origin==host.thread && live.current() && host.visible() && project==host.space.currentProject())
                     val port=RoomPort(live,entry.id)
                     host.pages.open(entry.name,scroll=false){port.attach(it);target.Content(host,port,host.outcomes.chinese())}
                 }catch(t:Throwable){

@@ -25,30 +25,55 @@ internal object AndroidEnvironment {
         return JSONObject().put("sdk",android.os.Build.VERSION.SDK_INT)
             .put("operations",JSONObject(entries.filterKeys{group.isBlank() || it.substringBefore('.')==group}))
     }
-    fun run(host:Main,args:JSONObject):JSONObject{
+    // Capture the originating UI on dispatch. Leaving and returning is a new visit.
+    class Scope(private val host:Main,args:JSONObject) {
+        private val key=args.optString("operation")
+        private val job=host.task.optString("taskId")
+        private val thread=host.thread
+        private val epoch=host.access.epoch()
+        private val window=host.deviceWindow()
+        private val visit=window?.foregroundEpoch
+        private val page=window?.pages?.generation
+        private fun authorized()=host.access.automatic() && host.access.epoch()==epoch &&
+            host.thread==thread && host.task.optString("taskId")==job
+        fun current():Main?=window?.takeIf { authorized() && it.visible() &&
+            host.deviceWindow()===it && it.foregroundEpoch==visit && it.pages.generation==page &&
+            (it!==host || !it.pages.active) }
+        fun publish(answer:JSONObject):JSONObject {
+            val sample=key=="location.current" || key=="location.status" || key=="sensors.read"
+            return if(!authorized() || (sample && current()==null))
+                JSONObject().put("status","unavailable").put("reason","scope_changed")
+            else answer
+        }
+    }
+    private fun <T> onMain(block:()->T):T {
+        val task=java.util.concurrent.FutureTask<T>{block()}
+        android.os.Handler(android.os.Looper.getMainLooper()).post(task)
+        try { return task.get(3,java.util.concurrent.TimeUnit.SECONDS) }
+        finally { task.cancel(false) }
+    }
+    fun run(host:Main,args:JSONObject,scope:Scope):JSONObject{
         fun reject(reason:String)=JSONObject().put("status","unavailable").put("reason",reason)
         val key=args.optString("operation")
         if(key !in entries)return reject("unknown_operation")
         if(!host.access.automatic() || host.task.optBoolean("readOnly") ||
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
-        val target=if(key in setOf("location.current","location.status","location.request","apps.open","sensors.read")){
-            val window=java.util.concurrent.FutureTask<Main?>{host.deviceWindow()}
-            android.os.Handler(android.os.Looper.getMainLooper()).post(window)
-            window.get(3,java.util.concurrent.TimeUnit.SECONDS) ?:return reject("foreground_required")
-        }else host
-        if(key=="location.request"){
-            val job=host.task.optString("taskId")
-            val ask=java.util.concurrent.FutureTask<Boolean>{
-                if(host.deviceWindow()!==target || !host.access.automatic() || host.task.optString("taskId")!=job)false
-                else {target.askLocation();true}
-            }
-            android.os.Handler(android.os.Looper.getMainLooper()).post(ask)
-            return if(ask.get(3,java.util.concurrent.TimeUnit.SECONDS))JSONObject().put("status","requested")
-                else reject("foreground_required")
-        }
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
-        return AndroidLocal.call(target,name,input) ?: AndroidDevices.call(target,name,input)
+        if(key=="location.request")return onMain {
+            val target=scope.current() ?:return@onMain reject("foreground_required")
+            target.askLocation()
+            JSONObject().put("status","requested")
+        }
+        val target=if(key.startsWith("location.") || key=="sensors.read" || key=="apps.open"){
+            onMain {scope.current()} ?:return reject("foreground_required")
+        }else host
+        return AndroidLocal.call(target,name,input) { intent ->
+            onMain {
+                if(scope.current()!==target) false
+                else {target.startActivity(intent); true}
+            }
+        } ?: AndroidDevices.call(target,name,input)
             ?: AndroidSurfaces.call(host,name,input) ?: reject("unsupported")
     }
 }

@@ -563,6 +563,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   }
 
   private volatile boolean foreground;
+  volatile long foregroundEpoch;
 
   private void startSession() {
     if (isDestroyed() || isFinishing()) return;
@@ -842,6 +843,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   protected void onPause() {
     standby.exit();
     foreground = false;
+    foregroundEpoch++;
     if (openingDraw != null || openingExit != null) dismissOpening();
     Updates.unwatch(this);
 

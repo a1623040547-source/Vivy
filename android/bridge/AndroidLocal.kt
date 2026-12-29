@@ -22,14 +22,14 @@ internal object AndroidLocal {
     private fun result(status: String, reason: String? = null) =
         JSONObject().put("status", status).put("reason", reason)
 
-    fun call(context: Context, name: String, args: JSONObject): JSONObject? {
+    fun call(context: Context, name: String, args: JSONObject, launch: (Intent)->Boolean): JSONObject? {
         if (name !in setOf("android.apps.list", "android.apps.open",
                 "android.location.status", "android.location.current")) return null
         if (Looper.myLooper() == Looper.getMainLooper()) return result("error", "worker_required")
         return try {
             when (name) {
                 "android.apps.list" -> apps(context, args)
-                "android.apps.open" -> open(context, args)
+                "android.apps.open" -> open(context, args, launch)
                 else -> location(context, args, name == "android.location.current")
             }
         } catch (_: android.content.ActivityNotFoundException) {
@@ -69,7 +69,7 @@ internal object AndroidLocal {
     private fun visible(context: Context) = (context as? Main)?.visible() == true
 
     @Suppress("DEPRECATION")
-    private fun open(context: Context, args: JSONObject): JSONObject {
+    private fun open(context: Context, args: JSONObject, launch: (Intent)->Boolean): JSONObject {
         val target = args.optString("package").trim()
         if (target.isEmpty()) return result("error", "package_required")
         if (!visible(context)) return result("unavailable", "foreground_required")
@@ -85,7 +85,7 @@ internal object AndroidLocal {
             link.setClassName(target, candidates.single().activityInfo.name)
         } else pm.getLaunchIntentForPackage(target) ?: return result("unavailable", "not_visible_or_launchable")
         if (!visible(context)) return result("unavailable", "foreground_required")
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (!launch(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return result("unavailable", "scope_changed")
         return result("available").put("package", target).put("action", "launch_requested")
     }
 
