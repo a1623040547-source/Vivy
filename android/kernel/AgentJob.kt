@@ -25,6 +25,7 @@ class AgentJob : JobService() {
         var claimed=false
         var waits=0
         private var mountWaits=0
+        private var peerWaits=0
         private var worker:Main?=null
         private var scheduledRoom:Main?=null
         fun release(){ a.releaseRoom(worker) }
@@ -57,7 +58,14 @@ class AgentJob : JobService() {
                     if(!claimed) {
                         val o=RoomExecution.pending(a,p) ?: return finish(false)
                         if(worker==null) {
-                            if(a.peerActive() || !a.mountRoom(o))return finish(true)
+                            // A previous turn can be finishing normally. Keep this lease briefly
+                            // instead of counting ordinary contention as a failed Android job.
+                            // pending() rechecks the target, access and cancellation on each wake.
+                            if(a.peerActive()){
+                                if(++peerWaits>45)return finish(true)
+                                later();return
+                            }
+                            if(!a.mountRoom(o))return finish(true)
                             worker=a.roomWorker(o.thread,o.job) ?: return finish(false)
                             later();return
                         }
