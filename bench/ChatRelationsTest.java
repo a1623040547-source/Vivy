@@ -33,17 +33,70 @@ public final class ChatRelationsTest {
       if(!path[i].equals(row.id)||row.depth!=i||!row.parent.equals(i==0?"":path[i-1]))throw new AssertionError(id);
     }
   }
+  static void erase(String id) {
+    sql("UPDATE room_orders SET state='forgotten',goal='',source='' WHERE thread=? AND state='accepted'",id);
+    for(String name:new String[]{"turns","turn_runs","space_context","chat_state"})sql("DELETE FROM "+name+" WHERE thread=?",id);
+    sql("DELETE FROM chats WHERE id=?",id);
+  }
+  static void orphans() throws Exception {
+    chat("root",""); chat("branch",""); chat("sibling",TARGET); chat("leaf","");
+    delegated("root","branch","/vivy","/vivy"); delegated("root","sibling",TARGET,PATH);
+    delegated("branch","leaf","/vivy","/vivy");
+    expect("leaf","root","branch","leaf");
+    expect("sibling","root","sibling");
+    erase("root");
+    expect("branch","branch");expect("leaf","branch","leaf");expect("sibling","sibling");
+    erase("branch");expect("leaf","leaf");
+    chat("room-parent","");chat("room-worker","");chat("room-next","");
+    sql("INSERT INTO room_agents VALUES('secret','room-parent')");
+    delegated("room-parent","room-worker","/vivy","/vivy");
+    delegated("room-worker","room-next","/vivy","/vivy");
+    expect("room-worker");expect("room-next");
+    erase("room-parent");expect("room-worker");expect("room-next");
+    sql("UPDATE room_orders SET room='secret' WHERE thread='room-worker'");
+    erase("room-worker");expect("room-next");
+    sql("UPDATE turn_runs SET activity=? WHERE thread='start'",
+        "[{\"destination\":\"new\",\"destinationPath\":\""+PATH+"\"}]");
+    expect("new","start","new");
+    erase("start");
+    expect("new","new");
+  }
+  static void volume() {
+    chat("bulk","");
+    sql("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<2049) "
+        +"INSERT INTO chats SELECT 'item'||n,n FROM seq");
+    sql("INSERT INTO turns SELECT id,1,'user','request','job-'||id,'' FROM chats WHERE id LIKE 'item%'");
+    sql("INSERT INTO turn_runs SELECT id,1,'job-'||id,'Completed','[]' FROM chats WHERE id LIKE 'item%'");
+    sql("INSERT INTO room_orders SELECT 'chat/bulk','job-bulk/'||id,"
+        +"'{\"thread\":\"bulk\",\"sourceUid\":\"job-bulk\",\"slot\":\"'||id||'\"}',"
+        +"'{\"path\":\"/vivy\",\"id\":\"/vivy\",\"revision\":\"1\"}','request',id,'job-'||id,'accepted' "
+        +"FROM chats WHERE id LIKE 'item%'");
+    long t=System.nanoTime();
+    ChatRelations index=ChatRelations.read(db,Collections.emptyList());
+    List<ChatRelations.Row> all=index.flatten(Collections.singletonList("bulk"),Collections.singleton("bulk"));
+    System.out.println("2049 public edges; visible including root="+all.size()+" read+expand ms="+(System.nanoTime()-t)/1000000);
+    if(all.size()!=2050 || !"bulk".equals(index.root("item1")) || !"bulk".equals(index.root("item2049"))
+        || index.root("child")!=null || index.flatten(Collections.singletonList("item1"),Collections.emptySet()).size()!=2)
+      throw new AssertionError("large directory");
+    erase("bulk");
+    ChatRelations after=ChatRelations.read(db,Collections.emptyList());
+    Set<String> ids=new HashSet<>();
+    for(int i=1;i<=2049;i++)ids.add("item"+i);
+    if(after.flatten(ids,Collections.emptySet()).size()!=2049 || !"item2049".equals(after.root("item2049"))
+        || after.root("room-next")!=null)throw new AssertionError("orphan search");
+    System.out.println("Deleted public parent: 2049 roots retained, private branch suppressed");
+  }
   public static void main(String[] args)throws Exception{
     try(SQLiteDatabase database=SQLiteDatabase.create(null)){
       db=database;
       sql("CREATE TABLE chats(id TEXT PRIMARY KEY,updated INTEGER)");
       sql("CREATE TABLE space_context(thread TEXT PRIMARY KEY,scope TEXT,project TEXT)");
       sql("CREATE TABLE room_agents(scope TEXT,thread TEXT UNIQUE)");
-      sql("CREATE TABLE room_orders(room TEXT,origin TEXT,source TEXT,target TEXT,goal TEXT,thread TEXT UNIQUE,job TEXT,state TEXT)");
+      sql("CREATE TABLE room_orders(room TEXT,origin TEXT,source TEXT,target TEXT,goal TEXT,thread TEXT UNIQUE,job TEXT UNIQUE,state TEXT,PRIMARY KEY(room,origin))");
       sql("CREATE TABLE chat_state(thread TEXT,k TEXT,v TEXT)");
       sql("CREATE TABLE kv(k TEXT PRIMARY KEY,v TEXT)");
-      sql("CREATE TABLE repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,project TEXT)");
-      sql("CREATE TABLE turn_runs(thread TEXT,seq INTEGER,job TEXT,status TEXT,activity TEXT,UNIQUE(thread,job))");
+      sql("CREATE TABLE repair_link(source TEXT,seq INTEGER,job TEXT,reader TEXT UNIQUE,project TEXT,PRIMARY KEY(source,seq,job))");
+      sql("CREATE TABLE turn_runs(thread TEXT,seq INTEGER,job TEXT,status TEXT,activity TEXT,PRIMARY KEY(thread,seq),UNIQUE(thread,job))");
       sql("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,startJob TEXT,startProject TEXT,PRIMARY KEY(thread,seq))");
       chat("source","");chat("child",TARGET);chat("fix","");
       delegated("source","child",TARGET,PATH);repair("child","fix",TARGET);
@@ -88,6 +141,7 @@ public final class ChatRelationsTest {
       if(deep.root("a")!=null || deep.root("child")!=null || deep.root("t"+chain.length)!=null ||
           deep.flatten(Collections.singletonList("t0"),new HashSet<>(Arrays.asList(chain))).size()!=chain.length)
         throw new AssertionError("unsafe tree");
+      orphans();volume();
       System.out.println("PASS scoped delegation, repair, transfer, mounted switch, ancestors, privacy, cycle and depth");
     }
   }
