@@ -22,6 +22,13 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
     // The owning extension supplies a stable room id and immutable source id.
     // Only Core can allocate the thread and publish a task/assistant receipt.
+    suspend fun canClearRoom(roomId:String):Boolean {
+        if(!current())return false
+        val owner=scope(roomId)
+        val idle=withContext(Dispatchers.IO){RoomThreads(host.versions.db).canClear(owner)}
+        return idle && current()
+    }
+
     fun orderEvents(roomId:String) = RoomThreads(host.versions.db).events(scope(roomId))
         .filter { current() && host.access.full() }
 
