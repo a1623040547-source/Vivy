@@ -242,6 +242,17 @@ public final class SkillImportTest {
       fetched.add(path);
       return Objects.requireNonNull(api.get(path.substring("example/test/".length())));
     };
+    String device="{id:handoff,runtime:device}", deviceHash=oid(device);
+    SkillRepository hardware=new SkillRepository(ORIGIN,"main",path->{
+      if(path.endsWith("/"+deviceHash))return blob(deviceHash,device);
+      if(path.contains("/git/trees/"))return new JSONObject().put("sha",tree)
+        .put("tree",new JSONArray().put(entry(MANIFEST,deviceHash)));
+      return fetch.get(path);
+    });
+    check(hardware.deviceManifest("handoff").getString("runtime").equals("device"));
+    check(hardware.deviceManifest("../handoff")==null && hardware.deviceManifest("other")==null);
+    check(new SkillRepository(ORIGIN,"main",fetch).deviceManifest("handoff")==null);
+    reject(()->hardware.prepare("handoff",new JSONObject(),null,null));
     byte[] rawPng=SkillPng.bytes(pixels);
     String pngHash=oid(rawPng), markedHash=oid(marked);
     JSONObject pngBlob=new JSONObject().put("sha",pngHash).put("size",rawPng.length)

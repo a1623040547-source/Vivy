@@ -26,6 +26,7 @@ final class AgentAccess {
       preferences().edit().putLong("accessEpoch",epoch()+1).putBoolean("full", enabled).apply();
       if(enabled)RoomThreads.changed();
     }
+    if (!enabled) host.bridge.authorization.withdraw(null);
   }
 
   boolean automatic() {

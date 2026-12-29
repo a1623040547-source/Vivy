@@ -105,7 +105,7 @@ internal class SkillReview(private val host: Main) {
     }
 
     /** Conversation and Creator use the same pinned repository reader and patch validator. */
-    fun resolve(guide:SkillGuide, q:JSONObject) {
+    fun resolve(guide:SkillGuide, q:JSONObject, route:DeviceInstallRoute) {
         val op=q.getString("action")
         val draft=host.versions.draft
         val epoch=host.generation
@@ -145,7 +145,7 @@ internal class SkillReview(private val host: Main) {
                 }
             }
         }
-        if(op in setOf("install_data","stage_skill") && !writable()) { fail("denied"); return }
+        if(op in setOf("install_data","stage_skill","install_device") && !writable()) { fail("denied"); return }
         kotlin.concurrent.thread(name="SkillRepository") {
             try {
                 val manifest=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
@@ -183,6 +183,18 @@ internal class SkillReview(private val host: Main) {
                 if(discover) return@thread finish(hint(result.put("contract",contract).put("keys",org.json.JSONArray(repo.ids)),"inspect_skill"))
                 if(commit!=ref) return@thread fail("stale")
                 val key=q.getString("key")
+                val device=repo.deviceManifest(key)
+                if(device!=null) {
+                    if(account.isNotEmpty() || q.optString("path").isNotEmpty()) return@thread fail("invalid")
+                    val apk=DeviceRelease(key,repo.origin.substringBefore(" @ "),device)
+                    try { apk.inspect(host,result) }
+                    catch(_:IllegalArgumentException) { return@thread fail("conflict") }
+                    if(op=="inspect_skill")return@thread finish(if(result.getBoolean("installed")) result else hint(result,"install_device"))
+                    if(op!="install_device" || q.optString("digest")!=apk.digest)return@thread fail("stale")
+                    if(result.getBoolean("installed"))return@thread finish(result)
+                    return@thread route.install(guide,apk,result,::writable)
+                }
+                if(op=="install_device")return@thread fail("invalid")
                 val release="dist/$key.patch.txt"
                 if(op=="inspect_skill" && q.optString("path")==release){
                     val raw=repo.reviewPatch(key)
