@@ -51,7 +51,10 @@ final class BackgroundWork {
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
-    boolean current=research && path.isEmpty();
+    // Explicit current-project edits need the same snapshot checks as research.
+    // A replay must keep its accepted identity even after that work changed the project.
+    boolean current=(research && path.isEmpty()) ||
+        (room && old==null && workspace!=null && !path.isEmpty() && path.equals(workspace.optString("path")));
     if(current){
       if(workspace==null || workspace.optBoolean("unavailable") || !thread.equals(workspace.optString("session"))
           || !t.getString("targetId").equals(workspace.getString("id")))return error("inactive_workspace");
