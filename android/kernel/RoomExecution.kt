@@ -91,7 +91,7 @@ internal object RoomExecution {
     fun matchesRetry(w:Main,id:String,resumeJob:String,seq:Int):Boolean =
         w.versions.db.rawQuery("SELECT context FROM turn_runs WHERE thread=? AND job=? AND seq=?",
             arrayOf(id,resumeJob,seq.toString())).use { cursor ->
-            if(!cursor.moveToFirst() || cursor.isNull(0))true
+            if(!cursor.moveToFirst() || cursor.isNull(0))false
             else runCatching { Schedules.matchesForeground(w.gateway,JSONObject(cursor.getString(0)).getString("roomProfile")) }.getOrDefault(false)
         }
 
