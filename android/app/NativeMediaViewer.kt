@@ -151,7 +151,7 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
                         TextButton({ retry++ }) { Text(t("Try again", "重试"), color = Color.White) }
                     }
                     frame != null -> ZoomImage(frame, media.label)
-                    local != null -> LocalPlayback(host, local, media.kind == "VIDEO", zh, paused, { ready = true }, { failed = true })
+                    local != null -> LocalPlayback(host, local, mime?.startsWith("video/") == true, zh, paused, { ready = true }, { failed = true })
                     else -> CircularProgressIndicator(color = Color.White)
                 }
             }

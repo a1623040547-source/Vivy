@@ -97,7 +97,7 @@ internal class AttachmentFiles(private val host:Main) {
     fun read(thread:String,uri:Uri,photos:Boolean,signal:CancellationSignal,staging:File?=null,progress:(Long,Long)->Unit):Item {
         if(uri.scheme!="content" || uri.authority==null)throw IOException()
         val name=name(uri,signal)
-        val mime=resolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+        var mime=resolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
             .takeIf{it.matches(Regex("[a-z0-9.+_-]{1,64}/[a-z0-9.+_-]{1,80}"))}?:"application/octet-stream"
         val ext=name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         val folder=staging?:root(thread)
@@ -136,10 +136,15 @@ internal class AttachmentFiles(private val host:Main) {
             var pages=0
             var thumb:Bitmap?=null
             val format=when {
-                mime.startsWith("audio/") || ext in setOf("m4a","mp3","wav","ogg","flac","aac","opus") -> "AUDIO"
-                mime.startsWith("video/") || ext in setOf("mp4","mov","m4v","webm","3gp","mkv") -> {
-                    thumb=ChatArtifacts.poster(tmp)
-                    "VIDEO"
+                mime.startsWith("audio/") || mime.startsWith("video/") ||
+                    ext in setOf("m4a","mp3","wav","ogg","flac","aac","opus","mp4","mov","m4v","webm","3gp","mkv") -> {
+                    val detected=try { MediaShare.playbackMime(tmp) } catch (_:Exception) { null }
+                    mime=detected ?: "application/octet-stream"
+                    when {
+                        detected==null -> "FILE"
+                        detected.startsWith("video/") -> { thumb=ChatArtifacts.poster(tmp); "VIDEO" }
+                        else -> "AUDIO"
+                    }
                 }
                 photos || mime.startsWith("image/") || ext in setOf("jpg","jpeg","png","webp") -> {
                     thumb=runCatching{decode(tmp,256)}.getOrNull()

@@ -305,12 +305,14 @@ internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Bo
     val result=lookup
     if(result==null){ pending?.invoke();return }
     val rows=result.getOrElse {
-        Text(if(zh)"无法读取附件" else "Attachments unavailable", color=MaterialTheme.colorScheme.error)
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd) {
+            Text(if(zh)"无法读取附件" else "Attachments unavailable", color=MaterialTheme.colorScheme.error)
+        }
         return
     }
     if(rows.isEmpty())return
     MediaViewerHost(screen) {
-        LazyRow(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        LazyRow(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(6.dp, Alignment.End)) {
             items(rows,key={it.position}) { entry ->
                 var loaded by remember(entry){mutableStateOf(false)}
                 var bitmap by remember(entry){mutableStateOf<Bitmap?>(null)}

@@ -12,6 +12,18 @@ enum AudioContainer {
     this.extension = extension;
   }
 
+  // Picker MIME and extension are hints. Only the copied file determines playback.
+  static String playbackMime(String reported, boolean audio, boolean video) {
+    if (reported == null) return null;
+    if (video) {
+      if (reported.equals("audio/mp4") || reported.equals("audio/x-m4a")) return "video/mp4";
+      return reported.startsWith("video/") ? reported : null;
+    }
+    if (!audio) return null;
+    AudioContainer known = identify(reported, true, false);
+    return known != null ? known.mime : reported.startsWith("audio/") ? reported : null;
+  }
+
   static AudioContainer identify(String type, boolean audio, boolean video) {
     if (!audio || video || type == null) return null;
     switch (type) {

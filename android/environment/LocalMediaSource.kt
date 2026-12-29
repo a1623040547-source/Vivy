@@ -68,20 +68,21 @@ internal object MediaShare {
             if (file == file.canonicalFile && file.isFile && now - file.lastModified() !in 0L..lifetime) file.delete()
         }
     }
+    fun playbackMime(file: File): String? {
+        val reader = MediaMetadataRetriever()
+        try {
+            file.inputStream().use { reader.setDataSource(it.fd) }
+            return AudioContainer.playbackMime(
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE),
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes",
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes")
+        } finally { reader.release() }
+    }
     fun type(file: File, kind: String): String {
-        val mime = if (kind != "IMAGE") {
-            val reader = MediaMetadataRetriever()
-            try {
-                file.inputStream().use { reader.setDataSource(it.fd) }
-                val reported = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-                if (kind == "AUDIO") {
-                    val audio = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
-                    val video = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
-                    // Preserve platform audio formats outside the delivery allowlist (e.g. AAC).
-                    AudioContainer.identify(reported, audio, video)?.mime ?: reported
-                } else reported
-            } finally { reader.release() }
-        } else {
+        // Old attachment rows may have the wrong audio/video hint. Recheck without rewriting history.
+        if (kind == "AUDIO" || kind == "VIDEO")
+            return playbackMime(file) ?: throw IOException("Unknown media tracks")
+        val mime = run {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             bounds.outMimeType
