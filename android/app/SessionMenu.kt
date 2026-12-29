@@ -123,6 +123,16 @@ internal fun ChatNavigation(
             if (drawer.isClosed && s.current()) then()
         }
     }
+    // Slide page destinations over the open drawer. Closing it first briefly
+    // exposes the conversation and steals focus from the new destination.
+    fun visit(open: () -> Unit) {
+        if (!s.current() || s.host.pages.top != null) return
+        focus.clearFocus()
+        open()
+        s.host.pages.top?.onEntered = {
+            scope.launch { drawer.snapTo(DrawerValue.Closed) }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = (maxWidth * .88f).coerceAtMost(354.dp)
         ModalNavigationDrawer(
@@ -138,7 +148,7 @@ internal fun ChatNavigation(
                     drawerContentColor = Color(s.spec.ink),
                     windowInsets = WindowInsets.safeDrawing
                 ) {
-                    if (showing) ChatList(s, history, directory, ::dismiss) { openSkillLibrary(s) }
+                    if (showing) ChatList(s, history, directory, ::dismiss, ::visit)
                 }
             }
         ) {
@@ -156,7 +166,7 @@ internal fun ChatNavigation(
 }
 
 @Composable
-private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, skills: () -> Unit) {
+private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, visit: (() -> Unit) -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
@@ -206,7 +216,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     if (!entry.visible || !entry.application || entry.portable) continue
                     val room = s.host.skills.module(entry.id) as? SideRoom ?: continue
                     MenuRow(null, entry.name, ink, entry.icon) {
-                        dismiss {
+                        visit {
                             if (s.current() && !s.trial && s.host.skills.module(entry.id) === room) {
                                 val port = RoomPort(s, entry.id)
                                 s.host.pages.open(entry.name, scroll = false) { port.attach(it); room.Content(s.host, port, zh) }
@@ -215,11 +225,11 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     }
                 }
                 MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {
-                    dismiss { WorkspacePanel(s.host).show() }
+                    visit { WorkspacePanel(s.host).show() }
                 }
-                MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { dismiss(skills) }
+                MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { visit { openSkillLibrary(s) } }
                 MenuRow("layers", if (zh) "应用" else "Applications", ink) {
-                    dismiss { openSkillLibrary(s, applications = true) }
+                    visit { openSkillLibrary(s, applications = true) }
                 }
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }
