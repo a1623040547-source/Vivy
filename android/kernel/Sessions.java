@@ -93,6 +93,7 @@ final class Sessions {
   void restore() throws Exception {
     Versions v = a.versions;
     db = v.db;
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_seen(job TEXT PRIMARY KEY,status TEXT NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_agents(scope TEXT PRIMARY KEY,thread TEXT UNIQUE NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_turns(scope TEXT,origin TEXT,thread TEXT,job TEXT UNIQUE,seq INTEGER,PRIMARY KEY(scope,origin))");
     db.execSQL(

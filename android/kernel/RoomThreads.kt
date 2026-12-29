@@ -2,6 +2,8 @@ package app.vivy.android
 
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
 
 internal class RoomThreads(private val db:SQLiteDatabase) {
     fun agentId(owner:String,create:Boolean):String? {
@@ -25,4 +27,46 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                     .put("goal",row.getString(3)).put("status",row.getString(4))
                     .put("text",row.getString(5).orEmpty()).put("comment",row.getString(6).orEmpty())
             }
+
+    // A wake-up carries no content. Only a room-bound query can read persisted receipts.
+    companion object {
+        private val ticks=MutableStateFlow(0L)
+        @JvmStatic fun changed(){ ticks.update { it+1 } }
+    }
+
+    fun events(owner:String):Flow<JSONObject> = flow {
+        RoomOrders(db)
+        val delivered=mutableMapOf<String,String>()
+        ticks.collect {
+            val batch=mutableListOf<JSONObject>()
+            db.rawQuery("""SELECT o.job,o.thread,o.source,r.status FROM room_orders o
+                JOIN turns t ON t.thread=o.thread AND t.seq=1 AND t.role='user' AND t.body=o.goal
+                JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
+                LEFT JOIN room_seen s ON s.job=o.job
+                WHERE o.room=? AND o.state='accepted' AND r.status IN
+                ('Completed','Answered','Activated','Draft saved','Exported','Failed','Cancelled','Declined')
+                AND coalesce(s.status,'')<>r.status ORDER BY o.rowid""",arrayOf(owner)).use { c ->
+                while(c.moveToNext()){
+                    val job=c.getString(0)
+                    val status=c.getString(3)
+                    if(delivered[job]==status)continue
+                    val source=JSONObject(c.getString(2))
+                    if(!source.has("slot") || !source.has("sourceUid"))continue
+                    batch.add(JSONObject().put("job",job).put("thread",c.getString(1))
+                        .put("sourceUid",source.getString("sourceUid")).put("slot",source.getString("slot"))
+                        .put("status",status))
+                    delivered[job]=status
+                }
+            }
+            for(event in batch) emit(event)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun acknowledge(owner:String,job:String,status:String):Boolean {
+        val orders=RoomOrders(db)
+        val o=orders.byJob(job) ?: return false
+        if(o.room!=owner || orders.result(o)!=status || !JSONObject(o.source).has("slot"))return false
+        db.execSQL("INSERT OR REPLACE INTO room_seen VALUES(?,?)",arrayOf(job,status))
+        return true
+    }
 }

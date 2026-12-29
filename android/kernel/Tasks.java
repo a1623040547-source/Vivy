@@ -44,6 +44,7 @@ final class Tasks {
       } finally {
         a.versions.db.endTransaction();
       }
+      if(a.task.has("roomOrigin") && !a.task.optBoolean("roomForeground"))RoomThreads.changed();
       int seq = TurnStore.seq(a.task);
       if (seq>0 && a.live!=null && a.thread.equals(a.task.optString("thread")))
         a.live.loadActivities(seq,seq);

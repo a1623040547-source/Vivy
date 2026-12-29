@@ -2,6 +2,7 @@ package app.vivy.android
 
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -21,6 +22,14 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
     // The owning extension supplies a stable room id and immutable source id.
     // Only Core can allocate the thread and publish a task/assistant receipt.
+    fun orderEvents(roomId:String) = RoomThreads(host.versions.db).events(scope(roomId))
+        .filter { current() && host.access.full() }
+
+    suspend fun acknowledgeOrder(roomId:String,job:String,status:String):Boolean {
+        if(!current() || !host.access.full())return false
+        return withContext(Dispatchers.IO){ RoomThreads(host.versions.db).acknowledge(scope(roomId),job,status) }
+    }
+
     suspend fun agentTurn(roomId:String,sourceUid:String):JSONObject? {
         check(current() && visible())
         val owner=scope(roomId)
