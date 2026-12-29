@@ -62,6 +62,21 @@ final class ConnectionBook {
     return out;
   }
 
+  // Local settings only. Preserve distinct connections even when labels coincide.
+  Map<String,String> savedModels() throws Exception {
+    Map<String,String> names=new LinkedHashMap<>();
+    names.put(active(),label(selected()));
+    names.putAll(alternatives());
+    names.replaceAll((id,name)->{
+      JSONObject cfg=entries.optJSONObject(id);
+      String model=safe(cfg,"model");
+      if(!model.matches("[a-zA-Z0-9._:/-]{1,120}")) model="";
+      return name.isEmpty() || name.equals(model) ? model :
+          (model.isEmpty() ? name : name+" · "+model);
+    });
+    return names;
+  }
+
   // Missing means the original same-provider behavior. Empty means explicitly disabled.
   private static String route(JSONObject cfg) {
     return cfg.has("imageProvider") ? cfg.optString("imageProvider","") : "self";

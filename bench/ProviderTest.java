@@ -464,7 +464,17 @@ final class ProviderTest {
     durableRetry();
     for(boolean plan:new boolean[]{true,false}) for(boolean external:new boolean[]{true,false}) {
       JSONArray rows=new JSONArray("[{skill:skill_creator,action:search_public},{skill:skill_creator,action:discover}]");
+      NativeTools media=new NativeTools(true,external,false,plan,new JSONArray(
+          "[{skill:connection,action:capabilities},{skill:skill_creator,action:routine}]"));
+      check(media.definitions.toString().contains("connection.capabilities")==!plan);
+      JSONObject offer=new JSONObject().put("tools",new JSONArray(media.definitions.toString()));
+      media.scope(offer);
+      check(offer.toString().contains("connection.capabilities")==!plan);
+      check(offer.toString().contains("owner:current"));
+      if(!plan)check(media.action("skill_call",new JSONObject(
+          "{namespace:connection,action:capabilities,args:{}}")).getString("action").equals("capabilities"));
       NativeTools search=new NativeTools(true,external,false,plan,rows);
+      check(!search.definitions.toString().contains("connection.capabilities"));
       check(search.definitions.toString().contains("use skill_creator action discover")==(!external && !plan));
       if(!plan){
         NativeTools local=new NativeTools(true,external,false,new JSONArray("[{skill:web,action:fetch}]"));
