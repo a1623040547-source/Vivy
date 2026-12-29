@@ -204,6 +204,8 @@ public class TraceTest {
     SessionLog.roomSubmit(host,source,17,23);
     log.event("turn","start","","",0,0,0,0);
     log.roomDispatch(task);
+    String[] phases={"snapshot","pool","prepare","lease","spawn","initialized","thread"};
+    for(String phase:phases)log.event("dispatch","ok","","room_"+phase,0,0,0,7);
     for(String kind:new String[]{"text","choice","multiple","event","option","question","routed","visible","context"})
       log.skill("room").event("feedback","ok",source,"room_"+kind,0,0,0,0);
     log.event("model","start",request,"",0,1,100,0);
@@ -222,11 +224,15 @@ public class TraceTest {
     JSONArray rows=log.query(new JSONObject("{limit:32}"),null).getJSONArray("rows");
     String data=rows.toString();
     for(String raw:new String[]{source,request,job,"synthetic-private","ignored"})check(!data.contains(raw));
-    int outputs=0,typed=0;
+    int outputs=0,typed=0,stage=0;
     for(int i=0;i<rows.length();i++){
       JSONObject row=rows.getJSONObject(i);
       check(row.getString("turn").equals(SessionLog.id(job)));
       String code=row.getString("code");
+      if(row.getString("kind").equals("dispatch")){
+        check(code.equals("room_"+phases[stage++]) && row.getLong("ms")==7);
+        continue;
+      }
       if(!code.startsWith("room_"))continue;
       typed++;
       String span=row.getString("span");
@@ -234,7 +240,7 @@ public class TraceTest {
       else check(span.equals(SessionLog.id(source)));
       if(code.equals("room_first")){outputs++;check(row.getInt("count")==17);}
     }
-    check(outputs==1 && typed==13);
+    check(outputs==1 && typed==13 && stage==phases.length);
     System.out.println("Room source / turn / transport joins, metadata only and independent first feedback OK");
   }
 }
