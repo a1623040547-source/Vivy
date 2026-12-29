@@ -110,6 +110,7 @@ internal class ChatScreen private constructor(
         private set
     var pageError by mutableStateOf(false)
         private set
+    var switchingChat by mutableStateOf(false)
     var historyReady by mutableStateOf(true)
     val publicRows=mutableStateMapOf<Int,List<PublicItem>>()
     var streamingSeq by mutableIntStateOf(0)
@@ -194,8 +195,8 @@ internal class ChatScreen private constructor(
         val thread=host.thread
         val db=host.versions.db
         reads.launch {
-            if(!db.isOpen)return@launch
             val page = runCatching {
+                check(db.isOpen)
                 groupPublic(TurnStore.publicPage(db,thread,first,last)) to host.attachments.refs(thread,first,last)
             }
 

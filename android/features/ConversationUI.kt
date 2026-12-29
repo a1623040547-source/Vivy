@@ -257,6 +257,13 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                         } else Component(s,id)
                     }
                 } else if (s.historyReady) Thread(s, extensions)
+                // Cover the outgoing transcript while the drawer slides away. Keep
+                // its reading anchor mounted in case the gesture is cancelled.
+                if (s.switchingChat || !s.historyReady) {
+                    Box(Modifier.fillMaxSize().background(Color(spec.paper)),contentAlignment=Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp),color=Color(spec.ink),strokeWidth=2.dp)
+                    }
+                }
             }
             Strip(s,spec.bottom,"bottom",stripLimit)
             EditingStrip(s, zh)

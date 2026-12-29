@@ -114,11 +114,16 @@ internal fun ChatNavigation(
         s.host.bridge.ui.setOverlay(s, true)
         onDispose { s.host.bridge.ui.setOverlay(s, false) }
     }
-    fun dismiss(then: () -> Unit) {
+    fun dismiss(then: () -> Unit, switching: Boolean = false) {
         focus.clearFocus()
         scope.launch {
-            drawer.close()
-            if (drawer.isClosed && s.current()) then()
+            if (switching) s.switchingChat = true
+            try {
+                drawer.close()
+                if (drawer.isClosed && s.current()) then()
+            } finally {
+                if (switching && s.current()) s.switchingChat = false
+            }
         }
     }
     // Slide page destinations over the open drawer. Closing it first briefly
@@ -146,7 +151,7 @@ internal fun ChatNavigation(
                     drawerContentColor = Color(s.spec.ink),
                     windowInsets = WindowInsets.safeDrawing
                 ) {
-                    if (showing) ChatList(s, history, directory, ::dismiss, ::visit)
+                    if (showing) ChatList(s, history, directory, { dismiss(it) }, { dismiss(it, true) }, ::visit)
                 }
             }
         ) {
@@ -164,7 +169,7 @@ internal fun ChatNavigation(
 }
 
 @Composable
-private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, visit: (() -> Unit) -> Unit) {
+private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, switchChat: (() -> Unit) -> Unit, visit: (() -> Unit) -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
@@ -246,8 +251,8 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     val current = chat.id == s.host.thread
                     ChatItem(chat, current, ink, zh,
                         onToggle = { directory.toggle(chat) },
-                        onParent = { dismiss { update { sessions.open(chat.parent) } } },
-                        onOpen = { dismiss { update { sessions.open(chat.id) } } },
+                        onParent = { switchChat { update { sessions.open(chat.parent) } } },
+                        onOpen = { if (current) dismiss {} else switchChat { update { sessions.open(chat.id) } } },
                         referenceState = {
                             if (current) -1 else sessions.referenceState(chat.id)
                         },
