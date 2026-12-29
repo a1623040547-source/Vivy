@@ -13,6 +13,7 @@ import org.json.*;
 final class Commands {
   final Main a;
   final UiTools ui;
+  final DeviceProject projects = new DeviceProject();
   final DeviceAuthorization authorization = new DeviceAuthorization();
 
   Commands(Main a) {
@@ -286,7 +287,7 @@ final class Commands {
             return (AgentWorker.DeviceWait) work::run;
           return work;
         }
-        if (DeviceControl.supports(name) || name.equals("device.list") || name.equals("device.open") || name.equals("device.authorize") || name.equals("device.status")) {
+        if (name.equals("device.project") || DeviceControl.supports(name) || name.equals("device.list") || name.equals("device.open") || name.equals("device.authorize") || name.equals("device.status")) {
           if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")
               || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")) throw new IOException();
           String job=a.task.getString("taskId"), owner=a.task.getString("thread");
@@ -296,12 +297,20 @@ final class Commands {
             long binding=DeviceEntries.INSTANCE.getGeneration();
             DeviceEntry entry=name.equals("device.list") ? null : DeviceEntries.trusted(a,id);
             JSONObject answer=new JSONObject();
+            Intent projectRequest=null;
+            if(entry!=null && name.equals("device.project")){
+              var endpoint=DeviceProject.endpoint(a,entry);
+              if(endpoint==null)answer.put("error","unsupported");
+              else try {projectRequest=DeviceProject.request(endpoint,params);}
+              catch(Exception invalid){answer.put("error","invalid_input");}
+            }
+            final Intent requested=projectRequest;
             if(name.equals("device.list")){
               JSONArray items=new JSONArray();
               for(String key:DeviceEntries.boundIds(a)){
                 DeviceEntry item=DeviceEntries.trusted(a,key);
                 if(item!=null)items.put(new JSONObject().put("id",key).put("name",item.getLabel())
-                    .put("revision",item.getRevision()).put("jni",RoutineDevice.capabilities(a,item)).put("canAuthorize",DeviceAuthorization.supported(a,item)));
+                    .put("revision",item.getRevision()).put("projects",DeviceProject.endpoint(a,item)!=null).put("jni",RoutineDevice.capabilities(a,item)).put("canAuthorize",DeviceAuthorization.supported(a,item)));
               }
               answer.put("applications",items);
             }else if(entry==null) answer.put("error","not_bound_or_unavailable");
@@ -309,6 +318,13 @@ final class Commands {
               answer.put("availability",DeviceStatus.query(a,entry));
             return () -> {
               if(!a.running || !a.access.automatic() || !job.equals(a.task.optString("taskId")))throw new IOException();
+              if(requested!=null){
+                if(!a.visible() || !owner.equals(a.thread))answer.put("error","foreground_required");
+                else if((binding&1)!=0 || binding!=DeviceEntries.INSTANCE.getGeneration() ||
+                    !DeviceStatus.sameInstallation(a,entry))answer.put("error","binding_changed");
+                else if(projects.launch(a,entry,binding,requested))return true;
+                else answer.put("error","unavailable");
+              }
               if (DeviceControl.supports(name)) {
                 if (entry==null) answer.put("ok",false);
                 else {

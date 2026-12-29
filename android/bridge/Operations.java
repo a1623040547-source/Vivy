@@ -22,6 +22,7 @@ final class Operations {
         .put("android.catalog","List Android environment operations (SSH, local video and audio, apps, location, sensors, services and widgets). Optional group.")
         .put("android.run","Use an operation from android.catalog. args: {operation,inputs}. Returns live availability or an explicit error.")
         .put("device.list", "List bound apps and advertised jni references for Skill Creator routines. No arguments. Check execution separately.")
+        .put("device.project","Bound editors with projects=true in device.list. User reviews each request. {id,op:status|read|save|play,project?}. Omit project for status. Save adds text and expectedSha256 from read (empty for create). Verify writes by reading. Play requests launch only.")
         .put("device.status", "Read a bound app's availability. args: {id} from device.list. No permissions granted.")
         .put("device.authorize", "Open a bound app’s local consent page for the user’s requested task, args: {id}. Only the person selects scope and confirms Android permissions. On active continue the original task within scope. Never retry denial or infer task completion.")
         .put("device.session", "Read this task’s active approved packages and control labels only. args: {id}. No secrets or sensitive tasks.")

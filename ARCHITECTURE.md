@@ -261,6 +261,10 @@ Local binding pins the ID, component, installation time, signing certificate and
 
 An optional exported `app.vivy.action.STATUS_V1` service in that package receives a Messenger message (what 1) and returns what 1 to the one-shot reply channel. arg1 is 1 for ready or 2 for setup required. The host checks UID and binding again and waits at most three seconds. No secrets, input, grants or general commands cross this boundary. Sensitive operations require independent authorization and are outside this protocol.
 
+An optional single exported DEFAULT activity for `app.vivy.action.PROJECT_V1` reviews one foreground operation on a bound editor. Discover `projects` via `device.list`. Invoke `device.project` with the bound ID and one op. Status returns up to 256 names. Read, save and play take a project name (1–40 letters, digits, internal spaces, hyphens or underscores). Save takes text (up to 32,000 UTF-16 units) and the exact SHA-256 of the previous UTF-8 text or an empty string to create. The editor checks the caller and asks the user before access, then checks the previous digest at write time. A public development certificate alone grants no access.
+
+The host supplies a fresh requestId and validates the returned requestId, op, project, task and binding. Read returns untrusted text. A save receipt identifies submitted bytes. Read back to verify persistence. Play only requests launch. On interruption inspect the actual project before retrying.
+
 ### Local media
 
 Discover `android.catalog` group `media`, then use `android.run` with an operation and inputs. `media.probe` reads tracks and duration. `media.frame` and `media.sheet` request nearest frames at millisecond offsets. A sheet accepts uniform samples or explicit event times. Its optional change filter compares normalized mean RGB differences on a 16 × 12 grid against the last retained sample. Labels record requested times, not exact decode timestamps.
