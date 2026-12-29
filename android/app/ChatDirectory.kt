@@ -16,7 +16,8 @@ internal data class ChatRow(
     val updated: Long,
     val status: String,
     val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val project:String="", val clock:String="",
-    val distinction:String=""
+    val distinction:String="", val parent:String="", val parentTitle:String="",
+    val depth:Int=0, val expandable:Boolean=false, val expanded:Boolean=false
 ) {
     val rowKey get() = "chat:$id"
     fun subtitle(zh: Boolean) = when (status) {
@@ -71,6 +72,13 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
     val resetSearch get()=filter.isEmpty() && lastFilter.isNotEmpty()
     private var lastFilter=""
     private var lastLimit=0
+    private var relations:ChatRelations?=null
+    var disclosure by mutableStateOf(emptyMap<String,Boolean>())
+        private set
+    private var applied=disclosure
+    fun toggle(row:ChatRow) {
+        disclosure=disclosure + (row.id to !(disclosure[row.id] ?: row.expanded))
+    }
 
     suspend fun refresh(s:ChatScreen,locale:java.util.Locale,revision:Int,space:Int) {
         val midnight=Calendar.getInstance().apply {
@@ -80,9 +88,11 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
         val same=stamp==key
         val query=filter.trim()
         val count=limit
+        val opened=disclosure
+        val active=s.host.thread
         fun current()=s.current() && s.host.sessions.observe()==revision &&
-            s.host.space.observe()==space && filter.trim()==query && limit==count
-        if(same && !failed && lastFilter==query && lastLimit==count)return
+            s.host.space.observe()==space && filter.trim()==query && limit==count && disclosure==opened && active==s.host.thread
+        if(same && !failed && lastFilter==query && lastLimit==count && opened==applied)return
         val zh=locale.language=="zh"
         val previous=if(same)headers else emptyList()
         val done=same && complete
@@ -90,6 +100,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
         try {
             val result=withContext(Dispatchers.IO) {
                 val db=s.host.versions.db
+                val tree=if(same)checkNotNull(relations) else ChatRelations.read(db,emptyList())
                 val rows=previous.toMutableList()
                 fun ChatRow.matchesQuery() = query.isEmpty() || title.contains(query,true) ||
                     directory.contains(query,true) || project.contains(query,true)
@@ -102,6 +113,17 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                 var end=done
                 val names=mutableMapOf(WorkspacePath.HOST to s.spec.title)
                 val shared by lazy { s.host.space.sharedScope() }
+                fun header(c:android.database.Cursor):ChatRow {
+                    val path=WorkspacePath.resolve(s.host.space.chatPath(c.getString(0),c.getString(5).orEmpty()))
+                    val project=names.getOrPut(path.mount){
+                        val scope=if(path.local())WorkspacePath.DEVICE else shared
+                        scope.takeIf { it.isNotEmpty() }?.let { SpaceHistory(db,it).projectTitle(path.project) }
+                            ?: if(zh)"工程不可用" else "Unavailable project"
+                    }
+                    val name=if(path.root.isEmpty())project else "$project · ${path.leaf()}"
+                    return ChatRow(c.getString(0),c.getString(1),c.getLong(2),c.getString(4).orEmpty(),
+                        path.path,c.getInt(6)!=0,"",c.getInt(3),name)
+                }
                 // Consume cached headers first. A broad search can end after its
                 // lookahead row. Grow sparse searches geometrically so repeated
                 // SQLite OFFSET scans still skip only O(n) rows in total.
@@ -111,6 +133,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                     while(scanned<rows.size) {
                         val row=rows[scanned++]
                         if(!seen.add(row.id)) continue
+                        if(tree.root(row.id)==null)continue
                         if(row.directory!=rows.first().directory) multi=true
                         if(projects.getOrPut(row.project) { row.directory }!=row.directory)
                             ambiguous.add(row.project)
@@ -122,15 +145,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                     db.rawQuery(CHAT_HEADERS,arrayOf(batch.toString(),before.toString())).use { c ->
                         while(c.moveToNext()) {
                             coroutineContext.ensureActive()
-                            val path=WorkspacePath.resolve(s.host.space.chatPath(c.getString(0),c.getString(5).orEmpty()))
-                            val project=names.getOrPut(path.mount){
-                                val scope=if(path.local())WorkspacePath.DEVICE else shared
-                                scope.takeIf { it.isNotEmpty() }?.let { SpaceHistory(db,it).projectTitle(path.project) }
-                                    ?: if(zh)"工程不可用" else "Unavailable project"
-                            }
-                            val name=if(path.root.isEmpty())project else "$project · ${path.leaf()}"
-                            rows.add(ChatRow(c.getString(0),c.getString(1),c.getLong(2),c.getString(4).orEmpty(),
-                                path.path,c.getInt(6)!=0,"",c.getInt(3),name))
+                            rows.add(header(c))
                         }
                     }
                     end=rows.size-before<batch
@@ -171,12 +186,32 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                     chat.copy(clock = time.format(java.util.Date(chat.updated)),
                         excerpt = chat.project, distinction = snippet)
                 }
+                // Keep pin/recency ordering at the thread family level. An active,
+                // pinned or matching child exposes its lineage even across pages.
+                val byId=rows.associateBy { it.id }.toMutableMap()
+                for(chat in chats)byId[chat.id]=chat
+                val roots=linkedMapOf<String,ChatRow>()
+                for(chat in chats)roots.putIfAbsent(checkNotNull(tree.root(chat.id)),chat)
+                val forced=chats.filter { query.isNotEmpty() || it.pinned || it.id==active }.map { it.id }
+                val expanded=tree.disclosure(forced,opened)
+                // A filtered list contains matches and their parents, never unrelated siblings.
+                val branches=if(query.isEmpty())tree.flatten(roots.keys,expanded) else tree.flatten(forced,emptySet())
+                val missing=branches.map { it.id }.filterNot { it in byId }
+                for(batchIds in missing.chunked(64)) {
+                    coroutineContext.ensureActive()
+                    val marks=batchIds.joinToString { "?" }
+                    db.rawQuery(RELATED_HEADERS+" WHERE c.id IN ($marks) AND NOT EXISTS (SELECT 1 FROM room_agents WHERE thread=c.id)",
+                        batchIds.toTypedArray()).use { c ->
+                        while(c.moveToNext())header(c).let { byId[it.id]=it }
+                    }
+                }
+                val families=branches.groupBy { tree.root(it.id) }
                 val today=midnight.timeInMillis
                 midnight.add(Calendar.DAY_OF_YEAR,-1)
                 val yesterday=midnight.timeInMillis
                 midnight.add(Calendar.DAY_OF_YEAR,-6)
                 val lastWeek=midnight.timeInMillis
-                val sections=chats.groupBy {
+                val sections=roots.values.groupBy {
                     when {
                         it.pinned -> if (zh) "置顶" else "Pinned"
                         it.updated >= today -> if (zh) "今天" else "Today"
@@ -186,9 +221,23 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_NO_MONTH_DAY)
                     }
                 }
-                Page(rows,end,sections,matches.size>count,chats.takeLast(12).map { it.rowKey }.toSet())
+                val visible=sections.mapValues { (_,representatives) ->
+                    representatives.flatMap { first ->
+                        val root=tree.root(first.id)
+                        val family=families[root] ?: return@flatMap listOf(first)
+                        family.mapNotNull { link ->
+                            val item=byId[link.id] ?: return@mapNotNull null
+                            val parent=byId[link.parent]
+                            item.copy(parent=link.parent,parentTitle=parent?.title.orEmpty(),depth=link.depth,
+                                expandable=query.isEmpty() && tree.hasChildren(link.id,link.depth),expanded=link.id in expanded,
+                                excerpt=if(parent!=null && parent.directory!=item.directory)item.project else item.excerpt)
+                        }
+                    }
+                }
+                Page(rows,end,visible,matches.size>count,visible.values.flatten().takeLast(12).map { it.rowKey }.toSet(),tree)
             }
             if(!current())return
+            relations=result.tree;applied=opened
             headers=result.headers; complete=result.complete; excerpts=snippets
             groups=result.groups;more=result.more;nearEnd=result.nearEnd
             stamp=key;lastFilter=query;lastLimit=count;failed=false
@@ -207,7 +256,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
         loaded=true
     }
     private data class Page(val headers:List<ChatRow>,val complete:Boolean,val groups:Map<String,List<ChatRow>>,
-        val more:Boolean,val nearEnd:Set<String>)
+        val more:Boolean,val nearEnd:Set<String>,val tree:ChatRelations)
 }
 
 private val WHITESPACE=Regex("""\s+""")
@@ -224,4 +273,12 @@ SELECT p.id,p.title,p.updated,p.n,cs.v,sc.project,p.pinned FROM page p
  LEFT JOIN space_context sc ON sc.thread=p.id
  LEFT JOIN chat_state cs ON cs.thread=p.id AND cs.k='chat.status'
  ORDER BY p.pinned DESC,p.updated DESC,p.pos DESC
+"""
+
+
+private const val RELATED_HEADERS="""
+SELECT c.id,c.title,c.updated,c.n,cs.v,sc.project,
+ EXISTS(SELECT 1 FROM chat_state WHERE thread=c.id AND k='pin')
+ FROM chats c LEFT JOIN space_context sc ON sc.thread=c.id
+ LEFT JOIN chat_state cs ON cs.thread=c.id AND cs.k='chat.status'
 """

@@ -51,6 +51,14 @@ public final class ChatRelationsTest {
       List<String> roots=Arrays.asList("source","child","source");
       List<ChatRelations.Row> tree=ChatRelations.read(db,roots).flatten(roots,new HashSet<>(roots));
       if(tree.size()!=3 || !tree.get(1).path.equals(PATH) || tree.get(2).kind!=ChatRelations.Kind.REPAIR)throw new AssertionError();
+      ChatRelations projection=ChatRelations.read(db,Collections.emptyList());
+      List<String> firstPage=Collections.singletonList("source"), match=Collections.singletonList("fix");
+      if(!"source".equals(projection.root("fix")) || !projection.hasChildren("source",0)
+          || projection.hasChildren("fix",2) || projection.flatten(firstPage,Collections.emptySet()).size()!=1
+          || projection.flatten(firstPage,Collections.singleton("source")).size()!=2
+          || projection.flatten(firstPage,projection.disclosure(match,Collections.emptyMap())).size()!=3
+          || projection.flatten(firstPage,projection.disclosure(match,Collections.singletonMap("child",false))).size()!=2
+          || projection.flatten(match,Collections.emptySet()).size()!=3)throw new AssertionError("drawer state");
       sql("UPDATE space_context SET scope='treeB'");expect("child");expect("fix");
       sql("UPDATE space_context SET scope='treeA'");
       sql("UPDATE room_orders SET room='ophelia/hidden'");expect("child");expect("fix");
@@ -76,6 +84,10 @@ public final class ChatRelationsTest {
         if(i<chain.length)chain[i]="t"+i;
       }
       expect("t"+(chain.length-1),chain);expect("t"+chain.length);
+      ChatRelations deep=ChatRelations.read(db,Collections.emptyList());
+      if(deep.root("a")!=null || deep.root("child")!=null || deep.root("t"+chain.length)!=null ||
+          deep.flatten(Collections.singletonList("t0"),new HashSet<>(Arrays.asList(chain))).size()!=chain.length)
+        throw new AssertionError("unsafe tree");
       System.out.println("PASS scoped delegation, repair, transfer, mounted switch, ancestors, privacy, cycle and depth");
     }
   }

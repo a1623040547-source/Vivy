@@ -125,7 +125,16 @@ final class ChatRelations {
     try(Cursor c=db.rawQuery(LINKS,new String[0])){
       int count=0;
       while(c.moveToNext()){
-        if(++count>MAX_LINKS)return new ChatRelations(true);
+        if(++count>MAX_LINKS) {
+          // Never flatten unverified orders (including room work) into public roots.
+          ChatRelations fallback=new ChatRelations(true);
+          try(Cursor links=db.rawQuery("SELECT thread FROM room_orders UNION ALL SELECT reader FROM repair_link "
+              +"UNION ALL SELECT thread FROM chat_state WHERE k='workspace.link' "
+              +"UNION ALL SELECT coalesce((SELECT v FROM kv WHERE k='context.id'),'initial') FROM kv WHERE k='workspace.link'",new String[0])){
+            while(links.moveToNext())if(!links.isNull(0))fallback.invalid.add(links.getString(0));
+          }
+          return fallback;
+        }
         String id=c.getString(0);
         if("exclude".equals(c.getString(3))){result.invalid.add(id);continue;}
         try {
@@ -142,6 +151,35 @@ final class ChatRelations {
       } catch(java.io.IOException malformed){result.invalid.add(id);}
     }
     return result;
+  }
+
+  // Plain headers have already passed the directory visibility filter. Only a
+  // verified relation can introduce a header from outside the selected page.
+  String root(String id) {
+    if(invalid.contains(id))return null;
+    if(!nodes.containsKey(id))return id;
+    Node n=nodes.get(id);
+    for(int depth=0;depth<=MAX_DEPTH && n!=null && !invalid.contains(n.id);depth++){
+      if(n.parent.isEmpty())return n.id;
+      n=nodes.get(n.parent);
+    }
+    return null;
+  }
+
+  boolean hasChildren(String id,int depth) {
+    if(depth>=MAX_DEPTH)return false;
+    for(Node child:children.getOrDefault(id,Collections.emptyList()))
+      if(!invalid.contains(child.id))return true;
+    return false;
+  }
+
+  Set<String> disclosure(Collection<String> reveal,Map<String,Boolean> overrides) {
+    Set<String> expanded=new HashSet<>();
+    for(Map.Entry<String,Boolean> entry:overrides.entrySet())
+      if(entry.getValue())expanded.add(entry.getKey());
+    for(Row row:flatten(reveal,Collections.emptySet()))
+      if(!row.parent.isEmpty() && !Boolean.FALSE.equals(overrides.get(row.parent)))expanded.add(row.parent);
+    return expanded;
   }
 
   /** Preserve the ancestor chain even when the search or directory page omitted it. */
