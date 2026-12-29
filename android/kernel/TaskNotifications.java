@@ -18,7 +18,7 @@ final class TaskNotifications {
     NotificationManager manager = c.getSystemService(NotificationManager.class);
     NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
     boolean granted = Build.VERSION.SDK_INT < 33 ||
-        c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == 0;
+        c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     boolean enabled = manager.areNotificationsEnabled();
     boolean allowed = channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     String state = TaskNotice.access(Build.VERSION.SDK_INT, granted, enabled, allowed);

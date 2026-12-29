@@ -20,8 +20,8 @@ internal object PermissionFlow {
 
     private fun granted(c:Context, kind:String) =
         (kind=="notifications" && Build.VERSION.SDK_INT<33) ||
-            c.checkSelfPermission(permission(kind))==0 ||
-            (kind=="location" && c.checkSelfPermission(ACCESS_FINE_LOCATION)==0)
+            c.checkSelfPermission(permission(kind))==android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            (kind=="location" && c.checkSelfPermission(ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)
 
     private fun owner(host:Main) = org.json.JSONArray().put(host.thread).put(host.task.optString("taskId")).toString()
 
