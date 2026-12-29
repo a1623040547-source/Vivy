@@ -22,6 +22,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(!current())return false
         return withContext(Dispatchers.IO){runCatching{RoomShares.finish(host,scope(roomId),id,discard)}.getOrDefault(false)}
     }
+    @Composable fun AssistantReply(text:String) { AssistantMessage(text,screen.spec) }
     val conversation by lazy { RoomConversation(host,this) }
     // User gesture only. Readiness never implies consent to send a draft.
     fun showConnection(forceEdit:Boolean=false,onReady:()->Unit):Boolean {
