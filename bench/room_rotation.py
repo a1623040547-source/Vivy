@@ -10,7 +10,7 @@ db = sqlite3.connect(":memory:")
 db.execute(query("CREATE TABLE IF NOT EXISTS room_receipt"))
 db.execute("CREATE TABLE turns(thread,seq,role,body)")
 db.execute("CREATE TABLE turn_runs(thread,seq,job,status)")
-db.execute("INSERT INTO turns VALUES('chat',1,'user','ask')")
+db.execute("INSERT INTO turns(thread,seq,role,body) VALUES('chat',1,'user','ask')")
 db.execute("INSERT INTO turn_runs VALUES('chat',1,'job','Completed')")
 db.execute("INSERT INTO room_receipt VALUES('chat','job',1,'goal','project',7,'base','old','first')")
 db.execute("CREATE TABLE note(body)")
@@ -49,9 +49,9 @@ CREATE TABLE room_agents(scope,thread);
 INSERT INTO chats VALUES ('ordinary','chat',10,1),('private','agent',20,1);
 INSERT INTO room_agents VALUES ('room','private');
 """)
-assert db.execute(sql, ('', '/vivy', '/vivy')).fetchall() == [('ordinary',)]
+assert db.execute(sql, ('', '/vivy', 'host', 'host')).fetchall() == [('ordinary','')]
 db.execute("DELETE FROM chats WHERE id='ordinary'")
-assert not db.execute(sql, ('', '/vivy', '/vivy')).fetchall()
+assert not db.execute(sql, ('', '/vivy', 'host', 'host')).fetchall()
 
 # A terminal receipt may be replayed after a crash, until the exact status is acknowledged.
 events = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[-1].split('"""')[0]
@@ -110,12 +110,13 @@ print("PASS active room, uncertain run and orphan cleanup")
 receipt_sql = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[1].split('"""')[0]
 db.executescript("""
 ALTER TABLE turn_runs ADD COLUMN activity TEXT;
+ALTER TABLE turns ADD COLUMN replyJob TEXT;
 ALTER TABLE room_turns ADD COLUMN origin TEXT;
 CREATE TABLE turn_public(thread, seq, job, item, body);
 INSERT INTO room_agents VALUES ('room/concurrent','other'), ('foreign','alien');
 INSERT INTO room_turns(scope,origin,thread,job,seq) VALUES ('room','one','private','j1',1), ('room','two','other','j2',1),
  ('room','cross','alien','j3',1);
-INSERT INTO turns VALUES ('private',1,'user','one'), ('other',1,'user','two'),
+INSERT INTO turns(thread,seq,role,body) VALUES ('private',1,'user','one'), ('other',1,'user','two'),
  ('other',2,'assistant','second result'), ('alien',1,'user','foreign');
 INSERT INTO turn_runs VALUES ('private',1,'j1','Running',NULL), ('other',1,'j2','Answered',NULL),
  ('alien',1,'j3','Answered',NULL);
@@ -146,7 +147,7 @@ UPDATE room_orders SET state='cancelled';
 UPDATE turn_runs SET status='Answered';
 ''')
 assert not blocked()  # no answer to deliver
-db.execute("INSERT INTO turns VALUES ('private',2,'assistant','done')")
+db.execute("INSERT INTO turns(thread,seq,role,body) VALUES ('private',2,'assistant','done')")
 assert blocked()  # unread
 db.execute("UPDATE turn_runs SET status='Cancelled' WHERE job='j1'")
 assert not blocked()
@@ -162,3 +163,39 @@ for lane in ('private','other'):
         db.execute("UPDATE agent_schedule SET state='retired'")
         assert not blocked()
 print("PASS active, paused and unread reminder ownership across both lanes")
+
+# File-backed restart. A reservation blocks dispatch even if delivery was never
+# confirmed. No generated body, context, prompt or model identity enters this table.
+from tempfile import TemporaryDirectory
+opening_schema = re.search('"(' + re.escape("CREATE TABLE IF NOT EXISTS room_openings") + '[^"]*)"', sessions).group(1)
+claim_sql = room_source.split('db.compileStatement("""',1)[1].split('"""',1)[0]
+confirm_sql = re.search('"(' + re.escape("UPDATE room_openings") + '[^"]*)"',room_source).group(1)
+with TemporaryDirectory() as path:
+    file = Path(path)/"openings.db"
+    store = sqlite3.connect(file,isolation_level=None)
+    store.execute(opening_schema)
+    store.executescript("""
+        CREATE TABLE room_turns(scope,thread,seq,job);
+        CREATE TABLE turn_runs(thread,seq,job,status);
+        INSERT INTO room_turns VALUES ('busy','agent',1,'existing');
+        INSERT INTO turn_runs VALUES ('agent',1,'existing','Running');
+    """)
+    def admit(owner,evidence,uid):
+        return store.execute(claim_sql,(owner,evidence,uid)).rowcount==1
+    assert admit("room","","one")
+    assert not admit("room","","two")
+    assert not admit("busy","","three") and not admit("busy","event","four")
+    store.execute("UPDATE turn_runs SET status='Completed'")
+    assert not admit("busy","","five")
+    assert admit("busy","event","six")
+    assert admit("room","event","seven")
+    assert store.execute(confirm_sql,("foreign","six")).rowcount==0
+    assert store.execute(confirm_sql,("busy","six")).rowcount==1
+    store.close()
+    store = sqlite3.connect(file,isolation_level=None)
+    assert not admit("room","","eight") and not admit("busy","event","nine")
+    assert not admit("room","event","ten") and admit("room","new-event","eleven")
+    assert store.execute("SELECT uid FROM room_openings WHERE published=1").fetchall()==[("six",)]
+    assert store.execute("SELECT count(*) FROM room_turns").fetchone()==(1,)
+    store.close()
+print("PASS first meeting, user priority, confirmation, scoped evidence and restart")

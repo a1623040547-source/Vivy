@@ -6,9 +6,10 @@ case "${ANDROID_SERIAL:-}" in emulator-*) ;; *) exit 2 ;; esac
 out=$(mktemp -d)
 sdk="${ANDROID_HOME:?}"
 api="$sdk/platforms/android-36/android.jar"
+if [ ! -f "$api" ]; then api="$sdk/platforms/android-36.1/android.jar"; fi
 tools="$sdk/build-tools/36.0.0"
 mkdir "$out/dex" "$out/assets"
-javac --release 17 -cp "$api" -d "$out" android/kernel/CheckoutDirectory.java android/bridge/AndroidMedia.java bench/device/AndroidMediaProbe.java
+javac --release 17 -cp "$api" -d "$out" android/kernel/CheckoutDirectory.java android/bridge/AndroidMedia.java android/environment/AudioContainer.java bench/device/AndroidMediaProbe.java
 "$sdk/build-tools/36.0.0/d8" --min-api 28 --lib "$api" --output "$out/dex" "$out"/app/vivy/android/*.class
 "${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i "color=red:s=320x180:r=10:d=1" \
   -f lavfi -i "color=blue:s=320x180:r=10:d=1" -f lavfi -i "color=green:s=320x180:r=10:d=1" \

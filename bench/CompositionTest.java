@@ -38,7 +38,7 @@ public final class CompositionTest {
       }
     }
     SkillAssembly.checkMembers(graph);
-    check(graph.get("vivy_core").equals(List.of("agent","connection","environment","build","observability","mobile_design","ui_preview")));
+    check(graph.get("vivy_core").equals(List.of("agent","connection","environment","build","observability","mobile_design","interaction_design","ui_preview")));
     graph.put("build",List.of("environment"));SkillAssembly.checkMembers(graph);
     for(List<String> broken:List.of(List.of("missing"),List.of("build"),List.of("environment","environment"),List.of("vivy_core"))){
       graph.put("build",broken);
@@ -70,8 +70,17 @@ public final class CompositionTest {
     check(best.getString("id").equals("git") && !best.has("actionSpecs"));
     JSONObject wrong=catalog.query(terms.put("member","skill"),tools.definitions,"{}");
     check(wrong.has("error") && wrong.getJSONArray("suggestedIds").getString(0).equals("git") && !wrong.has("members"));
+    JSONObject near=catalog.query(new JSONObject("{member:'mobile-design'}"),tools.definitions,"{}");
+    check(near.has("error") && !near.has("members") && near.getJSONArray("suggestedIds").getString(0).equals("mobile_design"));
+    JSONObject unknown=new JSONObject("{member:nonexistentextension}");
+    check(!catalog.query(unknown,tools.definitions,"{}").has("publicSearch"));
+    check(catalog.query(unknown,new JSONArray("[{name:skill_search}]"),"{}").getJSONObject("publicSearch").getString("tool").equals("skill_search"));
     JSONObject design=catalog.query(new JSONObject("{member:mobile_design}"),tools.definitions,"{}");
     check(design.toString().contains("session_log") && design.toString().contains("patterns"));
+    JSONObject interaction=catalog.query(new JSONObject("{member:interaction_design}"),tools.definitions,"{}")
+        .getJSONArray("members").getJSONObject(0);
+    check(interaction.getJSONObject("resources").has("interactions"));
+    check(interaction.getJSONObject("actionSpecs").getJSONObject("check").getString("effect").equals("read"));
     JSONObject member=new JSONObject().put("member","observability");
     JSONObject action=catalog.query(member,tools.definitions,"{}");
     check(action.toString().contains("session_log")&&!action.toString().contains("DO_NOT_INLINE"));

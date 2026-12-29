@@ -39,6 +39,21 @@ internal class RoomConversation(private val host:Main,private val port:RoomPort,
             input.put(JSONObject().put("type","message").put("role",role).put("content",text))
         }
         require(input.length()%2==1)
+        return generate(instructions,input,partial)
+    }
+
+    // Only trusted role code supplies the instructions. This is an app event,
+    // never a user request. The request has neither tools nor a workspace.
+    suspend fun opening(instructions:String,first:Boolean):String {
+        require(!isolated && instructions.isNotBlank() && instructions.length<=2000)
+        check(connected() && running==null)
+        val event=if(first)"First meeting." else "A new update is available in this room."
+        val input=JSONArray().put(JSONObject().put("type","message").put("role","developer")
+            .put("content","$event Speak first in one brief message. No user message was sent."))
+        return generate(instructions,input){}
+    }
+
+    private suspend fun generate(instructions:String,input:JSONArray,partial:(String)->Unit):String {
         val turn=host.gateway.transport()
         turn.beginTurn()
         val revision=turn.modelRevision()

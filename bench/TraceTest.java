@@ -182,6 +182,50 @@ public class TraceTest {
     System.out.println("Stable export during rotation: "+expected+" events");
     File[] files=new File(root,"diagnostics").listFiles();
     Arrays.sort(files);check(files.length==16);
+    roomTrace();
     System.out.println("16 segments, 60000 background events, 46 filtered records, scoped pages, subtree, single and export OK");
+  }
+
+  private static void roomTrace()throws Exception{
+    Main host=new Main();
+    String source=SessionLog.span(),request=SessionLog.span(),job=SessionLog.span();
+    JSONObject task=new JSONObject().put("roomOrigin",source).put("roomForeground",true)
+        .put("taskId",job).put("roomOwner","synthetic-private").put("roomPersona","synthetic-private");
+    SessionLog log=SessionLog.forTask(host,"room-only",task);
+    SessionLog.roomSubmit(host,source,17,23);
+    log.event("turn","start","","",0,0,0,0);
+    log.roomDispatch(task);
+    for(String kind:new String[]{"text","choice","multiple","event","option","question","routed","visible","context"})
+      log.skill("room").event("feedback","ok",source,"room_"+kind,0,0,0,0);
+    log.event("model","start",request,"",0,1,100,0);
+    SessionLog.RoomAttempt attempt=log.new RoomAttempt(request,System.nanoTime());
+    attempt.sent(200,5,4,90);
+    attempt.output("   ");
+    attempt.output("synthetic-private");
+    attempt.output("ignored");
+    log.event("model","ok",request,"",200,4,0,10);
+    JSONObject stats=log.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
+    check(stats.getInt("firstPublicSamples")==0);
+    log.event("feedback","ok",SessionLog.span(),"",0,0,0,0);
+    log.event("turn","end","","",0,0,0,0);
+    stats=log.query(new JSONObject("{metrics:true}"),null).getJSONObject("metrics");
+    check(stats.getInt("firstPublicSamples")==1 && stats.getInt("modelResponses")==1);
+    JSONArray rows=log.query(new JSONObject("{limit:32}"),null).getJSONArray("rows");
+    String data=rows.toString();
+    for(String raw:new String[]{source,request,job,"synthetic-private","ignored"})check(!data.contains(raw));
+    int outputs=0,typed=0;
+    for(int i=0;i<rows.length();i++){
+      JSONObject row=rows.getJSONObject(i);
+      check(row.getString("turn").equals(SessionLog.id(job)));
+      String code=row.getString("code");
+      if(!code.startsWith("room_"))continue;
+      typed++;
+      String span=row.getString("span");
+      if(code.matches("room_(wire|schema|first)"))check(span.equals(SessionLog.id(request)));
+      else check(span.equals(SessionLog.id(source)));
+      if(code.equals("room_first")){outputs++;check(row.getInt("count")==17);}
+    }
+    check(outputs==1 && typed==13);
+    System.out.println("Room source / turn / transport joins, metadata only and independent first feedback OK");
   }
 }

@@ -11,7 +11,13 @@ final class NativeTools {
 
   private String importRoute() {
     return !planning && !external && calls.containsKey("skill_creator.discover.") ?
-        "For a Skill repository URL, use skill_creator action discover with args.url. Omit connection for public sources. " : "";
+        "With a repository URL use skill_creator action discover with args.url, then follow availableAction. Device packages install independently of Vivy. Omit connection for public sources. " : "";
+  }
+
+  private Set<String> namespaces() {
+    Set<String> ids=new LinkedHashSet<>();
+    for(JSONObject item:calls.values())ids.add(item.optString("skill"));
+    return ids;
   }
 
   String invalidCall(String tool, JSONObject args) {
@@ -20,7 +26,8 @@ final class NativeTools {
     String namespace=args.optString("namespace");
     Set<String> available=new LinkedHashSet<>();
     for(String key:calls.keySet())if(key.startsWith(namespace+"."))available.add(key.split("[.]")[1]);
-    return message+". "+(available.isEmpty()?"":("Available actions: "+available+". "))+
+    return message+". "+(available.isEmpty()?"Available namespaces: "+namespaces()+". ":("Available actions: "+available+". "))+
+        (permits("skill_search")?"For public extensions use skill_search with query first. ":"")+
         "Read core_info for registered actions. "+importRoute();
   }
 
@@ -309,7 +316,51 @@ final class NativeTools {
 
   String directory="",skillIndex="";
   volatile JSONObject workspace;
-  void scope(JSONObject request) throws JSONException {
+  void scope(JSONObject request) throws JSONException { scope(request,false); }
+  // The provider sees a compact entry point until this turn asks for the directory.
+  // Native registration, permission checks and the underlying tool schemas stay intact.
+  // A valid bridge envelope can carry an unsuccessful Android operation.
+  static String outcome(String tool, JSONObject result) {
+    if(result.has("error") || !result.optBoolean("passed",true) || !result.optBoolean("ok",true))return "error";
+    if(!"app_operation".equals(tool))return "ok";
+    String state=result.optString("status");
+    if(state.matches("requested|pending") || (result.has("fixAvailable") &&
+        "pending".equals(result.optString("permissionState"))))return "waiting";
+    if("executed".equals(state) && result.optInt("exit",-1)!=0)return "error";
+    if(state.matches("task_access|auth_failed|host_changed|connection_failed|timeout|unknown_exit|transport_error|sftp_failed|transfer_failed|invalid_filename|invalid_upload|missing_path|not_regular|already_exists"))return "error";
+    if(!result.optBoolean("fixAvailable",true) ||
+        state.matches("error|unavailable|unavailable_now|cancelled|busy|permission_required|denied|declined|authorization_expired|authorization_required|foreground_required|invalid_input|key_unavailable|too_large|unsupported"))
+      return "error";
+    return "ok";
+  }
+
+  static boolean directoryRequested(JSONArray input) {
+    for(int i=input.length()-1;i>=0;i--) {
+      JSONObject row=input.optJSONObject(i);
+      if(row==null)continue;
+      if("user".equals(row.optString("role")))return false;
+      if("function_call".equals(row.optString("type")) && "core_info".equals(row.optString("name")))return true;
+    }
+    return false;
+  }
+
+  static void conversationEntry(JSONObject request) throws JSONException {
+    JSONArray offered=request.getJSONArray("tools"), entry=new JSONArray();
+    boolean directory=false;
+    for(int i=0;i<offered.length();i++) {
+      JSONObject tool=offered.getJSONObject(i);
+      String name=tool.optString("name");
+      if(name.equals("core_info")){
+        tool=new JSONObject(tool.toString()).put("description",
+            "Open the available tools for this turn. Use {} for the directory, or query for a capability.");
+        directory=true;
+      }
+      if(name.matches("core_info|attachment_read|view_image"))entry.put(tool);
+    }
+    if(directory)request.put("tools",entry);
+  }
+
+  void scope(JSONObject request,boolean conversation) throws JSONException {
     if(researchOnly)request.put("instructions",request.optString("instructions")+
         "\nRead-only investigation. Search excerpts cover start through line. Verify each case against saved source, cite its range and conditions. State gaps.");
     if(!researchOnly && !noteOnly && !skillIndex.isEmpty())request.put("instructions",request.optString("instructions")+
@@ -329,21 +380,21 @@ final class NativeTools {
           : "This checkout is Vivy itself. A requested new standalone app can be created in its own project during execution.";
       request.put("instructions",request.optString("instructions")+"\nRead-only planning. "+scope);
     }
-    if(!noteOnly && !planning && names.contains("workspace_open") && names.contains("workspace_create_android")) {
+    if(!conversation && !noteOnly && !planning && names.contains("workspace_open") && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
           ? "This is an independent Android project. Use project_edit or native checkout tools for source changes, and project_export to save an APK. Read before replacing. Shell and Git act on a private snapshot. Up to 32 supported source changes inside the selected folder sync at the next project/Skill call or final answer. Do not edit the same file with project_edit in that call. Tool paths are project-root-relative. Build output, scratch files and local commits are private to this checkout. For project dependencies see core_info(member=build)."
               + (installExcluded ? "" : " When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior.")
-          : "This checkout builds Vivy itself. For existing projects use workspace_list then workspace_read for source reuse or migration without switching or asking for uploads. To run an Android app inside Vivy, adapt the source as a compiled Skill with a private in-app activity and preserve the original. Only use workspace_open to move work to another directory.";
+          : "This checkout builds Vivy itself. For existing projects use workspace_list then workspace_read for source reuse or migration without switching or asking for uploads. Only use workspace_open to move work to another directory.";
       request.put("instructions",request.optString("instructions")+"\n"+context+
           (workspace!=null && workspace.has("progress")
               ? " This is a continuation of the original request. The opened paths and created Android projects in progress are already complete. Use the actual current path and package. Continue remaining work here. Do not recreate or reopen a completed target, even under another package. Use workspace_create_android only for a distinct requested deliverable."
               : " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives this request and completed creation receipt."));
     }
-    if(!noteOnly && !planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
+    if(!conversation && !noteOnly && !planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
       request.put("instructions", request.optString("instructions")+
           "\nIdentify what the user must actually be able to do. Exercise the real behavior before delivery: cover a successful interaction and a case that must not succeed. core_info(member=ui_preview) exposes skill_call check for a Boolean Kotlin test and render for offscreen Compose gestures and outcome assertions. Inspect results, fix gaps and retest. Compilation, static previews and installation alone cannot establish behavior.");
     }
-    if(!planning && !installExcluded && !buildContext.isEmpty() && names.contains("install_update"))
+    if(!conversation && !planning && !installExcluded && !buildContext.isEmpty() && names.contains("install_update"))
     {
       JSONObject state=new JSONObject(buildContext);
       JSONObject review=gitReview;
@@ -357,7 +408,7 @@ final class NativeTools {
       }
       request.put("instructions",request.optString("instructions")+"\nVivy Core · Android workspace build "+state.optLong("installedBuild")+
           ", edits "+state.optInt("draftChanges")+", compiler "+state.optBoolean("canCompile")+
-          ". Check relevant behavior before installing. Worker replay alone does not verify an Android screen or workflow. Inspect evidence, repair and recheck. For requested deployment use install_update even across turns, without artificial edits or asking again. No shell Gradle needed. Only installed receipts prove installation. Report outcomes and remaining limits concisely. Leave internal paths, commands and replay counts in diagnostics unless requested.");
+          ". Check relevant behavior before installing. Worker replay alone does not verify an Android screen or workflow. Inspect evidence, repair and recheck. For requested deployment of Vivy source changes use install_update even across turns, without artificial edits or asking again. No shell Gradle needed. Only installed receipts prove installation. Report outcomes and remaining limits concisely. Leave internal paths, commands and replay counts in diagnostics unless requested.");
     }
     if(installExcluded)request.put("instructions",request.optString("instructions")+
         "\nThis task has an installation hold, not an Android permission error. Do not deploy or change settings. Continue permitted work and report what was verified.");
@@ -376,9 +427,12 @@ final class NativeTools {
       if(checkout && name.matches("list|read|search"))continue;
       if(name.equals("skill_call")) {
         if(calls.isEmpty())continue;
-        Set<String> ids=new LinkedHashSet<>();
-        for(JSONObject item:calls.values())ids.add(item.optString("skill"));
-        tool.put("description","Call an available namespace and action. " + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
+        Set<String> ids=namespaces();
+        JSONObject parameters=tool.optJSONObject("parameters");
+        JSONObject fields=parameters==null?null:parameters.optJSONObject("properties");
+        JSONObject namespace=fields==null?null:fields.optJSONObject("namespace");
+        if(namespace!=null)namespace.put("enum",new JSONArray(ids));
+        tool.put("description","Call a registered namespace and action. " + (permits("skill_search")?"Find public extensions with skill_search first. ":"") + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. For a requested finished image, audio or video use android.run operation media.deliver with inputs.path. "+new JSONObject(operations));

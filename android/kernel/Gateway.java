@@ -426,6 +426,12 @@ final class Gateway {
   int retainedNow(){ ModelAdapter.Transfer t=reading; return t==null?retained:t.chars; }
   byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage) throws Exception {
+    return responses(request,revision,wire,image,progress,usage,null);
+  }
+
+  byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
+      java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
+      SessionLog.RoomAttempt trace) throws Exception {
     received=retained=responseStatus=0;
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
@@ -436,17 +442,22 @@ final class Gateway {
     if (usesResponses(url)) {
       request.put("model",modelId(cfg)).put("store",false).put("stream",true);
       attach(request,image,true);
-      byte[] raw=exchange(url,cfg,request,false,null,progress);
+      byte[] raw=exchange(url,cfg,request,false,null,progress,false,trace);
       byte[] stream=ChatWire.events(raw);
-      ChatWire.validate(stream);
+      String text=ChatWire.validate(stream);
+      if(trace!=null)trace.output(text);
       usage.accept(PromptCache.usage(new JSONObject(new String(raw,"UTF-8"))));
       return stream;
     }
     JSONObject body=wire.encode(request,modelId(cfg));
     if("api.deepseek.com".equalsIgnoreCase(new URL(url).getHost()))ChatWire.deepSeekThinking(body);
     attach(body,image,false);
-    JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress),false);
+    JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress,false,trace),false);
     byte[] encoded=wire.decode(response);
+    if(trace!=null){
+      JSONObject message=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+      if(!message.isNull("content"))trace.output(message.optString("content"));
+    }
     usage.accept(PromptCache.usage(response));
     return encoded;
   }
@@ -518,6 +529,11 @@ final class Gateway {
 
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress, boolean effortProbe)
       throws Exception {
+    return exchange(url,cfg,obj,gemini,names,progress,effortProbe,null);
+  }
+
+  private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names,
+      java.util.function.Consumer<String> progress, boolean effortProbe,SessionLog.RoomAttempt trace) throws Exception {
     ConnectionFolder.verify(this,cfg);
     HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
     connection = h;
@@ -538,11 +554,21 @@ final class Gateway {
       }
       // A reasoning request can wait minutes before its first event. Metadata probes remain short.
       if (obj != null) h.setReadTimeout(300000);
-      if (obj != null)
+      if (obj != null) {
+        int size;
         try (OutputStream out = h.getOutputStream()) {
           if (cancelled) throw new InterruptedIOException();
-          out.write(obj.toString().getBytes("UTF-8"));
+          byte[] payload=obj.toString().getBytes("UTF-8");
+          size=payload.length;
+          out.write(payload);
         }
+        if(trace!=null)try{
+          JSONArray items=obj.optJSONArray("messages"),tools=obj.optJSONArray("tools");
+          if(items==null)items=obj.optJSONArray("input");
+          trace.sent(size,items==null?0:items.length(),tools==null?0:tools.length(),
+              tools==null?0:tools.toString().getBytes("UTF-8").length);
+        }catch(Exception ignored){ /* Diagnostics cannot retry a completed write. */ }
+      }
       int status = h.getResponseCode();
       if (status != 200) {
         if(plan && obj==null)throw catalogError(h,status);

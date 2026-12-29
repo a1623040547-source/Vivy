@@ -25,6 +25,8 @@ public final class PermissionDecisionTest {
     expect(false, d.recipient(true,"other/1","chat/1"));
     expect(true, d.recipient(true,"chat/1","chat/1"));
     expect(false, d.recipient(false,"chat/1","chat/1"));
+    for(String reason:new String[]{"stale","invalid_accuracy","invalid_time","invalid_max_age"})
+      expect(reason,d.locationOutcome(false,"granted",reason));
     expect("fix",d.locationOutcome(true,"granted",""));
     expect("timeout",d.locationOutcome(false,"granted","timeout"));
     expect("denied",d.locationOutcome(false,"denied","foreground_location"));

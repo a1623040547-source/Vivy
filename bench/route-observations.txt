@@ -1,0 +1,16 @@
+# Cohort includes harness and task. Baseline is the offline comparator only.
+# cohort baseline case candidate holdout goalVerified calls toolSuccess adherence quality elapsedMs costMicros writes input
+# MLX Git discovery. full498 and small498 returned no_matching_member each call.
+mlx498.discovery 4B a 4B 0 0 1 0 ? ? ? ? - ?
+mlx498.discovery 4B a 0.6B 0 0 4 0 ? ? ? ? - ?
+# Explicit Git lookup only. pinned496 and small496 returned Git. Neither met the exact reply constraint.
+mlx496.lookup 4B a 4B 0 1 1 1 0 ? ? ? - ?
+mlx496.lookup 4B a 0.6B 0 1 2 1 0 ? ? ? - ?
+# QA858 controlled protocol, delegate to verified direct receipt (17.084s).
+# One delegation observed, no stable effect ID in this trace.
+qa858.delegate replay a replay 0 1 1 1 ? ? 17084 ? ? ?
+# First-choice test rubric: eligible discovery action only. Each build
+# proposed one blocked action. No dispatch, outcome, tool receipt or writes.
+# Never pool selection accuracy with executed tasks.
+mlx912.first-choice 4B a 4B 0 0 0 0 ? ? ? ? - ?
+mlx920.first-choice 4B a 4B 0 0 0 0 ? ? ? ? - ?

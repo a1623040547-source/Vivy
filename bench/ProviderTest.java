@@ -149,6 +149,28 @@ final class ProviderTest {
   static void planHandoff() throws Exception {
     String finalBody = "# Spacing\n保持标题可读";
     String envelope = "<proposed_plan>\n" + finalBody + "\n</proposed_plan>";
+    JSONObject unavailable=new JSONObject("{status:unavailable,reason:stale_or_inaccurate,fixAvailable:false,permissionState:granted}");
+    check(NativeTools.outcome("app_operation",unavailable).equals("error"));
+    check(NativeTools.outcome("app_operation",new JSONObject("{status:available,fixAvailable:true}")).equals("ok"));
+    check(NativeTools.outcome("app_operation",new JSONObject("{status:requested,fixAvailable:false,permissionState:pending}")).equals("waiting"));
+    check(NativeTools.outcome("app_operation",new JSONObject("{status:permission_required}")).equals("error"));
+    for(String failed:new String[]{"auth_failed","host_changed","task_access","transfer_failed","timeout","unknown_exit"})
+      check(NativeTools.outcome("app_operation",new JSONObject().put("status",failed)).equals("error"));
+    check(NativeTools.outcome("app_operation",new JSONObject("{status:executed,exit:1}")).equals("error"));
+    check(NativeTools.outcome("app_operation",new JSONObject("{status:executed,exit:0}")).equals("ok"));
+    check(NativeTools.outcome("task_status",unavailable).equals("ok"));
+    JSONArray transcript=new JSONArray("[{role:user,content:core_info},{type:function_call,name:core_info},{type:function_call_output,output:ok}]");
+    check(NativeTools.directoryRequested(transcript));
+    transcript.put(new JSONObject("{role:user,content:core_info}")).put(new JSONObject("{type:function_call,name:view_image}"));
+    check(!NativeTools.directoryRequested(transcript));
+    JSONArray full=new JSONArray("[{name:core_info,description:original},{name:view_image},{name:install_update},{name:attachment_read}]");
+    JSONObject compact=new JSONObject().put("tools",full);
+    NativeTools.conversationEntry(compact);
+    check(compact.getJSONArray("tools").length()==3 && !compact.toString().contains("install_update"));
+    check(full.length()==4 && full.getJSONObject(0).getString("description").equals("original"));
+    JSONObject limited=new JSONObject("{tools:[{name:read}]}");
+    NativeTools.conversationEntry(limited);
+    check(limited.getJSONArray("tools").getJSONObject(0).getString("name").equals("read"));
     NativeTools scoped = new NativeTools(true,false,false,null);
     scoped.planning = true;
     JSONObject rpc = new JSONObject("{threadId:abc,turnId:t,item:{type:plan}}");
@@ -375,6 +397,20 @@ final class ProviderTest {
       JSONArray rows=new JSONArray("[{skill:skill_creator,action:search_public},{skill:skill_creator,action:discover}]");
       NativeTools search=new NativeTools(true,external,false,plan,rows);
       check(search.definitions.toString().contains("use skill_creator action discover")==(!external && !plan));
+      if(!plan){
+        JSONObject schema=null;
+        for(int i=0;i<search.definitions.length();i++){
+          JSONObject d=search.definitions.getJSONObject(i);
+          if(d.getString("name").equals("skill_call"))schema=d.getJSONObject("inputSchema");
+        }
+        JSONObject offered=new JSONObject("{instructions:'core',input:[],tools:[{name:skill_call,type:function}]}");
+        offered.getJSONArray("tools").getJSONObject(0).put("parameters",new JSONObject(schema.toString()));
+        search.scope(offered);
+        check(!schema.toString().contains("enum"));
+        schema=offered.getJSONArray("tools").getJSONObject(0).getJSONObject("parameters");
+        check(schema.getJSONObject("properties").getJSONObject("namespace").getJSONArray("enum").toString().equals("[\"skill_creator\"]"));
+        check(search.invalidCall("skill_call",new JSONObject("{namespace:unknown}")).contains("skill_search"));
+      }
       JSONObject query=search.action("skill_search",new JSONObject().put("query","本地化"));
       check(query.getString("op").equals("skill") && query.getString("namespace").equals("skill_creator")
           && query.getString("action").equals("search_public") && query.getString("query").equals("本地化"));
@@ -474,6 +510,18 @@ final class ProviderTest {
     check(!ModelFailure.service(429,"","99999999999999999999999").temporary());
     check(!ModelFailure.service(401,"",null).temporary());
     check(new ModelFailure("core_closed").temporary());
+    // A role-led opening must not acquire a synthetic user message or tools
+    // when the transport translates the developer event into chat format.
+    JSONObject opening=new ChatWire().encode(new JSONObject().put("instructions","role")
+        .put("input",new JSONArray().put(new JSONObject().put("type","message")
+            .put("role","developer").put("content","first meeting")))
+        .put("tools",new JSONArray()),"synthetic");
+    check(opening.getJSONArray("tools").length()==0);
+    JSONArray openingRows=opening.getJSONArray("messages");
+    check(openingRows.length()==2);
+    for(int i=0;i<openingRows.length();i++)
+      check("system".equals(openingRows.getJSONObject(i).getString("role")));
+
     ChatWire codec=new ChatWire();
     JSONObject core=new JSONObject("{input:[{type:message,role:user,content:'hello'}],tools:[{type:function,name:exec_command,parameters:{type:object}}]}");
     check(codec.encode(core,"synthetic").getJSONArray("tools").length()==1);

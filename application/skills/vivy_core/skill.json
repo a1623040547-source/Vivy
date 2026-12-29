@@ -28,6 +28,7 @@
     "build",
     "observability",
     "mobile_design",
+    "interaction_design",
     "ui_preview"
   ],
   "nativeEntry": "CoreModule",

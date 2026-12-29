@@ -1,7 +1,12 @@
 package app.vivy.android
 
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -102,20 +107,69 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return receipt
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String=""):JSONObject? {
+    private class Opening(val channel:RoomConversation) {
+        var stopped=false
+        fun stop(){stopped=true;channel.cancel()}
+    }
+    private var openingNow:Opening?=null
+
+    // The role owns relevance, consent and the durable assistant-only message.
+    // Empty evidence means first meeting. Later events require a stable UUID.
+    suspend fun opening(roomId:String,instructions:String,evidenceId:String="",idle:()->Boolean,
+                        publish:suspend (uid:String,text:String)->Boolean):Boolean {
+        val owner=scope(roomId)
+        if(evidenceId.isNotEmpty() && runCatching{java.util.UUID.fromString(evidenceId).toString()}.getOrNull()!=evidenceId)return false
+        if(openingNow!=null || !attachedHere() || !host.gateway.ready() ||
+            instructions.isBlank() || instructions.length>2000)return false
+        val epoch=host.access.epoch()
+        val revision=host.gateway.defaultRevision()
+        val pending=Opening(replyChannel())
+        fun ready()=!pending.stopped && attachedHere() && host.access.epoch()==epoch &&
+            host.gateway.defaultRevision()==revision && host.roomAdmissions.keys.none{it.startsWith("$owner/")} && idle()
+        if(!ready())return false
+        openingNow=pending
+        val uid=java.util.UUID.randomUUID().toString()
+        val threads=RoomThreads(host.versions.db)
+        try {
+            if(!withContext(Dispatchers.IO){threads.claimOpening(owner,evidenceId,uid)} || !ready())return false
+            val answer=coroutineScope {
+                val watch=launch {
+                    try {
+                        while(ready())delay(200)
+                    } finally { pending.channel.cancel() }
+                }
+                try { pending.channel.opening(instructions,evidenceId.isEmpty()) }
+                finally { watch.cancel() }
+            }
+            if(!ready() || !publish(uid,answer))return false
+            withContext(NonCancellable+Dispatchers.IO){threads.confirmOpening(owner,uid)}
+            return true
+        } catch(cancelled:CancellationException){
+            throw cancelled
+        } catch(_:Exception){
+            return false
+        } finally {
+            pending.stop()
+            openingNow=null
+        }
+    }
+
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String=""):JSONObject? {
         check(current() && visible() && host.gateway.ready())
-        require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200)
+        require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200 && persona.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
         val owner=scope(roomId)
+        openingNow?.stop()
         val admission="$owner/$sourceUid"
         if(host.roomAdmissions.putIfAbsent(admission,"")!=null)return null
         try {
-            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner)
+            SessionLog.roomSubmit(host,sourceUid,goal.length,guidance.length)
+            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona)
         } finally { host.roomAdmissions.remove(admission) }
     }
 
     private suspend fun dispatch(roomId:String,sourceUid:String,goal:String,guidance:String,
-                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String):JSONObject? {
+                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
         val bound=agentTurn(roomId,sourceUid)
@@ -171,16 +225,19 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
             w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
         w.roomWindow=java.lang.ref.WeakReference(this)
+        // Only compiled application code supplies the role. Never promote conversation data.
+        val message=if(guidance.isBlank())goal else goal+"\n\n"+guidance
+        w.agentPersona=persona.takeIf { event==null && it.isNotBlank() }
         w.agentOrigin=sourceUid
         w.agentReceipt=event?.getString("job")
         try {
-            if(files.isNotEmpty())w.attachments.share(files){w.tasks.begin(goal,goal+"\n\n"+guidance,false)}
-            else if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance+evidence,false)
+            if(files.isNotEmpty())w.attachments.share(files){w.tasks.begin(goal,message,false)}
+            else if(old==null)w.tasks.begin(goal,message+evidence,false)
             else w.tasks.resumeTurn(resumeJob)
         } catch(e:Exception){
             android.util.Log.w("VivyShare","submit "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
             throw e
-        } finally {w.agentOrigin=null;w.agentReceipt=null}
+        } finally {w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
         if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)
         return receipt ?:error("Core did not accept this turn")
@@ -324,6 +381,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     val inspection by lazy { RoomConversation(host,this, true) }
     val thread = host.thread
     private val target = host.space.currentProject()
+    val projectKey: String get() = target.ifBlank { "chat/" + thread }
     private var attached:AppPage?=null
     fun attach(page:AppPage){ if(attached==null)attached=page }
     fun attachedHere()=current() && visible()

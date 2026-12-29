@@ -70,7 +70,13 @@ internal object MediaShare {
             val reader = MediaMetadataRetriever()
             try {
                 file.inputStream().use { reader.setDataSource(it.fd) }
-                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                val reported = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                if (kind == "AUDIO") {
+                    val audio = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+                    val video = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+                    // Preserve platform audio formats outside the delivery allowlist (e.g. AAC).
+                    AudioContainer.identify(reported, audio, video)?.mime ?: reported
+                } else reported
             } finally { reader.release() }
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -84,7 +90,8 @@ internal object MediaShare {
         val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT))
         return "Vivy $stamp." + extension(mime)
     }
-    private fun extension(mime: String) = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+    private fun extension(mime: String) = AudioContainer.values().firstOrNull { it.mime == mime }?.extension
+        ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
         ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) } ?: throw IOException("Unknown media type")
 
     suspend fun copy(file: File, output: java.io.OutputStream) {

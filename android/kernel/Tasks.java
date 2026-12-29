@@ -337,6 +337,10 @@ final class Tasks {
     try {
       if (retryEffort != null && !retryEffort.equals(a.sessions.effort())) return;
       JSONObject saved = TurnStore.restore(a,job,project);
+      // An explicit retry can also upgrade an older checkpoint that predates room roles.
+      if (a.agentPersona != null && saved.optBoolean("roomForeground") && !saved.has("roomReceipt")
+          && saved.getString("roomOwner").equals(a.agentScope) && saved.getString("roomOrigin").equals(a.agentOrigin))
+        saved.put("roomPersona", a.agentPersona);
       if (retryEffort != null) {
         JSONArray rows = saved.getJSONArray("activity");
         JSONObject end = rows.optJSONObject(rows.length() - 1);
@@ -515,7 +519,7 @@ final class Tasks {
                 .put("actions", new JSONArray());
         if (a.agentScope!=null && a.agentOrigin!=null && order==null)
           a.task.put("roomForeground",true).put("roomOwner",a.agentScope)
-              .put("roomOrigin",a.agentOrigin).put("roomEpoch",a.access.epoch())
+              .put("roomPersona",a.agentPersona).put("roomOrigin",a.agentOrigin).put("roomEpoch",a.access.epoch())
               .put("roomProfile",a.gateway.profileKey());
         if(a.agentReceipt!=null && a.task.optBoolean("roomForeground"))
           a.task.put("roomReceipt",a.agentReceipt);

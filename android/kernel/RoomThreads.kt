@@ -25,6 +25,25 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         db.delete("room_due","job=? AND thread IN (SELECT thread FROM room_agents WHERE scope IN (?,?))",
             arrayOf(job,owner,"$owner/concurrent"))==1
 
+    // Persist only the event identity. A crash after dispatch is not authority
+    // to spend again, nor evidence that the role has saved an assistant line.
+    fun claimOpening(owner:String,evidence:String,uid:String):Boolean =
+        db.compileStatement("""INSERT OR IGNORE INTO room_openings(scope,evidence,uid)
+            SELECT ?1,?2,?3 WHERE NOT EXISTS (
+              SELECT 1 FROM room_turns t LEFT JOIN turn_runs r
+                ON r.thread=t.thread AND r.seq=t.seq AND r.job=t.job
+              WHERE t.scope=?1 AND (?2='' OR r.status IS NULL OR r.status='Running'))
+            AND (?2<>'' OR NOT EXISTS (SELECT 1 FROM room_openings WHERE scope=?1))""").use {
+            it.bindString(1,owner)
+            it.bindString(2,evidence)
+            it.bindString(3,uid)
+            it.executeInsert()!=-1L
+        }
+
+    fun confirmOpening(owner:String,uid:String) {
+        db.execSQL("UPDATE room_openings SET published=1 WHERE scope=? AND uid=?",arrayOf(owner,uid))
+    }
+
     fun agentId(owner:String,create:Boolean):String? {
         if(create)db.execSQL("INSERT OR IGNORE INTO room_agents VALUES(?,?)",
             arrayOf(owner,java.util.UUID.randomUUID().toString()))

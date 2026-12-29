@@ -5,7 +5,7 @@ internal object PermissionDecision {
     fun locationOutcome(found:Boolean, state:String, reason:String):String {
         if(found) return "fix"
         return when(reason) {
-            "timeout","stale","stale_or_inaccurate","location_disabled","scope_changed",
+            "timeout","stale","stale_or_inaccurate","invalid_time","invalid_accuracy","invalid_max_age","location_disabled","scope_changed",
             "no_location_service","foreground_required","no_eligible_provider","provider_rejected",
             "provider_restricted","permission_changed","system_restricted","interrupted" -> reason
             else -> when(state) {

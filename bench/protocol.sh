@@ -45,11 +45,16 @@ mkdir "$out/tree"
 java -cp "$1:$out" app.vivy.android.CheckoutTest "$out/tree"
 javac -cp "$1:$out" -d "$out" android/kernel/SkillScope.java android/kernel/CoreCatalog.java bench/CompositionTest.java
 java -cp "$1:$out" app.vivy.android.CompositionTest
+javac -cp "$1:$out" -d "$out" application/skills/vivy_core/skills/interaction_design/native/InteractionCheck.java bench/InteractionCheckTest.java
+java -cp "$1:$out" app.vivy.android.InteractionCheckTest
 javac -cp "$1:$out" -d "$out" android/quality/QualityPlan.java bench/DispatchTest.java
 java -cp "$1:$out" app.vivy.android.DispatchTest
 javac -cp "$1:$out" -d "$out" android/kernel/ConnectionBook.java android/kernel/ConnectionRecord.java bench/ConnectionBookTest.java
 java -cp "$1:$out" app.vivy.android.ConnectionBookTest
 bash bench/folder-recovery.sh "$1"
+javac -cp "$1:$out" -d "$out" bench/RouteEvaluation.java bench/RouteEvaluationTest.java bench/RouteReplay.java
+java -cp "$1:$out" app.vivy.android.RouteEvaluationTest
+java -cp "$1:$out" app.vivy.android.RouteReplay bench/route-observations.txt
 javac -cp "$1:$out" -d "$out" android/environment/SourceReference.java android/skills/RuntimePackages.java android/skills/icons/SkillPng.java android/skills/SkillImport.java android/skills/SkillRepository.java android/skills/SkillDocument.java android/recovery/InstalledModules.java bench/SkillImportTest.java
 java -cp "$1:$out" app.vivy.android.SkillImportTest
 javac -cp "$1:$out" -d "$out" android/quality/ArchitectureContract.java android/environment/SkillMounts.java bench/SkillTreeTest.java

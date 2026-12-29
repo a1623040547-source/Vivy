@@ -174,6 +174,9 @@ final class TurnStore {
         }) {
       if (task.has(key)) out.put(key, task.get(key));
     }
+    // RoomExecution checks the original application, thread, origin, job and profile on restore.
+    if (task.optBoolean("roomForeground") && !task.has("roomReceipt") && task.has("roomPersona"))
+      out.put("roomPersona", task.getString("roomPersona"));
     // Resume only the pinned draft. A fresh build and Android confirmation are required.
     if (pausedUpdate(task)) {
       for (String k : new String[]{"deliveryRevision","deliveryStarted","distributionTarget","distributionPin"})

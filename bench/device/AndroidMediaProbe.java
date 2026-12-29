@@ -35,6 +35,16 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     if(!expected.equals(reply.optString("reason",reply.getString("status"))))throw new AssertionError(expected);
     return reply;
   }
+  static void verifyTrack(String path, AudioContainer expected) throws Exception {
+    android.media.MediaMetadataRetriever reader = new android.media.MediaMetadataRetriever();
+    try (java.io.FileInputStream input = new java.io.FileInputStream(path)) {
+      reader.setDataSource(input.getFD());
+      String mime = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+      boolean audio = "yes".equals(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
+      boolean video = "yes".equals(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO));
+      if (AudioContainer.identify(mime,audio,video) != expected) throw new AssertionError(mime);
+    } finally { reader.release(); }
+  }
   static void exercise() throws Exception {
     String f="fixture.mp4";
     JSONObject probe=invoke("probe",f,"{}","ok");
@@ -74,8 +84,11 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     invoke("probe",clip.getString("path"),"{}","ok");
     JSONObject audio=invoke("audio",f,"{startMs:100,endMs:800}","ok");
     if(invoke("probe",audio.getString("path"),"{}","ok").has("video"))throw new AssertionError();
+    verifyTrack(new File(root,f).getPath(),null);
+    verifyTrack(audio.getString("path"), AudioContainer.M4A);
     invoke("frame",audio.getString("path"),"{}","no_video");
     JSONObject wav=invoke("audio",audio.getString("path"),"{format:wav,startMs:125,endMs:525}","ok");
+    verifyTrack(wav.getString("path"), AudioContainer.WAV);
     JSONObject decoded=invoke("probe",wav.getString("path"),"{}","ok");
     if(Math.abs(decoded.getLong("durationMs")-400)>2 || !"audio/raw".equals(decoded.getString("audio")))
       throw new AssertionError(decoded);

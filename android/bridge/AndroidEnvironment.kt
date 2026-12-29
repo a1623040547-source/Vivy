@@ -16,7 +16,7 @@ internal object AndroidEnvironment {
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
         "location.request" to "Request approximate permission only. No coordinates. To get a requested fix use location.current.",
         "location.status" to "Check foreground permission, service and providers without reading a fix.",
-        "location.current" to "One foreground fix with age and accuracy. Set requestPermission=true only for a user-requested location to await Android consent and continue here. Optional timeoutMs (500–30000). If pending, check location.status. A timeout is not a denial. Without a fix continue the parts that need no location. Respect declined information.",
+        "location.current" to "One foreground fix with age and accuracy. Set requestPermission=true only for a user-requested location to await Android consent and continue here. Optional timeoutMs (500–30000). Default maxAgeMs 30000; only for nearby context that tolerates a recent estimate allow up to 180000. If current=false state the age and uncertainty, never claim a live position. If pending, check location.status. A timeout is not a denial. Without a fix continue the parts that need no location. Respect declined information.",
         "notifications.status" to "Check permission and channel for private background task outcomes.",
         "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
@@ -99,7 +99,7 @@ internal object AndroidEnvironment {
                 val found=result.has("latitude") && result.has("longitude")
                 val outcome=PermissionDecision.locationOutcome(found,result.optString("permissionState"),result.optString("reason"))
                 locationLog?.event("platform",if(found)"ok" else if(outcome=="pending")"waiting" else "error",
-                    SessionLog.span(),"location_"+outcome,0,result.optInt("cacheRechecks").coerceIn(0,2),0,
+                    SessionLog.span(),"location_"+outcome,0,result.optInt("cacheRechecks").coerceIn(0,3),0,
                     android.os.SystemClock.elapsedRealtime()-started)
                 result.put("fixAvailable",found)
                 if(!found) result.put("retryable",false).put("next",when(result.optString("permissionState")){

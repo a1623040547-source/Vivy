@@ -11,8 +11,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import org.json.JSONObject
@@ -92,21 +90,41 @@ internal object AndroidLocal {
     internal fun webLink(scheme: String?, host: String?, user: String?) =
         scheme in setOf("https", "http") && !host.isNullOrBlank() && user == null
 
-    internal fun fresh(ageMs: Long) = ageMs in 0..30_000L
+    internal const val CURRENT_MS = 30_000L
+    internal const val RECENT_LIMIT_MS = 180_000L
+    internal fun fresh(ageMs: Long) = ageMs in 0..CURRENT_MS
 
-    internal fun usable(ageMs:Long, accuracy:Float) =
-        fresh(ageMs) && accuracy.isFinite() && accuracy>=0f
+    internal fun rejection(ageMs: Long, accuracy: Float?, maxAge: Long): String? = when {
+        ageMs < 0 -> "invalid_time"
+        accuracy == null || !accuracy.isFinite() || accuracy < 0 -> "invalid_accuracy"
+        ageMs > maxAge -> "stale"
+        else -> null
+    }
+
+    // On Android 12+ the OS filters all providers to the granted granularity.
+    // A provider may still reject registration. Never escalate to precise permission.
+    internal fun allowGnss(fine: Boolean, sdk: Int) = fine || sdk >= 31
+
+    internal fun prefer(age: Long, meters: Float, previousAge: Long, previousMeters: Float): Boolean {
+        if (fresh(age) != fresh(previousAge)) return fresh(age)
+        if (!fresh(age) && age != previousAge) return age < previousAge
+        return meters < previousMeters || meters == previousMeters && age < previousAge
+    }
 
     internal fun waitMs(request:Long) = request.coerceIn(500L,30_000L)
 
-    // A single subscription may be throttled while the provider cache advances.
-    // Recheck at most twice within the original deadline, never reopen a prompt.
+    // Throttled coarse subscriptions can receive no callbacks even as the cache advances.
     internal fun refreshDue(index:Int, elapsed:Long, budget:Long):Boolean {
+        if (elapsed>=budget) return true // final cache read before unsubscribe
         val at=when(index) { 0 -> 750L; 1 -> 3_000L; else -> return false }
         return elapsed in at until budget
     }
 
-    private fun age(fix: Location) = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000L
+    private fun age(fix: Location): Long {
+        val stamp = fix.elapsedRealtimeNanos
+        val now = SystemClock.elapsedRealtimeNanos()
+        return if (stamp <= 0 || stamp > now) -1 else (now - stamp) / 1_000_000L
+    }
 
     @Suppress("DEPRECATION")
     private fun location(context: Context, args: JSONObject, read: Boolean, active:()->Boolean): JSONObject {
@@ -119,7 +137,7 @@ internal object AndroidLocal {
         if (!manager.isLocationEnabled) return result("unavailable", "location_disabled")
         val permission = if (fine) ACCESS_FINE_LOCATION else ACCESS_COARSE_LOCATION
         val providers = manager.getProviders(true).filter {
-            it == LocationManager.NETWORK_PROVIDER || (it == LocationManager.GPS_PROVIDER && fine)
+            it == LocationManager.NETWORK_PROVIDER || (it == LocationManager.GPS_PROVIDER && allowGnss(fine, android.os.Build.VERSION.SDK_INT))
         }.toMutableList()
         // Fused is not guaranteed to appear in getProviders(). It is public since API 31.
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -130,19 +148,22 @@ internal object AndroidLocal {
                 if(providers.isEmpty()) return result("unavailable","provider_restricted")
             }
         }
+        val maxAge = if (read) args.optLong("maxAgeMs", CURRENT_MS) else CURRENT_MS
+        if (maxAge !in 1..RECENT_LIMIT_MS) return result("error", "invalid_max_age")
         val response = result("available").put("precision", if (fine) "fine" else "approximate")
-            .put("maxAgeMs", 30_000).put("providers",JSONArray(providers))
+            .put("maxAgeMs", maxAge).put("providers",JSONArray(providers))
         fun unavailable(reason:String) = response.put("status","unavailable").put("reason",reason)
         if (providers.isEmpty()) return unavailable("no_eligible_provider")
         if (!read) return response
 
         var scopeCheck=0L
-        fun lost():JSONObject? {
+        fun lost(force:Boolean=false):JSONObject? {
             if(!visible(context)) return unavailable("foreground_required")
-            if(context.checkSelfPermission(permission)!=PERMISSION_GRANTED)
+            if(context.checkSelfPermission(permission)!=PERMISSION_GRANTED ||
+                !fine && context.checkSelfPermission(ACCESS_FINE_LOCATION)==PERMISSION_GRANTED)
                 return result("permission_required","permission_changed")
             if(!manager.isLocationEnabled) return unavailable("location_disabled")
-            if(SystemClock.elapsedRealtime()>=scopeCheck) {
+            if(force || SystemClock.elapsedRealtime()>=scopeCheck) {
                 if(!active()) return unavailable("scope_changed")
                 scopeCheck=SystemClock.elapsedRealtime()+400L
             }
@@ -151,20 +172,23 @@ internal object AndroidLocal {
         val start=SystemClock.elapsedRealtime()
         val timeout=waitMs(args.optLong("timeoutMs",15_000L))
         val deadline=start+timeout
-        val received = CountDownLatch(1)
         data class Fix(val location:Location,val cached:Boolean)
         val fix = AtomicReference<Fix>()
         val listener = object : LocationListener {
-            @Volatile var stale = false
+            @Volatile var reason = "timeout"
             override fun onLocationChanged(location: Location) = consider(location,false)
             @Synchronized fun consider(location: Location, cached:Boolean) {
-                if (location.hasAccuracy() && usable(age(location), location.accuracy)) {
-                    val prior=fix.get()?.location
-                    if(prior==null || !fresh(age(prior)) || location.accuracy<prior.accuracy ||
-                        (location.accuracy==prior.accuracy && location.elapsedRealtimeNanos>prior.elapsedRealtimeNanos))
-                        fix.set(Fix(location,cached))
-                    received.countDown()
-                } else stale = true
+                val elapsed = age(location)
+                val problem = rejection(elapsed, location.accuracy.takeIf { location.hasAccuracy() }, maxAge)
+                if (problem != null) {
+                    if (reason != "stale") reason = problem
+                    return
+                }
+                val prior = fix.get()?.location
+                val previousAge = prior?.let { age(it) } ?: -1
+                if (prior == null || previousAge !in 0..maxAge ||
+                    prefer(elapsed, location.accuracy, previousAge, prior.accuracy))
+                    fix.set(Fix(location,cached))
             }
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
@@ -184,9 +208,9 @@ internal object AndroidLocal {
         refreshCache()?.let { return it }
         val cached=fix.get()?.location
         val listening=mutableListOf<String>()
-        val refine=fine && LocationManager.GPS_PROVIDER in providers &&
-            cached!=null && cached.accuracy>25f && age(cached)<28_000L
-        if(cached==null || refine) try {
+        val gps = LocationManager.GPS_PROVIDER
+        val refine = fine && gps in providers && cached != null && cached.accuracy > 25f
+        if(cached==null || !fresh(age(cached)) || refine) try {
             for(provider in providers) {
                 lost()?.let { return it }
                 try {
@@ -197,32 +221,37 @@ internal object AndroidLocal {
             }
             response.put("listening",JSONArray(listening)).put("timeoutMs",timeout)
             if(listening.isEmpty() && cached==null)return unavailable("provider_rejected")
-            var refreshes=0
-            while (!received.await(100, TimeUnit.MILLISECONDS)) {
+            var checks=0
+            var settle=0L
+            while(listening.isNotEmpty()) {
                 lost()?.let { return it }
-                val elapsed=SystemClock.elapsedRealtime()-start
-                if(refreshDue(refreshes,elapsed,timeout)) {
-                    response.put("cacheRechecks",++refreshes)
-                    refreshCache()?.let { return it }
+                val now=SystemClock.elapsedRealtime()
+                val best=fix.get()?.location
+                val elapsed=best?.let { age(it) } ?: -1
+                if(best!=null && fresh(elapsed) && elapsed<=maxAge) {
+                    if(!fine || gps !in listening || best.accuracy<=25f ||
+                        elapsed+1900>=minOf(maxAge,CURRENT_MS)) break
+                    if(settle==0L) settle=minOf(deadline, now+1800)
+                    if(now>=settle) break
                 }
-                if (elapsed>=timeout && fix.get()==null)
-                    return unavailable(if (listener.stale) "stale_or_inaccurate" else "timeout")
-                        .put("waitedMs",SystemClock.elapsedRealtime()-start)
-            }
-            val until=minOf(deadline,SystemClock.elapsedRealtime()+1800)
-            while(fine && LocationManager.GPS_PROVIDER in listening &&
-                fix.get().location.accuracy>25f && SystemClock.elapsedRealtime()<until){
-                lost()?.let { return it }
-                Thread.sleep(75)
+                if(refreshDue(checks,now-start,timeout)) {
+                    response.put("cacheRechecks",++checks)
+                    refreshCache()?.let { return it }
+                    if(now>=deadline) break
+                    continue
+                }
+                Thread.sleep(minOf(100L,deadline-now))
             }
         } finally {
             if(listening.isNotEmpty()) manager.removeUpdates(listener)
         }
-        lost()?.let { return it }
-        val selected = fix.get() ?: return unavailable("no_fix")
+        lost(force=true)?.let { return it }
+        val selected = fix.get() ?: return unavailable(listener.reason)
+            .put("waitedMs",SystemClock.elapsedRealtime()-start)
         val location=selected.location
         val elapsed = age(location)
-        if (!fresh(elapsed)) return unavailable("stale")
+        if (elapsed !in 0..maxAge) return unavailable("stale")
+        response.put("current",fresh(elapsed))
         response.put("source",if(selected.cached)"last_known" else "update")
             .put("waitedMs",SystemClock.elapsedRealtime()-start)
         return response.put("provider",location.provider).put("latitude", location.latitude).put("longitude", location.longitude)

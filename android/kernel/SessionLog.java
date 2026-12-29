@@ -24,7 +24,8 @@ final class SessionLog {
   private static final Set<String> kinds=new HashSet<>(Arrays.asList("usage","read","discovery","assessment","feedback","startup","crash","turn","model","tool","build","recovery","retry","install","export","checkpoint","cancel","platform"));
   private static final java.util.regex.Pattern safeCode=java.util.regex.Pattern.compile(
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
-      +"|location_(?:fix|timeout|stale|stale_or_inaccurate|location_disabled|scope_changed|no_location_service|foreground_required|no_eligible_provider|provider_rejected|provider_restricted|permission_changed|system_restricted|interrupted|pending|first_request|retry_allowed|denied|dismissed_or_blocked|settings_required|already_requested|no_fix)|launch_(?:versions|scheduler|attachments|session|workspace|builder|mount|layout|worker|screen|presented)|schedule_registered|schedule_unconfirmed|schedule_triggered|notification_blocked|notification_posted|notification_failed|notification_opened|context_compaction|local_delivery|media_interrupted|superseded|child_exit|rpc_eof|rpc_invalid|rpc_rejected|rpc_unknown|rpc_connect|rpc_stream_connect|rpc_stream_lost|rpc_stream_exhausted|turn_failed|turn_interrupted|turn_invalid|turn_empty|rpc_json|empty_session|rpc_io|rpc_binding|reply_reused|list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|core_info|response_limit/(?:transport|json|payload|event|tool_name|tool_args)|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|disk_usage|disk_cleanup|schedule|session_log|session_history|task_delegate|task_status|workspace_list|workspace_read|workspace_open|workspace_create_android|project_export|project_install|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
+      +"|room_(?:text|choice|multiple|event|option|question|routed|visible|context|submit|dispatch|wire|schema|first)"
+      +"|location_(?:fix|timeout|stale|stale_or_inaccurate|invalid_time|invalid_accuracy|invalid_max_age|location_disabled|scope_changed|no_location_service|foreground_required|no_eligible_provider|provider_rejected|provider_restricted|permission_changed|system_restricted|interrupted|pending|first_request|retry_allowed|denied|dismissed_or_blocked|settings_required|already_requested|no_fix)|launch_(?:versions|scheduler|attachments|session|workspace|builder|mount|layout|worker|screen|presented)|schedule_registered|schedule_unconfirmed|schedule_triggered|notification_blocked|notification_posted|notification_failed|notification_opened|context_compaction|local_delivery|media_interrupted|superseded|child_exit|rpc_eof|rpc_invalid|rpc_rejected|rpc_unknown|rpc_connect|rpc_stream_connect|rpc_stream_lost|rpc_stream_exhausted|turn_failed|turn_interrupted|turn_invalid|turn_empty|rpc_json|empty_session|rpc_io|rpc_binding|reply_reused|list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|core_info|response_limit/(?:transport|json|payload|event|tool_name|tool_args)|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|disk_usage|disk_cleanup|schedule|session_log|session_history|task_delegate|task_status|workspace_list|workspace_read|workspace_open|workspace_create_android|project_export|project_install|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
       +"|tools_unsupported(?:/unsupported_parameter)?"
       +"|(?:image_input_unsupported|model_unavailable|effort_unavailable|continuation|tool_pair|tool_format|protocol|incomplete_stream|refusal|configuration|context_limit|auth|timeout|plan_limit|plan_background|plan_unavailable|quota|rate_limit|unavailable|service|response_limit|core_start|core_event|core_request|core_receipt|core_response|core_timeout|core_closed|reasoning_only|network|io|changed|tls|truncated|empty|unsupported_tool)(?:/(?:invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request))?");
   static void start(File base) { start(base,""); }
@@ -136,6 +137,39 @@ final class SessionLog {
     log.build=build;
     log.event("startup",status,span,"launch_"+phase,0,window?1:0,0,elapsed);
   }
+  // The generated source UUID links the room outbox to the host turn. It
+  // never becomes a session identity, and is never retained as plaintext.
+  private static boolean sourceId(String id) {
+    try { return UUID.fromString(id).toString().equals(id); }
+    catch(IllegalArgumentException invalid){return false;}
+  }
+  static void roomSubmit(Main host,String source,int goalChars,int guidanceChars){
+    if(!sourceId(source))return;
+    forTask(host,"",new JSONObject()).event("feedback","start",source,"room_submit",0,goalChars,0,0,-1,guidanceChars);
+  }
+  void roomDispatch(JSONObject task){
+    String source=task.optString("roomOrigin");
+    if(task.optBoolean("roomForeground") && sourceId(source))
+      event("feedback","start",source,"room_dispatch",0,0,0,0);
+  }
+
+  // One per root transport attempt. A completed write is not proof of
+  // acceptance. The model terminal event and public turn receipt remain separate.
+  final class RoomAttempt {
+    private final String request;
+    private final long start;
+    private boolean first;
+    RoomAttempt(String request,long start){this.request=request;this.start=start;}
+    void sent(int payloadBytes,int items,int tools,int toolBytes){
+      event("feedback","ok",request,"room_wire",0,items,payloadBytes,(System.nanoTime()-start)/1000000);
+      event("feedback","ok",request,"room_schema",0,tools,toolBytes,0);
+    }
+    void output(String text){
+      if(first || text==null || text.isBlank())return;
+      first=true;
+      event("feedback","ok",request,"room_first",0,text.length(),0,(System.nanoTime()-start)/1000000);
+    }
+  }
   static String span(){return UUID.randomUUID().toString();}
   static String operation(String command) {
     StringJoiner labels=new StringJoiner("+");
@@ -172,6 +206,7 @@ final class SessionLog {
         };
         if(!kind.equals("tool")||!status.equals("start"))row.put(field,count);
         if(diagnostic!=null && kind.equals("model") && status.equals("error"))row.put("requestDiagnostic",diagnostic);
+        if(code.equals("room_submit") && retained>=0)row.put("guidanceChars",retained);
         if(received>=0)row.put("receivedBytes",received).put("retainedChars",retained);
         long loss=dropped.getAndSet(0);
         if(loss>0)row.put("lost",loss);
@@ -274,7 +309,7 @@ final class SessionLog {
       // feedback was already seen, even if retention removed the start.
       if(kind.equals("turn")&&status.equals("start")&&!starts.containsKey(identity))
         starts.put(identity,new First(row));
-      if(kind.equals("feedback")){
+      if(kind.equals("feedback") && !code.startsWith("room_")){
         First start=starts.put(identity,null);
         long now=row.optLong("monoNs");
         if(start!=null && start.run.equals(row.optString("run")) && now>=start.time){

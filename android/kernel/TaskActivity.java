@@ -23,6 +23,8 @@ final class TaskActivity {
     if (a.task == null || !a.running) return;
     try {
       TaskTrace.append(a.task, a.steps, kind, row, row.optLong("at", now()));
+      if((kind.equals("prepare") || kind.equals("resume")) && a.task.optBoolean("roomForeground"))
+        SessionLog.of(a).roomDispatch(a.task);
       if(kind.matches("build|install|resume|retry|prepare|handoff"))
         SessionLog.of(a).event(switch(kind){case "resume"->"recovery";case "prepare"->"turn";
           case "handoff"->"checkpoint"; default->kind;},"start","","",0,a.steps,0,0);

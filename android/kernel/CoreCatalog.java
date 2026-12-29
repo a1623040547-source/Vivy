@@ -41,6 +41,8 @@ final class CoreCatalog {
   }
   private static int score(String q,String id,JSONObject m) {
     if(q.isEmpty())return 1;
+    if(id.equalsIgnoreCase(q))return 300;
+    if(id.replace('-', '_').equalsIgnoreCase(q.replace('-', '_')))return 200;
     String text=(id+" "+m.optString("name")+" "+m.optString("description")+" "+
         m.optString("hostTools")+" "+m.optString("resources")).toLowerCase(Locale.ROOT);
     if(text.contains(q))return 100;
@@ -99,8 +101,17 @@ final class CoreCatalog {
       rows.put(row);
     }
     if(rows.length()==0) {
+      // Rank failed identifier lookups too. Keep exact resolution and execution strict.
+      if(q.isEmpty() && !key.isEmpty()){
+        String requested=key.toLowerCase(Locale.ROOT);
+        for(String id:ordered)scores.put(id,score(requested,id,installed.get(id)));
+        ordered.sort(Comparator.comparingInt((String id)->scores.get(id)).reversed());
+      }
       JSONArray suggestions=new JSONArray();
       for(String id:ordered)if(scores.get(id)>0 && suggestions.length()<6)suggestions.put(id);
+      if(suggestions.length()==0 && offset==0 && offers(definitions,"skill_search"))
+        result.put("publicSearch",new JSONObject().put("tool","skill_search").put("argument","query")
+            .put("scope","Public extension name or capability only"));
       return result.put("error","no_matching_member").put("suggestedIds",suggestions)
           .put("retry","Use an exact member id alone, or omit member and search by one keyword. Use {} to list.");
     }

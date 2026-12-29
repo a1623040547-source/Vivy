@@ -122,19 +122,13 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
         }
         return metadata(file) { reader ->
             val mime = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-            if (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") {
+            val video = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+            if (video) {
                 require(mime == "video/mp4" || mime == "video/webm")
                 "VIDEO" to if (mime == "video/webm") "webm" else "mp4"
             } else {
-                require(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
-                "AUDIO" to when(mime) {
-                    "audio/mp4","video/mp4","audio/x-m4a" -> "m4a"
-                    "audio/wav","audio/x-wav" -> "wav"
-                    "audio/mpeg" -> "mp3"
-                    "audio/ogg","application/ogg" -> "ogg"
-                    "audio/flac" -> "flac"
-                    else -> error("format")
-                }
+                val audio = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+                "AUDIO" to requireNotNull(AudioContainer.identify(mime, audio, video)).extension
             }
         }
     }

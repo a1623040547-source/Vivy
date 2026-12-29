@@ -16,7 +16,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   // A side application owns a persistent Core conversation distinct from both
   // the selected chat and any detached execution lease.
   private final Main[] foregroundAgents=new Main[2];
-  String agentScope, agentOrigin, agentReceipt;
+  String agentScope, agentOrigin, agentReceipt, agentPersona;
   final java.util.Map<String,String> roomAdmissions=new java.util.HashMap<>();
   private boolean foregroundBusy(){
     for(Main agent:foregroundAgents)if(agent!=null && !agent.destroyed &&
