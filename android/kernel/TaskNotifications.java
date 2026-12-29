@@ -36,13 +36,18 @@ final class TaskNotifications {
     String kind = TaskNotice.kind(task, thread, result, !scheduled && Main.reading(thread));
     if (kind.isEmpty() || owner.isDestroyed()) return;
     String job = task.optString("taskId");
+    SessionLog trace=SessionLog.forTask(owner,thread,task);
+    int rule=task.optInt("scheduledBy");
     // finishTask may run inside a larger transaction. Read back the committed task
     // on the workspace executor, so rollback and superseded outcomes remain silent.
     try {
       owner.workspace.execute(() -> {
         try {
           Context c = owner.getApplicationContext();
-          if (!"available".equals(status(c).getString("status"))) return;
+          if (!"available".equals(status(c).getString("status"))) {
+            trace.scheduled("waiting","notification_blocked",rule);
+            return;
+          }
           try (Cursor row = owner.versions.db.rawQuery(
               "SELECT CASE WHEN (SELECT v FROM kv WHERE k='context.id')=? THEN " +
               "(SELECT v FROM kv WHERE k='task') ELSE (SELECT v FROM chat_state WHERE thread=? AND k='task') END",
@@ -51,8 +56,9 @@ final class TaskNotifications {
             JSONObject saved = new JSONObject(row.getString(0));
             if (!TaskNotice.current(saved,job,result) || !thread.equals(saved.optString("thread"))) return;
           }
-          if (scheduled || !Main.reading(thread)) post(c, thread, job, kind);
+          if (scheduled || !Main.reading(thread)) post(c, thread, job, kind, rule, trace);
         } catch (Exception unavailable) {
+          trace.scheduled("error","notification_failed",rule);
           // Notification delivery cannot change the persisted task result.
         }
       });
@@ -61,7 +67,7 @@ final class TaskNotifications {
     }
   }
 
-  private static synchronized void post(Context c, String thread, String job, String kind) {
+  private static synchronized void post(Context c, String thread, String job, String kind, int rule, SessionLog trace) {
     SharedPreferences routes = c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
     String receipt = job + "/" + kind;
     if (!TaskNotice.newReceipt(job, kind, routes.getString("last:" + thread, ""))) return;
@@ -86,8 +92,9 @@ final class TaskNotifications {
         .setContentText(zh ? "查看原会话" : "Open conversation")
         .setVisibility(Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
         .setAutoCancel(true).setContentIntent(tap).build();
-    routes.edit().putString("ticket:" + thread, token).apply();
+    routes.edit().putString("ticket:" + thread, token).putInt("rule:"+thread,rule).apply();
     manager.notify(thread, ID, notice);
+    trace.scheduled("ok","notification_posted",rule);
     routes.edit().putString("last:" + thread, receipt).apply();
   }
 
@@ -98,7 +105,9 @@ final class TaskNotifications {
     SharedPreferences routes = c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
     String token = routes.getString("ticket:" + thread, null);
     if (!TaskNotice.matches(token, intent.getStringExtra("ticket"))) return null;
-    routes.edit().remove("ticket:" + thread).apply();
+    String job=routes.getString("last:"+thread,"").split("/",2)[0];
+    new SessionLog("",thread,job).scheduled("ok","notification_opened",routes.getInt("rule:"+thread,0));
+    routes.edit().remove("ticket:" + thread).remove("rule:"+thread).apply();
     return thread;
   }
 
@@ -106,7 +115,7 @@ final class TaskNotifications {
     try {
       c.getSystemService(NotificationManager.class).cancel(thread, ID);
       c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE).edit()
-          .remove("ticket:" + thread).remove("last:" + thread).apply();
+          .remove("ticket:" + thread).remove("rule:"+thread).remove("last:" + thread).apply();
     } catch (RuntimeException ignored) {}
   }
 }

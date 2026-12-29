@@ -1444,6 +1444,16 @@ final class NativeCodex {
                 .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text",page.toString())))));
             log.event("tool",page.has("error")?"error":"ok",p.getString("callId"),"schedule",0,0,0,0);
+            int rule=page.optInt("scheduleId");
+            JSONArray rows=page.optJSONArray("schedules");
+            for(int i=0;rule>0 && rows!=null && i<rows.length();i++){
+              JSONObject row=rows.optJSONObject(i);
+              if(row!=null && row.optInt("id")==rule && row.has("registered")){
+                boolean registered=row.optBoolean("registered");
+                log.scheduled(registered?"ok":"waiting",registered?"schedule_registered":"schedule_unconfirmed",rule);
+                break;
+              }
+            }
             continue;
           }
           if(tool.equals("session_log")) {

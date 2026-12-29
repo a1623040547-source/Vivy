@@ -120,7 +120,9 @@ class AgentJob : JobService() {
                         later()
                         return
                     }
-                    claimed=Schedules.start(scheduledRoom ?: a,row)
+                    val runner=scheduledRoom ?: a
+                    claimed=Schedules.start(runner,row)
+                    if(claimed) SessionLog.of(runner).scheduled("start","schedule_triggered",row.getInt("id"))
                     if(!claimed)return finish(true)
                 }
                 val target=scheduledRoom ?: a
