@@ -532,7 +532,6 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private void bindLaunch(){
     if(destroyed || isFinishing())return;
     if(launch==Launch.READY) {
-      launch=Launch.MOUNTED;
       launchPhase="mount";
       traceLaunch("ready");
       startSession();
@@ -615,11 +614,27 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       local = new LocalRuntime(this);
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
+      launch=Launch.MOUNTED;
       revealSession();
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {
-      message("Vivy could not start this version. Choose a recovery snapshot.");
+      if(launch==Launch.MOUNTED){traceLaunch("postMount "+e.getClass().getSimpleName());return;}
+      launch=Launch.FAILED;
+      traceLaunch("mountFailure "+e.getClass().getSimpleName());
+      if(screen==null){shutdown();return;}
+      failureOwner=screen;
+      if(opening!=null){
+        opening.bringToFront();
+        android.widget.TextView line=(android.widget.TextView)opening.getChildAt(1);
+        line.setText(R.string.vi_start_failed);
+        android.widget.Button restoreButton=new android.widget.Button(this);
+        restoreButton.setText(R.string.vi_restore_title);
+        restoreButton.setOnClickListener(v -> recover());
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);
+        opening.addView(restoreButton,lp);
+      }
       recover();
     }
   }
@@ -828,7 +843,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         () -> {
           try {
             versions.restore(id);
-            restart();
+            if(launch==Launch.FAILED){
+              ShellActivity owner=screen;
+              shutdown();
+              if(owner!=null)owner.recreate();
+            }else restart();
           } catch (Exception e) {
             message(getString(R.string.vi_restore_failed));
             recover();
@@ -838,7 +857,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
 
   void recover() {
     if(screen==null){shutdown();return;}
-    dismissOpening();
+    if(launch==Launch.MOUNTED)dismissOpening();
     try {
       JSONArray rows = versions.history();
       String[] items = new String[rows.length() + 1];
