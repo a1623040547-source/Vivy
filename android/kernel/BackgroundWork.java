@@ -83,7 +83,8 @@ final class BackgroundWork {
   static JSONObject status(Main a,RoomOrders orders,String owner,String id) throws Exception {
     RoomOrders.Order o=orders.byJob(id);
     if(o==null || !owner.equals(o.room))return error("unknown_job");
-    JSONObject result=receipt(orders,o);
+    JSONObject result=receipt(orders,o).put("goal",o.goal);
+    result.remove("goalTruncated");
     if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
       try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000 FROM turns "
           +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
@@ -94,9 +95,11 @@ final class BackgroundWork {
   }
 
   private static JSONObject receipt(RoomOrders orders, RoomOrders.Order o) throws Exception {
+    int end=Math.min(160,o.goal.length());
+    if(end>0 && Character.isHighSurrogate(o.goal.charAt(end-1)))end--;
     return new JSONObject().put("job",o.job).put("thread",o.thread).put("origin",o.origin)
-        .put("mode",RoomOrders.research(o)?"research":null).put("target",new JSONObject(o.target)).put("goal",o.goal.substring(0,Math.min(160,o.goal.length())))
-        .put("status",orders.result(o));
+        .put("mode",RoomOrders.research(o)?"research":null).put("target",new JSONObject(o.target)).put("goal",o.goal.substring(0,end))
+        .put("goalTruncated",end<o.goal.length()?Boolean.TRUE:null).put("status",orders.result(o));
   }
 
   private static JSONObject error(String code) throws Exception {return new JSONObject().put("error",code);}
