@@ -402,7 +402,9 @@ internal class Connections(private val host: Main) {
                     CollapseBody(models) {
                         Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
                             services.forEach { option ->
-                                option.Options(host,zh,expected,!switching) { work-> update(work=work) }
+                                option.Options(zh,!switching,{host.gateway.imageRoutes(expected)}) { route,name ->
+                                    update { host.gateway.setImageRoute(expected,route,name) }
+                                }
                             }
                         }
                     }

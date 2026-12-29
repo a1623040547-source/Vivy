@@ -81,5 +81,5 @@ internal interface SkillPages {
 }
 
 internal interface ConnectionOptions {
-    @Composable fun Options(host: Main, zh: Boolean, revision: String, enabled: Boolean, save: (() -> Unit) -> Unit)
+    @Composable fun Options(zh: Boolean, enabled: Boolean, load: () -> org.json.JSONObject, save: (String,String) -> Unit)
 }

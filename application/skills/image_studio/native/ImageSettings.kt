@@ -17,11 +17,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal class ImageStudio : ImageActions(), ConnectionOptions {
-    @Composable override fun Options(host: Main, zh: Boolean, revision: String, enabled: Boolean, save: (() -> Unit) -> Unit) {
-        var routes by remember(revision) { mutableStateOf<JSONObject?>(null) }
-        var failed by remember(revision) { mutableStateOf(false) }
-        LaunchedEffect(revision) {
-            try { routes=withContext(Dispatchers.IO){host.gateway.imageRoutes(revision)} }
+    @Composable override fun Options(zh: Boolean, enabled: Boolean, load: () -> org.json.JSONObject, save: (String,String) -> Unit) {
+        var routes by remember { mutableStateOf<JSONObject?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            try { routes=withContext(Dispatchers.IO){load()} }
             catch(_:Exception){failed=true}
         }
         val data=routes
@@ -67,7 +67,7 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
             Button(onClick={
                 val route=selected
                 val name=model.trim()
-                save { host.gateway.setImageRoute(revision,route,name) }
+                save(route,name)
             },enabled=enabled&&valid){Text(if(zh)"保存默认设置" else "Save default")}
         }
     }
