@@ -15,7 +15,7 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 
 /** A device release is a signed Android package, never source to apply to the host. */
-internal class DeviceRelease(val id:String, private val origin:String, manifest:JSONObject) {
+internal class DeviceRelease(val id:String, private val origin:String, private val manifest:JSONObject) {
     private val name = manifest.getString("package")
     private val revision = manifest.getLong("versionCode")
     private val signer = manifest.getString("signerSha256")
@@ -99,6 +99,12 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
                 require(sha.digest().hex()==digest)
             }
         }
+        if (legacy==null && installed!=null && installed.longVersionCode<revision) {
+            val entry=entries.single()
+            host.getSharedPreferences("device-updates",0).edit().putString(id,
+                JSONObject().put("identity",entry.sidebarId).put("from",entry.revision)
+                    .put("origin",origin).put("manifest",manifest).toString()).apply()
+        }
         val verified=installed?.longVersionCode==revision
         if(legacy!=null && verified && commit!=null) {
             if(!commit())throw SkillImport.Conflict("stale")
@@ -110,6 +116,15 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
             .put("installedVersionCode",installed?.longVersionCode ?: JSONObject.NULL)
             .put("updateAvailable",installed != null && installed.longVersionCode < revision)
             .put("bound",entries.singleOrNull()?.bound==true)
+    }
+
+    companion object {
+        // Never offer a previous installation’s update, even after same-signer reinstall.
+        fun update(host:Main, entry:DeviceEntry):DeviceRelease? = runCatching {
+            val row=JSONObject(host.getSharedPreferences("device-updates",0).getString(entry.id,null) ?: return null)
+            if (row.getString("identity")!=entry.sidebarId || row.getLong("from")!=entry.revision) return null
+            DeviceRelease(entry.id,row.getString("origin"),row.getJSONObject("manifest"))
+        }.getOrNull()
     }
 
     data class Prepared(val intent:Intent,val file:File?=null)

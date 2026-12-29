@@ -34,7 +34,7 @@ internal val DeviceEntry.sidebarId get() =
 
 @Composable
 internal fun SidebarActions(s: ChatScreen, id: String, zh: Boolean, exit: (() -> Unit) -> Unit,
-                            close: () -> Unit, reorder: Boolean = false) {
+                            close: () -> Unit, reorder: Boolean = false, device: DeviceEntry? = null) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val host = s.host
     val pins = host.skills.sidebar
@@ -57,6 +57,10 @@ internal fun SidebarActions(s: ChatScreen, id: String, zh: Boolean, exit: (() ->
                 if (s.current() && pins.ids == order) pins.save(SidebarOrder.move(order,id,index+delta))
             })
     }
+    if (device != null) {
+        if (!s.trial && device.available) DeviceMenu(s,device,zh,close)
+        return
+    }
     val item = live() ?: return
     fun navigate(fresh: Boolean) {
         close()
@@ -72,8 +76,58 @@ internal fun SidebarActions(s: ChatScreen, id: String, zh: Boolean, exit: (() ->
     DropdownMenuItem(text = { Text(t("Open project","打开工程")) }, onClick = { navigate(false) })
 }
 
+@Composable
+private fun DeviceMenu(s:ChatScreen, entry:DeviceEntry, zh:Boolean, close:()->Unit) {
+    val host=s.host
+    val name=entry.component.packageName
+    fun remove()=android.content.Intent(android.content.Intent.ACTION_DELETE,android.net.Uri.fromParts("package",name,null))
+    fun removable():Boolean {
+        val info=host.packageManager.getApplicationInfo(name,0)
+        return name!=host.packageName && info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM==0 &&
+            !host.getSystemService(android.os.UserManager::class.java).hasUserRestriction(android.os.UserManager.DISALLOW_UNINSTALL_APPS) &&
+            !host.getSystemService(android.app.admin.DevicePolicyManager::class.java).isUninstallBlocked(null,name) &&
+            remove().resolveActivity(host.packageManager)!=null
+    }
+    val actions by produceState<Pair<DeviceRelease?,Boolean>?>(null,entry) {
+        value=withContext(Dispatchers.IO) {
+            DeviceRelease.update(host,entry) to runCatching { removable() }.getOrDefault(false)
+        }
+    }
+    val (update,uninstall)=actions ?: return
+    fun act(release:DeviceRelease?) {
+        close()
+        host.lifecycleScope.launch {
+            try {
+                val data=withContext(Dispatchers.IO) {
+                    check(entry in DeviceEntries.list(host))
+                    if(release==null) { check(removable()); null }
+                    else {
+                        check(DeviceRelease.update(host,entry)?.digest==release.digest)
+                        release.inspect(host,org.json.JSONObject()).also { check(it.getBoolean("updateAvailable")) }
+                    }
+                }
+                check(s.current() && host.visible() && host.hasWindow())
+                if(release==null) host.startActivity(remove())
+                else {
+                    val guide=SkillGuide(host,page={s.current()}) { receipt ->
+                        val ok=receipt.optBoolean("ok")
+                        host.message(if(ok) "App updated" else "App not updated")
+                    }
+                    host.message("Downloading update…")
+                    withContext(Dispatchers.IO) {
+                        host.skills.deviceInstall.install(guide,release,requireNotNull(data)) { guide.current() }
+                    }
+                }
+            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(_:Exception) { host.message(host.getString(R.string.vi_device_unavailable)) }
+        }
+    }
+    if(update!=null) DropdownMenuItem(text={Text(if(zh) "更新" else "Update")},onClick={act(update)})
+    if(uninstall) DropdownMenuItem(text={Text(if(zh) "卸载" else "Uninstall",color=MaterialTheme.colorScheme.error)},onClick={act(null)})
+}
+
 internal class LibraryActions(val s: ChatScreen, val root: AppPage, val zh: Boolean) {
-    @Composable fun Entry(id: String, open: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean=true, content: @Composable (Modifier) -> Unit) {
+    @Composable fun Entry(id: String, open: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean=true, device:DeviceEntry?=null, content: @Composable (Modifier) -> Unit) {
         var expanded by remember(id) { mutableStateOf(false) }
         Box(modifier) {
             val label = if (zh) "快捷操作" else "Shortcut options"
@@ -81,7 +135,7 @@ internal class LibraryActions(val s: ChatScreen, val root: AppPage, val zh: Bool
                 onLongClick = if (s.trial) null else ({ if (root.isShowing && s.current()) expanded = true }),
                 onClick = open))
             if (expanded) AnchoredMenu(true, { expanded = false }) {
-                SidebarActions(s,id,zh,{ action -> if (root.isShowing) { root.dismiss(); action() } },{ expanded=false })
+                SidebarActions(s,id,zh,{ action -> if (root.isShowing) { root.dismiss(); action() } },{ expanded=false },device=device)
             }
         }
     }
@@ -180,7 +234,7 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 if (menu) AnchoredMenu(true,{menu=false}) {
-                    SidebarActions(s,id,zh,dismiss,{menu=false},reorder=true)
+                    SidebarActions(s,id,zh,dismiss,{menu=false},reorder=true,device=device)
                 }
             }
         }

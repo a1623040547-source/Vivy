@@ -202,7 +202,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 host.dialog(title, details + "\n\n" + note, action, { operate(true) }, {})
             }
             Row(Modifier.fillMaxWidth().padding(start=20.dp,end=8.dp), verticalAlignment=Alignment.CenterVertically) {
-                actions.Entry(entry.sidebarId, { if(entry.available) operate(false) }, Modifier.weight(1f), enabled=entry.available) { click ->
+                actions.Entry(entry.sidebarId, { if(entry.available) operate(false) }, Modifier.weight(1f), enabled=entry.available, device=entry) { click ->
                     Row(Modifier.fillMaxWidth().then(click)
                         .padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                         DeviceIcon(host, entry, ink)
