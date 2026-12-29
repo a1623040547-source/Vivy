@@ -158,6 +158,17 @@ final class Gateway {
   }
 
   JSONArray planModels(JSONObject auth) throws Exception {
+    long started=android.os.SystemClock.elapsedRealtime();
+    try {
+      JSONArray rows=loadPlanModels(auth);
+      ChatGptOAuth.timing("catalog",started);
+      return rows;
+    } catch(Exception failure) {
+      ChatGptOAuth.timing("catalog_failed",started);
+      throw failure;
+    }
+  }
+  private JSONArray loadPlanModels(JSONObject auth) throws Exception {
     if(auth==null) {
       JSONObject active=open(defaultRevision());
       if(!active.optBoolean("chatgpt"))throw new ModelFailure("auth");
@@ -165,7 +176,14 @@ final class Gateway {
     }
     if(!ChatGptOAuth.canUsePlan(auth))throw new ModelFailure("auth");
     if(!foreground.getAsBoolean())throw new ModelFailure("foreground");
-    JSONObject cfg=new JSONObject().put("pin","").put("token",auth.getString("access_token"));
+    String token;
+    try {
+      token=new ChatGptGrant(ChatGptGrant::request).draftToken(auth,System.currentTimeMillis());
+    } catch(ChatGptGrant.Failure failure) {
+      throw new ModelFailure("reauth_required".equals(failure.getMessage())?"auth":"unavailable");
+    }
+    if(!foreground.getAsBoolean())throw new ModelFailure("foreground");
+    JSONObject cfg=new JSONObject().put("pin","").put("token",token);
     HttpsURLConnection h=(HttpsURLConnection)new URL(PlanTransport.MODELS).openConnection();
     try {
       configureTransport(h,cfg,null,false);

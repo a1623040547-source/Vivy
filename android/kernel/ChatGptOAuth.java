@@ -27,7 +27,24 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
   private volatile boolean ended;
   private boolean paused;
   static final int BROWSER=8491;
+  // Fixed names and monotonic durations only. Never log the URL, callback or provider text.
+  private final long started=android.os.SystemClock.elapsedRealtime();
   private volatile String stage="listener";
+  private synchronized void phase(String next){
+    if(ended)return;
+    stage=next;
+    timing(next,started);
+  }
+  static void timing(String phase,long start){
+    android.util.Log.i("VivySIWC",measurement(phase,start,android.os.SystemClock.elapsedRealtime()));
+  }
+  static String measurement(String phase,long start,long now){
+    return switch(phase){
+      case "listener","browser","callback","token","identity","verified","cancelled","timeout",
+          "failed","catalog","catalog_failed","catalog_resume","resume","refresh" -> phase;
+      default -> "unknown";
+    }+" elapsedMs="+Math.max(0L,now-start);
+  }
   String stage(){return stage;}
   // Only the activity started for this request may be closed. Never bring
   // another task to the foreground or send the redirect URL to an app.
@@ -82,22 +99,24 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
       Attempt attempt=null;
       Code code=null;
       ChatGptGrant grant=new ChatGptGrant((url,body)->{
-        stage=TOKEN.equals(url)?"token":"identity";
+        if(!TOKEN.equals(url))phase("identity");
         return ChatGptGrant.request(url,body,c->{
         pending=c;
         if(ended)throw new Failure("cancelled");
       });});
       for(int n=0;n<2 && !ended;n++){
+        phase("listener");
         try(ServerSocket socket=listen()){
           listener=socket;
           if(ended)return;
           attempt=n==0?new Attempt(socket.getLocalPort(),hostId(app),previous)
               :new Attempt(socket.getLocalPort(),attempt,code);
           String url=attempt.authorization(consent);
+          phase("browser");
           main.post(()->open(url));
           try {code=receive(socket,attempt);}
           catch(Failure f){if(!ended)returned();throw f;}
-          stage="token";
+          phase("token");
           returned();
         }
         if(ended)return;
@@ -143,7 +162,7 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
       Bundle extras=new Bundle();
       extras.putBinder("android.support.customtabs.extra.SESSION",null);
       view.putExtras(extras);
-      stage="callback";
+      phase("callback");
       activity.startActivityForResult(view,BROWSER);
     }catch(RuntimeException missing){finish(null,"browser");}
   }
@@ -216,6 +235,7 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
   private void finish(JSONObject result,String reason){
     if(ended){discard(result);return;}
     ended=true;
+    timing(result!=null?"verified":("timeout".equals(reason)||"cancelled".equals(reason)?reason:"failed"),started);
     main.removeCallbacks(deadline);
     app.unregisterActivityLifecycleCallbacks(this);
     Activity activity=owner.get();
@@ -236,6 +256,7 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
   @Override public void onActivityStarted(Activity a){}
   @Override public void onActivityResumed(Activity a){
     if(a!=owner.get())return;
+    if(!ended)timing("resume",started);
     paused=false;
     if(waitingUrl!=null){
       String url=waitingUrl;
@@ -250,13 +271,15 @@ final class ChatGptOAuth implements Application.ActivityLifecycleCallbacks {
   static boolean canUsePlan(JSONObject record){return ChatGptGrant.canUsePlan(record);}
   // The credential owner serializes read -> refresh -> atomic replacement for each registration.
   static JSONObject refresh(JSONObject record) throws IOException {
+    long start=android.os.SystemClock.elapsedRealtime();
     try {return new ChatGptGrant(ChatGptGrant::request).refresh(record);}
     catch(Exception error){throw new IOException(reason(error));}
+    finally {timing("refresh",start);}
   }
   static boolean revoke(JSONObject record){
     for(int i=0;i<2;i++){
       try {
-        new ChatGptGrant(ChatGptGrant::request).revoke(record);
+        synchronized(record){new ChatGptGrant(ChatGptGrant::request).revoke(record);}
         return true;
       } catch(Exception e){
         if(i!=0 || !reason(e).matches("network|unavailable"))return false;

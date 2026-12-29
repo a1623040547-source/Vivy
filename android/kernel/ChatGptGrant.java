@@ -182,6 +182,25 @@ final class ChatGptGrant {
     return accept(reply,id,text(old,"ext_agent_host_id"),text(old,"subject"),null,old);
   }
 
+  static boolean due(JSONObject record,long now) {
+    return record.optLong("expires_at",0)<=now+60000;
+  }
+
+  // The editor owns this unsaved grant. A retry after a slow catalog must not consume
+  // a second registration, nor can disposal revoke a token rotated by a racing refresh.
+  String draftToken(JSONObject draft,long now) throws Exception {
+    synchronized(draft) {
+      check(canUsePlan(draft),"reauth_required");
+      if(due(draft,now)) {
+        JSONObject next=refresh(draft);
+        for(String key:new String[]{"access_token","refresh_token","scope","id_token","saved_at",
+            "expires_at","email","earliest_refresh_at"})draft.put(key,next.opt(key));
+        check(canUsePlan(draft),"reauth_required");
+      }
+      return draft.getString("access_token");
+    }
+  }
+
   void revoke(JSONObject old) throws Exception {
     String id=text(old,"client_id"), refresh=text(old,"refresh_token");
     check(issued(id) && opaque(refresh) && ISSUER.equals(text(old,"issuer")),"invalid_client");

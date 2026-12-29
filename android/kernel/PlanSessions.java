@@ -91,7 +91,7 @@ final class PlanSessions {
       JSONObject auth=read(key);
       if(auth==null||!ChatGptOAuth.canUsePlan(auth))throw new ModelFailure("auth");
       if(!foreground&&!auth.optBoolean("background"))throw new ModelFailure("plan_background");
-      if(auth.getLong("expires_at")<=System.currentTimeMillis()+60000) {
+      if(ChatGptGrant.due(auth,System.currentTimeMillis())) {
         try {
           JSONObject fresh=ChatGptOAuth.refresh(auth);
           if(!account(fresh).equals(cfg.getString("token")))throw new ModelFailure("auth");

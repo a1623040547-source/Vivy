@@ -141,6 +141,32 @@ public class ChatGptOAuthTest {
     expect(ChatGptOAuth.canUsePlan(renewed) && renewed.getString("refresh_token").equals("rotated")
         && account.getString("refresh_token").equals("rotate") && mock.form.equals(form("grant_type","refresh_token",
         "client_id",ID,"refresh_token","rotate","resource",RESOURCE)));
+    // A slow catalog may leave the editor open past token expiry. Retry the same
+    // registration and retain its replacement for subsequent save or sign-out.
+    long now=System.currentTimeMillis();
+    JSONObject draft=new JSONObject(account.toString()).put("expires_at",now+60001);
+    java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+    ChatGptGrant editor=new ChatGptGrant((url,body)->{
+      expect(url.equals(TOKEN) && body.contains("refresh_token=rotate&"));
+      calls.incrementAndGet();
+      return new JSONObject(mock.reply.toString()).put("access_token","fresh");
+    });
+    expect(editor.draftToken(draft,now).equals("access") && calls.get()==0);
+    draft.put("expires_at",now+60000);
+    ChatGptGrant offline=new ChatGptGrant((url,body)->{throw new Failure("unavailable");});
+    fails("unavailable",()->offline.draftToken(draft,now));
+    expect(draft.getString("refresh_token").equals("rotate"));
+    java.util.concurrent.FutureTask<String> race=new java.util.concurrent.FutureTask<>(()->editor.draftToken(draft,now));
+    new Thread(race).start();
+    expect(editor.draftToken(draft,now).equals("fresh") && race.get().equals("fresh"));
+    expect(calls.get()==1 && draft.getString("refresh_token").equals("rotated"));
+    fails("reauth_required",()->editor.draftToken(basic,now));
+    JSONObject expired=new JSONObject(account.toString()).put("expires_at",0);
+    expired.remove("refresh_token");
+    fails("reauth_required",()->editor.draftToken(expired,now));
+    expect(calls.get()==1);
+    expect(ChatGptOAuth.measurement("callback",100,124).equals("callback elapsedMs=24"));
+    expect(ChatGptOAuth.measurement("secret@example.invalid/access",100,90).equals("unknown elapsedMs=0"));
     mock.reply.remove("refresh_token");
     fails("invalid_response",()->grant.refresh(account));
     fails("reauth_required",()->grant.refresh(basic));
@@ -151,6 +177,6 @@ public class ChatGptOAuthTest {
     expect(reason(rejection("refresh_token_reused")).equals("reauth_required"));
     expect(reason(rejection("invalid_client")).equals("invalid_client"));
     expect(reason(new IOException("opaque")).equals("network"));
-    System.out.println("ChatGPT synthetic loopback, PKCE, OIDC, scope, rotation and revocation checks passed");
+    System.out.println("ChatGPT synthetic loopback, PKCE, OIDC, scope, rotation, draft reuse, timing redaction and revocation checks passed");
   }
 }

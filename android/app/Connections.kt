@@ -596,7 +596,9 @@ internal class Connections(private val host: Main) {
             choices=emptyList()
             try {
                 // The loopback callback can arrive while the browser is still on top.
+                val resumeStart=android.os.SystemClock.elapsedRealtime()
                 host.lifecycle.currentStateFlow.first { it==androidx.lifecycle.Lifecycle.State.RESUMED }
+                ChatGptOAuth.timing("catalog_resume",resumeStart)
                 val items=withContext(Dispatchers.IO){
                     val models=host.gateway.planModels(current)
                     List(models.length()){i->
@@ -707,7 +709,8 @@ internal class Connections(private val host: Main) {
             }
         }
         val authorizing=login!=null || identifying
-        val needsGrant=failure in setOf("auth","permission","plan_unavailable")
+        val needsGrant=failure=="auth"
+        val restricted=failure=="permission" || failure=="plan_unavailable"
         val reauthorize=t("Reauthorize ChatGPT","重新授权 ChatGPT")
         val ink=colors.onSurface
         val muted=colors.onSurfaceVariant
@@ -764,7 +767,7 @@ internal class Connections(private val host: Main) {
                             Modifier.padding(start=32.dp),color=muted,fontSize=14.sp,lineHeight=20.sp)
                         if(needsGrant)Button(onClick=::signIn,enabled=!busy,colors=primary,
                             modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=48.dp)){Text(reauthorize)}
-                        else Button(onClick={
+                        else if(!restricted)Button(onClick={
                             if(!loading){error="";loading=true;refresh++}
                         },enabled=!busy,colors=primary,modifier=Modifier.fillMaxWidth().padding(top=6.dp)
                             .heightIn(min=48.dp).testTag("retryPlanModels")){
@@ -796,7 +799,7 @@ internal class Connections(private val host: Main) {
                     Text(if(saving)t("Saving…","保存中…") else if(!validChoice)t("Withdraw background access","撤回后台授权")
                         else t("Save connection","保存连接"))
                 }
-                if(!needsGrant && !loading && cfg!=null && draft==null){
+                if(!needsGrant && !restricted && !loading && cfg!=null && draft==null){
                     TextButton(onClick=::signIn,enabled=!busy,modifier=Modifier.align(Alignment.CenterHorizontally)){
                         Text(reauthorize,color=ink)
                     }
