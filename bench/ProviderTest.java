@@ -186,6 +186,8 @@ final class ProviderTest {
       boolean detail=false;
       for(int i=0;i<offered.length();i++)if(offered.getJSONObject(i).getString("name").equals("task_status"))
         detail=offered.getJSONObject(i).getJSONObject("parameters").getJSONObject("properties").has("job");
+      for(int i=0;i<offered.length();i++)if(offered.getJSONObject(i).getString("name").equals("task_delegate"))
+        check(offered.getJSONObject(i).getJSONObject("parameters").getJSONObject("properties").has("revises"));
       check(detail);
     }
     for(int i=0;i<entry.length();i++){
@@ -194,6 +196,7 @@ final class ProviderTest {
         JSONObject params=tool.getJSONObject("parameters");
         check("string".equals(params.getJSONObject("properties").getJSONObject("path").getString("type")));
         check(!params.getJSONArray("required").toString().contains("path"));
+        check(!params.getJSONObject("properties").has("revises"));
       }
     }
     check(NativeTools.assignmentPath(new JSONObject("{mode:research}")).isEmpty());

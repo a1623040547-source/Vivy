@@ -200,7 +200,7 @@ final class NativeTools {
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
     add("task_delegate","Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.","{path:string,goal:string,slot:string,mode:string,revises:string}");
-    add("task_status","List recent assignments with {} or get the full goal and result by known job UUID.","{job:string}");
+    add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
   }
 
   private void add(String name,String description,String fields) throws JSONException {
@@ -419,7 +419,7 @@ final class NativeTools {
         if(name.equals("core_info")) {
           directory=true;
           tool=new JSONObject(tool.toString()).put("description",
-              "Discover Skills, Android actions and workspaces with {}. Use query for search or member for details. member=vivy_core opens full tools including shell, testing and installation.");
+              "Find Skills, device actions or workspace paths. Use query to search or member for details. member=vivy_core opens shell, testing and installation tools.");
         }
         if(name.equals("task_delegate") && !canReference(request.optJSONArray("input"))){
           tool=new JSONObject(tool.toString());
@@ -427,7 +427,7 @@ final class NativeTools {
         }
         if(name.equals("task_status") && !canReference(request.optJSONArray("input"))){
           tool=new JSONObject(tool.toString()).put("description",
-              "List recent assignments with progress and references for follow-up.");
+              "Find previous work before correcting or continuing it. Returns recent goals, progress and job IDs to use with task_delegate.revises.");
           tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
         }
         if(name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
