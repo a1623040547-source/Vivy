@@ -7,13 +7,7 @@ import org.json.*;
 final class ConnectionCapabilities {
   private ConnectionCapabilities() {}
 
-  static JSONObject describe(JSONObject cfg, String model, String effort, JSONArray catalog,
-      boolean generationInScope, JSONObject image, boolean hasImageDefault) throws JSONException {
-    JSONObject result = new JSONObject().put("configured", cfg != null);
-    if (cfg == null) return result;
-    JSONObject selection = new JSONObject().put("selected", !model.isEmpty())
-        .put("effort", ChatWire.MANUAL_EFFORTS.contains(effort) ? effort : "default");
-    result.put("model", selection);
+  private static JSONArray declaredInputs(String model, JSONArray catalog) {
     JSONArray modes = new JSONArray();
     if (catalog != null && !model.isEmpty()) {
       for (int i = 0; i < catalog.length(); i++) {
@@ -27,6 +21,50 @@ final class ConnectionCapabilities {
         break;
       }
     }
+    return modes;
+  }
+
+  // An absent or unrecognized declaration is not proof that images are unsupported.
+  static boolean excludesImage(String model, JSONArray catalog) {
+    JSONArray modes = declaredInputs(model, catalog);
+    for (int i=0; i<modes.length(); i++) if ("image".equals(modes.optString(i))) return false;
+    return modes.length()>0;
+  }
+
+  static JSONObject viewUnavailable() throws JSONException {
+    return new JSONObject().put("error","image_input_unsupported")
+        .put("viewed",false)
+        .put("alternatives","Use attachment_read mode info for metadata and the local path. Use text only for text or DOCX. For visual content use an available local extraction tool or an image-capable model.");
+  }
+
+  // Rewrite only the receipt of this read in the outbound request. The native
+  // thread and all other tool calls (including completed writes) remain intact.
+  static boolean rejectView(JSONObject request, String id) throws JSONException {
+    if (id==null || id.isEmpty()) return false;
+    JSONArray rows=request.optJSONArray("input");
+    boolean issued=false;
+    JSONObject result=null;
+    for(int i=0; rows!=null && i<rows.length(); i++) {
+      JSONObject row=rows.optJSONObject(i);
+      if(row==null || !id.equals(row.optString("call_id"))) continue;
+      String type=row.optString("type");
+      if ("function_call".equals(type) && !issued && "attachment_read".equals(row.optString("name"))) issued=true;
+      else if ("function_call_output".equals(type) && issued && result==null) result=row;
+      else return false;
+    }
+    if(result==null) return false;
+    result.put("output",viewUnavailable().toString());
+    return true;
+  }
+
+  static JSONObject describe(JSONObject cfg, String model, String effort, JSONArray catalog,
+      boolean generationInScope, JSONObject image, boolean hasImageDefault) throws JSONException {
+    JSONObject result = new JSONObject().put("configured", cfg != null);
+    if (cfg == null) return result;
+    JSONObject selection = new JSONObject().put("selected", !model.isEmpty())
+        .put("effort", ChatWire.MANUAL_EFFORTS.contains(effort) ? effort : "default");
+    result.put("model", selection);
+    JSONArray modes = declaredInputs(model, catalog);
     if (modes.length() > 0) selection.put("declaredInputs", modes);
     else selection.put("declaredInputs", JSONObject.NULL);
 

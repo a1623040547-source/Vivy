@@ -123,7 +123,14 @@ final class ModelFailure extends IOException {
         String param=error.optString("param");
         // Only a rejection of the entire parameter establishes a capability mismatch.
         // A single invalid schema or choice says nothing about other tools.
-        if(param.equals("tools") && "unsupported_parameter".equals(error.opt("code"))) {
+        if (code.equals("service") &&
+            (value.matches("image_input_unsupported|unsupported_image_input|vision_not_supported") ||
+             message.matches("(?s).*(?:model|endpoint) (?:does not|doesn't|cannot) (?:support|accept|process) (?:images|image inputs?|vision|image_url)(?:[.,;!]|$).*") ||
+             message.matches("(?s).*(?:image inputs?|vision|images) (?:is|are) not supported (?:by|for|on|with) (?:this|the|that|your) (?:model|endpoint).*") ||
+             message.replace("'","").contains("image_url is only supported by certain models") ||
+             message.contains("model only supports text input"))) {
+          code="image_input_unsupported";
+        } else if(param.equals("tools") && "unsupported_parameter".equals(error.opt("code"))) {
           code="tools_unsupported";
           safe="unsupported_parameter";
         } else if((param.equals("reasoning_effort") || param.equals("reasoning.effort")) &&
@@ -240,6 +247,7 @@ final class ModelFailure extends IOException {
           case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
           case "continuation" -> zh ? "模型服务拒绝了历史消息的 reasoning_content 字段。" : "Provider rejected the reasoning_content history field.";
           case "tool_pair" -> zh ? "模型服务拒绝了工具回执关联 ID。" : "Provider rejected tool_call_id.";
+          case "image_input_unsupported" -> zh ? "当前模型不支持图片输入，请选择支持图片的模型。" : "This model does not accept images. Choose a model that supports image input.";
           case "model_unavailable" -> zh ? "当前连接不支持这个模型，请选择其他模型。" : "Choose another model for this connection.";
           case "tools_unsupported" -> zh ? "当前模型接口不支持工具调用。请切换到支持工具的连接或模型。" : "This endpoint doesn’t support tool calls. Choose a connection or model that supports tools.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";

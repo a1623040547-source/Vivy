@@ -343,6 +343,19 @@ final class ProviderTest {
   }
 
   public static void main(String[] ignored) throws Exception {
+    for(String msg: new String[]{"This model does not support image input.", "This model only supports text input.",
+        "Invalid content type. 'image_url' is only supported by certain models.", "Images are not supported by this model."}){
+      String body=new JSONObject().put("error",new JSONObject().put("message",msg)).toString();
+      check(ModelFailure.service(400,body,null).code.equals("image_input_unsupported"));
+      check(ModelFailure.service(422,body,null).code.equals("image_input_unsupported"));
+      for(int status:new int[]{200,401,403,413,429,503})
+        check(!ModelFailure.service(status,body,null).code.equals("image_input_unsupported"));
+    }
+    for(String msg:new String[]{"Invalid image data","unsupported image format","This model does not support image generation.",
+        "Invalid image_url","model does not support image sizes above 20MB","model does not support tools"}){
+      String body=new JSONObject().put("error",new JSONObject().put("message",msg)).toString();
+      check(!ModelFailure.service(400,body,null).code.equals("image_input_unsupported"));
+    }
     String unavailable=new JSONObject().put("error",new JSONObject().put("type","invalid_request_error")
         .put("message","The 'example' model is not supported when using Codex with a ChatGPT account.")).toString();
     ModelFailure modelDenied=ModelFailure.service(400,unavailable,null);

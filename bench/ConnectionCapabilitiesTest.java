@@ -20,6 +20,33 @@ public final class ConnectionCapabilitiesTest {
         .put("displayName","private-name").put("model","private-model").put("imageModel","secret");
     JSONArray catalog = new JSONArray("[{id:'other',input_modalities:[video]}," +
         "{id:'private-model',name:'private-name',input_modalities:[image,text,image,'secret', 'a@private.invalid']}]");
+    check(!ConnectionCapabilities.excludesImage("private-model",catalog));
+    check(!ConnectionCapabilities.excludesImage("private-model",null));
+    check(!ConnectionCapabilities.excludesImage("private-model",new JSONArray("[{id:other,input_modalities:[text]}]")));
+    check(!ConnectionCapabilities.excludesImage("private-model",new JSONArray("[{id:'private-model',input_modalities:[unknown]}]")));
+    check(ConnectionCapabilities.excludesImage("private-model",new JSONArray("[{id:'private-model',input_modalities:[text]}]")));
+    JSONObject unavailable=ConnectionCapabilities.viewUnavailable();
+    check(!unavailable.getBoolean("viewed") && unavailable.getString("alternatives").contains("mode info"));
+    JSONArray rows=new JSONArray("[{type:function_call,name:project_edit,call_id:write,arguments:'{}'},"+
+        "{type:function_call_output,call_id:write,output:committed},"+
+        "{type:function_call,name:attachment_read,call_id:view,arguments:'{}'},"+
+        "{type:function_call_output,call_id:view,output:pending}]");
+    JSONObject request=new JSONObject().put("input",rows).put("tools",new JSONArray());
+    String before=request.toString();
+    check(!ConnectionCapabilities.rejectView(request,"write"));
+    check(!ConnectionCapabilities.rejectView(request,"missing"));
+    check(request.toString().equals(before));
+    check(ConnectionCapabilities.rejectView(request,"view"));
+    check(rows.length()==4 && rows.getJSONObject(1).getString("output").equals("committed"));
+    check(new JSONObject(rows.getJSONObject(3).getString("output")).getString("error").equals("image_input_unsupported"));
+    JSONArray messages=new ChatWire().encode(request,"test").getJSONArray("messages");
+    int writes=0,denials=0;
+    for(int n=0;n<messages.length();n++){
+      JSONObject m=messages.getJSONObject(n);
+      if(m.optString("tool_call_id").equals("write") && m.optString("content").equals("committed"))writes++;
+      if(m.optString("tool_call_id").equals("view") && m.optString("content").contains("image_input_unsupported"))denials++;
+    }
+    check(writes==1 && denials==1 && !messages.toString().contains("image_url"));
     JSONObject selected = read(cfg,catalog,true,true,"unverified");
     check(selected.getJSONArray("declaredInputs").toString().equals("[\"text\",\"image\"]"));
     check(read(cfg,null,true,false,"model_required").isNull("declaredInputs"));

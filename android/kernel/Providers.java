@@ -39,7 +39,12 @@ final class Providers {
     return catalog != null && age >= 0 && age < TTL;
   }
 
-  private void syncRevision() {
+  // The native tool loop runs off the main thread. Read a matching catalog only.
+  synchronized boolean excludesImage(String expected, String id) {
+    return expected.equals(revision) && fresh() && ConnectionCapabilities.excludesImage(id,catalog);
+  }
+
+  private synchronized void syncRevision() {
     String now = a.gateway.modelRevision();
     if (!revision.equals(now)) {
       revision = now;
@@ -215,9 +220,11 @@ final class Providers {
             a.runOnUiThread(
                 () -> {
                   if (!current(g, expected, "list")) return;
-                  catalog = models;
-                  incomplete = partial;
-                  checkedAt = System.currentTimeMillis();
+                  synchronized (Providers.this) {
+                    catalog = models;
+                    incomplete = partial;
+                    checkedAt = System.currentTimeMillis();
+                  }
                   sendList(g, filter, false);
                 });
           } catch (Exception failure) {
@@ -307,7 +314,7 @@ final class Providers {
                             .put("testedModel", target)
                             .put("changed", prepared != null);
                     if (prepared != null) {
-                      revision = prepared;
+                      synchronized (Providers.this) { revision = prepared; }
                       a.tasks.cache = candidate;
                       a.task.remove("cache");
                     }

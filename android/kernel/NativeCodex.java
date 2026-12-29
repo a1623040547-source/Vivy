@@ -128,6 +128,8 @@ final class NativeCodex {
   }
 
   private volatile Images.Attachment media;
+  private volatile String viewCall;
+  private volatile String deniedView;
 
   // Bind a resumable wait to the original thread and its ordered model-visible
   // user inputs and tool receipts. Never replay a turn to rebuild missing history.
@@ -477,6 +479,7 @@ final class NativeCodex {
       android.content.SharedPreferences waits=host.getSharedPreferences("native_wait",0);
       String checkpoint;
       Images.Attachment oneShot;
+      String attachmentView;
       byte[] cached;
       synchronized(deliveryGate) {
       if(!claimRoot(order,transport))return;
@@ -581,6 +584,9 @@ final class NativeCodex {
       }
       log.event("checkpoint","ok","","",0,0,0,0);
       oneShot=media;
+      attachmentView=viewCall;
+      viewCall=null;
+      if(deniedView!=null)ConnectionCapabilities.rejectView(source,deniedView);
       sendingMedia=oneShot!=null;
       media=null;
       cached=undelivered;
@@ -658,6 +664,19 @@ final class NativeCodex {
           long now=System.currentTimeMillis();
           synchronized(this) {
             if(upstream!=transport)return;
+            // An explicit rejection occurred before generation. Retry only this
+            // provider request with the failed view receipt, never the tool loop.
+            if (!closed && oneShot!=null && failure.code.equals("image_input_unsupported")
+                && (failure.http==400 || failure.http==422) && transport.received==0
+                && ConnectionCapabilities.rejectView(source,attachmentView)) {
+              deniedView=attachmentView;
+              wire.state.write("rejected-view",new JSONObject().put("task",task).put("id",deniedView)
+                  .put("profile",transport.profileKey()).toString());
+              oneShot=null;
+              sendingMedia=false;
+              check(waits.edit().putString(waitToken,checkpoint).commit());
+              continue;
+            }
             if (oneShot!=null || closed || !retry.schedule(failure,now)) {
               providerFailure=failure;
               throw failure;
@@ -916,6 +935,14 @@ final class NativeCodex {
     parent=alias(store,parent);
     root=new File(parent,"project");
     String pending=host.getSharedPreferences("native_wait",0).getString(waitToken,"");
+    if(!pending.isEmpty()){
+      String rejected=wire.state.read("rejected-view");
+      if(rejected!=null){
+        JSONObject marker=new JSONObject(rejected);
+        if(task.equals(marker.optString("task")) && transport.profileKey().equals(marker.optString("profile")))
+          deniedView=marker.getString("id");
+      }
+    }
     boolean reuse=tools.checkout && restore();
     if(pending.startsWith("shell:")) {
       JSONObject marker=new JSONObject(pending.substring(6));
@@ -1428,8 +1455,13 @@ final class NativeCodex {
           if(tool.equals("attachment_read")) {
             JSONObject page;
             try {
-              page=new AttachmentFiles(host).access(chat,p.getJSONObject("arguments"),userSeq,task,picture->{
+              JSONObject read=p.getJSONObject("arguments");
+              if ("view".equals(read.optString("mode")) &&
+                  (deniedView!=null || host.providers.excludesImage(revision,Gateway.modelId(transport.config()))))
+                page=ConnectionCapabilities.viewUnavailable();
+              else page=new AttachmentFiles(host).access(chat,read,userSeq,task,picture->{
                 if(media!=null)throw new IllegalStateException();
+                viewCall=p.optString("callId");
                 media=picture;
                 return kotlin.Unit.INSTANCE;
               });
