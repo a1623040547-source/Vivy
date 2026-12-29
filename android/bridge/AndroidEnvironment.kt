@@ -25,7 +25,8 @@ internal object AndroidEnvironment {
         "media.frame" to "Nearest video frame as JPEG. path, atMs (default 0), width 64–1280. Use view_image on the returned path.",
         "media.sheet" to "JPEG contact sheet. path, optional startMs/endMs and count 2–24, or timesMs array for up to 24 event times. Optional minChange 0–1 filters by mean RGB change. Labels are requested times, not measured frame PTS.",
         "media.clip" to "Remux local video and optional audio to MP4. path, startMs/endMs. Starts at preceding sync frame, reports actual sample times. Up to 120 seconds and 64 MiB.",
-        "media.audio" to "Extract a compatible audio track as M4A without transcoding. path, optional startMs/endMs. Up to 120 seconds and 64 MiB.",
+        "media.audio" to "Extract an audio track. path, optional startMs/endMs, format m4a (default) or wav. Up to 120 seconds and 64 MiB.",
+        "media.deliver" to "Attach a finished local image, video or audio file to this conversation. path only, up to 64 MiB. Use for requested deliverables, not intermediate observations. No external sharing.",
         "camera.status" to "Camera hardware and capture availability.",
         "health.status" to "Health Connect steps permission only.",
         "bluetooth.status" to "Adapter and connect permission. No scan.",
@@ -46,6 +47,7 @@ internal object AndroidEnvironment {
         private val window=host.deviceWindow()
         private val visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
+        private val seq=TurnStore.seq(host.task)
         private val cwd=if(key.startsWith("media."))host.requests.workingDirectory(thread,job) else null
         fun media(operation:String,input:JSONObject):JSONObject {
             if(!authorized())return JSONObject().put("status","cancelled")
@@ -53,7 +55,18 @@ internal object AndroidEnvironment {
                 val files=AttachmentFiles(host)
                 val path=host.space.target().getString("path")
                 val media=java.io.File(files.mediaRoot(thread),EnvironmentStore.hash(path))
-                AndroidMedia.run(operation,input,cwd,files.root(thread),media,::authorized)
+                val events=ChatArtifacts(host,thread,seq,job)
+                if(operation=="deliver") {
+                    return try { events.file("delivery",input.getString("path"),cwd,media,::authorized) }
+                    catch (_:IllegalArgumentException) { JSONObject().put("status","error").put("reason","invalid_or_outside_media") }
+                    catch (_:Exception) { JSONObject().put("status","error").put("reason","delivery_failed") }
+                }
+                AndroidMedia.run(operation,input,cwd,files.root(thread),media,::authorized).also { answer ->
+                    if(answer.optString("status")=="ok" && operation in setOf("frame","sheet","clip","audio")) {
+                        val shown=runCatching { events.file(operation,answer.getString("path"),cwd,media,::authorized) }.isSuccess
+                        answer.put("eventSaved",shown)
+                    }
+                }
             }catch(_:Exception){ JSONObject().put("status","unavailable").put("reason","workspace") }
         }
         val owner=org.json.JSONArray().put(thread).put(job).put(epoch).toString()

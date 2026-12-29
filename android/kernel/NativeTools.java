@@ -381,7 +381,7 @@ final class NativeTools {
         tool.put("description","Call an available namespace and action. " + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
-        tool.put("description","Use named operation with args. "+new JSONObject(operations));
+        tool.put("description","Use named operation with args. For a requested finished image, audio or video use android.run operation media.deliver with inputs.path. "+new JSONObject(operations));
       }
       if(checkout || ("function".equals(tool.optString("type")) && names.contains(name)))scoped.put(tool);
     }
