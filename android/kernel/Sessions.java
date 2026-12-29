@@ -520,6 +520,10 @@ final class Sessions {
     String prior = a.thread;
     db.beginTransaction();
     try {
+      // The side application owns its foreground chat across process restarts.
+      if(android.database.DatabaseUtils.longForQuery(db,
+          "SELECT EXISTS(SELECT 1 FROM room_agents WHERE thread=?)",new String[]{id})!=0)
+        throw new IllegalStateException("Reserved conversation");
       if(move!=null)commitTransfer(move);
       if (eraseCurrent) {
         erase(a.thread);
@@ -574,7 +578,9 @@ final class Sessions {
   // Use the same folder binding as the workspace picker. Opening a Skill never grants its tools.
   String latest(String path,String scope) throws Exception {
     try(Cursor row=db.rawQuery("SELECT id FROM chats LEFT JOIN space_context ON thread=id "
-        +"WHERE coalesce(project,'')=? AND coalesce(scope,?)=? ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
+        +"WHERE coalesce(project,'')=? AND coalesce(scope,?)=? "
+        +"AND NOT EXISTS(SELECT 1 FROM room_agents a WHERE a.thread=chats.id) "
+        +"ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
         new String[]{WorkspacePath.resolve(path).stored(),WorkspacePath.HOST,scope})) {
       return row.moveToFirst()?row.getString(0):"";
     }
