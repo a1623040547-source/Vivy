@@ -199,8 +199,8 @@ final class NativeTools {
 
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
-    add("task_delegate","Hand off longer work without holding this chat. For an investigation use mode research to read saved files only (empty path selects the current workspace). For implementation omit mode and use a saved workspace_list path. Give the question, scope and required evidence in goal. Reuse a stable slot on retry. A job ID confirms acceptance only. Return to chat and inspect task_status when the result arrives.","{path:string,goal:string,slot:string,mode:string}");
-    add("task_status","Read the full goal and result by job, or omit job for recent summaries. Pending is not completion.","{job:string}");
+    add("task_delegate","Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.","{path:string,goal:string,slot:string,mode:string,revises:string}");
+    add("task_status","List recent assignments with {} or get the full goal and result by known job UUID.","{job:string}");
   }
 
   private void add(String name,String description,String fields) throws JSONException {
@@ -212,8 +212,19 @@ final class NativeTools {
       JSONObject spec=new JSONObject().put("type",type);
       if(name.equals("core_info") && key.equals("member"))spec.put("description","Exact installed Skill id. Omit for searches.");
       if(name.equals("core_info") && key.equals("query"))spec.put("description","Search keyword. Omit for exact id lookup.");
+      if(name.equals("task_delegate") && key.equals("path")){
+        spec.put("description","Optional for research. Only use a path returned by workspace_list.");
+      }
+      if(name.equals("task_delegate") && key.equals("goal"))spec.put("description","Task, constraints and evidence to return.");
+      if(name.equals("task_delegate") && key.equals("slot"))spec.put("description","Stable retry key.");
+      if(name.equals("task_status") && key.equals("job"))spec.put("description","Optional. Copy from a previous task_status or task_delegate result for full details.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
       properties.put(key,spec);
+      if(name.equals("task_delegate") && key.equals("revises")){
+        spec.put("description","For a correction, copy the previous job UUID from task_status and supply the full revised goal.");
+        continue;
+      }
+      if(name.equals("task_delegate") && key.equals("path"))continue;
       if(name.equals("task_delegate") && key.equals("mode")){
         spec.put("enum",new JSONArray().put("research"));
         continue;
@@ -224,6 +235,14 @@ final class NativeTools {
     definitions.put(new JSONObject().put("name",name).put("type","function").put("description",description)
         .put("inputSchema",new JSONObject().put("type","object").put("properties",properties)
             .put("required",required).put("additionalProperties",false)));
+  }
+
+  static String assignmentPath(JSONObject args) throws JSONException {
+    boolean research="research".equals(args.opt("mode"));
+    if(research && !args.has("path"))return "";
+    if(!(args.opt("path") instanceof String path) || (!research && path.isBlank()))
+      throw new JSONException("Expected a saved workspace path");
+    return path;
   }
 
   JSONObject action(String tool,JSONObject args) throws Exception {
@@ -369,6 +388,27 @@ final class NativeTools {
       return state;
     }
 
+    // Discovery only. BackgroundWork still checks ownership on every actual read.
+    private static final java.util.regex.Pattern reference=java.util.regex.Pattern.compile(
+        "(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+    private static boolean canReference(JSONArray input) {
+      for(int i=input==null?-1:input.length()-1;i>=0;i--){
+        JSONObject row=input.optJSONObject(i);
+        if(row==null)continue;
+        if("function_call".equals(row.optString("type")) &&
+            Set.of("task_delegate","task_status").contains(row.optString("name")))return true;
+        if(!"user".equals(row.optString("role")))continue;
+        Object body=row.opt("content");
+        if(body instanceof String text)return reference.matcher(text).find();
+        if(body instanceof JSONArray parts)for(int j=0;j<parts.length();j++){
+          JSONObject part=parts.optJSONObject(j);
+          if(part!=null && reference.matcher(part.optString("text")).find())return true;
+        }
+        break;
+      }
+      return false;
+    }
+
     void project(JSONObject request) throws JSONException {
       if(this==FULL)return;
       JSONArray offered=request.getJSONArray("tools"), visible=new JSONArray();
@@ -379,10 +419,19 @@ final class NativeTools {
         if(name.equals("core_info")) {
           directory=true;
           tool=new JSONObject(tool.toString()).put("description",
-              "Use {} for the directory and available Android, Skill and task tools. Search with query, or use an exact member id for details. Use member=vivy_core to expose every available tool including workspace, shell, testing and installation.");
+              "Discover Skills, Android actions and workspaces with {}. Use query for search or member for details. member=vivy_core opens full tools including shell, testing and installation.");
         }
-        if(name.matches("core_info|attachment_read|view_image") || this==DIRECTORY &&
-            name.matches("session_history|workspace_list|schedule|skill_call|skill_search|app_operation|task_delegate|task_status"))
+        if(name.equals("task_delegate") && !canReference(request.optJSONArray("input"))){
+          tool=new JSONObject(tool.toString());
+          tool.getJSONObject("parameters").getJSONObject("properties").remove("revises");
+        }
+        if(name.equals("task_status") && !canReference(request.optJSONArray("input"))){
+          tool=new JSONObject(tool.toString()).put("description",
+              "List recent assignments with progress and references for follow-up.");
+          tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
+        }
+        if(name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
+            name.matches("session_history|workspace_list|schedule|skill_call|skill_search|app_operation"))
           visible.put(tool);
       }
       // Do not narrow a profile that has no way to disclose its tools again.

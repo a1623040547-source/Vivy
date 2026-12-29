@@ -169,7 +169,43 @@ final class ProviderTest {
     String snapshot=all.toString();
     JSONObject thin=new JSONObject(snapshot);
     NativeTools.RoomTools.ENTRY.project(thin);
-    check(thin.getJSONArray("tools").length()==3);
+    JSONArray entry=thin.getJSONArray("tools");
+    Set<String> direct=new HashSet<>();
+    for(int i=0;i<entry.length();i++)direct.add(entry.getJSONObject(i).getString("name"));
+    check(direct.equals(Set.of("core_info","view_image","attachment_read","task_delegate","task_status")));
+    check(entry.length()==direct.size());
+    // A fresh room has no job identifier. Lookup must still work with no arguments.
+    for(int i=0;i<entry.length();i++)if(entry.getJSONObject(i).getString("name").equals("task_status"))
+      check(entry.getJSONObject(i).getJSONObject("parameters").getJSONObject("properties").length()==0);
+    for(String source:List.of("{type:function_call,name:task_delegate}","{type:function_call,name:task_status}",
+        "{role:user,content:[{type:input_text,text:'job 1853334b-e7aa-46a7-990c-cb80c5b64910'}]}")){
+      JSONObject known=new JSONObject(snapshot);
+      known.getJSONArray("input").put(new JSONObject(source));
+      NativeTools.RoomTools.ENTRY.project(known);
+      JSONArray offered=known.getJSONArray("tools");
+      boolean detail=false;
+      for(int i=0;i<offered.length();i++)if(offered.getJSONObject(i).getString("name").equals("task_status"))
+        detail=offered.getJSONObject(i).getJSONObject("parameters").getJSONObject("properties").has("job");
+      check(detail);
+    }
+    for(int i=0;i<entry.length();i++){
+      JSONObject tool=entry.getJSONObject(i);
+      if(tool.getString("name").equals("task_delegate")){
+        JSONObject params=tool.getJSONObject("parameters");
+        check("string".equals(params.getJSONObject("properties").getJSONObject("path").getString("type")));
+        check(!params.getJSONArray("required").toString().contains("path"));
+      }
+    }
+    check(NativeTools.assignmentPath(new JSONObject("{mode:research}")).isEmpty());
+    check(NativeTools.assignmentPath(new JSONObject("{mode:research,path:''}")).isEmpty());
+    check(NativeTools.assignmentPath(new JSONObject("{path:'/local/test'}")).equals("/local/test"));
+    for(String invalid:List.of("{}","{path:''}","{path:3}","{mode:research,path:null}")){
+      try{NativeTools.assignmentPath(new JSONObject(invalid));throw new AssertionError(invalid);}
+      catch(JSONException expected){}
+    }
+    check(NativeTools.RoomTools.ENTRY.recover(new JSONArray("[{role:user},{type:function_call,name:task_status}]"))
+        ==NativeTools.RoomTools.ENTRY);
+    check(snapshot.equals(all.toString()));
     JSONObject first=new JSONObject("{type:function_call,name:core_info,arguments:'{}'}");
     JSONArray rows=new JSONArray("[{role:user,content:hello}]").put(first);
     NativeTools.RoomTools disclosure=NativeTools.RoomTools.ENTRY.recover(rows);
@@ -901,8 +937,9 @@ final class ProviderTest {
         if(room)parent.detachedWorkspace(true);
         parent.delegation();
         JSONObject schema=parent.definitions.getJSONObject(parent.definitions.length()-2).getJSONObject("inputSchema");
-        check(schema.getJSONObject("properties").has("mode") && schema.getJSONArray("required").length()==3 &&
-              !schema.getJSONArray("required").toString().contains("mode"));
+        JSONArray mandatory=schema.getJSONArray("required");
+        check(schema.getJSONObject("properties").has("mode") && mandatory.length()==2 &&
+            Set.of(mandatory.getString(0),mandatory.getString(1)).equals(Set.of("slot","goal")));
         check(parent.permits("task_status"));
         parent.action("task_delegate",new JSONObject("{path:'/local/test',slot:s,goal:inspect}"));
         parent.action("task_delegate",new JSONObject("{path:'',slot:s,goal:inspect,mode:research}"));

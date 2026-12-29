@@ -159,7 +159,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 JOIN turns t ON t.thread=o.thread AND t.seq=1 AND t.role='user' AND t.body=o.goal
                 JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
                 LEFT JOIN room_seen s ON s.job=o.job
-                WHERE o.room=? AND o.state='accepted' AND r.status IN
+                WHERE o.room=? AND o.state='accepted' AND NOT EXISTS(SELECT 1 FROM room_revisions v WHERE v.previous=o.job) AND r.status IN
                 ('Completed','Answered','Activated','Draft saved','Exported','Failed','Provider failed','Cancelled','Declined')
                 AND coalesce(s.status,'')<>r.status ORDER BY o.rowid""",arrayOf(owner)).use { c ->
                 while(c.moveToNext()){
@@ -181,7 +181,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         val job=event.getString("job")
         val orders=RoomOrders(db)
         val order=orders.byJob(job)?:return false
-        if(order.room!=owner || order.state!="accepted" || order.thread!=event.getString("thread")
+        if(order.room!=owner || orders.successor(job)!=null || order.state!="accepted" || order.thread!=event.getString("thread")
             || order.origin!=event.getString("sourceUid")+"/"+event.getString("slot")
             || orders.result(order)!=event.getString("status"))return false
         return db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k='task'",arrayOf(order.thread)).use { c ->

@@ -11,6 +11,8 @@ final class RoomOrders {
 
   RoomOrders(SQLiteDatabase db) {
     this.db = db;
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_revisions(previous TEXT PRIMARY KEY, job TEXT UNIQUE NOT NULL,"
+        +"root TEXT NOT NULL, version INTEGER NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_leases(job TEXT PRIMARY KEY,epoch INTEGER NOT NULL,profile TEXT NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_orders("
         +"room TEXT, origin TEXT, source TEXT, target TEXT, goal TEXT, "
@@ -49,6 +51,40 @@ final class RoomOrders {
         +"FROM room_orders WHERE job=?",new String[]{job})) {
       return row.moveToFirst() ? new Order(row) : null;
     }
+  }
+
+  // Each job is an immutable version. Only explicit corrections link different sources.
+  String successor(String job) {
+    try(Cursor c=db.rawQuery("SELECT job FROM room_revisions WHERE previous=?",new String[]{job})){
+      return c.moveToFirst()?c.getString(0):null;
+    }
+  }
+
+  org.json.JSONObject version(String job,org.json.JSONObject receipt) throws org.json.JSONException {
+    try(Cursor c=db.rawQuery("SELECT previous,root,version FROM room_revisions WHERE job=?",new String[]{job})){
+      boolean linked=c.moveToFirst();
+      return receipt.put("taskRoot",linked?c.getString(1):job).put("taskVersion",linked?c.getInt(2):1)
+          .put("revises",linked?c.getString(0):null).put("supersededBy",successor(job));
+    }
+  }
+
+  // Called inside reserve's outer transaction, before the execution lease is published.
+  String link(Order next,String previous) throws org.json.JSONException {
+    if(!db.inTransaction())throw new IllegalStateException();
+    Order before=byJob(previous);
+    if(before==null || !next.room.equals(before.room) || before.job.equals(next.job)
+        || before.state.matches("cancelled|forgotten"))return "unknown_job";
+    String later=successor(previous);
+    if(later!=null)return later.equals(next.job)?null:"stale_task_version";
+    org.json.JSONObject old=new org.json.JSONObject(before.target), target=new org.json.JSONObject(next.target);
+    if(research(before)!=research(next) || !old.getString("id").equals(target.getString("id"))
+        || !old.getString("path").equals(target.getString("path")))return "task_target_changed";
+    if(!research(before) && !result(before).matches("Completed|Answered|Draft saved|Activated|Exported|Failed|Provider failed|Cancelled|Declined"))
+      return "edit_still_active";
+    org.json.JSONObject parent=version(previous,new org.json.JSONObject());
+    db.execSQL("INSERT INTO room_revisions(previous,job,root,version) VALUES(?,?,?,?)",
+        new Object[]{previous,next.job,parent.getString("taskRoot"),parent.getInt("taskVersion")+1});
+    return null;
   }
 
   // Never read the latest turn of a chat. Subsequent work has a different receipt.
