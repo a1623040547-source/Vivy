@@ -133,7 +133,16 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private ShellActivity screen;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final androidx.lifecycle.LifecycleRegistry idle = new androidx.lifecycle.LifecycleRegistry(this);
-  private boolean started, destroyed;
+  private boolean destroyed;
+  private enum Launch { NEW, LOADING, READY, MOUNTED, FAILED }
+  private Launch launch=Launch.NEW;
+  private ShellActivity failureOwner;
+  private volatile String launchPhase="new";
+  private long launchStart;
+  private void traceLaunch(String event) {
+    android.util.Log.i("VivyLaunch",event+" phase="+launchPhase+" elapsedMs="+
+        (SystemClock.elapsedRealtime()-launchStart)+" window="+(screen!=null));
+  }
   private PreviewDisplay display;
   static Main acquire(Context c) {
     if(instance==null)instance=new Main(c.getApplicationContext());
@@ -230,7 +239,9 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     releaseFrame();
     setBaseContext(app);
     if(destroyed)return;
-    if(peer!=null || (foregroundAgent!=null && foregroundAgent.running) || running || busy || requests.hasWork() || !started || gateway==null){
+    failureOwner=null;
+    if(launch==Launch.FAILED){ shutdown();return; }
+    if(peer!=null || (foregroundAgent!=null && foregroundAgent.running) || running || busy || requests.hasWork() || gateway==null){
       try { runDetached(); }
       catch(RuntimeException failure){ shutdown(); }
     }
@@ -426,7 +437,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(frame==null)frame = new FrameLayout(this);
     frame.setBackgroundColor(Color.WHITE);
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-    if (!started && state == null) {
+    if (live==null && opening==null) {
       opening = (FrameLayout) owner.getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
       opening.setOnApplyWindowInsetsListener((v, i) -> {
         v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
@@ -478,37 +489,68 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     start(state);
   }
   private void start(Bundle state){
-    if(started)return;
-    started=true;
+    if(launch!=Launch.NEW){bindLaunch();return;}
+    launchStart=SystemClock.elapsedRealtime();
+    launch=Launch.LOADING;
+    launchPhase="versions";
+    traceLaunch(state==null?"open":"recreate");
     if (state != null) tasks.recreation = state.getString("modelWait");
     workspace.execute(() -> {
       try {
         versions = new Versions(this,recoveryThread);
+        launchPhase="scheduler";
         scheduler.open();
         Schedules.INSTANCE.open(versions.db);
         if(recoveryThread==null)Schedules.INSTANCE.restore(this);
+        launchPhase="attachments";
         attachments.open();
+        launchPhase="session";
         sessions.restore();
         if(recoveryThread==null)Schedules.INSTANCE.resumePeers(this);
+        launchPhase="workspace";
         space.open();
         space.currentProject();
+        launchPhase="builder";
         builder.refresh();
-        runOnUiThread(this::startSession);
+        runOnUiThread(() -> {
+          if(destroyed)return;
+          launch=Launch.READY;
+          bindLaunch();
+        });
       } catch (Exception error) {
         runOnUiThread(() -> {
-          if (isDestroyed() || isFinishing()) return;
-          if(screen==null){shutdown();return;}
-          dismissOpening();
-          DialogStyle.builder(this)
-              .setTitle(getString(R.string.vi_start_failed))
-              .setMessage(getString(R.string.vi_storage_unavailable))
-              .setPositiveButton(getString(R.string.vi_retry), (dialog, which) -> {shutdown();screen.recreate();})
-              .setNegativeButton(getString(R.string.vi_close), (dialog, which) -> screen.finish())
-              .setOnCancelListener(dialog -> screen.finish())
-              .show();
+          if(destroyed)return;
+          launch=Launch.FAILED;
+          traceLaunch("failed "+error.getClass().getSimpleName());
+          bindLaunch();
         });
       }
     });
+  }
+
+  // The job can load before a window exists. A closing window must not consume readiness.
+  private void bindLaunch(){
+    if(destroyed || isFinishing())return;
+    if(launch==Launch.READY) {
+      launch=Launch.MOUNTED;
+      launchPhase="mount";
+      traceLaunch("ready");
+      startSession();
+    } else if(launch==Launch.FAILED){
+      if(screen==null){shutdown();return;}
+      if(failureOwner==screen || !foreground)return;
+      ShellActivity owner=screen;
+      failureOwner=owner;
+      DialogStyle.builder(this)
+          .setTitle(getString(R.string.vi_start_failed))
+          .setMessage(getString(R.string.vi_storage_unavailable))
+          .setPositiveButton(getString(R.string.vi_retry), (dialog, which) -> {
+            if(screen==owner){shutdown();owner.recreate();}
+          })
+          .setNegativeButton(getString(R.string.vi_close), (dialog, which) -> owner.finish())
+          .setOnCancelListener(dialog -> owner.finish())
+          .show();
+    }
   }
 
   private FrameLayout opening;
@@ -522,6 +564,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     openingDraw = androidx.core.view.OneShotPreDrawListener.add(frame, () -> {
       openingDraw = null;
       if (opening != stage) return;
+      traceLaunch("firstLayout");
       if (!foreground || isFinishing() || isDestroyed() ||
           !android.animation.ValueAnimator.areAnimatorsEnabled()) {
         dismissOpening();
@@ -835,6 +878,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   protected void onResume() {
 
     foreground = true;
+    bindLaunch();
     restoreWindow();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
