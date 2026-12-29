@@ -120,3 +120,19 @@ assert db.execute(receipt_sql, ('room','one')).fetchone()[4:6]==('Running',None)
 assert db.execute(receipt_sql, ('room','two')).fetchone()[4:6]==('Answered','second result')
 assert not db.execute(receipt_sql, ('room','cross')).fetchone()
 assert not db.execute(receipt_sql, ('foreign','two')).fetchone()
+
+# An unread scheduled result must survive a different room opening or acknowledging.
+room_source=(kernel/'RoomThreads.kt').read_text()
+due_sql=''.join(re.findall('"([^"]+)"',room_source.split('fun scheduled(',1)[1].split(',arrayOf(',1)[0]))
+ack_sql=room_source.split('db.delete("room_due","',1)[1].split('"',1)[0]
+db.executescript("""
+CREATE TABLE room_due(job TEXT PRIMARY KEY,thread TEXT NOT NULL,rule INTEGER NOT NULL);
+INSERT INTO room_due VALUES ('j1','private',5), ('j2','other',6), ('j3','alien',7);
+""")
+keys=('room','room/concurrent')
+assert db.execute(due_sql,keys).fetchall()==[(6,'j2','Answered','second result')]
+assert not db.execute('DELETE FROM room_due WHERE '+ack_sql, ('j2','foreign','foreign/concurrent')).rowcount
+assert db.execute('DELETE FROM room_due WHERE '+ack_sql, ('j2',*keys)).rowcount==1
+assert not db.execute(due_sql,keys).fetchall()
+assert db.execute('SELECT count(*) FROM turns WHERE thread="other"').fetchone()[0]==2
+print("PASS room-scoped unread replies, pending exclusion, cross-room ack refusal and turn retention")
