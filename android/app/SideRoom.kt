@@ -15,8 +15,7 @@ internal interface SideRoom {
 /** Dispatch through an isolated lease only. Never submit to the mounted conversation. */
 internal class RoomPort(private val screen: ChatScreen, private val room:String) {
     private val host = screen.host
-    var incoming:String?=null
-    fun sharedItems(roomId:String)=RoomShares.items(host,scope(roomId),incoming).filter{current()}
+    fun sharedItems(roomId:String)=RoomShares.items(host,scope(roomId),thread).filter{current()}
     suspend fun ackShare(roomId:String,id:String)=endShare(roomId,id,false)
     suspend fun discardShare(roomId:String,id:String)=endShare(roomId,id,true)
     private suspend fun endShare(roomId:String,id:String,discard:Boolean):Boolean {
@@ -86,7 +85,10 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
         val files=if(shareId.isEmpty())emptyList() else withContext(Dispatchers.IO){
             check(old==null && event==null)
-            RoomShares.bind(w,owner,shareId)
+            try{ RoomShares.bind(w,owner,shareId) }catch(e:Exception){
+                android.util.Log.w("VivyShare","bind "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
+                throw e
+            }
         }
         if(w.tasks.busyForMessage() || w.requests.hasWork())return null
         check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
@@ -97,6 +99,9 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             if(files.isNotEmpty())w.attachments.share(files){w.tasks.begin(goal,goal+"\n\n"+guidance,false)}
             else if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance,false)
             else w.tasks.resumeTurn(resumeJob)
+        } catch(e:Exception){
+            android.util.Log.w("VivyShare","submit "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
+            throw e
         } finally {w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
         if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)

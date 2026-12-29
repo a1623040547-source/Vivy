@@ -3,7 +3,7 @@ package app.vivy.android
 import android.content.Intent
 import android.net.Uri
 import android.os.CancellationSignal
-import android.system.Os
+import android.content.pm.PackageManager
 import androidx.lifecycle.lifecycleScope
 import java.io.File
 import java.security.MessageDigest
@@ -42,13 +42,12 @@ internal object RoomShares {
                 val dir=folder(host,id)
                 val signal=CancellationSignal()
                 phase="stage"
-                val copy=async(Dispatchers.IO) { runCatching{stage(host,intent,dir,id,entry.id,signal)} }
+                val copy=async(Dispatchers.IO) { runCatching{stage(host,intent,dir,id,entry.id,live.host.thread,signal)} }
                 try {
                     withTimeout(60000){copy.await().getOrThrow()}
                     phase="attach"
                     check(live.current() && host.visible() && project==host.space.currentProject())
                     val port=RoomPort(live,entry.id)
-                    port.incoming=id
                     host.pages.open(entry.name,scroll=false){port.attach(it);target.Content(host,port,host.outcomes.chinese())}
                 }catch(t:Throwable){
                     signal.cancel()
@@ -62,7 +61,7 @@ internal object RoomShares {
         }
     }
     @Suppress("DEPRECATION")
-    private fun stage(h:Main,i:Intent,dir:File,id:String,target:String,signal:CancellationSignal){
+    private fun stage(h:Main,i:Intent,dir:File,id:String,target:String,origin:String,signal:CancellationSignal){
         val clips=i.clipData
         val text=(i.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clips?.takeIf{it.itemCount>0}?.getItemAt(0)?.text)?.toString().orEmpty()
         val uris=linkedSetOf<Uri>()
@@ -86,14 +85,18 @@ internal object RoomShares {
         for(uri in uris){
             require(uri.scheme=="content" && uri.authority?.contains('@')==false)
             require(i.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION!=0)
+            require(h.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED)
+            require(clips!=null && (0 until clips.itemCount).any{clips.getItemAt(it).uri==uri})
             val provider=checkNotNull(h.packageManager.resolveContentProvider(uri.authority!!,0))
             require(provider.applicationInfo.uid!=android.os.Process.myUid())
             val item=AttachmentFiles(h).read(id,uri,false,signal,dir){_,_->}
             add(item.name,item.mime,item.size,item.sha,item.type)
         }
         val data=JSONObject().put("id",id).put("target",target).put("text",text.takeIf{it.length<=1600}.orEmpty())
-            .put("attachments",files).put("source","android.share")
-        File(dir,"item").writeText(data.toString())
+            .put("attachments",files).put("source","android.share").put("origin",origin)
+        val staged=File(dir,"item.tmp")
+        staged.writeText(data.toString())
+        check(staged.renameTo(File(dir,"item")))
     }
     @Synchronized private fun item(h:Main,owner:String,id:String,claim:Boolean=false):JSONObject{
         val dir=folder(h,id)
@@ -109,9 +112,20 @@ internal object RoomShares {
         check(data.getString("owner")==owner)
         return data
     }
-    fun items(h:Main,owner:String,id:String?)=changes.transform<Long,JSONObject>{
-        if(id!=null && !File(folder(h,id),"ack").exists()){
-            val row=runCatching{item(h,owner,id,true)}.getOrNull()
+    fun items(h:Main,owner:String,thread:String)=changes.transform<Long,JSONObject>{
+        val dirs=root(h).listFiles().orEmpty().sortedBy{it.lastModified()}
+        for(dir in dirs){
+            if(dir.canonicalFile!=dir || !dir.isDirectory || File(dir,"ack").exists())continue
+            val marker=File(dir,"item")
+            if(!marker.exists()){
+                if(System.currentTimeMillis()-dir.lastModified()>86400000L)dir.deleteRecursively()
+                continue
+            }
+            val row=runCatching{
+                val d=JSONObject(marker.readText())
+                if(d.optString("owner")==owner || !d.has("owner") && d.optString("origin")==thread)
+                    item(h,owner,dir.name,true) else null
+            }.getOrNull()
             if(row!=null)emit(row)
         }
     }.flowOn(Dispatchers.IO)
@@ -130,7 +144,13 @@ internal object RoomShares {
             val dest=File(AttachmentFiles(h).root(h.thread),sha)
             check(source.isFile && source.length()==row.getLong("size") && dest.absoluteFile==dest.canonicalFile)
             dest.parentFile!!.mkdirs()
-            if(!dest.exists())Os.link(source.path,dest.path)
+            if(!dest.exists()){
+                val copy=File.createTempFile("room",".part",dest.parentFile!!)
+                try{
+                    source.inputStream().use{input->copy.outputStream().use{output->input.copyTo(output)}}
+                    check(copy.length()==source.length() && copy.setReadOnly() && copy.renameTo(dest))
+                }finally{copy.delete()}
+            }
             check(dest.length()==source.length())
             AttachmentFiles.Item(row.getString("name"),row.getString("format"),dest,row.getString("mime"),sha,source.length(),null,0)
         }
