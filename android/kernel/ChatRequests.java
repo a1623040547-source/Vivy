@@ -573,9 +573,14 @@ final class ChatRequests {
       c.error = new ModelFailure("changed");
     if(c.error!=null) {
       NativeCodex core=engines.get(c.thread);
-      if(core!=null && c.error.reconnectable() && !c.reconnecting && c.media==null
+      // One cold restart, only for a local handshake that never submitted user input.
+      // A native wait instead requires the original request proof and its own recovery.
+      boolean fresh=core!=null && core.retryBeforeInput() && "core_timeout".equals(c.error.code)
+          && c.attempts==1 && c.step==1 && !c.migrated && !c.cancelled && !a.isDestroyed()
+          && a.task.optBoolean("roomForeground") && RoomExecution.INSTANCE.resumable(a,a.task);
+      if(core!=null && (fresh || (c.error.reconnectable() && core.canReconnect(waitId()))) && !c.reconnecting && c.media==null
           && !a.task.optBoolean("sentMedia") && !a.task.optBoolean("userStopped")
-          && c.revision.equals(a.gateway.modelRevision()) && core.canReconnect(waitId())) {
+          && c.revision.equals(a.gateway.modelRevision())) {
         try {
           JSONObject here=a.sessions.context();
           if(here.optString("id").equals(c.tools.workspace.optString("id")) &&
@@ -584,7 +589,8 @@ final class ChatRequests {
             c.preview="";
             c.ready=false;
             c.error=null;
-            c.reconnecting=true;
+            c.reconnecting=!fresh;
+            if(fresh)SessionLog.of(a).event("dispatch","start","","core_timeout",0,c.attempts,0,0);
             a.live.streaming(TurnStore.seq(a.task),"");
             submit(c);
             return;

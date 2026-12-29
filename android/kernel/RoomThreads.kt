@@ -125,7 +125,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 rows.optJSONObject(rows.length()-1)?.optJSONObject("failure")?.optString("code")
             }.getOrNull()
             return when(code){
-                "auth","network","timeout","model_unavailable" -> code
+                "auth","network","timeout","model_unavailable","core_timeout" -> code
                 else -> null
             }
         }

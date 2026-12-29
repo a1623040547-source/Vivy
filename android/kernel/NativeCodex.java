@@ -50,6 +50,11 @@ final class NativeCodex {
   private String threadId;
   private volatile String turnId;
   private volatile boolean turnSubmitted;
+  private volatile boolean localTimeout;
+
+  boolean retryBeforeInput() {
+    return localTimeout && !turnSubmitted && !pendingReview && installedReceipt.isEmpty();
+  }
   private String baseHash;
   private volatile String recovery, requestProof;
   private volatile boolean exportSent;
@@ -930,6 +935,7 @@ final class NativeCodex {
       return CoreHandshake.await(connections,child,()->request(id,method,args),30000);
     } catch (TimeoutException stalled) {
       long ms=android.os.SystemClock.elapsedRealtime()-start;
+      localTimeout=true;
       log.event("dispatch","error","","core_timeout",0,id,0,ms);
       android.util.Log.w("VivyCore","Local handshake timeout "+method);
       throw new ModelFailure("core_timeout");

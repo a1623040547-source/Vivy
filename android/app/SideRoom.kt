@@ -267,6 +267,16 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             check(old.getString("job")==resumeJob)
             if(old.optString("status") in listOf("Answered","Completed","Activated","Draft saved","Exported","Cancelled","Running"))return old
             check(old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
+            // Report a preflight refusal separately from the historic provider response.
+            // TurnStore still checks all ownership and workspace invariants on admission.
+            val matches=withContext(Dispatchers.IO){
+                w.versions.db.rawQuery("SELECT context FROM turn_runs WHERE thread=? AND job=? AND seq=?",
+                    arrayOf(id,resumeJob,old.getInt("seq").toString())).use { cursor ->
+                    if(!cursor.moveToFirst() || cursor.isNull(0))true
+                    else runCatching { Schedules.matchesForeground(w.gateway,JSONObject(cursor.getString(0)).getString("roomProfile")) }.getOrDefault(false)
+                }
+            }
+            if(!matches)return old.put("connectionIssue","original_connection")
         } else check(resumeJob.isEmpty())
         val evidence=if(event==null)"" else {
             check(host.access.full())
