@@ -104,9 +104,9 @@ internal object Schedules {
         val delay=(r.getLong("due")-System.currentTimeMillis()).coerceAtLeast(0)
         val job=base(c,id).setExtras(PersistableBundle().apply{ putInt("revision",r.getInt("revision")) })
             .setMinimumLatency(delay)
-            // Android can otherwise batch a ready one-off job for many minutes.
-            // A deadline relaxes constraints, so inspect both again on dispatch.
-            .setOverrideDeadline(delay+30000)
+            // Do not grant an extra batching window after the requested time.
+            // Android may still defer a job. AgentJob rechecks all constraints.
+            .setOverrideDeadline(delay)
             .setRequiresCharging(r.getInt("charging")==1)
             .setRequiredNetworkType(if(r.getInt("network")==1)JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_NONE)
             .build()
