@@ -33,6 +33,11 @@ public class RoomLeaseTest {
       ok(repo.find(room,"cancel").state.equals("cancelled"));
       ok(DatabaseUtils.longForQuery(d,"SELECT count(*) FROM turns WHERE thread='north'",null)==2);
       System.out.println("PASS new process, original retained, no replay, cancelled stays cancelled");
+      RoomOrders.Order latest=repo.find(room,"r3");
+      org.json.JSONObject v=repo.version(latest.job,new org.json.JSONObject());
+      ok(v.getInt("taskVersion")==3 && v.getString("taskRoot").equals(repo.find(room,"r1").job));
+      ok(repo.find(room,"rollback")==null && repo.successor(latest.job)==null);
+      System.out.println("PASS persistent lineage and rollback");
       d.close();return;
     }
     d.execSQL("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,PRIMARY KEY(thread,seq))");
@@ -73,6 +78,31 @@ public class RoomLeaseTest {
     ok(r.cancel(room,"cancel",cancel.job)&&!r.accept(cancel,cancel.thread,target,()->true,()->bind(d,cancel)));
     ok(android.database.DatabaseUtils.longForQuery(d,"SELECT count(*) FROM room_leases",null)==0);
     System.out.println("PASS empty target, wrong project, old thread, changed goal, rollback, 8 contenders one acceptance, second project, cancel");
+    String project="{id:A,path:home}",research="{mode:research}";
+    RoomOrders.Order first=r.reserve(room,"r1",research,project,goal,()->true);
+    RoomOrders.Order next=r.reserve(room,"r2",research,project,"revised",()->true);
+    RoomOrders.Order last=r.reserve(room,"r3",research,project,"final",()->true);
+    RoomOrders.Order foreign=r.reserve("other","r",research,project,goal,()->true);
+    RoomOrders.Order moved=r.reserve(room,"moved",research,"{id:B,path:home}",goal,()->true);
+    RoomOrders.Order edit=r.reserve(room,"edit","{}",project,goal,()->true);
+    RoomOrders.Order edit2=r.reserve(room,"edit2","{}",project,goal,()->true);
+    d.beginTransaction();
+    try{
+      ok("unknown_job".equals(r.link(next,"invented")));
+      ok("unknown_job".equals(r.link(next,foreign.job)));
+      ok("task_target_changed".equals(r.link(next,moved.job)));
+      ok("task_target_changed".equals(r.link(next,edit.job)));
+      ok("edit_still_active".equals(r.link(edit2,edit.job)));
+      ok(r.link(next,first.job)==null && r.link(next,first.job)==null);
+      ok("stale_task_version".equals(r.link(last,first.job)));
+      ok(r.link(last,next.job)==null);
+      d.setTransactionSuccessful();
+    }finally{d.endTransaction();}
+    d.beginTransaction();
+    try{
+      ok(r.link(r.reserve(room,"rollback",research,project,goal,()->true),last.job)==null);
+    }finally{d.endTransaction();}
+    System.out.println("PASS invented, foreign, changed target/mode, live edit, retry and stale correction");
     d.close();
   }
 }
