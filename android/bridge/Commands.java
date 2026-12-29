@@ -52,7 +52,8 @@ final class Commands {
     if (trial || (!a.running && !op.equals("recover"))) throw new IOException();
     boolean project = a.task.has("projectId");
     if (project) {
-      if (!op.matches("state|info|history|request|progress|project|skill|knowledge|end")
+      boolean environment=op.equals("invoke") && q.optString("name").matches("android[.](catalog|run)");
+      if ((!environment && !op.matches("state|info|history|request|progress|project|skill|knowledge|end"))
           || q.optBoolean("propose")
           || !a.thread.equals(a.task.optString("thread"))) throw new IOException();
       if (op.equals("info"))

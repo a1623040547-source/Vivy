@@ -236,8 +236,8 @@ function dispatchStep(active, step, retry) {
         for (const name of Object.keys(app.resources || {}))
           extensions.push({skill:app.id,action:"resource",entry:name,help:app.resources[name]});
       }
-      for (const [operation,help] of Object.entries(active.state.operations || {}))
-        if ((!active.projectId || operation.startsWith("android.")) && !operation.startsWith("attachment.")) extensions.push({operation,help});
+      for (const [operation,help] of Object.entries(active.projectId ? {} : active.state.operations || {}))
+        if (!operation.startsWith("attachment.")) extensions.push({operation,help});
     }
     call("request", {
       extensions, inspect: !!(active.readOnly || active.draftQuestion),
