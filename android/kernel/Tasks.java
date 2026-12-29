@@ -613,6 +613,16 @@ final class Tasks {
           }
         }
         if(!claimed)return;
+      } else if (resume && a.task.optBoolean("roomForeground")) {
+        // A retry reuses its original message, so Sessions.append will not
+        // publish a new running receipt. Commit both views before dispatch.
+        Versions v=a.versions;
+        v.db.beginTransactionNonExclusive();
+        try {
+          v.put("task",a.task.toString());
+          TurnStore.status(v.db,a.thread,a.task.getString("taskId"),"Running");
+          v.db.setTransactionSuccessful();
+        } finally { v.db.endTransaction(); }
       } else if (resume || (manual && !delivery)) a.versions.put("task", a.task.toString());
       a.generation++;
       a.running = true;
