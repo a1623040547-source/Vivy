@@ -391,14 +391,18 @@ internal class Connections(private val host: Main) {
             Column {
                 Text(t("Settings","设置"),fontSize=14.sp,color=muted,fontWeight=FontWeight.Medium)
                 val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
-                if(services.isNotEmpty()){
+                key(expected) {
                     var models by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .clickable(enabled=!switching,role=Role.Button){models=!models}
                         .heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
-                        Text(t("Model defaults","默认模型"),Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
+                        Column(Modifier.weight(1f).padding(vertical=10.dp)) {
+                            Text(t("Models and routing","模型与路由"),fontSize=16.sp,fontWeight=FontWeight.Medium)
+                            Text(t("Image, video, audio, 3D","图像、视频、音频、3D"),
+                                fontSize=13.sp,color=muted)
+                        }
                         Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(models))
                     }
                     CollapseBody(models) {
@@ -408,6 +412,15 @@ internal class Connections(private val host: Main) {
                                     update { host.gateway.setImageRoute(expected,route,name) }
                                 }
                             }
+                            if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
+                            Text(t("Smart routing · Off","智能路由 · 已关闭"),fontSize=15.sp,fontWeight=FontWeight.Medium)
+                            Text(t("Your selected model handles chat. Manual evaluation isn’t available yet.",
+                                "对话使用你选择的模型。手动评估尚未开放。"),fontSize=14.sp,color=muted)
+                            HorizontalDivider(Modifier.padding(vertical=14.dp))
+                            Text(if (services.isEmpty()) t("Image, video, audio and 3D","图像、视频、音频和 3D")
+                                else t("Video, audio and 3D","视频、音频和 3D"),fontSize=15.sp,fontWeight=FontWeight.Medium)
+                            Text(t("No generator connected. Vivy can check your project for one.",
+                                "尚未接入。可以让 Vivy 在工程中查找可用的生成服务。"),fontSize=14.sp,color=muted)
                         }
                     }
                 }

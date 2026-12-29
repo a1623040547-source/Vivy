@@ -142,6 +142,8 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         host.io.execute {
             val result=try {
                 if(!allowed())throw SecurityException()
+                if ((owner=="root" || owner.startsWith("skill/")) && host.space.sharedScope().isEmpty())
+                    return@execute host.runOnUiThread { if(current())fail(if (allowed() && origin==workspacePath) "shared_workspace_required" else "stale") }
                 val stdin=request.optJSONObject("input")?.optString("stdin").orEmpty()
                 val data=when(action){
                     "routine" -> host.space.routines(owner).inspect(request)

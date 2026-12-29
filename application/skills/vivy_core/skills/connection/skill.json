@@ -8,8 +8,8 @@
   "version": "1.0.0",
   "name": "Connection",
   "nameZh": "连接",
-  "description": "Manage the active model and check media capabilities.",
-  "descriptionZh": "管理模型连接，查看媒体能力。",
+  "description": "Manage connections. Check model routing and media generation availability for image, video, audio and 3D.",
+  "descriptionZh": "管理模型连接，查看模型路由、生图、视频生成、音频生成和 3D 生成能力。",
   "icon": "icon.svg",
   "ui": {
     "home": "connection",
@@ -18,11 +18,11 @@
   "actions": ["capabilities"],
   "actionSpecs": {
     "capabilities": {
-      "description": "Read local configuration, turn effort, cached model input modalities and image generation routing. No provider requests, account details, model names or endpoints. Null declaredInputs means no fresh declaration.",
+      "description": "Read local configuration, turn effort, cached model input modalities and generation availability (image, video, audio, 3D) plus routing state. No provider requests, account details, model names or endpoints. Null declaredInputs means no fresh declaration.",
       "effect": "read",
       "fields": [],
       "outputs": { "data": "data" }
     }
   },
-  "agentGuide": "Use capabilities for the current turn. Configuration and provider declarations do not prove access, quota or compatibility. Image input is separate from generation. An unverified generation route needs provider support. Do not test it with a billable request. Only use image_studio.generate for requested images. Manage connections in Vivy Core > Connection. Never request secrets in chat."
+  "agentGuide": "Use capabilities for the current turn. Configuration and provider declarations do not prove access, quota or compatibility. Image input is separate from generation. An unverified generation route needs provider support. Do not test it with a billable request. Only use image_studio.generate for requested images. For an unbound output, inspect relevant project Routines first. If integration is requested, delegate the complete provider adapter to the intended project with its asset contract and constraints. Registration alone does not deliver media. Manage connections in Vivy Core > Connection. Never request secrets in chat."
 }

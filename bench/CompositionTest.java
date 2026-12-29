@@ -119,6 +119,17 @@ public final class CompositionTest {
         .getJSONArray("members").getJSONObject(0);
     check(connection.getJSONObject("actionSpecs").getJSONObject("capabilities").getString("effect").equals("read"));
     check(catalog.query(new JSONObject("{query:media}"),tools.definitions,"{}").toString().contains("connection"));
+    for (String term : new String[]{"生图","video","audio","3D"}) check(catalog.query(new JSONObject().put("query",term).put("refresh",true),tools.definitions,"{}").toString().contains("connection"));
+    // Simulate the device directory, which retains only the current locale and local aliases.
+    for (String term : new String[]{"生图","media"}) {
+      JSONObject projected=new JSONObject().put("id","connection").put("name","Connection")
+          .put("searchAliases",term+" privateAlias");
+      CoreCatalog mobile=new CoreCatalog(new JSONArray().put(projected),312,true,"Running",false,false,false);
+      JSONObject match=mobile.query(new JSONObject().put("query",term),tools.definitions,"{}");
+      check(match.getJSONArray("members").getJSONObject(0).getString("id").equals("connection"));
+      check(!match.toString().contains("privateAlias"));
+      check(!mobile.query(new JSONObject("{member:connection}"),tools.definitions,"{}").toString().contains("privateAlias"));
+    }
     JSONObject lookup=new JSONObject("{member:image_studio}");
     JSONObject image=catalog.query(lookup,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
     check(!image.has("selected") && image.getJSONObject("actionSpecs").has("generate") &&

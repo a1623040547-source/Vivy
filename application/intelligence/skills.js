@@ -88,6 +88,10 @@ function skillObservation(namespace,action,raw) {
     if (spec?.outputs?.http === "count" && Number.isInteger(raw.http) && raw.http >= 100 && raw.http <= 599)
       details.http = raw.http;
     if (receipt.code) return {...receipt,...details};
+    if (raw.code === "shared_workspace_required" && namespace === "skill_creator" &&
+        ["routine","save_routine","run_routine"].includes(action))
+      return {namespace,action,ok:false,code:raw.code,error:raw.code,
+        instruction:"No changes made. Reconnect the original shared workspace before retrying with the same owner."};
     const codes = ["declined","cancelled","canceled","auth","conflict","invalid","stale","unavailable",
       "unconfirmed","partial","uncertain","network","api","empty_branch","too_large","limit","empty","denied",
       "not_found","permission","private_file","protected","redirect","no_repositories","check_failed","render_failed","timeout","rate_limit","busy","unsupported","skipped"];

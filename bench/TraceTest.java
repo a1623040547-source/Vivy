@@ -6,6 +6,15 @@ public class TraceTest {
   static void check(boolean ok){if(!ok)throw new AssertionError();}
   public static void main(String[] args)throws Exception{
     File root=new File(args[0]);
+    check(SessionLog.crashCategory(new RuntimeException("secret",new NoClassDefFoundError("private"))).equals("crash_linkage"));
+    check(SessionLog.crashCategory(new SecurityException("secret")).equals("crash_permission"));
+    check(SessionLog.crashCategory(new OutOfMemoryError()).equals("crash_memory"));
+    if(args[1].equals("crash")){
+      Thread.setDefaultUncaughtExceptionHandler((thread,error)->{});
+      SessionLog.start(root,"mock",()->946L);
+      Thread fault=new Thread(()->{throw new IllegalStateException("private-data-must-not-appear");});
+      fault.start();fault.join();return;
+    }
     SessionLog.start(root);
     SessionLog a=new SessionLog("p","a","first");
     Main bulk=new Main(){ @Override public String getPackageName(){return "bulk";} };

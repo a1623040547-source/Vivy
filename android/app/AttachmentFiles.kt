@@ -183,7 +183,7 @@ internal class AttachmentFiles(private val host:Main) {
             File(mediaRoot(thread),"events/"+ref.stored)
         } else {
             // Historical generated cards store only a UUID filename, one scope per workspace.
-            require(ref.name==java.util.UUID.fromString(ref.name.removeSuffix(".png")).toString()+".png")
+            require(ref.kind=="IMAGE" && ImageGeneration.generated(ref.name))
             val media=mediaRoot(thread)
             media.listFiles().orEmpty().asSequence()
                 .filter { it.name.matches(Regex("[a-fA-F0-9]{64}")) && it==it.canonicalFile }

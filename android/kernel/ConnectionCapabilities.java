@@ -60,6 +60,13 @@ final class ConnectionCapabilities {
   static JSONObject describe(JSONObject cfg, String model, String effort, JSONArray catalog,
       boolean generationInScope, JSONObject image, boolean hasImageDefault) throws JSONException {
     JSONObject result = new JSONObject().put("configured", cfg != null);
+    // A local interface declaration never claims that a provider can generate this output.
+    result.put("generation", new JSONObject()
+        .put("unbound",new JSONArray().put("video").put("audio").put("3d"))
+        .put("state","no_registered_adapter").put("canGenerateUnbound",false)
+        .put("assetFields",new JSONArray().put("id").put("mime").put("bytes").put("sha256"))
+        .put("next","inspect_project_routines"))
+        .put("smartRouting",new JSONObject().put("enabled",false).put("initialization","unavailable"));
     if (cfg == null) return result;
     JSONObject selection = new JSONObject().put("selected", !model.isEmpty())
         .put("effort", ChatWire.MANUAL_EFFORTS.contains(effort) ? effort : "default");

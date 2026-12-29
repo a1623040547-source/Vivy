@@ -7,8 +7,8 @@
   "name": "Image generation",
   "nameZh": "图像生成",
   "version": "1.1.0",
-  "description": "Generate PNG artwork with the current connection and reuse files in this chat.",
-  "descriptionZh": "通过当前连接生成 PNG 图像，在会话工作区中再次使用原图。",
+  "description": "Generate artwork with the current connection and reuse files in this chat.",
+  "descriptionZh": "通过当前连接生成图像，在会话工作区中再次使用原图。",
   "ui": false,
   "actions": [
     "generate",
@@ -16,7 +16,7 @@
   ],
   "actionSpecs": {
     "generate": {
-      "description": "Create one PNG from prompt via the selected connection's OpenAI Images API. Optional model overrides the image model. May incur charges. Returns the verified local file and ID.",
+      "description": "Create one image from prompt via the selected connection's OpenAI Images API. Optional model overrides the image model. May incur charges. Returns the verified local file and ID.",
       "effect": "externalWrite",
       "fields": [
         "prompt",
@@ -38,7 +38,7 @@
       "evidence": "receipt"
     },
     "inspect": {
-      "description": "Verify a saved PNG by id in this chat and workspace, returning its location, dimensions, model and SHA-256.",
+      "description": "Verify a saved image by id in this chat and workspace, returning its location, MIME type, dimensions, model and SHA-256.",
       "effect": "read",
       "fields": [
         "id"
@@ -51,6 +51,6 @@
       }
     }
   },
-  "agentGuide": "Use generate for requested image creation. Only send the image description. The selected HTTPS provider must support images/generations with PNG b64_json. Use inspect with the returned id for later work, then use the path directly with local tools. Never replay a generation when the outcome is uncertain.",
+  "agentGuide": "Use generate for requested image creation. Only send the image description. The selected HTTPS provider must support images/generations with inline PNG, JPEG or WebP (b64_json or matching binary MIME). URL results cannot be fetched. Use inspect with the returned id for later work, then use the path directly with local tools. Never replay a generation when the outcome is uncertain.",
   "scope": "host"
 }

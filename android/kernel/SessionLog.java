@@ -24,6 +24,7 @@ final class SessionLog {
   private static final Set<String> kinds=new HashSet<>(Arrays.asList("usage","read","discovery","assessment","feedback","startup","crash","turn","model","tool","build","recovery","retry","install","export","checkpoint","cancel","platform"));
   private static final java.util.regex.Pattern safeCode=java.util.regex.Pattern.compile(
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
+      +"|crash_(?:linkage|memory|stack|permission|state|argument|io|null|runtime|other)"
       +"|room_(?:text|choice|multiple|event|option|question|routed|visible|context|submit|dispatch|wire|schema|first)"
       +"|location_(?:fix|timeout|stale|stale_or_inaccurate|invalid_time|invalid_accuracy|invalid_max_age|location_disabled|scope_changed|no_location_service|foreground_required|no_eligible_provider|provider_rejected|provider_restricted|permission_changed|system_restricted|interrupted|pending|first_request|retry_allowed|denied|dismissed_or_blocked|settings_required|already_requested|no_fix)|launch_(?:versions|scheduler|attachments|session|workspace|builder|mount|layout|worker|screen|presented)|schedule_registered|schedule_unconfirmed|schedule_triggered|notification_blocked|notification_posted|notification_failed|notification_opened|context_compaction|local_delivery|media_interrupted|superseded|child_exit|rpc_eof|rpc_invalid|rpc_rejected|rpc_unknown|rpc_connect|rpc_stream_connect|rpc_stream_lost|rpc_stream_exhausted|turn_failed|turn_interrupted|turn_invalid|turn_empty|rpc_json|empty_session|rpc_io|rpc_binding|reply_reused|list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|core_info|response_limit/(?:transport|json|payload|event|tool_name|tool_args)|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|disk_usage|disk_cleanup|schedule|session_log|session_history|task_delegate|task_status|workspace_list|workspace_read|workspace_open|workspace_create_android|project_export|project_install|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
       +"|tools_unsupported(?:/unsupported_parameter)?"
@@ -66,10 +67,26 @@ final class SessionLog {
     Thread.UncaughtExceptionHandler handler=Thread.getDefaultUncaughtExceptionHandler();
     if(handler!=null)Thread.setDefaultUncaughtExceptionHandler((t,e)->{
       try {
-        global.event("crash","error","","",0,0,0,0);
+        global.event("crash","error","",crashCategory(e),0,0,0,0);
         if(!t.getName().equals("VivyTrace")) writer.submit(SessionLog::flush).get(180,TimeUnit.MILLISECONDS);
       }catch(Throwable ignored){}finally{handler.uncaughtException(t,e);}
     });
+  }
+  // Never include exception messages, class names, stack frames or source paths.
+  static String crashCategory(Throwable error) {
+    String category="crash_other";
+    for(int i=0;i<8 && error!=null;i++,error=error.getCause()) {
+      if(error instanceof OutOfMemoryError)return "crash_memory";
+      if(error instanceof StackOverflowError)return "crash_stack";
+      if(error instanceof LinkageError || error instanceof ClassNotFoundException)return "crash_linkage";
+      if(error instanceof SecurityException)return "crash_permission";
+      if(error instanceof IOException)return "crash_io";
+      if(error instanceof IllegalStateException)category="crash_state";
+      else if(error instanceof IllegalArgumentException)category="crash_argument";
+      else if(error instanceof NullPointerException)category="crash_null";
+      else if(error instanceof RuntimeException && i==0)category="crash_runtime";
+    }
+    return category;
   }
   private static File[] segments() {
     File[] all=dir.listFiles((d,n)->n.matches("[0-9]{19}[.]jsonl"));

@@ -507,7 +507,7 @@ final class Gateway {
     JSONObject cfg=ConnectionFolder.imageProvider(this);
     if(cfg==null)throw new ModelFailure("unsupported");
     URL url=ImageGeneration.endpoint(cfg);
-    JSONObject body=ImageGeneration.request(prompt,model);
+    JSONObject body=ImageGeneration.request(url,prompt,model);
     if(!expected.equals(defaultRevision()) || !expected.equals(modelRevision()))throw new ModelFailure("changed");
     HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
     connection=h;

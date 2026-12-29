@@ -23,6 +23,10 @@ public final class ImageGenerationTest {
 
   private static final class Provider extends HttpsURLConnection {
     int posts;
+    String type="application/json; charset=UTF-8";
+    Provider binary(byte[] bytes,String mime){
+      input=new ByteArrayInputStream(bytes);type=mime;return this;
+    }
     boolean cancelled;
     String fault="";
     long length=-1;
@@ -40,7 +44,7 @@ public final class ImageGenerationTest {
     public Certificate[] getLocalCertificates(){return null;}
     public Certificate[] getServerCertificates(){return null;}
     public long getContentLengthLong(){return length;}
-    public String getHeaderField(String name){return "3";}
+    public String getHeaderField(String name){return name.equalsIgnoreCase("Content-Type")?type:"3";}
     public OutputStream getOutputStream()throws IOException{
       require(++posts==1);
       if(fault.equals("write"))throw new IOException("fixture-secret");
@@ -58,7 +62,7 @@ public final class ImageGenerationTest {
       return input;
     }
     byte[] send()throws Exception{
-      return ImageGeneration.send(this,ImageGeneration.request(PROMPT,"fixture"),()->cancelled);
+      return ImageGeneration.send(this,ImageGeneration.request(getURL(),PROMPT,"fixture"),()->cancelled);
     }
   }
 
@@ -80,6 +84,58 @@ public final class ImageGenerationTest {
       try{ImageGeneration.endpoint(new JSONObject().put("url",url).put("chatgpt",url.equals(BASE+"responses")));throw new AssertionError();}
       catch(ModelFailure expected){checks++;}
     }
+    String ark="https://ark.cn-beijing.volces.com/api/v3/images/generations";
+    JSONObject official=ImageGeneration.request(new URL(ark),PROMPT,"custom");
+    require(official.getString("response_format").equals("b64_json") && official.length()==4);checks++;
+    for(String u:List.of(BASE+"images/generations",ark.replace(".com/",".com.example.invalid/"),
+        ark.replace(".com/",".com:8443/"),ark.replace("v3","v4"),ark+"?x",ark.replace("https:","http:"))){
+      require(ImageGeneration.request(new URL(u),PROMPT,"doubao-seedream").length()==3);checks++;
+    }
+    // Offline 6x4 solids generated with Pillow. Java ImageIO supplies the JPEG.
+    ByteArrayOutputStream jpeg=new ByteArrayOutputStream();
+    require(javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(6,4,1),"jpg",jpeg));
+    byte[] webp=Base64.getDecoder().decode("UklGRiwAAABXRUJQVlA4ICAAAABwAQCdASoGAAQAAUAmJZACdAIHgADSJl/7j9o/3fg4AA==");
+    for(byte[] bytes:List.of(Base64.getDecoder().decode(PNG),jpeg.toByteArray(),webp)){
+      ImageGeneration.Format expected=bytes==webp?ImageGeneration.Format.WEBP:
+          bytes.length==jpeg.size()?ImageGeneration.Format.JPEG:ImageGeneration.Format.PNG;
+      require(ImageGeneration.identify(bytes)==expected);
+      require(ImageGeneration.generated("f9ab00a1-4f08-443c-b773-3412ee82d129."+expected.extension));
+      Provider binary=new Provider(200,"").binary(bytes,expected.mime);
+      require(Arrays.equals(binary.send(),bytes) && !binary.getInstanceFollowRedirects());
+      String encoded=Base64.getEncoder().encodeToString(bytes);
+      require(Arrays.equals(new Provider(200,image(encoded)).send(),bytes));checks++;
+      String wrong=expected.mime.equals("image/jpeg")?"image/png":"image/jpeg";
+      uncertain(new Provider(200,"").binary(bytes,wrong),"mime_mismatch",200);
+      JSONObject error=new JSONObject(image(encoded));
+      error.getJSONArray("data").getJSONObject(0).put("error",new JSONObject().put("code","fixture"));
+      uncertain(new Provider(200,error.toString()),"item_error",200);
+      JSONObject mismatch=new JSONObject(image(encoded));
+      mismatch.getJSONArray("data").getJSONObject(0).put("output_format",wrong.substring(6));
+      uncertain(new Provider(200,mismatch.toString()),"format_mismatch",200);
+      if(expected==ImageGeneration.Format.JPEG) {
+        byte[] twice=Arrays.copyOf(bytes,bytes.length*2);
+        System.arraycopy(bytes,0,twice,bytes.length,bytes.length);
+        uncertain(new Provider(200,"").binary(twice,expected.mime),"invalid_image",200);
+      }
+      JSONObject badMime=new JSONObject(image(encoded));
+      badMime.getJSONArray("data").getJSONObject(0).put("mime_type",wrong);
+      uncertain(new Provider(200,badMime.toString()),"mime_mismatch",200);
+      uncertain(new Provider(200,"").binary(Arrays.copyOf(bytes,bytes.length-1),expected.mime),"invalid_image",200);
+    }
+    require(!ImageGeneration.generated("f9ab00a1-4f08-443c-b773-3412ee82d129.mp4"));
+    uncertain(new Provider(200,image("UklGRrgAAABXRUJQVlA4WAoAAAACAAAABQAAAwAAQU5JTQYAAAAAAAAAAABBTk1GOgAAAAAAAAAAAAUAAAMAACwBAAJWUDggIgAAADABAJ0BKgYABAABQCYlkAADcAD9xvhz///AfiD+LZfAAABBTk1GSgAAAAAAAAAAAAUAAAMAACwBAABWUDggMgAAADQBAJ0BKgYABAAAACYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAA")),"animated",200);
+    uncertain(new Provider(200,image("iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAIAAAAiZtkUAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAGAAAABAAAAAAAAAAAASwD6AAAaRiWIAAAABRJREFUeJxjTJjewYAKmND4RAsBAHAKAYfVnWj+AAAAGmZjVEwAAAABAAAABgAAAAQAAAAAAAAAAAEsA+gAAPJrfPQAAAAWZmRBVAAAAAJ4nGP8z4AOmDBEiBQCAEwxAQd/vufyAAAAAElFTkSuQmCC")),"animated",200);
+    byte[] movie=new byte[64];System.arraycopy("ftypisom".getBytes(StandardCharsets.US_ASCII),0,movie,4,8);
+    uncertain(new Provider(200,"").binary(movie,"image/png"),"invalid_image",200);
+    uncertain(new Provider(200,"").binary(movie,"video/mp4"),"unsupported_type",200);
+    uncertain(new Provider(200,"").binary(webp,"application/octet-stream"),"unsupported_type",200);
+    uncertain(new Provider(200,"").binary(webp,null),"response",200);
+    byte[] corrupt=Base64.getDecoder().decode(PNG);
+    corrupt[42]^=1;
+    uncertain(new Provider(200,"").binary(corrupt,"image/png"),"invalid_image",200);
+    Provider tooBig=new Provider(200,"").binary(webp,"image/webp");
+    tooBig.length=ImageGeneration.MAX_IMAGE+1;
+    uncertain(tooBig,"too_large",200);
     Provider good=new Provider(200,image(PNG.substring(0,20)+"\r\n"+PNG.substring(20)));
     require(Arrays.equals(good.send(),Base64.getDecoder().decode(PNG)) && good.posts==1);
     JSONObject body=new JSONObject(good.payload.toString("UTF-8"));
@@ -95,9 +151,10 @@ public final class ImageGenerationTest {
     for(String bad:List.of("fixture-secret","{data:[]}","{data:[{},{}]}",image("!"+PNG),
         new JSONObject(image(PNG)).put("error","fixture-secret").toString()))
       uncertain(new Provider(200,bad),"response",200);
-    for(String bad:List.of(image(""),image(123),"{data:[{url:'https://example.invalid/image'}]}"))
+    uncertain(new Provider(200,"{data:[{url:'https://example.invalid/image'}]}"),"url_unsupported",200);
+    for(String bad:List.of(image(""),image(123)))
       uncertain(new Provider(200,bad),"missing_image",200);
-    for(String bad:List.of("AAA=",PNG.substring(0,72)))uncertain(new Provider(200,image(bad)),"invalid_png",200);
+    for(String bad:List.of("AAA=",PNG.substring(0,72)))uncertain(new Provider(200,image(bad)),"invalid_image",200);
     Provider large=new Provider(200,"");
     large.length=16777217;
     uncertain(large,"too_large",200);
