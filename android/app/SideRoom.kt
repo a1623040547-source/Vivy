@@ -23,6 +23,16 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return withContext(Dispatchers.IO){runCatching{RoomShares.finish(host,scope(roomId),id,discard)}.getOrDefault(false)}
     }
     val conversation by lazy { RoomConversation(host,this) }
+    // User gesture only. Readiness never implies consent to send a draft.
+    fun openConnection(forceEdit:Boolean=false,onReady:()->Unit):Boolean {
+        if(!current() || !visible())return false
+        if(!forceEdit && host.gateway.ready())onReady()
+        else host.connections.show {
+            if(current() && visible() && host.gateway.ready())onReady()
+        }
+        return true
+    }
+
     fun replyChannel()=RoomConversation(host,this)
     private fun scope(roomId:String):String {
         require(java.util.UUID.fromString(roomId).toString()==roomId)

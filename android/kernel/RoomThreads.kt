@@ -16,7 +16,8 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
     fun receipt(owner:String,sourceUid:String):JSONObject? =
             db.rawQuery("""SELECT b.thread,b.job,b.seq,u.body,r.status,f.body,
                 (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job
-                     AND p.item LIKE 'comment:%' ORDER BY rowid DESC LIMIT 1)
+                     AND p.item LIKE 'comment:%' ORDER BY rowid DESC LIMIT 1),
+                CASE WHEN r.status='Interrupted' THEN r.activity END
                 FROM room_turns b JOIN room_agents a ON a.scope=b.scope AND a.thread=b.thread
                 JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user'
                 JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
@@ -26,10 +27,22 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                     .put("thread",row.getString(0)).put("job",row.getString(1)).put("seq",row.getInt(2))
                     .put("goal",row.getString(3)).put("status",row.getString(4))
                     .put("text",row.getString(5).orEmpty()).put("comment",row.getString(6).orEmpty())
+                    .put("connectionIssue",connectionIssue(row.getString(7)))
             }
 
     // A wake-up carries no content. Only a room-bound query can read persisted receipts.
     companion object {
+        private fun connectionIssue(activity:String?):String? {
+            if(activity.isNullOrEmpty())return null
+            val code=runCatching {
+                val rows=org.json.JSONArray(activity)
+                rows.optJSONObject(rows.length()-1)?.optJSONObject("failure")?.optString("code")
+            }.getOrNull()
+            return when(code){
+                "auth","network","timeout" -> code
+                else -> null
+            }
+        }
         private val ticks=MutableStateFlow(0L)
         @JvmStatic fun changed(){ ticks.update { it+1 } }
     }
