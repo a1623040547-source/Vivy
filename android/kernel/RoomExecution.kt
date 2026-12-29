@@ -88,6 +88,13 @@ internal object RoomExecution {
             arrayOf(o.thread,o.job))
     }
 
+    fun matchesRetry(w:Main,id:String,resumeJob:String,seq:Int):Boolean =
+        w.versions.db.rawQuery("SELECT context FROM turn_runs WHERE thread=? AND job=? AND seq=?",
+            arrayOf(id,resumeJob,seq.toString())).use { cursor ->
+            if(!cursor.moveToFirst() || cursor.isNull(0))true
+            else runCatching { Schedules.matchesForeground(w.gateway,JSONObject(cursor.getString(0)).getString("roomProfile")) }.getOrDefault(false)
+        }
+
     fun resumable(a:Main,t:JSONObject):Boolean=runCatching {
         val job=t.getString("taskId")
         if(t.optBoolean("roomForeground"))return a.agentScope==t.getString("roomOwner") &&
