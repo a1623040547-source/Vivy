@@ -41,23 +41,11 @@ internal class SkillReview(private val host: Main) {
         fun current() = owner == host.thread && base === host.versions.live &&
             host.space.target().optString("path") == WorkspacePath.HOST
         check(current())
-        val history = host.skills.workspace.localVersions()
-        check(history.has("build"))
-        val rows = history.getJSONArray("items")
-        val active = (0 until rows.length()).map { rows.getJSONObject(it) }
-            .filter { it.optBoolean("active") }.associate { it.getString("name") to it.getString("activeVersion") }
+        // Group restores do not have a per-Skill Git edition. Match the running
+        // build's pins to its compiled manifests, never a draft or a past edition.
+        val pinned = InstalledModules.pinned(base)
         host.skills.library.installed().filter { item ->
-            if (item.portable || !item.visible) return@filter false
-            val path = item.root + "skill.json"
-            val manifest = base.getString(path)
-            val name = JSONObject(manifest).getString("name").trim()
-            val tag = active[name] ?: return@filter false
-            if (tag != item.version && !tag.startsWith(item.version + "+")) return@filter false
-            val query = JSONObject().put("action","versions_diff").put("name",name)
-                .put("version",tag).put("path",path)
-            val data = LocalEditions.execute(host,query) { current() }.getJSONObject("data")
-            data.has("before") && data.isNull("before") && data.optString("after") == manifest.take(2000) &&
-                data.optString("origin").matches(Regex(".+ · [a-f0-9]{64}"))
+            item.visible && !item.portable && pinned[item.id] == item.version
         }.also { check(current()) }
     }
 

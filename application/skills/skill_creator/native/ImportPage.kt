@@ -210,8 +210,8 @@ import kotlinx.coroutines.*
             val empty = snapshot.records.length() == 0 && imported.isEmpty()
             if (empty && !manual.value) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SkillTitle(t("External skills", "外部技能"))
-                    if (sources != null) SkillNote(t("No recorded imports.", "没有已记录的导入。"))
+                    SkillTitle(t("Installed skills and sources", "已安装的技能与来源"))
+                    if (sources != null) SkillNote(t("No imports in this installation.", "当前安装中暂无导入项。"))
                 }
                 Button(discuss, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     enabled = !loading) { Text(chat) }
@@ -223,9 +223,9 @@ import kotlinx.coroutines.*
                 "请在 Vivy 根目录核对应用导入记录。若已在根目录，请重新打开本页。"))
             else if (sources == null) SkillNote(t("Checking imports…","正在核对导入记录…"))
             if (!empty) {
-                SkillTitle(t("External skills", "外部技能"))
+                SkillTitle(t("Installed skills and sources", "已安装的技能与来源"))
                 for (skill in imported) key(skill.id) {
-                    SourceLink(skill.name, skill.version + t(" · Installed with Vivy update"," · 随 Vivy 更新安装"),
+                    SourceLink(skill.name, skill.version + t(" · Included in this build"," · 随当前版本安装"),
                         enabled = !loading) { review.openSource(skill) }
                     HorizontalDivider()
                 }
