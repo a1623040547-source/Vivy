@@ -92,6 +92,7 @@ function resumeDraft(action) {
   session.history = [];
   session.previous = null;
   session.attempts.clear();
+  session.locationAccess = undefined;
   session.failures.clear();
   session.currentCheck = session.hostFailure = null;
   session.work = newWorkflow({ messages: [], requirement: session.requirement }, saved);
@@ -261,6 +262,31 @@ function operationError(error) {
     true,
   );
 }
+// Use the effective request, not JSON key order or timing knobs. The host
+// already retries within its deadline. Only a matching permission transition
+// can reopen the same sample in this turn, never an unrelated tool receipt.
+function attemptIdentity(action) {
+  if (action.op !== "invoke" || action.name !== "android.run") return session.lastAction;
+  const op = action.args?.operation;
+  const access = session.locationAccess;
+  if (op === "location.status") return [op, access?.state || "unknown"];
+  if (op !== "location.current") return session.lastAction;
+  return [op, action.args.inputs?.requestPermission === true, access?.epoch || 0];
+}
+
+function observeLocation(action, receipt) {
+  if (action.name !== "android.run" || receipt.ok === false) return;
+  const op = action.args?.operation;
+  if (!["location.current","location.request","location.status"].includes(op)) return;
+  const state = receipt.permissionState;
+  if (!state) return;
+  const prior = session.locationAccess;
+  const newGrant = op !== "location.current" && state === "granted" &&
+    receipt.permissionGrantedNow !== false &&
+    ["pending","first_request","retry_allowed","changed"].includes(prior?.state);
+  session.locationAccess = {state, epoch:(prior?.epoch || 0) + Number(newGrant)};
+}
+
 function decision(action) {
   if (!session || session.handoff || session.pendingSkill) return;
   if (session.scopedRead) {
@@ -329,7 +355,7 @@ function decision(action) {
     if (action.op === "skill") session.skillAttempt = session.lastAction;
     else if (!["read","search","list","stat","diff","git_diff","git_grep"].includes(action.op)) {
       const signature = JSON.stringify([
-        session.lastAction,
+        attemptIdentity(action),
         call("info").changes,
         session.state.provider.model,
         session.state.project?.revision,
