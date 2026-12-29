@@ -19,3 +19,11 @@ mlx920.first-choice 4B a 4B 0 0 0 0 ? ? ? ? - ?
 # 925 repeat saw two local misses. Exclude the earlier pre-dispatch exchange failure.
 mlx924.discovery 4B a 4B 0 0 4 1 ? ? 360266 ? - ?
 mlx925.discovery 4B a 4B 0 0 2 0 ? ? 359799 ? - ?
+# 958 offline RouteProbe, Qwen3 MLX 4-bit, two exposed tools, one call then exact answer.
+# Git reads the checked-out manifest. Routine names come from a controlled local fixture.
+# 4B called core_info both times. Only Git returned the requested data and exact answer.
+# 0.6B guessed both without calling a tool. No complete task timing, price or quality grades.
+mlx958.git 4B a 4B 0 1 1 1 ? ? ? ? - text
+mlx958.git 4B a 0.6B 0 0 0 0 ? ? ? ? - text
+mlx958.routine 4B a 4B 0 0 1 0 ? ? ? ? - text
+mlx958.routine 4B a 0.6B 0 0 0 0 ? ? ? ? - text
