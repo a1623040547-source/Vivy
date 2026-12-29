@@ -91,7 +91,13 @@ internal class AppPages(private val host: Main) {
     private fun enter(page: AppPage) {
         page.view.animate().translationX(0f).setDuration(260)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withEndAction { if (current(page)) behind(page)?.visibility = View.INVISIBLE }
+            .withEndAction {
+                if (current(page)) {
+                    behind(page)?.visibility = View.INVISIBLE
+                    page.onEntered?.invoke()
+                    page.onEntered = null
+                }
+            }
             .start()
     }
 
@@ -108,6 +114,7 @@ internal class AppPages(private val host: Main) {
         page.view.animate().cancel()
         host.frame.removeView(page.view)
         page.view.disposeComposition()
+        page.onEntered = null
         page.onBack = null
     }
 
@@ -180,6 +187,7 @@ internal class AppPages(private val host: Main) {
 
 internal class AppPage(private val pages: AppPages, val view: ComposeView) {
     var active by mutableStateOf(true)
+    var onEntered: (() -> Unit)? = null
     var onBack: (() -> Unit)? = null
     val isShowing get() = pages.current(this)
     fun back() { if (isShowing) (onBack ?: ::dismiss).invoke() }
