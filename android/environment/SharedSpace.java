@@ -365,14 +365,6 @@ final class SharedSpace {
     return reply;
   }
 
-  private void release(Uri path) {
-    if (path == null) return;
-    try {
-      a.getContentResolver().releasePersistableUriPermission(path, ACCESS);
-    } catch (Exception ignored) {
-    }
-  }
-
   // A parked request may continue to edit its own project on return.
   private boolean inUse(String project) {
     if (history == null) return false;
@@ -394,7 +386,7 @@ final class SharedSpace {
     if (syncing || inUse("")) return;
     a.frame.removeCallbacks(publish);
     prefs.edit().clear().commit();
-    release(uri);
+    FolderGrants.release(a,uri,ACCESS);
     uri = null;
     history = null;
     name = "";
@@ -412,10 +404,10 @@ final class SharedSpace {
       again = true;
       return;
     }
-    syncWith(uri, false, notify);
+    syncWith(uri, false, notify,0);
   }
 
-  private void syncWith(Uri next, boolean attach, boolean notify) {
+  private void syncWith(Uri next, boolean attach, boolean notify,int added) {
     if (syncing || closed) return;
     syncing = true;
     changed();
@@ -436,9 +428,9 @@ final class SharedSpace {
             int skipped = log.sync(tree);
             a.runOnUiThread(
                 () -> {
-                  if (closed) return;
+                  if (closed) { if(attach)FolderGrants.finish(a,next,added); return; }
                   if (attach) {
-                    if (uri != null && !uri.equals(next)) release(uri);
+                    Uri previous=uri;
                     uri = next;
                     history = log;
                     name = tree.name;
@@ -448,6 +440,8 @@ final class SharedSpace {
                         .putString("name", name)
                         .putString("tree", next.toString())
                         .apply();
+                    FolderGrants.finish(a,next,0);
+                    FolderGrants.release(a,previous,ACCESS);
                   }
                   status =
                       skipped == 0
@@ -460,8 +454,8 @@ final class SharedSpace {
           } catch (Exception error) {
             a.runOnUiThread(
                 () -> {
+                  if (attach)FolderGrants.finish(a,next,added);
                   if (closed) return;
-                  if (attach && !next.equals(uri)) release(next);
                   status =
                       msg(
                           "Sync failed. Check folder access and capacity. Local changes kept.",
@@ -540,9 +534,10 @@ final class SharedSpace {
     if (code != Activity.RESULT_OK || u == null || !"content".equals(u.getScheme())) return;
     try {
       if (request == FOLDER) {
-        if (syncing) throw new IOException();
-        a.getContentResolver().takePersistableUriPermission(u, ACCESS);
-        syncWith(u, true, true);
+        if (syncing || closed) throw new IOException();
+        int added=FolderGrants.begin(a,u);
+        try { syncWith(u,true,true,added); }
+        catch(RuntimeException error) { FolderGrants.finish(a,u,added); throw error; }
         return;
       }
       SpaceHistory h = request == EXPORT && WorkspacePath.DEVICE.equals(operationScope) ? local() : active();
