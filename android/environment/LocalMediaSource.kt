@@ -33,6 +33,12 @@ internal class LocalMediaSource private constructor(private val locate: () -> Fi
         requireNotNull(host.contentResolver.openOutputStream(uri, "wt")).use { MediaShare.copy(source, it) }
     }
     companion object {
+        fun roomSent(host:Main,owner:String,uid:String,entry:RoomShares.Sent) = LocalMediaSource {
+            RoomShares.sentFile(host,owner,uid,entry)
+        }
+        fun room(host:Main,owner:String,id:String,ref:String) = LocalMediaSource {
+            RoomShares.preview(host,owner,id,ref)
+        }
         fun draft(host: Main, thread: String, item: AttachmentFiles.Item) = LocalMediaSource {
             val file = File(AttachmentFiles(host).root(thread), item.sha)
             check(host.thread == thread && file == item.file && file == file.canonicalFile)

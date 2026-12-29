@@ -19,6 +19,24 @@ import org.json.JSONObject
 internal class Attachments(private val host: Main) {
     companion object {
         const val REQUEST_CODE = 30602
+        fun pickerIntent(photos: Boolean): Intent {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(if (photos) "image/*" else "*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            if (photos) intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                arrayOf("image/jpeg", "image/png", "image/webp"))
+            return intent
+        }
+        fun selectedUris(intent: Intent): Set<Uri> {
+            val uris = linkedSetOf<Uri>()
+            intent.data?.let { uris.add(it) }
+            intent.clipData?.let { clips ->
+                AttachmentFiles.checkCount(clips.itemCount)
+                for (i in 0 until clips.itemCount) uris.add(clips.getItemAt(i).uri ?: throw IOException())
+            }
+            if (uris.isEmpty()) throw IOException()
+            return uris
+        }
         private val copies=java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it,"Vivy imports") }
         private val firstOpen=java.util.concurrent.atomic.AtomicBoolean(true)
     }
@@ -302,11 +320,7 @@ internal class Attachments(private val host: Main) {
         picker = token
         owner = token
         try {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(if (photos) "image/*" else "*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            if (photos) intent.putExtra(Intent.EXTRA_MIME_TYPES,
-                arrayOf("image/jpeg", "image/png", "image/webp"))
+            val intent = pickerIntent(photos)
             host.startActivityForResult(intent, REQUEST_CODE)
         } catch (_: Exception) {
             picker = null
@@ -320,14 +334,9 @@ internal class Attachments(private val host: Main) {
         picker = null
         if (!current(token)) { release(token); return }
         if (code != Activity.RESULT_OK || intent == null) { release(token); return }
-        val uris = linkedSetOf<Uri>()
+        val uris: Set<Uri>
         try {
-            intent.data?.let { uris.add(it) }
-            intent.clipData?.let { clips ->
-                AttachmentFiles.checkCount(clips.itemCount)
-                for (i in 0 until clips.itemCount) uris.add(clips.getItemAt(i).uri ?: throw IOException())
-            }
-            if (uris.isEmpty()) throw IOException()
+            uris = selectedUris(intent)
             AttachmentFiles.checkCount(uris.size + items().size)
         } catch (problem: Exception) {
             release(token)
