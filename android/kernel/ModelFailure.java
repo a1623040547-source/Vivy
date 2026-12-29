@@ -114,7 +114,12 @@ final class ModelFailure extends IOException {
       if(value.isEmpty()||error.isNull("code"))value=error.optString("type");
       if(value.matches("invalid_request_error|invalid_request|invalid_parameter|invalid_api_key|context_length_exceeded|rate_limit_exceeded|insufficient_quota|server_error|authentication_error|bad_request"))safe=value;
       String message=error.optString("message").toLowerCase(Locale.ROOT);
-      if(http==400 || http==422) {
+      if ((http==400 || http==404 || http==422) &&
+          (value.matches("model_not_found|unsupported_model|model_not_supported") ||
+           (value.equals("invalid_request_error") && message.startsWith("the '") &&
+            message.endsWith("' model is not supported when using codex with a chatgpt account.")))) {
+        code="model_unavailable";
+      } else if(http==400 || http==422) {
         String param=error.optString("param");
         // Only a rejection of the entire parameter establishes a capability mismatch.
         // A single invalid schema or choice says nothing about other tools.
@@ -235,6 +240,7 @@ final class ModelFailure extends IOException {
           case "reasoning_only" -> zh ? "模型仅返回推理，没有可执行调用或最终答复，已保留进度。" : "Only reasoning was returned. No action or final answer. Progress saved.";
           case "continuation" -> zh ? "模型服务拒绝了历史消息的 reasoning_content 字段。" : "Provider rejected the reasoning_content history field.";
           case "tool_pair" -> zh ? "模型服务拒绝了工具回执关联 ID。" : "Provider rejected tool_call_id.";
+          case "model_unavailable" -> zh ? "当前连接不支持这个模型，请选择其他模型。" : "Choose another model for this connection.";
           case "tools_unsupported" -> zh ? "当前模型接口不支持工具调用。请切换到支持工具的连接或模型。" : "This endpoint doesn’t support tool calls. Choose a connection or model that supports tools.";
           case "tool_format" -> zh ? "当前模型接口不接受工具格式。" : "The endpoint rejected the tool format.";
           case "configuration" -> zh ? "无法加载模型连接配置。" : "The model connection could not be loaded.";

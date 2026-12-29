@@ -343,6 +343,13 @@ final class ProviderTest {
   }
 
   public static void main(String[] ignored) throws Exception {
+    String unavailable=new JSONObject().put("error",new JSONObject().put("type","invalid_request_error")
+        .put("message","The 'example' model is not supported when using Codex with a ChatGPT account.")).toString();
+    ModelFailure modelDenied=ModelFailure.service(400,unavailable,null);
+    check(modelDenied.code.equals("model_unavailable") && !modelDenied.temporary());
+    check(ModelFailure.service(404,"{error:{code:model_not_found}}",null).code.equals("model_unavailable"));
+    check(ModelFailure.service(401,unavailable,null).code.equals("auth"));
+    check(!ModelFailure.service(400,"{error:{message:'model failed'}}",null).code.equals("model_unavailable"));
     shellBatchTest();
     if(ignored.length>0 && ignored[0].equals("resume")){
       ModelFailure.Retry r=ModelFailure.Retry.restore(ignored[1],ignored[2]);
