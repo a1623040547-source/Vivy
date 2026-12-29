@@ -10,6 +10,8 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 
 /** A device release is a signed Android package, never source to apply to the host. */
@@ -38,6 +40,12 @@ internal class DeviceRelease(val id:String, repository:String, manifest:JSONObje
         require(pkg.packageName==name)
         val cert = pkg.signingInfo!!.apkContentsSigners.single().toByteArray()
         require(MessageDigest.getInstance("SHA-256").digest(cert).hex()==signer)
+        // Signing identity is pinned above. Refuse accidental debug releases even
+        // when the build itself has android:debuggable set to false.
+        val x509=CertificateFactory.getInstance("X.509")
+            .generateCertificate(cert.inputStream()) as X509Certificate
+        if(x509.subjectX500Principal.name.contains("CN=Android Debug",ignoreCase=true))
+            throw SkillImport.Conflict("debug_signer")
     }
     private fun component(pkg:PackageInfo):String {
         require(pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0)
@@ -120,6 +128,9 @@ internal class DeviceRelease(val id:String, repository:String, manifest:JSONObje
                     val info=requireNotNull(host.packageManager.getPackageArchiveInfo(file.path,flags))
                     checkIdentity(info)
                     require(info.longVersionCode==revision)
+                    val minimum=requireNotNull(info.applicationInfo).minSdkVersion
+                    if(minimum>android.os.Build.VERSION.SDK_INT)
+                        throw SkillImport.Conflict("incompatible_sdk",minimum.toString())
                     val entry=component(info)
                     if(inspect(host,JSONObject()).getBoolean("installed")) throw SkillImport.Conflict("stale")
                     val previous=DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
@@ -142,13 +153,29 @@ internal class DeviceInstallRoute {
     fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, writable:()->Boolean) {
         val host=guide.host
         fun failure(reason:String) {
-            host.runOnUiThread { guide.finish(SkillSpace.failure("denied").put("data",result.put("reason",reason))) }
+            val code=when(reason) {
+                "incompatible_sdk","debug_signer" -> "incompatible"
+                "permission_denied" -> "denied"
+                "cancelled_or_failed" -> "not_installed"
+                else -> "stale"
+            }
+            host.runOnUiThread { guide.finish(SkillSpace.failure(code).put("data",result.put("reason",reason))) }
         }
         fun attempt(asked:Boolean) {
             if(!writable())return failure("stale")
             if(asked && !host.packageManager.canRequestPackageInstalls())return failure("permission_denied")
             val prepared=try { apk.prepare(host,writable) }
-            catch(_:SkillImport.Conflict) { host.runOnUiThread { guide.fail("conflict") }; return }
+            catch(e:SkillImport.Conflict) {
+                when(e.message) {
+                    "incompatible_sdk" -> {
+                        result.put("requiredApi",e.related.toInt()).put("deviceApi",android.os.Build.VERSION.SDK_INT)
+                        failure("incompatible_sdk")
+                    }
+                    "debug_signer" -> failure("debug_signer")
+                    else -> host.runOnUiThread { guide.fail("conflict") }
+                }
+                return
+            }
             catch(_:IllegalArgumentException) { host.runOnUiThread { guide.fail("conflict") }; return }
             catch(_:Exception) {
                 host.runOnUiThread { guide.fail("unavailable") }
