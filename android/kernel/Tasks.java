@@ -13,6 +13,7 @@ import org.json.*;
 final class Tasks {
   final Main a;
   PromptCache cache;
+  ResearchRoute.Evidence researchRoute;
   final TaskQueue queue;
 
   Tasks(Main a) {
@@ -452,6 +453,7 @@ final class Tasks {
         return;
       }
       if (!manual && !repair) a.gateway.beginTurn();
+      researchRoute=null;
       cache = manual ? new PromptCache("https://localhost", "offline") : a.gateway.promptCache();
       JSONObject dialogue = null, previous = null;
       boolean continuing = false;
@@ -530,6 +532,9 @@ final class Tasks {
             .put("roomOrigin",order.origin);
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
         if (note) a.task.put("localReviewJob",a.task.getString("taskId"));
+        if(order!=null && RoomOrders.research(order) && !project.isEmpty() && !a.attachments.hasPending()
+            && a.task.optString("effort").isEmpty())
+          researchRoute=ResearchRoute.enabled(a.gateway.profileKey(),SystemClock.elapsedRealtime());
         if (!project.isEmpty()) a.task.put("projectId", project);
         else if (!manual) {
           JSONObject prior = TaskGoals.pending(a);

@@ -1,0 +1,85 @@
+package app.vivy.android;
+
+import java.io.IOException;
+import java.util.*;
+import org.json.*;
+
+// Inspect an explicit snapshot. No access to history or writes.
+final class ProjectInspection {
+  private static List<String> paths(JSONObject files) {
+    List<String> keys = new ArrayList<>();
+    files.keys().forEachRemaining(keys::add);
+    Collections.sort(keys);
+    return keys;
+  }
+
+  static JSONObject info(String project, String revision,String title,JSONObject files) throws Exception {
+    return new JSONObject()
+        .put("id", project)
+        .put("packageId", project)
+        .put("type", "android")
+        .put("revision", revision)
+        .put("name", title)
+        .put("files", new JSONArray(paths(files)));
+  }
+
+  static String string(JSONObject action, String key) throws Exception {
+    if (!(action.opt(key) instanceof String)) throw new IOException("Expected text in " + key);
+    return action.getString(key);
+  }
+
+  static String load(JSONObject files, String key) throws Exception {
+    if (!files.has(key)) throw new IOException("Project file not found. Use the project-root-relative path from project_list.");
+    return files.getString(key);
+  }
+
+  static JSONObject inspect(String project,String revision,String title,JSONObject files,JSONObject q) throws Exception {
+    JSONObject out=new JSONObject().put("revision", revision);
+    switch (q.getString("action")) {
+      case "list":
+        return info(project,revision,title,files);
+      case "read":
+        {
+          String key = q.getString("path"), text = load(files, key);
+          int start = q.optInt("offset", 0);
+          if (start < 0
+              || start > text.length()
+              || start < text.length() && Character.isLowSurrogate(text.charAt(start)))
+            throw new IOException("Invalid read offset.");
+          int end = Math.min(start + 48000, text.length());
+          if (end < text.length() && Character.isLowSurrogate(text.charAt(end))) end--;
+          if (end < text.length()) out.put("next", end);
+          return out.put("path", key).put("body", text.substring(start, end));
+        }
+      case "search":
+        {
+          String query = string(q, "query");
+          if (query.isEmpty() || query.length() > 150)
+            throw new IOException("Use a short literal search query.");
+          JSONArray hits = new JSONArray();
+          outer:
+          for (String key : paths(files)) {
+            String[] lines = files.getString(key).split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+              int at = lines[i].indexOf(query);
+              if (at < 0) continue;
+              if (hits.length() == 30) {
+                out.put("more", true);
+                break outer;
+              }
+              int from = Math.max(at - 100, 0);
+              hits.put(
+                  new JSONObject()
+                      .put("path", key)
+                      .put("line", i + 1)
+                      .put(
+                          "text",
+                          lines[i].substring(from, Math.min(lines[i].length(), from + 400))));
+            }
+          }
+          return out.put("matches", hits);
+        }
+      default: throw new IOException("Unsupported inspection.");
+    }
+  }
+}

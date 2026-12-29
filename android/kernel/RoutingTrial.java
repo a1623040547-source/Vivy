@@ -17,7 +17,7 @@ final class RoutingTrial {
         .put("parameters",new JSONObject("{type:object,properties:{name:{type:string}},required:[name],additionalProperties:false}"));
   }
 
-  private static JSONArray outputs(byte[] stream) throws Exception {
+  static JSONArray outputs(byte[] stream) throws Exception {
     for(String line:new String(stream,StandardCharsets.UTF_8).split("\n")){
       if(!line.startsWith("data:"))continue;
       JSONObject event=new JSONObject(line.substring(5).trim());

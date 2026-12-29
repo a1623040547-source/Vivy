@@ -12,6 +12,9 @@ import org.json.*;
 final class NativeCodex {
   final String task;
   private final String effort;
+  private volatile ResearchRoute.Evidence researchRoute;
+  private boolean verifiedResearch;
+  private final PromptCache originalCache;
   private final String replyLanguage;
   private final File home, binary;
   private File store;
@@ -263,6 +266,8 @@ final class NativeCodex {
   NativeCodex(Main a, String id, String token, NativeTools tools) {
     waitToken=token;
     host = a;
+    originalCache=a.tasks.cache;
+    researchRoute=tools.researchOnly && tools.external ? a.tasks.researchRoute : null;
     receiptJob=a.task.optString("roomReceipt");
     roomWindow=a.task.optBoolean("roomForeground") && receiptJob.isEmpty()
         && !a.task.has("scheduledBy") && !a.task.has("executionPlanSeq") && !tools.planning;
@@ -458,6 +463,13 @@ final class NativeCodex {
 
   private volatile String closedPlan = "";
 
+  private void resumeDefault(Gateway transport) {
+    researchRoute=null;
+    if(closed || upstream!=transport || !task.equals(host.task.optString("taskId")))return;
+    host.tasks.cache=originalCache;
+    updates.accept(host.outcomes.chinese()?"调研路由不可用，继续使用原默认模型。":"Research routing unavailable. Continuing with the original default.");
+  }
+
   private void exchange(Socket socket,Gateway base,String revision,long order) {
     try (Socket s=socket) {
       s.setSoTimeout(15000);
@@ -643,7 +655,19 @@ final class NativeCodex {
           StringBuilder publicText=new StringBuilder();
           long[] last={0};
           SessionLog.RoomAttempt trace=foregroundRoom?log.new RoomAttempt(span,sent):null;
-          result=tools.checked(transport.responses(source,revision,codec,oneShot,chunk -> {
+          if(researchRoute!=null){
+            researchRoute=ResearchRoute.select(researchRoute,transport.profileKey(),android.os.SystemClock.elapsedRealtime(),
+                revision.equals(transport.defaultRevision()) && ResearchRoute.eligible(tools,effort,source,oneShot!=null),
+                verifiedResearch?null:()->transport.researchModels(revision));
+            if(closed || upstream!=transport || !task.equals(host.task.optString("taskId")))return;
+            if(researchRoute==null)resumeDefault(transport);
+            else if(!verifiedResearch){
+              host.tasks.cache=new PromptCache(transport.config().getString("url"),researchRoute.pair().candidate());
+              verifiedResearch=true;
+              updates.accept(host.outcomes.chinese()?"只读调研已采用对照通过的模型。":"Using the verified model for read-only research.");
+            }
+          }
+          result=tools.checked(transport.researchResponses(source,revision,codec,oneShot,chunk -> {
             if(closed || upstream!=transport)return;
             if(trace!=null)trace.output(chunk);
             publicText.append(chunk);
@@ -654,7 +678,7 @@ final class NativeCodex {
             samples.add(sample);
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
-          },trace),receiptJob);
+          },trace,researchRoute,()->resumeDefault(transport)),receiptJob);
           synchronized(this){
             if(!endRequest(span))return;
             log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);

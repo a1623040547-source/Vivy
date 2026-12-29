@@ -236,8 +236,10 @@ final class Gateway {
     return context.getSharedPreferences("vault", 0).getString("model", "");
   }
 
-  String profileKey() {
-    return java.util.UUID.nameUUIDFromBytes(modelRevision().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+  String profileKey() { return profileKey(modelRevision()); }
+
+  static String profileKey(String revision) {
+    return java.util.UUID.nameUUIDFromBytes(revision.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
   }
 
   private static boolean canConfigureEffort(JSONObject cfg) throws Exception {
@@ -426,6 +428,35 @@ final class Gateway {
   private volatile ModelAdapter.Transfer reading;
   int receivedNow(){ ModelAdapter.Transfer t=reading; return t==null?received:t.bytes; }
   int retainedNow(){ ModelAdapter.Transfer t=reading; return t==null?retained:t.chars; }
+  ResearchRoute.Catalog researchModels(String expected) throws Exception {
+    if(cancelled || !expected.equals(defaultRevision()) || !expected.equals(modelRevision()))
+      throw new ModelFailure("changed");
+    JSONObject cfg=config();
+    if(cfg.optBoolean("chatgpt") || !cfg.optString("url").startsWith("https://"))
+      throw new ModelFailure("unsupported");
+    ConnectionFolder.verify(this,cfg);
+    JSONObject rows=models(cfg);
+    if(cancelled || !expected.equals(defaultRevision()) || !expected.equals(modelRevision()))
+      throw new ModelFailure("changed");
+    return ResearchRoute.catalog(profileKey(),cfg,rows,android.os.SystemClock.elapsedRealtime());
+  }
+
+  ResearchRoute.Evidence compareResearch(String revision,ResearchRoute.Catalog catalog,String candidate,
+      java.util.function.BooleanSupplier present,java.util.function.IntConsumer progress)throws Exception {
+    String profile=profileKey();
+    if(!catalog.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()) || !present.getAsBoolean())
+      throw new ModelFailure("changed");
+    ResearchRoute.Catalog fresh=researchModels(revision);
+    int[] sent={0};
+    ResearchTrial.Pair result=ResearchTrial.compare(fresh.current(),candidate,(model,request,wire)->{
+      if(cancelled || !present.getAsBoolean() || !revision.equals(defaultRevision()) ||
+          !fresh.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()))throw new ModelFailure("changed");
+      progress.accept(++sent[0]);
+      return sendModel(request,revision,wire,null,null,sample->{},null,model);
+    });
+    return new ResearchRoute.Evidence(fresh,result);
+  }
+
   byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage) throws Exception {
     return responses(request,revision,wire,image,progress,usage,null);
@@ -434,15 +465,50 @@ final class Gateway {
   byte[] responses(JSONObject request, String revision, ChatWire wire, Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
       SessionLog.RoomAttempt trace) throws Exception {
+    return sendModel(request,revision,wire,image,progress,usage,trace,null);
+  }
+
+  byte[] researchResponses(JSONObject request,String revision,ChatWire wire,Images.Attachment image,
+      java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
+      SessionLog.RoomAttempt trace,ResearchRoute.Evidence approval,Runnable fallback) throws Exception {
+    if(approval==null)return responses(request,revision,wire,image,progress,usage,trace);
+    if(cancelled)throw new InterruptedIOException();
+    if(image!=null || !revision.equals(defaultRevision()) ||
+        ResearchRoute.enabled(profileKey(),android.os.SystemClock.elapsedRealtime())!=approval){
+      fallback.run();
+      return responses(request,revision,wire,image,progress,usage,trace);
+    }
+    try {
+      return sendModel(request,revision,wire,null,progress,usage,trace,approval.pair().candidate());
+    } catch(Exception failure){
+      ResearchRoute.disable(approval);
+      // Only a rejection before generation may be retried here. A partial or
+      // ambiguous response must use the ordinary provider recovery path.
+      if(!cancelled && failure instanceof ModelFailure rejected && received==0 &&
+          (rejected.http==400 || rejected.http==404 || rejected.http==422) &&
+          revision.equals(defaultRevision()) && revision.equals(modelRevision())){
+        fallback.run();
+        return responses(request,revision,wire,image,progress,usage,trace);
+      }
+      throw failure;
+    }
+  }
+
+  // The sealed configuration remains intact for connection verification and authentication.
+  // Only the model sent in the request body and its runtime identity can differ.
+  private byte[] sendModel(JSONObject request,String revision,ChatWire wire,Images.Attachment image,
+      java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
+      SessionLog.RoomAttempt trace,String target) throws Exception {
     received=retained=responseStatus=0;
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=config();
     String url=cfg.getString("url");
+    String model=target==null?modelId(cfg):target;
     if (!url.startsWith("https://")) throw new ModelFailure("configuration");
     request=new JSONObject(request.toString());
-    ChatWire.identity(request,new URL(url).getHost(),modelId(cfg));
+    ChatWire.identity(request,new URL(url).getHost(),model);
     if (usesResponses(url)) {
-      request.put("model",modelId(cfg)).put("store",false).put("stream",true);
+      request.put("model",model).put("store",false).put("stream",true);
       attach(request,image,true);
       byte[] raw=exchange(url,cfg,request,false,null,progress,false,trace);
       byte[] stream=ChatWire.events(raw);
@@ -451,7 +517,7 @@ final class Gateway {
       usage.accept(PromptCache.usage(new JSONObject(new String(raw,"UTF-8"))));
       return stream;
     }
-    JSONObject body=wire.encode(request,modelId(cfg));
+    JSONObject body=wire.encode(request,model);
     if("api.deepseek.com".equalsIgnoreCase(new URL(url).getHost()))ChatWire.deepSeekThinking(body);
     attach(body,image,false);
     JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress,false,trace),false);

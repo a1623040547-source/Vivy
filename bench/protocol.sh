@@ -58,9 +58,10 @@ java -cp "$1:$out" app.vivy.android.DispatchTest
 javac -cp "$1:$out" -d "$out" android/kernel/ConnectionBook.java android/kernel/ConnectionRecord.java bench/ConnectionBookTest.java
 java -cp "$1:$out" app.vivy.android.ConnectionBookTest
 bash bench/folder-recovery.sh "$1"
-javac -cp "$1:$out" -d "$out" android/kernel/RoutingReview.java bench/RoutingReviewTest.java android/kernel/RoutingTrial.java bench/RoutingTrialTest.java bench/RouteEvaluation.java bench/RouteEvaluationTest.java bench/RouteReplay.java bench/ManualRoute.java bench/ManualRouteTest.java bench/RouteProbe.java
+javac -cp "$1:$out" -d "$out" android/kernel/RoutingReview.java bench/RoutingReviewTest.java android/kernel/RoutingTrial.java bench/RoutingTrialTest.java android/environment/ProjectInspection.java android/kernel/ResearchRoute.java android/kernel/ResearchTrial.java bench/ResearchRouteTest.java bench/RouteEvaluation.java bench/RouteEvaluationTest.java bench/RouteReplay.java bench/ManualRoute.java bench/ManualRouteTest.java bench/RouteProbe.java
 java -cp "$1:$out" app.vivy.android.RoutingReviewTest
 java -cp "$1:$out" app.vivy.android.RoutingTrialTest
+java -cp "$1:$out" app.vivy.android.ResearchRouteTest
 java -cp "$1:$out" app.vivy.android.RouteEvaluationTest
 java -cp "$1:$out" app.vivy.android.RouteReplay bench/route-observations.txt
 java -cp "$1:$out" app.vivy.android.ManualRoute bench/route-observations.txt --initialize --enable

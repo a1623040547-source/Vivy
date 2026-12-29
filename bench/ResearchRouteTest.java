@@ -1,0 +1,85 @@
+package app.vivy.android;
+
+import java.util.*;
+import org.json.*;
+
+final class ResearchRouteTest {
+  static int requests;
+  static void check(boolean valid){if(!valid)throw new AssertionError();}
+
+  // Scripted protocol control. No live provider. Derive the answer from the actual inspection receipt.
+  static byte[] control(String model,JSONObject request,ChatWire wire)throws Exception {
+    requests++;
+    JSONArray history=wire.encode(request,model).getJSONArray("messages");
+    String prompt=history.getJSONObject(1).getString("content");
+    JSONObject reply=new JSONObject().put("role","assistant");
+    if(history.length()==2){
+      JSONObject args=new JSONObject();
+      String name;
+      if(prompt.startsWith("List"))name="project_list";
+      else if(prompt.startsWith("Read")){
+        name="project_read";
+        args.put("path",prompt.split(" ")[1]).put("offset",0);
+      }else{
+        name="project_search";
+        args.put("query",prompt.split("\"")[1]);
+      }
+      JSONObject fn=new JSONObject().put("name",name).put("arguments",args.toString());
+      reply.put("tool_calls",new JSONArray().put(new JSONObject().put("id","a").put("function",fn)));
+    }else{
+      JSONObject receipt=new JSONObject(history.getJSONObject(3).getString("content"));
+      String value=receipt.has("matches")?receipt.getJSONArray("matches").getJSONObject(0).getString("text").split("=")[1]:
+          receipt.has("body")?receipt.getString("body").split("\n")[0].split("=")[1]:receipt.getString("revision");
+      reply.put("content",model.equals("base")?"wrong":value);
+    }
+    return wire.decode(new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",reply)
+        .put("finish_reason",reply.has("tool_calls")?"tool_calls":"stop"))));
+  }
+
+  static JSONObject row(String id)throws Exception{
+    return new JSONObject("{pricing:{prompt:0,completion:'0.0',request:0},input_modalities:[text]}").put("id",id);
+  }
+
+  public static void main(String[] a)throws Exception{
+    JSONObject cfg=new JSONObject("{model:base,token:dummy,pin:''}");
+    JSONArray rows=new JSONArray().put(row("base")).put(row("candidate"));
+    JSONObject raw=new JSONObject().put("data",rows);
+    ResearchRoute.Catalog list=ResearchRoute.catalog("A",cfg,raw,1);
+    check(list.candidates().equals(List.of("candidate")));
+    check(ResearchRoute.enabled("A",2)==null);
+    ResearchTrial.Pair result=ResearchTrial.compare("base","candidate",ResearchRouteTest::control);
+    check(requests==24 && result.qualified() && result.baseline().correct()==0 && result.alternative().correct()==6);
+    ResearchRoute.Evidence evidence=new ResearchRoute.Evidence(list,result);
+    check(ResearchRoute.enabled("A",2)==null);
+    check(!ResearchRoute.enable(evidence,"B",2) && ResearchRoute.enable(evidence,"A",2));
+    check(ResearchRoute.enabled("A",3)==evidence && ResearchRoute.enabled("B",3)==null);
+    check(ResearchRoute.enabled("A",600001)==null);
+    NativeTools research=new NativeTools(false,true,true,false,null);
+    research.restrictResearch();
+    JSONObject input=new JSONObject().put("tools",research.definitions);
+    check(ResearchRoute.eligible(research,"",input,false));
+    check(!ResearchRoute.eligible(research,"high",input,false));
+    check(!ResearchRoute.eligible(research,"",input,true));
+    check(!ResearchRoute.eligible(new NativeTools(true,true,false,null),"",input,false));
+    research.definitions.put(new JSONObject("{type:function,name:project_edit}"));
+    check(!ResearchRoute.eligible(research,"",input,false));
+    check(ResearchRoute.select(evidence,"A",3,true,()->list)==evidence);
+    check(ResearchRoute.select(evidence,"A",3,false,()->{throw new AssertionError();})==null);
+    check(ResearchRoute.select(evidence,"A",3,true,()->{throw new java.io.IOException();})==null);
+    check(ResearchRoute.enabled("A",3)==null);
+    check(ResearchRoute.enable(evidence,"A",3));
+    check(ResearchRoute.select(evidence,"A",3,true,()->new ResearchRoute.Catalog("A","base",List.of(),4))==null);
+    check(ResearchRoute.enabled("A",4)==null);
+    check(ResearchRoute.enable(evidence,"A",5));
+    ResearchRoute.disable(evidence);
+    check(ResearchRoute.enabled("A",4)==null);
+    rows.getJSONObject(1).getJSONObject("pricing").put("completion","0.01");
+    check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
+    rows.getJSONObject(1).getJSONObject("pricing").remove("completion");
+    check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
+    rows.put(row("candidate"));
+    check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
+    check(!ResearchTrial.compare("candidate","base",ResearchRouteTest::control).qualified());
+    System.out.println("Scripted only: exact paired receipts, separate consent, price, scope, expiry and manual precedence passed");
+  }
+}

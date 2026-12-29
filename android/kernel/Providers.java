@@ -86,6 +86,9 @@ final class Providers {
         boolean hasDefault = image != null
             && transport.imageModel().matches("[a-zA-Z0-9._:/-]{1,120}");
         reply = ConnectionCapabilities.describe(cfg, modelId, effort, cached, generationInScope, image, hasDefault);
+        reply.getJSONObject("smartRouting").put("enabled",
+            ResearchRoute.enabled(transport.profileKey(),SystemClock.elapsedRealtime())!=null)
+            .put("scope","delegated_read_only_project_research");
       } catch (Exception unavailable) {
         reply = null;
       }

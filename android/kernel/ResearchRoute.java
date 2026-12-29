@@ -1,0 +1,87 @@
+package app.vivy.android;
+
+import java.util.*;
+import org.json.*;
+
+// Volatile opt-in for one revision of one account. Never persisted in a project or checkpoint.
+final class ResearchRoute {
+  private static final long TTL=10*60*1000L;
+  record Catalog(String profile,String current,List<String> candidates,long checked) {
+    boolean accepts(String id,String live,long now) {
+      return profile.equals(live) && candidates.contains(id) && now>=checked && now-checked<TTL;
+    }
+  }
+  record Evidence(Catalog catalog,ResearchTrial.Pair pair) {
+    boolean ready(String profile,long now) {
+      return pair.qualified() && pair.alternative().correct()==ResearchTrial.TASKS &&
+          catalog.current().equals(pair.current()) && catalog.accepts(pair.candidate(),profile,now);
+    }
+  }
+  private static volatile Evidence active;
+  static synchronized boolean enable(Evidence result,String profile,long now){
+    if(result==null || !result.ready(profile,now))return false;
+    active=result;
+    return true;
+  }
+  static synchronized void disable(Evidence expected){ if(active==expected)active=null; }
+  static Evidence enabled(String profile,long now){
+    Evidence result=active;
+    return result!=null && result.ready(profile,now)?result:null;
+  }
+
+  // A failed price/availability check has not generated anything. The original
+  // request can go straight to its pinned default without replaying a tool.
+  interface Refresh { Catalog get() throws Exception; }
+  static Evidence select(Evidence approval,String profile,long now,boolean allowed,Refresh refresh){
+    if(approval==null || !allowed || enabled(profile,now)!=approval)return null;
+    try {
+      if(refresh==null)return approval;
+      Catalog fresh=refresh.get();
+      if(fresh.current().equals(approval.pair().current()) &&
+          fresh.accepts(approval.pair().candidate(),profile,Math.max(now,fresh.checked())) &&
+          enabled(profile,Math.max(now,fresh.checked()))==approval)return approval;
+    } catch(Exception ignored){ /* Unknown prices disqualify this model. */ }
+    disable(approval);
+    return null;
+  }
+
+  static boolean eligible(NativeTools tools,String effort,JSONObject request,boolean media)throws Exception {
+    if(!tools.researchOnly || !tools.external || tools.checkout || tools.planning || tools.noteOnly ||
+        !effort.isEmpty() || media || request.has("model_override"))return false;
+    Set<String> expected=new HashSet<>(Arrays.asList("project_list","project_read","project_search"));
+    JSONArray specs=request.getJSONArray("tools");
+    for(int i=0;i<specs.length();i++){
+      JSONObject tool=specs.getJSONObject(i);
+      if(!"function".equals(tool.opt("type")) || !expected.remove(tool.optString("name")))return false;
+    }
+    return expected.isEmpty();
+  }
+
+  // Unknown, partial, duplicated or nonzero metadata can never authorize a switch.
+  static Catalog catalog(String profile,JSONObject cfg,JSONObject response,long now)throws Exception {
+    String current=ConnectionBook.safe(cfg,"model");
+    Set<String> seen=new HashSet<>(),accepted=new LinkedHashSet<>();
+    JSONArray rows=response.getJSONArray("data");
+    if(cfg.optBoolean("chatgpt") || response.optBoolean("has_more") || response.has("nextPageToken") ||
+        rows.length()>1000)throw new ModelFailure("unsupported");
+    for(int i=0;i<rows.length();i++){
+      JSONObject row=rows.getJSONObject(i);
+      String id=row.optString("id","");
+      if(!id.matches("[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,99}"))continue;
+      if(!seen.add(id)){accepted.remove(id);continue;}
+      if(id.contains(cfg.getString("token")) || (!cfg.optString("pin").isEmpty() && id.contains(cfg.optString("pin"))))continue;
+      JSONObject prices=row.optJSONObject("pricing");
+      if(prices==null || !prices.has("prompt") || !prices.has("completion") || !prices.has("request"))continue;
+      boolean free=true;
+      for(Iterator<String> it=prices.keys();it.hasNext();)
+        if(!prices.optString(it.next(),"").matches("0([.]0+)?"))free=false;
+      JSONArray modes=row.optJSONArray("input_modalities");
+      if(modes==null && row.optJSONObject("architecture")!=null)
+        modes=row.getJSONObject("architecture").optJSONArray("input_modalities");
+      for(int j=0;free && modes!=null && j<modes.length();j++)
+        if("text".equals(modes.opt(j)))accepted.add(id);
+    }
+    if(!accepted.remove(current))accepted.clear();
+    return new Catalog(profile,current,List.copyOf(accepted),now);
+  }
+}
