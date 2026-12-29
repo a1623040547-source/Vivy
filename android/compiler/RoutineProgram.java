@@ -10,15 +10,16 @@ import org.json.JSONObject;
 
 /** Internal compiler boundary. The request cannot grant trust or supply a path.
  * The host must supply an independent source approval and a live turn check.
- * No production grant source exists yet. Never derive approval from a request.
+ * Reopen the workspace at each checkpoint, including cache hits.
  */
 final class RoutineProgram {
   interface Authority {
     boolean permits(String revision,String sourceHash);
   }
 
+  static final RoutineProgram shared=new RoutineProgram();
   interface Source {
-    byte[] snapshot() throws Exception;
+    RoutineFiles current() throws Exception;
   }
 
   static final class Dispatch {
@@ -35,11 +36,9 @@ final class RoutineProgram {
   private String revision, sourceHash, dexHash;
   private byte[] cached;
 
-  private static void verify(RoutineFiles files,RoutineFiles.Invocation call,Source source,
-                             String hash,Authority authority)throws Exception{
-    files.expect(call.name,call.digest);
-    if(!hash.equals(Gateway.hash(source.snapshot())))throw new ConcurrentModificationException();
-    if(!authority.permits(call.digest,hash))throw new SecurityException("Revoked");
+  private static void verify(RoutineFiles.Invocation call,Source source,Authority authority)throws Exception{
+    source.current().requireCurrent(call);
+    if(!authority.permits(call.digest,call.sourceDigest))throw new SecurityException("Revoked");
   }
 
   static byte[] read(Path path)throws IOException{
@@ -50,16 +49,13 @@ final class RoutineProgram {
     return bytes;
   }
 
-  synchronized JSONObject invoke(Context host,RoutineFiles files,JSONObject request,String currentOwner,Source source,
+  synchronized JSONObject invoke(Context host,RoutineFiles.Invocation call,Source source,
                                  Authority authority)throws Exception{
     if(Looper.myLooper()==Looper.getMainLooper())throw new IllegalStateException("Worker only");
-    RoutineFiles.Invocation call=files.prepare(request,currentOwner);
-    if (call.hasCommand()) throw new IllegalArgumentException("Ambiguous entry");
-    byte[] snapshot=source.snapshot().clone();
-    if(snapshot.length==0 || snapshot.length>RoutineFiles.LIMIT)
-      throw new IllegalArgumentException("Invalid source size");
-    String hash=Gateway.hash(snapshot);
-    if(!authority.permits(call.digest,hash))throw new SecurityException("Not approved");
+    if(!call.program())throw new IllegalArgumentException("No program");
+    verify(call,source,authority);
+    byte[] snapshot=call.javaSource.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    String hash=call.sourceDigest;
     boolean hit=call.digest.equals(revision) && hash.equals(sourceHash) &&
         cached!=null && Gateway.hash(cached).equals(dexHash);
 
@@ -74,7 +70,7 @@ final class RoutineProgram {
             sdk,sdk,Collections.emptyList());
         byte[] next=read(new File(dex,"classes.dex").toPath());
         if(next.length==0 || next.length>5120)throw new IOException("Probe payload too large");
-        verify(files,call,source,hash,authority);
+        verify(call,source,authority);
         dexHash=Gateway.hash(next);
         cached=next;
         revision=call.digest;
@@ -84,9 +80,9 @@ final class RoutineProgram {
     String payload=new JSONObject().put("dex",Base64.encodeToString(cached,Base64.NO_WRAP))
         .put("hash",dexHash).put("stdin",call.stdin).toString();
     if(payload.length()>NativeProbe.LIMIT)throw new IllegalArgumentException("Probe payload too large");
-    Dispatch dispatch=new Dispatch(payload,()->verify(files,call,source,hash,authority));
+    Dispatch dispatch=new Dispatch(payload,()->verify(call,source,authority));
     String output=NativeProbe.program(host,dispatch);
-    verify(files,call,source,hash,authority);
+    verify(call,source,authority);
     JSONObject result=call.receipt(new JSONObject().put("status","ok").put("output",output)
         .put("sourceDigest",hash).put("dexDigest",dexHash).put("cacheHit",hit));
     return result.put("proof",Gateway.hash(("java-v1\n"+hash+"\n"+result.getString("proof"))

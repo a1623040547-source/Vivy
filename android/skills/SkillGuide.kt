@@ -149,9 +149,19 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                     "save_routine" -> RoutineFiles.receipt(action,host.space.routineTree().saveRoutine(owner,request,::allowed),"")
                     "run_routine" -> {
                         val call=host.space.routines(owner).prepare(request,currentOwner)
-                        val command=call.command()
-                        if(!allowed())throw SecurityException()
-                        call.receipt(JSONObject(NativeProbe.shell(host,command,call.stdin)))
+                        if(call.program()){
+                            if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
+                            RoutineProgram.shared.invoke(host,call,{ host.space.routines(owner) }) { revision, hash ->
+                                allowed() && origin==workspacePath &&
+                                    (!owner.startsWith("skill/") || host.skills.library.forTurn().any {
+                                        it.id==owner.removePrefix("skill/")
+                                    }) && RoutineApprovals.permits(host,owner,call.name,revision,hash)
+                            }
+                        }else{
+                            val command=call.command()
+                            if(!allowed())throw SecurityException()
+                            call.receipt(JSONObject(NativeProbe.shell(host,command,call.stdin)))
+                        }
                     }
                     else -> throw IllegalArgumentException()
                 }

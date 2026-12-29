@@ -101,7 +101,6 @@ public final class Trial extends Activity {
     Path dir=Files.createTempDirectory(getFilesDir().toPath(),"workspace");
     try{
       Path doc=Files.createDirectory(dir.resolve(".routine")).resolve("transform.json");
-      Path java=dir.resolve("Program.java");
       RoutineProgram adapter=new RoutineProgram();
       RoutineFiles files=new RoutineFiles("root","isolated-test");
       files.add("transform.json",()->new String(RoutineProgram.read(doc),"UTF-8"));
@@ -113,18 +112,17 @@ public final class Trial extends Activity {
         byte[] code=source(factor).getBytes("UTF-8");
         String hash=Gateway.hash(code);
         String raw=RoutineFiles.candidate(new JSONObject().put("name","transform").put("document",
-            new JSONObject().put("description","Transform").put("prompt","Reviewed source "+hash)));
-        Files.write(java,code);
+            new JSONObject().put("description","Transform").put("prompt","Transform input").put("java",source(factor))));
         Files.write(doc,raw.getBytes("UTF-8"));
         RoutineFiles trusted=new RoutineFiles("root","isolated-test");
         trusted.add("transform.json",()->raw);
         String revision=trusted.inspect(new JSONObject().put("name","transform")).getString("digest");
         RoutineProgram.Authority grant=(r,h)->revision.equals(r) && hash.equals(h);
         if(proof!=null)reject("stale revision",ConcurrentModificationException.class,
-            ()->adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),grant));
+            ()->adapter.invoke(this,files.prepare(request,"root"),()->files,grant));
         request.put("digest",revision);
         long t=SystemClock.elapsedRealtime();
-        JSONObject result=adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),grant);
+        JSONObject result=adapter.invoke(this,files.prepare(request,"root"),()->files,grant);
         android.util.Log.i(TAG,"compileAndRunMs="+(SystemClock.elapsedRealtime()-t));
         if(result.getJSONObject("data").getBoolean("cacheHit") ||
             !hash.equals(result.getJSONObject("data").getString("sourceDigest")))throw new AssertionError();
@@ -134,28 +132,29 @@ public final class Trial extends Activity {
             next.equals(proof) || !answer.equals(String.valueOf(19*factor)))throw new AssertionError();
         android.util.Log.i(TAG,"version="+factor+" result="+answer+" proof="+next);
         proof=next;
-        reject("revoked cache",SecurityException.class,()->adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),(r,h)->false));
-        Files.write(java,source(11).getBytes("UTF-8"));
-        reject("changed source",SecurityException.class,()->adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),grant));
-        Files.write(java,code);
+        reject("revoked cache",SecurityException.class,()->adapter.invoke(this,files.prepare(request,"root"),()->files,(r,h)->false));
+        RoutineFiles.Invocation approved=files.prepare(request,"root");
+        Files.write(doc,raw.replace(source(factor),source(11)).getBytes("UTF-8"));
+        reject("changed source",ConcurrentModificationException.class,()->adapter.invoke(this,approved,()->files,grant));
+        Files.write(doc,raw.getBytes("UTF-8"));
         input.put("stdin","20");
         t=SystemClock.elapsedRealtime();
-        JSONObject warm=adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),grant);
+        JSONObject warm=adapter.invoke(this,files.prepare(request,"root"),()->files,grant);
         android.util.Log.i(TAG,"cachedRunMs="+(SystemClock.elapsedRealtime()-t));
         if(!warm.getJSONObject("data").getBoolean("cacheHit"))throw new AssertionError();
         if(next.equals(warm.getString("proof")) ||
            !warm.getJSONObject("data").getString("output").equals(String.valueOf(20*factor)))throw new AssertionError();
         input.put("stdin","invalid");
-        reject("program exception",NativeProbe.Failure.class,()->adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),grant));
+        reject("program exception",NativeProbe.Failure.class,()->adapter.invoke(this,files.prepare(request,"root"),()->files,grant));
         input.put("stdin","19");
         if(factor==7){
           int[] checks={0};
           reject("revoked before receipt",SecurityException.class,
-              ()->adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),(r,h)->grant.permits(r,h) && ++checks[0]<3));
+              ()->adapter.invoke(this,files.prepare(request,"root"),()->files,(r,h)->grant.permits(r,h) && ++checks[0]<3));
           java.lang.reflect.Field field=RoutineProgram.class.getDeclaredField("cached");
           field.setAccessible(true);
           ((byte[])field.get(adapter))[0]^=1;
-          if(!next.equals(adapter.invoke(this,files,request,"root",()->RoutineProgram.read(java),grant).getString("proof")))throw new AssertionError();
+          if(!next.equals(adapter.invoke(this,files.prepare(request,"root"),()->files,grant).getString("proof")))throw new AssertionError();
           android.util.Log.i(TAG,"corrupt cache rebuilt");
         }
       }

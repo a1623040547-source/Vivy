@@ -217,7 +217,7 @@ final class WorkspaceTree {
     }
     if (recover) for (Entry e : items) if (!e.directory && e.name.startsWith(PRIOR)) {
       String file=e.name.substring(PRIOR.length());
-      if (!present.contains(file)) files.add(file,()->routineText(e.uri));
+      if (!present.contains(file)) files.addBackup(file,()->routineText(e.uri));
     }
     return files;
   }

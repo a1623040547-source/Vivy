@@ -11,6 +11,7 @@ final class RoutineFiles {
   static final String NAME = "[a-z][a-z0-9_-]{0,47}";
   interface Read { String text() throws Exception; }
   private final Map<String, Read> files = new TreeMap<>();
+  private final Set<String> backups = new HashSet<>();
   final String owner;
   private final String scope;
 
@@ -23,6 +24,11 @@ final class RoutineFiles {
     if (!file.matches(NAME + "[.]json")) return;
     if (files.put(file.substring(0,file.length()-5), reader) != null)
       throw new IOException("Duplicate routine");
+  }
+
+  void addBackup(String file,Read reader)throws IOException {
+    add(file,reader);
+    if(file.endsWith(".json"))backups.add(file.substring(0,file.length()-5));
   }
 
   // Only a flat string record is allowed, never a desktop Skill or a shell launch request.
@@ -38,7 +44,7 @@ final class RoutineFiles {
     do {
       if (in.nextClean() != '"') throw new JSONException("Key");
       String key = in.nextString('"');
-      if (!key.matches("description|prompt|android") || doc.has(key)
+      if (!key.matches("description|prompt|android|java") || doc.has(key)
           || in.nextClean() != ':' || in.nextClean() != '"') throw new JSONException("Field");
       String value = in.nextString('"');
       if (value.trim().isEmpty() || value.indexOf(0)>=0) throw new JSONException("Empty field");
@@ -49,6 +55,13 @@ final class RoutineFiles {
         !doc.has("prompt") || doc.getString("description").length()>180 ||
         doc.optString("android").length()>1024 || doc.optString("android").matches("(?s).*[\\p{Cf}\\p{Cc}].*"))
       throw new JSONException("Invalid routine");
+    if(doc.has("java")){
+      String source=doc.getString("java");
+      if(doc.has("android") || !StandardCharsets.UTF_8.newEncoder().canEncode(source) ||
+          !StandardCharsets.UTF_8.newEncoder().canEncode(raw))throw new JSONException("Invalid Java routine");
+      doc.put("sourceDigest",Gateway.hash(source.getBytes(StandardCharsets.UTF_8)));
+      if(backups.contains(name))doc.put("recoveryOnly",true);
+    }
     return doc.put("owner",owner).put("name",name).put("digest",Gateway.hash(
         (scope+"\n"+owner+"\n"+name+"\n"+raw).getBytes(StandardCharsets.UTF_8)));
   }
@@ -56,6 +69,7 @@ final class RoutineFiles {
   // Admission binds the data, not the authority to run. SkillGuide rechecks the live turn.
   static final class Invocation {
     final String owner, name, digest, stdin;
+    final String javaSource,sourceDigest;
     private final String script;
 
     private Invocation(JSONObject doc,String stdin) throws JSONException {
@@ -63,10 +77,13 @@ final class RoutineFiles {
       name=doc.getString("name");
       digest=doc.getString("digest");
       script=doc.has("android") ? doc.getString("android") : null;
+      if(doc.optBoolean("recoveryOnly"))throw new ConcurrentModificationException();
+      javaSource=doc.has("java") ? doc.getString("java") : null;
+      sourceDigest=javaSource==null ? null : doc.getString("sourceDigest");
       this.stdin=stdin;
     }
 
-    boolean hasCommand() { return script!=null; }
+    boolean program() { return javaSource!=null; }
 
     String command() {
       if (script==null) throw new IllegalArgumentException("No Android command");
@@ -98,6 +115,13 @@ final class RoutineFiles {
     JSONObject doc=load((String)name);
     if(!digest.equals(doc.getString("digest"))) throw new ConcurrentModificationException();
     return new Invocation(doc,stdin);
+  }
+
+  void requireCurrent(Invocation call)throws Exception{
+    if(!owner.equals(call.owner))throw new SecurityException();
+    JSONObject live=load(call.name);
+    if(live.optBoolean("recoveryOnly") || !call.digest.equals(live.getString("digest")) ||
+       !call.sourceDigest.equals(live.optString("sourceDigest")))throw new ConcurrentModificationException();
   }
 
   // Same revision and input count as one check, even when the command prints a timestamp.
@@ -159,6 +183,8 @@ final class RoutineFiles {
       try {
         JSONObject doc=load(id);
         row.put("description",doc.getString("description")).put("script",doc.has("android"));
+        if(doc.has("java"))row.put("program",true);
+        if(doc.optBoolean("recoveryOnly"))row.put("recoveryOnly",true);
       } catch (JSONException invalid) { row.put("invalid",true); }
       rows.put(row);
     }
