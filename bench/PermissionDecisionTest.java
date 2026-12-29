@@ -25,6 +25,11 @@ public final class PermissionDecisionTest {
     expect(false, d.recipient(true,"other/1","chat/1"));
     expect(true, d.recipient(true,"chat/1","chat/1"));
     expect(false, d.recipient(false,"chat/1","chat/1"));
+    expect(true, d.canResumeLocation(true,true,0));
+    expect(true, d.canResumeLocation(true,true,1));
+    expect(false, d.canResumeLocation(true,true,2));
+    expect(false, d.canResumeLocation(false,true,1));
+    expect(false, d.canResumeLocation(true,false,1));
     System.out.println("Permission decisions and recipient checks passed");
   }
 }

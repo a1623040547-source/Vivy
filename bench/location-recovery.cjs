@@ -1,0 +1,53 @@
+// Execute the shipped decision loop with synthetic transport only. No device or coordinates.
+const fs = require('node:fs'), assert = require('node:assert/strict');
+const read = path => fs.readFileSync('application/' + path, 'utf8');
+const worker = JSON.parse(read('worker.json')).map(read).join('\n;\n');
+const state = { provider:{model:'fixture',family:'openai'}, config:{}, skills:[],
+  fullAccess:true, decisionLimit:12, operations:{'android.run':'Test status only'} };
+function run(failure) {
+  const calls = [], requests = [];
+  let buffer = '';
+  function prompt(frame) {
+    if (/^[+=]/.test(frame)) {
+      buffer += frame.slice(frame.indexOf(':') + 1);
+      if (frame[0] === '+') return String(buffer.length);
+      frame = buffer; buffer = '';
+    }
+    const q = JSON.parse(frame);
+    let value = true;
+    switch (q.op) {
+      case 'state': value = state; break;
+      case 'info': value = {changes:[], id:1, code:1}; break;
+      case 'list': value = []; break;
+      case 'progress': break;
+      case 'request': requests.push(q); break;
+      case 'knowledge': calls.push(q.action); break;
+      case 'invoke': calls.push(q.args.operation); break;
+      default: throw Error('Unexpected operation: ' + q.op);
+    }
+    return JSON.stringify({value});
+  }
+  const receive = new Function('prompt','setTimeout',worker+'\n;return receive;')(prompt,()=>{throw Error('Unexpected timer')});
+  receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Plan a short trip. Use my location if available.'});
+  const check = operation => receive('decision',{op:'invoke',name:'android.run',args:{operation}});
+  check('location.current');
+  receive('invoke',failure);
+  assert.deepEqual(calls,['location.current']);
+  assert.equal(requests.length,2);
+  assert.match(requests[1].observation, new RegExp(failure.reason));
+  assert.doesNotMatch(requests[1].observation,/latitude|longitude/);
+  assert.match(requests[1].observation,/continue_without_location/);
+  if (failure.permissionState==='granted') {
+    // An identical retry in unchanged state never reaches Android.
+    check('location.current');
+    assert.match(requests.at(-1).observation,/Already attempted/);
+    check('location.status');
+    assert.deepEqual(calls,['location.current','location.status']);
+  } else {
+    receive('decision',{op:'knowledge',action:'search',query:'day trip packing checklist'});
+    assert.deepEqual(calls,['location.current','search']);
+  }
+}
+run({status:'unavailable',reason:'timeout',permissionState:'granted',next:'continue_without_location'});
+run({status:'permission_required',reason:'foreground_location',permissionState:'denied',next:'continue_without_location'});
+console.log('Worker: duplicate rejected, status accepted, denial followed by unrelated search.');

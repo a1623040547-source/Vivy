@@ -271,7 +271,7 @@ final class Commands {
           JSONObject params=q.getJSONObject("args");
           boolean discovery=name.equals("android.catalog");
           AndroidEnvironment.Scope scope=new AndroidEnvironment.Scope(a,params);
-          return (AgentWorker.Work) () -> {
+          AgentWorker.Work work=() -> {
             if(!a.running || !job.equals(a.task.optString("taskId")))throw new IOException();
             JSONObject answer=discovery ? AndroidEnvironment.INSTANCE.catalog(params) :
                 AndroidEnvironment.INSTANCE.run(a,params,scope);
@@ -281,6 +281,10 @@ final class Commands {
               return true;
             };
           };
+          if (!discovery && ("location.request".equals(params.optString("operation")) ||
+              "location.current".equals(params.optString("operation"))))
+            return (AgentWorker.DeviceWait) work::run;
+          return work;
         }
         if (DeviceControl.supports(name) || name.equals("device.list") || name.equals("device.open") || name.equals("device.authorize") || name.equals("device.status")) {
           if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")

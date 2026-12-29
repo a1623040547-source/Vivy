@@ -73,11 +73,16 @@ internal object PermissionFlow {
         wait=null
     }
 
+    fun returnedTo(host:Main, kind:String):Boolean {
+        val prefs=host.getSharedPreferences(FILE,0)
+        return PermissionDecision.recipient(prefs.getBoolean("$kind.unread",false),
+            prefs.getString("$kind.owner",""),owner(host))
+    }
+
     // Called only after Commands and Scope have both revalidated the recipient.
     fun deliver(host:Main,kind:String,answer:JSONObject):JSONObject {
         val prefs=host.getSharedPreferences(FILE,0)
-        if(PermissionDecision.recipient(prefs.getBoolean("$kind.unread",false),
-                prefs.getString("$kind.owner",""),owner(host))){
+        if(returnedTo(host,kind)){
             val result=prefs.getString("$kind.result","")
             prefs.edit().remove("$kind.unread").apply()
             val available=granted(host,kind)
