@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "function": "verification.agentOutcome",
+  "data": {
+    "case": {
+      "project": "demo", "revision": "fixture-v1", "task": "schedule", "model": "fixture", "source": "controlled",
+      "effects": [{"action": "schedule.create", "reference": "scheduleId"}],
+      "outcomes": {"notification": "posted", "rowsAfterRestart": 1}
+    },
+    "run": {
+      "project": "demo", "revision": "fixture-v1", "task": "schedule", "model": "fixture", "source": "controlled",
+      "receipts": [{"call": "call-1", "task": "schedule", "result": "applied", "action": "schedule.create", "id": "demo-1"}],
+      "observed": {"scheduleId": "demo-1", "notification": "posted", "rowsAfterRestart": 1}
+    }
+  },
+  "baseline": {"passed": true}
+}
