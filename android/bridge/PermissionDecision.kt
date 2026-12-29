@@ -1,6 +1,21 @@
 package app.vivy.android
 
 internal object PermissionDecision {
+    // Fixed vocabulary only. Provider strings, coordinates and user content are never logged.
+    fun locationOutcome(found:Boolean, state:String, reason:String):String {
+        if(found) return "fix"
+        return when(reason) {
+            "timeout","stale","stale_or_inaccurate","location_disabled","scope_changed",
+            "no_location_service","foreground_required","no_eligible_provider","provider_rejected",
+            "provider_restricted","permission_changed","system_restricted","interrupted" -> reason
+            else -> when(state) {
+                "pending","first_request","retry_allowed","denied","dismissed_or_blocked",
+                "interrupted","settings_required","already_requested" -> state
+                else -> "no_fix"
+            }
+        }
+    }
+
     fun recipient(unread:Boolean, recorded:String?, current:String) =
         unread && recorded==current && current.isNotBlank()
 

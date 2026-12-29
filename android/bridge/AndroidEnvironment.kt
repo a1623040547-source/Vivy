@@ -43,6 +43,8 @@ internal object AndroidEnvironment {
     // Capture the originating UI on dispatch. Leaving and returning is a new visit.
     class Scope(private val host:Main,args:JSONObject) {
         private val key=args.optString("operation")
+        private val locationLog=if(key=="location.current")SessionLog.of(host) else null
+        private val started=android.os.SystemClock.elapsedRealtime()
         private val job=host.task.optString("taskId")
         private val thread=host.thread
         private val epoch=host.access.epoch()
@@ -95,6 +97,10 @@ internal object AndroidEnvironment {
             val result=publishChecked(answer)
             if(key=="location.current") {
                 val found=result.has("latitude") && result.has("longitude")
+                val outcome=PermissionDecision.locationOutcome(found,result.optString("permissionState"),result.optString("reason"))
+                locationLog?.event("platform",if(found)"ok" else if(outcome=="pending")"waiting" else "error",
+                    SessionLog.span(),"location_"+outcome,0,result.optInt("cacheRechecks").coerceIn(0,2),0,
+                    android.os.SystemClock.elapsedRealtime()-started)
                 result.put("fixAvailable",found)
                 if(!found) result.put("retryable",false).put("next",when(result.optString("permissionState")){
                     "pending" -> "check_permission_status"
