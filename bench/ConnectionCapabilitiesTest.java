@@ -6,6 +6,10 @@ public final class ConnectionCapabilitiesTest {
   static void check(boolean ok) { if (!ok) throw new AssertionError(); }
   static JSONObject read(JSONObject cfg, JSONArray catalog, boolean allowed, boolean selected, String route) throws Exception {
     JSONObject out = ConnectionCapabilities.describe(cfg, "private-model", "high", catalog, allowed, cfg, selected);
+    JSONObject media=out.getJSONObject("generation");
+    check(media.getJSONArray("unbound").length()==3 && !media.getBoolean("canGenerateUnbound"));
+    check("no_registered_adapter".equals(media.getString("state")));
+    check(!out.getJSONObject("smartRouting").getBoolean("enabled"));
     check(out.getString("imageGeneration").equals(route));
     check(out.getJSONObject("model").getString("effort").equals("high"));
     for (String secret : new String[]{"private","@","https","chatgpt","token","pin","url","account","credential","secret"})
@@ -14,7 +18,7 @@ public final class ConnectionCapabilitiesTest {
   }
   public static void main(String[] args) throws Exception {
     JSONObject absent = ConnectionCapabilities.describe(null, "", "", null, false, null, false);
-    check(!absent.getBoolean("configured") && absent.length() == 1);
+    check(!absent.getBoolean("configured") && !absent.has("model") && !absent.has("imageGeneration"));
     JSONObject cfg = new JSONObject().put("url","https://private.invalid/v1/responses")
         .put("token","secret").put("email","person@private.invalid").put("pin","private-pin")
         .put("displayName","private-name").put("model","private-model").put("imageModel","secret");

@@ -49,6 +49,8 @@ Self-update recovery follows the original task and installer session while the a
 
 ## Connections and model transport
 
+Connection reports registered generation routes separately from model input formats. Video, audio and 3D currently expose the proposed file contract only. Check project Routines before delegating an integration. An adapter test is not proof that a requested file was generated. Smart routing has no runtime initializer and stays off.
+
 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/) uses Vivy’s identity, the system browser, loopback, and PKCE. OAuth registrations are per account. Keystore-protected tokens and separate background consent are local. Restoring an entry on another device or after reinstall requires sign-in. Removal clears local state before attempting revocation. Check uncertain outcomes in ChatGPT settings. Service eligibility and quotas apply. A subscription cannot serve as a general API key.
 
 Use only the official models and responses routes. Stream the catalog for first sign-in and saved connections, preserve display order and reasoning levels, and skip large instructions. Distinguish authentication, eligibility, quota, network, parsing, and empty results without exposing raw responses. Resolve tokens in the local Gateway immediately before HTTPS. Keep them out of service processes, scripts, and Skills. Scheduled and background use requires consent. Subscription connections do not generate images. Use `bench/chatgpt-oauth.sh` and `bench/protocol.sh` offline. Live authorization and inference require the account owner.
