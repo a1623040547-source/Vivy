@@ -108,7 +108,7 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
     for ((index,id) in rows.withIndex()) key(id) {
         val item = skills[id]
         val device = devices[id]
-        val name = item?.name ?: device?.label ?: return@key
+        val name = item?.name ?: requireNotNull(device).label
         var menu by remember { mutableStateOf(false) }
         fun open() {
             if (!s.current() || held >= 0 || menu) return
