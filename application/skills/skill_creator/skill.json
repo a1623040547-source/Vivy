@@ -50,7 +50,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "save_routine": {
-      "description": "Edit root or skill/<id> without updating Skill or APK. Lowercase name, digest from routine or new, document {description,prompt} optionally with android shell command or java source (public class Program, no package, public static String run(String input)). For apps use project_edit on .routine/<name>.json.",
+      "description": "Edit root or skill/<id> with lowercase name and digest or new. document {description,prompt} may add one: android (shell), java (package-free public class Program with public static String run(String input)), or jni (bound deviceId@versionCode/entry). For apps use project_edit. No host rebuild.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","document"],
       "required": ["owner","name","digest","document"],
@@ -58,7 +58,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "run_routine": {
-      "description": "Run without updating Skill or APK. Pass reviewed owner, name, digest and optional input {stdin:string}. Java needs version approval in Skill Creator > Routines. Use current app for project programs. Isolated execution. Proof binds revision and stdin. Verify output separately.",
+      "description": "Run without updating Skill or APK. Pass reviewed owner, name, digest and optional input {stdin:string}. Java and JNI need version approval in Skill Creator > Routines. Use current app for project programs. Isolated execution. Proof binds revision and stdin. Verify output separately.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","input"],
       "format": {"input":"json"},

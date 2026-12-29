@@ -69,6 +69,7 @@ import org.json.JSONObject
             val kind=when {
                 row.optBoolean("invalid")->t("Invalid file","无效文件")
                 row.optBoolean("recoveryOnly")->t("Backup · read only","备份 · 只读")
+                row.has("jni")->"JNI · "+row.getString("jni")
                 row.optBoolean("program")->"Java"
                 row.optBoolean("script")->"Android shell"
                 else->t("Instructions","指令")
@@ -83,7 +84,7 @@ import org.json.JSONObject
     }
     if(any) {
         HorizontalDivider()
-        TextButton({all=true}){Text(t("Revoke all Java approvals","撤销所有 Java 授权"))}
+        TextButton({all=true}){Text(t("Revoke all program approvals","撤销所有程序授权"))}
     }
     if(selected.isEmpty() && !all) return
     key(owner,selected,all) {
@@ -94,7 +95,8 @@ import org.json.JSONObject
             if(!all) withContext(Dispatchers.IO) {
                 runCatching {
                     val d=host.skills.workspace.inspectRoutine(owner,JSONObject().put("name",selected))
-                    approved=d.has("java") && RoutineApprovals.permits(host,owner,selected,d.getString("digest"),d.getString("sourceDigest"))
+                    val target=if(d.has("jni")) d.optString("installation") else d.optString("sourceDigest")
+                    approved=target.isNotBlank() && RoutineApprovals.permits(host,owner,selected,d.getString("digest"),target)
                     doc=d
                 }.onFailure { failed=true }
             }
@@ -117,16 +119,25 @@ import org.json.JSONObject
             message=if(!ok) retry else if(action=="approve") t("Version approved","已授权当前版本") else t("Approval revoked","授权已撤销")
             change="";close();generation++
         }
-        AlertDialog(onDismissRequest={if(!busy)close()},title={Text(if(all)t("Revoke all Java approvals?","撤销全部 Java 授权？") else selected)},
+        AlertDialog(onDismissRequest={if(!busy)close()},title={Text(if(all)t("Revoke all program approvals?","撤销全部程序授权？") else selected)},
             text={
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     when {
-                        all->Text(t("Future runs across all projects will need approval again. Files stay in place.","所有工程未来运行 Java 时需要重新授权。文件将保留。"))
+                        all->Text(t("Future runs across all projects will need approval again. Files stay in place.","所有工程未来运行程序 时需要重新授权。文件将保留。"))
                         failed->Text(retry)
                         shown==null->LinearProgressIndicator()
                         else->{
                             Text(label(owner)+" · "+shown.getString("digest").take(12),style=MaterialTheme.typography.labelMedium)
                             if(shown.optBoolean("recoveryOnly")) Text(t("Backup · read only","备份 · 只读"))
+                            else if(shown.has("jni")){
+                                Text(shown.getString("jni"),fontFamily=FontFamily.Monospace)
+                                if(!shown.has("installation")) Text(t("This device provider is missing, unbound or on another version.","设备扩展未安装、未绑定或版本不符。"))
+                                else {
+                                    Text(shown.getString("providerPackage"))
+                                    Text(if(approved)t("Approved for isolated execution","已授权隔离执行")
+                                        else t("Allow the agent to send input to this installed version’s isolated service.","允许 Agent 向此已安装版本的隔离服务发送输入。"))
+                                }
+                            }
                             else if(shown.has("java")) Text(if(approved)t("Approved for isolated execution","已授权隔离执行")
                                 else t("Allow the agent to run this exact Java version in isolation with the input it supplies.","允许 Agent 提供输入并隔离运行此版本的 Java 代码。"))
                             Text(shown.optString("prompt"))
@@ -137,7 +148,7 @@ import org.json.JSONObject
                 }
             },
             confirmButton={
-                if(all || (shown!=null && shown.has("java") && !shown.optBoolean("recoveryOnly")))
+                if(all || (shown!=null && (shown.has("java") || shown.has("installation")) && !shown.optBoolean("recoveryOnly")))
                     Button({change=if(all)"all" else if(approved)"revoke" else "approve"},enabled=!busy){
                         Text(if(all||approved)t("Revoke","撤销") else t("Approve version","授权此版本"))
                     }

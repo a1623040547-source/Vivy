@@ -44,7 +44,7 @@ final class RoutineFiles {
     do {
       if (in.nextClean() != '"') throw new JSONException("Key");
       String key = in.nextString('"');
-      if (!key.matches("description|prompt|android|java") || doc.has(key)
+      if (!key.matches("description|prompt|android|java|jni") || doc.has(key)
           || in.nextClean() != ':' || in.nextClean() != '"') throw new JSONException("Field");
       String value = in.nextString('"');
       if (value.trim().isEmpty() || value.indexOf(0)>=0) throw new JSONException("Empty field");
@@ -55,6 +55,13 @@ final class RoutineFiles {
         !doc.has("prompt") || doc.getString("description").length()>180 ||
         doc.optString("android").length()>1024 || doc.optString("android").matches("(?s).*[\\p{Cf}\\p{Cc}].*"))
       throw new JSONException("Invalid routine");
+    if(doc.has("jni")){
+      String ref=doc.getString("jni");
+      if(doc.has("java") || doc.has("android") || !ref.matches("[a-z][a-z0-9_]{0,30}@[1-9][0-9]{0,18}/"+NAME))
+        throw new JSONException("Invalid device Routine");
+      doc.put("sourceDigest",Gateway.hash(ref.getBytes(StandardCharsets.UTF_8)));
+      if(backups.contains(name))doc.put("recoveryOnly",true);
+    }
     if(doc.has("java")){
       String source=doc.getString("java");
       if(doc.has("android") || !StandardCharsets.UTF_8.newEncoder().canEncode(source) ||
@@ -69,7 +76,7 @@ final class RoutineFiles {
   // Admission binds the data, not the authority to run. SkillGuide rechecks the live turn.
   static final class Invocation {
     final String owner, name, digest, stdin;
-    final String javaSource,sourceDigest;
+    final String javaSource,sourceDigest,jni;
     private final String script;
 
     private Invocation(JSONObject doc,String stdin) throws JSONException {
@@ -79,7 +86,8 @@ final class RoutineFiles {
       script=doc.has("android") ? doc.getString("android") : null;
       if(doc.optBoolean("recoveryOnly"))throw new ConcurrentModificationException();
       javaSource=doc.has("java") ? doc.getString("java") : null;
-      sourceDigest=javaSource==null ? null : doc.getString("sourceDigest");
+      jni=doc.has("jni") ? doc.getString("jni") : null;
+      sourceDigest=doc.has("sourceDigest") ? doc.getString("sourceDigest") : null;
       this.stdin=stdin;
     }
 
@@ -183,6 +191,7 @@ final class RoutineFiles {
       try {
         JSONObject doc=load(id);
         row.put("description",doc.getString("description")).put("script",doc.has("android"));
+        if(doc.has("jni"))row.put("jni",doc.getString("jni"));
         if(doc.has("java"))row.put("program",true);
         if(doc.optBoolean("recoveryOnly"))row.put("recoveryOnly",true);
       } catch (JSONException invalid) { row.put("invalid",true); }

@@ -85,6 +85,23 @@ final class RoutineTest {
     edit.add("echo.json",()->manifest.replace("return s;", "return s+s;"));
     reject(()->edit.requireCurrent(program));
     reject(()->edit.prepare(info,"root"));
+    src.put("jni","arith_test@1/multiply");
+    reject(()->RoutineFiles.candidate(save));
+    src.remove("jni");
+    RoutineFiles device=new RoutineFiles("root","scope");
+    JSONObject entry=new JSONObject().put("description","Scale").put("prompt","Run").put("jni","arith_test@1/multiply");
+    device.add("scale.json",entry::toString);
+    JSONObject ref=device.inspect(new JSONObject().put("name","scale"));
+    RoutineFiles.Invocation nativeCall=device.prepare(ref,"root");
+    check("arith_test@1/multiply".equals(nativeCall.jni) && !nativeCall.program());
+    reject(nativeCall::command);
+    device.requireCurrent(nativeCall);
+    entry.put("jni","arith_test@2/multiply");
+    reject(()->device.requireCurrent(nativeCall));
+    for(String bad:new String[]{"../file","arith_test@0/f","arith_test@1/../f","/data/lib.so","file:///tmp"}){
+      entry.put("jni",bad);
+      reject(()->device.inspect(new JSONObject().put("name","scale")));
+    }
     src.put("android","cat");
     reject(()->RoutineFiles.candidate(save));
     src.remove("android");

@@ -59,7 +59,11 @@ internal class SkillWorkspace(private val host: Main) {
     }
 
     fun inspectRoutine(owner:String,request:JSONObject):JSONObject =
-        host.space.routines(owner).inspect(request)
+        host.space.routines(owner).inspect(request).also { doc ->
+            if(doc.has("jni")) RoutineDevice.resolve(host,doc.getString("jni"))?.let {
+                doc.put("installation",it.fingerprint).put("providerPackage",it.service.packageName)
+            }
+        }
 
     private val publicObjects = SkillRepository.PublicObjects(SkillRepository.PUBLIC)
     // The provider is optional. Resolving it again at each read also checks

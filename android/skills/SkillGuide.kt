@@ -167,7 +167,15 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                     "run_routine" -> {
                         val files=host.space.routines(owner)
                         val call=files.prepare(request,currentOwner)
-                        if(call.program()){
+                        if(call.jni!=null){
+                            if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
+                            RoutineDevice.run(host,call){
+                                allowed() && origin==workspacePath &&
+                                    (!owner.startsWith("skill/") || host.skills.library.forTurn().any {
+                                        it.id==owner.removePrefix("skill/")
+                                    })
+                            }
+                        }else if(call.program()){
                             if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
                             files.requireCurrent(call)
                             if(!RoutineApprovals.permits(host,owner,call.name,call.digest,call.sourceDigest))

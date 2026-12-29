@@ -4,7 +4,7 @@ import android.util.AtomicFile
 import java.io.File
 import org.json.JSONObject
 
-/** Private approval for one exact project file and Java snapshot. Never read authority
+/** Private approval for one exact project file and execution target. Never read authority
  * from a manifest, tool argument, shared directory or restored connection. */
 internal object RoutineApprovals {
     private fun file(host:Main,owner:String,name:String):AtomicFile {
@@ -35,10 +35,12 @@ internal object RoutineApprovals {
     fun approve(host:Main,owner:String,shown:JSONObject) {
         val name=shown.getString("name")
         val digest=shown.getString("digest")
-        val source=Gateway.hash(shown.getString("java").toByteArray())
+        val source=if(shown.has("jni")) checkNotNull(shown.opt("installation") as? String)
+            else Gateway.hash(shown.getString("java").toByteArray())
         val fresh=host.space.routines(owner).inspect(JSONObject().put("name",name).put("digest",digest))
-        check(!fresh.optBoolean("recoveryOnly") && fresh.getString("sourceDigest")==source &&
-            fresh.getString("owner")==owner && fresh.getString("java")==shown.getString("java"))
+        check(!fresh.optBoolean("recoveryOnly") && fresh.getString("owner")==owner)
+        if(fresh.has("jni")) check(RoutineDevice.resolve(host,fresh.getString("jni"))?.fingerprint==source)
+        else check(fresh.getString("sourceDigest")==source && fresh.getString("java")==shown.getString("java"))
         synchronized(this) {
             val grant=file(host,owner,name)
             val out=grant.startWrite()
