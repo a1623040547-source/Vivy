@@ -185,7 +185,8 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
             .pointerInput(bitmap, width, height) {
                 detectTransformGestures { point, pan, factor, _ -> transform(point, pan, factor) }
             }
-            .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = offset.x; translationY = offset.y },
+            .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = offset.x; translationY = offset.y }
+            .then(if (bitmap.hasAlpha()) Modifier.background(Color(0xffa0a0a0)) else Modifier),
             contentScale = ContentScale.Fit)
     }
 }

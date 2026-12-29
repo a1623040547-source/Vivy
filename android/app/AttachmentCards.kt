@@ -125,7 +125,7 @@ private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Atta
 }
 
 @Composable
-private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true,
+private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true, sent:Boolean=false,
                         original:()->LocalMediaSource) {
     val shape = RoundedCornerShape(14.dp)
     val bitmap = card.thumbnail
@@ -158,7 +158,7 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             if(loaded) Text(if(zh) "预览不可用" else "Preview unavailable",color=ink,fontSize=13.sp)
         }
     } else if (!file && bitmap != null) {
-        val description = if (draft) {
+        val description = if (draft && !sent) {
             if (zh) "待发送图片" else "Image ready to send"
         } else card.name
         Image(bitmap.asImageBitmap(), contentDescription = description,
@@ -311,7 +311,7 @@ internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Bo
                     }
                     loaded=true
                 }
-                CardContent(Attachments.Card(entry.name,entry.kind,bitmap),MaterialTheme.colorScheme.onSurface,true,zh,loaded) {
+                CardContent(Attachments.Card(entry.name,entry.kind,bitmap),MaterialTheme.colorScheme.onSurface,true,zh,loaded,sent=true) {
                     LocalMediaSource.roomSent(host,owner,uid,entry)
                 }
             }

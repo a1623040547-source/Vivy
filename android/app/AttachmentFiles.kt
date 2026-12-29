@@ -295,16 +295,18 @@ internal class AttachmentFiles(private val host:Main) {
                 }else null
                 val length=data?.size?.toLong()?:file.length()
                 require(offset<=length)
-                val bytes=ByteArray(minOf(8192L,length-offset).toInt())
+                val bytes=ByteArray(minOf(8193L,length-offset).toInt())
                 if(data!=null)data.copyInto(bytes,0,offset.toInt(),offset.toInt()+bytes.size)
                 else RandomAccessFile(file,"r").use{it.seek(offset);it.readFully(bytes)}
-                val input=ByteBuffer.wrap(bytes)
-                val out=java.nio.CharBuffer.allocate(bytes.size)
-                val status=Charsets.UTF_8.newDecoder().decode(input,out,offset+bytes.size==length)
-                if(status.isError)return info.put("error","invalid_utf8_or_offset")
-                val text=out.flip().toString()
+                val end=utf8PageEnd(bytes)
+                if(end==0 && bytes.isNotEmpty())return info.put("error","invalid_utf8_or_offset")
+                val text=try {
+                    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes,0,end)).toString()
+                } catch (_:java.nio.charset.CharacterCodingException) {
+                    return info.put("error","invalid_utf8_or_offset")
+                }
                 if(text.contains(0.toChar()))return info.put("error","binary")
-                if(offset+input.position()<length)info.put("next",offset+input.position())
+                if(offset+end<length)info.put("next",offset+end)
                 return info.put("text",text)
             }
             else -> return info.put("error","invalid_mode")
@@ -392,4 +394,13 @@ internal fun renderFrame(host:Main,token:String,expanded:Boolean):Bitmap? {
         while(maxOf(outWidth,outHeight)>target*inSampleSize) inSampleSize*=2
     }
     return android.graphics.BitmapFactory.decodeFile(file.path,options)
+}
+
+
+// Look one byte past the page. Android decoders can buffer incomplete input internally.
+internal fun utf8PageEnd(bytes:ByteArray):Int {
+    if(bytes.size<=8192)return bytes.size
+    var end=8192
+    while(end>0 && (bytes[end].toInt() and 0xc0)==0x80)end--
+    return if(end<8189)0 else end
 }
