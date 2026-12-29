@@ -61,8 +61,70 @@ public final class ConnectionBookTest {
     check(original.portable && original.open(original.derive(phrase),old).toString().equals(restored.toString()));
     System.out.println("Folder records: device binding, recovery conversion, old v1 and rejected reads passed");
   }
+  static void routes()throws Exception {
+    ConnectionBook book=new ConnectionBook(null);
+    book.update(fixture("paint","Image service").put("url","https://art.invalid/v1/responses")
+        .put("token","image-secret").put("pin","image-pin").put("imageModel","art-model"),true,null);
+    String art=book.active();
+    check(book.imageProvider()==book.selected());
+    book.update(fixture("chat","Chat").put("chatgpt",true),true,null);
+    String chat=book.active();
+    book.update(fixture("deep","Other").put("url","https://api.deepseek.com/v1/chat/completions"),true,null);
+    String deep=book.active();
+    check(book.imageProvider()==null);
+    book.update(null,false,chat);
+    check(book.imageProvider()==null);
+    for(String bad:new String[]{"self",deep,"missing",chat}) {
+      try {book.withImageRoute(bad,"art-model");throw new AssertionError();}catch(IOException expected){}
+    }
+    JSONObject options=book.imageRoutes("legacy");
+    check(options.getJSONArray("choices").length()==1 && options.getString("selected").isEmpty());
+    check(!options.toString().contains("secret") && !options.toString().contains("image-pin")
+        && !options.toString().contains("https") && !options.toString().contains("test-only"));
+    book.update(book.withImageRoute(art,"art-alternate"),false,null);
+    records(book);
+    book=new ConnectionBook(new JSONObject(book.data.toString()));
+    check(book.selected().getString("token").equals("test-only"));
+    check(book.imageProvider().getString("token").equals("image-secret"));
+    check(book.imageProvider().getString("pin").equals("image-pin"));
+    check(ImageGeneration.endpoint(book.imageProvider()).toString().equals("https://art.invalid/v1/images/generations"));
+    check(book.imageRoutes("").getString("model").equals("art-alternate"));
+    book.update(null,false,deep);
+    check(book.imageProvider()==null);
+    book.update(null,false,chat);
+    check(art.equals(book.imageRoutes("").getString("selected")));
+    ConnectionBook duplicate=new ConnectionBook(new JSONObject(book.data.toString()));
+    duplicate.importLocal(book);
+    check(duplicate.entries.length()==book.entries.length());
+    ConnectionBook merged=new ConnectionBook(null);
+    merged.entries.put(art,fixture("collision","Another account"));
+    merged.data.put("active",art);
+    merged.importLocal(book);
+    merged.update(null,false,chat);
+    check(!art.equals(merged.imageRoutes("").getString("selected")));
+    check(merged.imageProvider().getString("token").equals("image-secret"));
+    book.update(book.withImageRoute("",""),false,null);
+    check(book.imageProvider()==null);
+    book.update(book.withImageRoute(art,"art-model"),false,null);
+    book.update(null,false,art);
+    book.update(new JSONObject(book.selected().toString()).put("displayName","Renamed"),false,null);
+    book.update(null,false,chat);
+    check(book.imageProvider()!=null);
+    book.update(null,false,art);
+    book.update(fixture("updated","New service"),false,null);
+    book.update(null,false,chat);
+    check(book.imageProvider()==null);
+    book.update(book.withImageRoute(art,"new-art"),false,null);
+    book.update(null,false,art);
+    book.update(null,false,null);
+    book.update(null,false,chat);
+    check(book.imageProvider()==null);
+    System.out.println("Image routing: separate credentials, selection, merge, revocation, edit and deletion passed");
+  }
+
   public static void main(String[] args)throws Exception{
     ConnectionBook book=new ConnectionBook(null);
+    routes();
     JSONObject legacy=fixture("main","");legacy.remove("displayName");
     JSONObject migrated=fixture("main","renamed").put("imageModel","new-default");
     check(ConnectionBook.sameTransport(migrated,legacy));

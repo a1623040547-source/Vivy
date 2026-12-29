@@ -217,6 +217,31 @@ final class ConnectionFolder {
     return (g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g)).alternatives();
   }
 
+  private static ConnectionBook imageBook(Gateway g,String expected) throws Exception {
+    if(expected.isEmpty() || !expected.equals(g.defaultRevision()))throw new ModelFailure("changed");
+    ConnectionBook book=g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g);
+    if(book.selected()==null || !ConnectionBook.sameTransport(book.selected(),g.open(expected)))
+      throw new ModelFailure("changed");
+    return book;
+  }
+
+  static synchronized JSONObject imageRoutes(Gateway g,String expected) throws Exception {
+    return imageBook(g,expected).imageRoutes(legacyImage(g));
+  }
+
+  static synchronized void setImageRoute(Gateway g,String expected,String id,String model) throws Exception {
+    ConnectionBook book=imageBook(g,expected);
+    if(id==null) {
+      id=book.selected().optString("imageProvider","self");
+      if(id.isEmpty())throw new ModelFailure("unsupported");
+    }
+    store(g,expected,g.seal(book.withImageRoute(id,model)));
+  }
+
+  static synchronized JSONObject imageProvider(Gateway g) throws Exception {
+    return imageBook(g,g.modelRevision()).imageProvider();
+  }
+
   static void store(Gateway g,String expected,String prepared) throws IOException {
     store(g,expected,prepared,false,null);
   }

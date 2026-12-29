@@ -72,9 +72,10 @@ final class Providers {
       try {
         JSONObject cfg = expected.isEmpty() ? null : transport.config();
         String modelId = cfg == null ? "" : Gateway.modelId(cfg);
-        boolean hasDefault = generationInScope && cfg != null && !cfg.optBoolean("chatgpt")
+        JSONObject image = generationInScope && cfg != null ? ConnectionFolder.imageProvider(transport) : null;
+        boolean hasDefault = image != null
             && transport.imageModel().matches("[a-zA-Z0-9._:/-]{1,120}");
-        reply = ConnectionCapabilities.describe(cfg, modelId, effort, cached, generationInScope, hasDefault);
+        reply = ConnectionCapabilities.describe(cfg, modelId, effort, cached, generationInScope, image, hasDefault);
       } catch (Exception unavailable) {
         reply = null;
       }

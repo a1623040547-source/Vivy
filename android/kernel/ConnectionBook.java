@@ -3,6 +3,7 @@ package app.vivy.android;
 import java.io.IOException;
 import java.util.*;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 /** Same document for a Keystore-sealed local book and an encrypted folder. */
 final class ConnectionBook {
@@ -59,16 +60,93 @@ final class ConnectionBook {
     return out;
   }
 
+  // Missing means the original same-provider behavior. Empty means explicitly disabled.
+  private static String route(JSONObject cfg) {
+    return cfg.has("imageProvider") ? cfg.optString("imageProvider","") : "self";
+  }
+
+  private static boolean eligible(JSONObject cfg) {
+    if(cfg==null || cfg.optString("token").isEmpty())return false;
+    try { ImageGeneration.endpoint(cfg); return true; }
+    catch(Exception unsupported) { return false; }
+  }
+
+  // Resolve exactly one edge. Never inherit another chat profile's routing policy.
+  private JSONObject provider(String id) throws Exception {
+    JSONObject cfg="self".equals(id)?selected():entries.optJSONObject(id);
+    if(id.isEmpty() || id.equals(active()) || !eligible(cfg))return null;
+    return cfg;
+  }
+
+  JSONObject imageProvider() throws Exception {
+    return selected()==null?null:provider(route(selected()));
+  }
+
+  JSONObject imageRoutes(String legacy) throws Exception {
+    JSONObject chat=selected();
+    if(chat==null)throw new IOException();
+    JSONArray choices=new JSONArray();
+    Map<String,String> names=alternatives();
+    names.put("self",label(chat));
+    for(Map.Entry<String,String> row:names.entrySet()) {
+      String id=row.getKey();
+      JSONObject target=provider(id);
+      if(target==null)continue;
+      String model="self".equals(route(target)) ?
+          (target.has("imageModel")?safe(target,"imageModel"):legacy) : "";
+      choices.put(new JSONObject().put("id",id).put("label",row.getValue()).put("model",model));
+    }
+    boolean enabled=imageProvider()!=null;
+    return new JSONObject().put("choices",choices).put("selected",enabled?route(chat):"")
+        .put("model",enabled?(chat.has("imageModel")?safe(chat,"imageModel"):legacy):"");
+  }
+
+  JSONObject withImageRoute(String id,String model) throws Exception {
+    JSONObject chat=new JSONObject(selected().toString());
+    if(id.isEmpty())return chat.put("imageProvider","").put("imageModel","");
+    JSONObject target=provider(id);
+    if(target==null || !model.matches("[a-zA-Z0-9._:/-]{1,120}"))
+      throw new IOException("Invalid image connection");
+    for(JSONObject cfg:new JSONObject[]{target,chat}) {
+      for(String field:new String[]{"token","pin"}) {
+        String secret=cfg.optString(field);
+        if(!secret.isEmpty() && model.contains(secret))throw new IOException("Invalid image model");
+      }
+    }
+    return chat.put("imageProvider",id).put("imageModel",model);
+  }
+
+  private void revokeImages(String target) throws Exception {
+    Iterator<String> ids=entries.keys();
+    while(ids.hasNext()) {
+      JSONObject entry=entries.getJSONObject(ids.next());
+      if(target.equals(route(entry)))entry.put("imageProvider","").put("imageModel","");
+    }
+  }
+
   void update(JSONObject cfg,boolean add,String choose) throws Exception {
     String id=active();
     if(choose!=null) {
       entries.getJSONObject(choose);
       id=choose;
     } else if(cfg==null) {
+      if(!id.isEmpty())revokeImages(id);
       entries.remove(id);
       id=entries.length()==0?"":entries.keys().next();
     } else {
       if(add||id.isEmpty())id=UUID.randomUUID().toString();
+      else {
+        JSONObject old=entries.getJSONObject(id);
+        boolean changed=false;
+        for(String field:new String[]{"url","pin","token","chatgpt"})
+          changed |= !old.optString(field).equals(cfg.optString(field));
+        if(changed){
+          revokeImages(id);
+          cfg.put("imageProvider","").put("imageModel","");
+        } else if(!cfg.has("imageProvider") && old.has("imageProvider")){
+          cfg.put("imageProvider",route(old)).put("imageModel",old.optString("imageModel"));
+        }
+      }
       entries.put(id,cfg);
     }
     data.put("active",id);
@@ -78,11 +156,27 @@ final class ConnectionBook {
   void importLocal(ConnectionBook local) throws Exception {
     Iterator<String> ids=local.entries.keys();
     boolean empty=entries.length()==0;
+    Map<String,String> mapping=new LinkedHashMap<>();
     while(ids.hasNext()) {
       String source=ids.next(),dest=source;
       JSONObject cfg=local.entries.getJSONObject(source);
-      if(entries.has(dest) && !entries.getJSONObject(dest).toString().equals(cfg.toString()))
-        dest=UUID.randomUUID().toString();
+      if(entries.has(dest)){
+        String ref=route(cfg);
+        boolean external=!ref.isEmpty() && !"self".equals(ref);
+        boolean sameTarget=!external || (entries.has(ref) && local.entries.has(ref)
+            && sameTransport(entries.getJSONObject(ref),local.entries.getJSONObject(ref)));
+        if(!sameTarget || !entries.getJSONObject(dest).toString().equals(cfg.toString()))
+          dest=UUID.randomUUID().toString();
+      }
+      mapping.put(source,dest);
+    }
+    for(Map.Entry<String,String> row:mapping.entrySet()){
+      String source=row.getKey(),dest=row.getValue();
+      if(entries.has(dest))continue;
+      JSONObject cfg=new JSONObject(local.entries.getJSONObject(source).toString());
+      String provider=route(cfg);
+      if(!provider.isEmpty() && !"self".equals(provider))
+        cfg.put("imageProvider",mapping.getOrDefault(provider,""));
       entries.put(dest,cfg);
       if(empty && source.equals(local.active()))data.put("active",dest);
     }

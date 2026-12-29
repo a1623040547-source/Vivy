@@ -8,7 +8,7 @@ final class ConnectionCapabilities {
   private ConnectionCapabilities() {}
 
   static JSONObject describe(JSONObject cfg, String model, String effort, JSONArray catalog,
-      boolean generationInScope, boolean hasImageDefault) throws JSONException {
+      boolean generationInScope, JSONObject image, boolean hasImageDefault) throws JSONException {
     JSONObject result = new JSONObject().put("configured", cfg != null);
     if (cfg == null) return result;
     JSONObject selection = new JSONObject().put("selected", !model.isEmpty())
@@ -33,7 +33,8 @@ final class ConnectionCapabilities {
     String route = "out_of_scope";
     if (generationInScope) {
       try {
-        ImageGeneration.endpoint(cfg);
+        if(image==null) return result.put("imageGeneration","unsupported");
+        ImageGeneration.endpoint(image);
         route = hasImageDefault ? "unverified" : "model_required";
       } catch (Exception unsupported) {
         route = "unsupported";
