@@ -6,11 +6,12 @@ import org.json.JSONObject;
 
 /** Native tools share the same durable orders, identities and Android leases as application rooms. */
 final class BackgroundWork {
-  static JSONObject call(Main a,String thread,String job,String tool,JSONObject args) throws Exception {
+  static JSONObject call(Main a,String thread,String job,String tool,JSONObject args,JSONObject workspace) throws Exception {
     JSONObject t=a.task;
     long epoch=a.access.epoch();
     boolean room=t.optBoolean("roomForeground");
     if(!a.access.automatic() || !thread.equals(a.thread) || !job.equals(t.getString("taskId"))
+        || t.optBoolean("readOnly") || t.optBoolean("draftQuestion") || t.optBoolean("userStopped")
         || (!room && t.has("roomOwner")) || t.optBoolean("planMode"))return error("inactive_source");
     String owner=room?t.getString("roomOwner"):"chat/"+thread;
     String source=room?t.getString("roomOrigin"):job;
@@ -36,17 +37,33 @@ final class BackgroundWork {
       }
       return new JSONObject().put("jobs",rows);
     }
+    boolean research="research".equals(args.opt("mode"));
+    if(args.has("mode") && !research)return error("invalid_mode");
     String slot=args.getString("slot").trim(), path=args.getString("path"), goal=args.getString("goal").trim();
     if(slot.isEmpty() || slot.length()>128 || goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
     if(!a.gateway.ready() || !a.gateway.canSchedule())return error("background_unavailable");
     if(!a.gateway.profileKey().equals(t.optString("effortProfile")))return error("connection_changed");
     String profile=Schedules.INSTANCE.sealedDestination(a.gateway);
     String origin=source+"/"+slot;
-    String binding=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).put("installExcluded",InstallScope.held(t)).toString();
+    JSONObject identity=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).put("installExcluded",research || InstallScope.held(t));
+    if(research)identity.put("mode","research");
+    String binding=identity.toString();
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
+    if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
+    if(path.isEmpty() && research){
+      if(workspace==null || workspace.optBoolean("unavailable") || !thread.equals(workspace.optString("session"))
+          || !t.getString("targetId").equals(workspace.getString("id")))return error("inactive_workspace");
+      path=workspace.getString("path");
+      JSONObject mounted=a.space.target();
+      for(String key:new String[]{"id","path","revision"})
+        if(mounted.optBoolean("unavailable") || !workspace.getString(key).equals(mounted.getString(key)))
+          return error("workspace_changed");
+    }
     JSONObject target=old==null?a.space.resolveRoomTarget(path):new JSONObject(old.target);
     if(target==null || !path.equals(target.getString("path")))return error("invalid_or_rebound_target");
+    if(research && args.getString("path").isEmpty() && (!target.getString("id").equals(workspace.getString("id"))
+        || !target.getString("revision").equals(workspace.getString("revision"))))return error("workspace_changed");
     // An accepted tool call is itself consent to dispatch. Persist identity and lease together.
     RoomOrders.Order o;
     a.versions.db.beginTransactionNonExclusive();
@@ -72,7 +89,7 @@ final class BackgroundWork {
 
   private static JSONObject receipt(RoomOrders orders, RoomOrders.Order o) throws Exception {
     return new JSONObject().put("job",o.job).put("thread",o.thread).put("origin",o.origin)
-        .put("target",new JSONObject(o.target)).put("goal",o.goal.substring(0,Math.min(160,o.goal.length())))
+        .put("mode",RoomOrders.research(o)?"research":null).put("target",new JSONObject(o.target)).put("goal",o.goal.substring(0,Math.min(160,o.goal.length())))
         .put("status",orders.result(o));
   }
 

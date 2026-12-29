@@ -11,6 +11,7 @@ function iterate(start) {
     targetKey:targetKey(state),
     manual: !!start.manual,
     readOnly: start.readOnly === true,
+    researchOnly: start.researchOnly === true,
     declined: new Set(),
     completedTools: new Set(),
     limit: state.decisionLimit,
@@ -277,6 +278,10 @@ function decision(action) {
       throw Error("Return one JSON object with op.");
     }
     if (action.op === "chat") action.op = "answer";
+    if (session.researchOnly && action.op !== "answer" && !(session.projectId
+        ? action.op === "project" && ["list", "read", "search"].includes(action.action)
+        : ["list", "read", "search"].includes(action.op)))
+      throw Error("Research is limited to reading the assigned project and answering.");
     if (session.declined.has(action.op))
       throw Error("The user declined this operation. Do not retry it.");
     if (action.checkoutRevision) {

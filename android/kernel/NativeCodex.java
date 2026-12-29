@@ -1042,7 +1042,7 @@ final class NativeCodex {
         .put("reasoning_effort",effort.isEmpty()?JSONObject.NULL:effort).put("developer_instructions",JSONObject.NULL);
     JSONObject mode=new JSONObject().put("mode",tools.planning?"plan":"default").put("settings",settings);
     JSONObject paramsForTurn=new JSONObject().put("threadId",thread.getString("id"));
-    if(!receiptJob.isEmpty())paramsForTurn.put("sandboxPolicy",new JSONObject().put("type","readOnly").put("networkAccess",false));
+    if(tools.researchOnly || !receiptJob.isEmpty())paramsForTurn.put("sandboxPolicy",new JSONObject().put("type","readOnly").put("networkAccess",false));
     turnId=request(3,"turn/start",paramsForTurn
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
@@ -1272,7 +1272,7 @@ final class NativeCodex {
               new JSONObject().put("decision",accepted?"accept":"decline")));
         } else if ("item/tool/requestUserInput".equals(op)) {
           check(threadId.equals(p.optString("threadId")) && turnId.equals(p.optString("turnId")));
-          send(new JSONObject().put("id",m.get("id")).put("result",receiptJob.isEmpty()?questions(p.getJSONArray("questions")):new JSONObject().put("answers",new JSONObject())));
+          send(new JSONObject().put("id",m.get("id")).put("result",!tools.researchOnly && receiptJob.isEmpty()?questions(p.getJSONArray("questions")):new JSONObject().put("answers",new JSONObject())));
         } else if ("item/tool/call".equals(op)) {
           check(tools.permits(p.getString("tool")));
           receipt(p.getString("callId"));
@@ -1303,7 +1303,7 @@ final class NativeCodex {
               JSONObject here=tools.workspace;
               if(delegation) {
                 problem="Cannot bind assignment. Verify full access, background connection and the exact workspace and receipt.";
-                result=BackgroundWork.call(host,chat,task,tool,args);
+                result=BackgroundWork.call(host,chat,task,tool,args,here);
               } else if(creating){
                 problem="Current checkout has uncommitted edits. Finish them before creating a project.";
                 if(tools.checkout && delta().length()>0)throw new IOException();

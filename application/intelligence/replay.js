@@ -166,6 +166,12 @@ function replayCandidate(snapshot) {
   choose(edit);
   choose({op:"answer", text:"Explained"});
   expect(!projectEdits && answers.length === 5, "project inspection stays read only");
+  emit("start",{steps:0,profile:state.provider,messages:[],readOnly:true,researchOnly:true,requirement:"Inspect the project"});
+  choose({op:"project", action:"read",path});
+  expect(observation().body === counter, "research reads selected project");
+  choose(edit);
+  choose({op:"project",action:"install",receipt:{installed:true}});
+  expect(!projectEdits && receipt().includes("Research is limited"), "research rejects writes and forged installs");
   start("Update the counter app");
   choose({op:"run", code:"return env.fs.list()"});
   expect(!foreignCommands && !receipt().includes(fixture) && checks.length === 4,

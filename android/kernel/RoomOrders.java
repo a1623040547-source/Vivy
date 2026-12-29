@@ -32,6 +32,10 @@ final class RoomOrders {
     }
   }
 
+  static boolean research(Order order) throws org.json.JSONException {
+    return order.source!=null && "research".equals(new org.json.JSONObject(order.source).opt("mode"));
+  }
+
   Order find(String room, String origin) {
     try (Cursor row=db.rawQuery("SELECT room,origin,source,target,goal,thread,job,state "
         +"FROM room_orders WHERE room=? AND origin=?",new String[]{room,origin})) {

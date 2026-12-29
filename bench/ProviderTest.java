@@ -743,6 +743,35 @@ final class ProviderTest {
       for(String mutation:new String[]{"workspace_open","workspace_create_android","project_install","project_edit","skill_call"})
         check(!plannedApp.permits(mutation) && !catalog.contains(mutation));
     }
+    for(boolean app:new boolean[]{false,true}) {
+      for(boolean room:new boolean[]{false,true}) {
+        NativeTools parent=new NativeTools(true,app,false,null);
+        if(room)parent.detachedWorkspace(true);
+        parent.delegation();
+        JSONObject schema=parent.definitions.getJSONObject(parent.definitions.length()-2).getJSONObject("inputSchema");
+        check(schema.getJSONObject("properties").has("mode") && schema.getJSONArray("required").length()==3 &&
+              !schema.getJSONArray("required").toString().contains("mode"));
+        check(parent.permits("task_status"));
+        parent.action("task_delegate",new JSONObject("{path:'/local/test',slot:s,goal:inspect}"));
+        parent.action("task_delegate",new JSONObject("{path:'',slot:s,goal:inspect,mode:research}"));
+      }
+      NativeTools reader=new NativeTools(true,app,true,null);
+      reader.restrictResearch();
+      reader.detachedWorkspace(false);
+      reader.delegation();
+      check(reader.definitions.length()==3 && !reader.planning && !reader.checkout);
+      for(String allowed:new String[]{"list","read","search"})
+        check(reader.permits((app?"project_":"")+allowed));
+      for(String blocked:new String[]{"task_delegate","task_status","request_user_input","workspace_read",
+          "session_history","attachment_read","skill_call","app_operation","project_edit","project_install",
+          "install_update","exec_command","write","check_build","schedule","apply_patch"}) {
+        item.put("name",blocked);
+        try {reader.checked(ChatWire.events(nativeResponse.toString().getBytes()));throw new AssertionError();}
+        catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+        try {reader.action(blocked,new JSONObject());throw new AssertionError();}
+        catch(ModelFailure rejected){check(rejected.code.equals("unsupported_tool"));}
+      }
+    }
     for (NativeTools plan : new NativeTools[]{full,project,limited,inspect,independent}) {
       String profile=plan.definitions.toString();
       plan.planning=true;

@@ -517,6 +517,8 @@ final class Tasks {
               .put("roomProfile",a.gateway.profileKey());
         if(a.agentReceipt!=null && a.task.optBoolean("roomForeground"))
           a.task.put("roomReceipt",a.agentReceipt);
+        if (order!=null && RoomOrders.research(order))
+          a.task.put("readOnly",true).put("installExcluded",true).put("planMode",false);
         if (order!=null) a.task.put("roomOwner",order.room)
             .put("roomOrigin",order.origin);
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
@@ -623,6 +625,8 @@ final class Tasks {
       JSONObject start =
           new JSONObject()
               .put("requirement", requirement)
+              .put("readOnly",a.task.optBoolean("readOnly"))
+              .put("researchOnly",a.task.optBoolean("readOnly") && a.task.has("roomOwner"))
               .put("pending", a.task.optString("pending"))
               .put("steps", a.steps)
               .put("historyEnd", a.task.optInt("historyEnd", 0))
@@ -668,7 +672,7 @@ final class Tasks {
               a.live.event("begin",requirement);
               try {
                 RoomExecution.INSTANCE.remember(a,lease,order);
-                RoomReceipts.INSTANCE.arm(a,0,order.job,order.goal,order.room);
+                if(!a.task.optBoolean("readOnly"))RoomReceipts.INSTANCE.arm(a,0,order.job,order.goal,order.room);
                 TurnStore.record(a.versions,a.thread,a.task,"");
               }
               catch(Exception failed) { throw new IllegalStateException(failed); }

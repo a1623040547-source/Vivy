@@ -8,6 +8,8 @@ Launcher icons come from `android/app/res`. Main uses ViStart to continue the sy
 
 ## Room task ownership
 
+Ordinary chats and foreground rooms can use asynchronous `task_delegate` with a short goal, retry-stable slot and saved path. Omitting mode retains the existing development flow. Optional `mode: "research"` allows an empty path for the current authorized saved mount. The child runs without Plan or a shell. Only project list, read and search tools are offered. Changes, installations, other sessions, nested delegation and interactive prompts are unavailable. The result travels through the existing job events and owner-scoped `task_status`. A receipt alone does not imply completion.
+
 A reservation identifies a room, source message, exact goal, canonical project revision and a fresh chat/job pair. Only explicit dispatch requests a persisted Android job. The job waits for an idle background host, mounts that new chat with the ordinary scheduled return path, and checks access, connection, target and revision again before committing its first turn and receipt together. Cancellation before claim fences the source. Read the exact first run status after interruption. Never recreate work from a reply or reuse an open conversation. The foreground room follows the order by source ID. Only the owning job can cancel a running order.
 
 ## From a message to an action

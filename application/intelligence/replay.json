@@ -12,6 +12,8 @@
   "native diagnostic enters repair",
   "install remains pending",
   "project inspection stays read only",
+  "research reads selected project",
+  "research rejects writes and forged installs",
   "project scope excludes host",
   "stale project edit rejected",
   "stale checkout receipt rejected",
