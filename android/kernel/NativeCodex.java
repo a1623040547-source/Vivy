@@ -918,6 +918,20 @@ final class NativeCodex {
         || (message.contains("rollout at ") && message.endsWith(".jsonl is empty"));
   }
 
+  private JSONObject handshake(int id,String method,JSONObject args) throws Exception {
+    if (!roomWindow || requireWait || host.getSharedPreferences("native_wait",0).contains(waitToken))
+      return request(id,method,args);
+    long start=android.os.SystemClock.elapsedRealtime();
+    try {
+      return CoreHandshake.await(connections,child,()->request(id,method,args),30000);
+    } catch (TimeoutException stalled) {
+      long ms=android.os.SystemClock.elapsedRealtime()-start;
+      log.event("dispatch","error","","core_timeout",0,id,0,ms);
+      android.util.Log.w("VivyCore","Local handshake timeout "+method);
+      throw new ModelFailure("core_timeout");
+    }
+  }
+
   private JSONObject request(int id, String method, JSONObject args) throws Exception {
     send(new JSONObject().put("id",id).put("method",method).put("params",args));
     while (true) {
@@ -1113,7 +1127,7 @@ final class NativeCodex {
     launchStage("room_spawn",started);
     writer=new PrintWriter(child.getOutputStream(),true);
     reader=new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
-    request(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
+    handshake(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
     send(new JSONObject().put("method","initialized"));
     launchStage("room_initialized",started);
     JSONObject params=new JSONObject().put("cwd",cwd.getAbsolutePath());
@@ -1139,7 +1153,7 @@ final class NativeCodex {
       String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
       UUID.fromString(id);
       try {
-        thread=request(2,"thread/resume",params.put("threadId",id)).getJSONObject("thread");
+        thread=handshake(2,"thread/resume",params.put("threadId",id)).getJSONObject("thread");
         check(id.equals(thread.getString("id")));
         android.util.Log.i("VivyCore","thread/resume");
       } catch(EmptySession unavailable) {
@@ -1150,13 +1164,13 @@ final class NativeCodex {
           if(bound.moveToFirst())throw unavailable;
         }
         params.remove("threadId");
-        thread=request(5,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
+        thread=handshake(5,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
         replacedEmptySession=true;
         log.event("recovery","start","","empty_session",0,0,0,0);
         android.util.Log.i("VivyCore","thread/start after empty session");
       }
     } else {
-      thread=request(2,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
+      thread=handshake(2,"thread/start",params.put("dynamicTools",tools.definitions)).getJSONObject("thread");
       android.util.Log.i("VivyCore","thread/start");
     }
     threadId=thread.getString("id");
