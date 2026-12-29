@@ -207,10 +207,12 @@ internal fun ConversationUI(s:ChatScreen) {
         surface=paper, background=paper, onSurface=ink, onBackground=ink, primary=Color(spec.accent),
         surfaceContainer=paper, onSurfaceVariant=ink.copy(alpha=.68f))) {
         Surface(Modifier.fillMaxSize(), color=paper, contentColor=ink) {
-            ChatNavigation(s, panel!=null) { openSidebar ->
-                Box(Modifier.fillMaxSize()) {
-                    ChatBody(s, openSidebar)
-                    if(panel!=null) Panel(s,panel)
+            MediaViewerHost(s) {
+                ChatNavigation(s, panel!=null) { openSidebar ->
+                    Box(Modifier.fillMaxSize()) {
+                        ChatBody(s, openSidebar)
+                        if(panel!=null) Panel(s,panel)
+                    }
                 }
             }
         }
