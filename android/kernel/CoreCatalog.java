@@ -45,7 +45,7 @@ final class CoreCatalog {
     if(id.equalsIgnoreCase(q))return 300;
     if(id.replace('-', '_').equalsIgnoreCase(q.replace('-', '_')))return 200;
     String text=(id+" "+m.optString("name")+" "+m.optString("description")+" "+
-        m.optString("hostTools")+" "+m.optString("resources")+" "+m.optString("nameZh")+" "+m.optString("descriptionZh")).toLowerCase(Locale.ROOT);
+        m.optString("hostTools")+" "+m.optString("resources")+" "+m.optString("searchAliases")+" "+m.optString("nameZh")+" "+m.optString("descriptionZh")).toLowerCase(Locale.ROOT);
     if(text.contains(q))return 100;
     int hits=0;
     boolean first=true,leading=false;

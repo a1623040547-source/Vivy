@@ -13,7 +13,7 @@ internal data class InstalledSkill(
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
     val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
     val entrySpecs:JSONObject=JSONObject(), val portable:Boolean=false,
-    val dependencies:Map<String,String> = emptyMap(), val application:Boolean=false, val root:String
+    val dependencies:Map<String,String> = emptyMap(), val application:Boolean=false, val root:String, val searchAliases:String=""
 ) {
     val workspace get() = WorkspacePath.HOST + "/" + root.removeSuffix("/")
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
@@ -112,7 +112,10 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
                     entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
                     entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live,dependencies,
-                    entry.optString("placement") == "applications",root)
+                    entry.optString("placement") == "applications",root,
+                    listOf("name","description").mapNotNull { key ->
+                        entry.optString(if(zh) key else key+"Zh").trim().takeIf { it.isNotEmpty() && it!=label(key) }
+                    }.joinToString(" "))
             }.getOrNull()
         }.toList()
         cached = next
@@ -182,7 +185,7 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
         val active = entries.filter { item ->
             val reason = reasonFor(item)
             if (directory != null && reason != "outside_project") {
-                directory.put(if (reason.isEmpty()) item.manifest() else
+                directory.put(if (reason.isEmpty()) item.manifest().put("searchAliases",item.searchAliases) else
                     JSONObject().put("id",item.id).put("name",item.name).put("version",item.version).put("reason",reason))
             }
             reason.isEmpty()
