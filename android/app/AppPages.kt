@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
+internal val PageGutter = 22.dp
+
 /** Each destination paints edge to edge and insets its own content. Covered
  * destinations stay mounted so navigating back preserves input and scroll. */
 internal class AppPages(private val host: Main) {
@@ -42,6 +44,7 @@ internal class AppPages(private val host: Main) {
     fun open(title: String, scroll: Boolean = true,
              action: (@Composable (AppPage) -> Unit)? = null,
              privateInput: Boolean = false,
+             paged: Boolean = false,
              content: @Composable ColumnScope.(AppPage) -> Unit) {
         if (host.isDestroyed || host.isFinishing || !host.hasWindow()) return
         settle()
@@ -71,7 +74,7 @@ internal class AppPages(private val host: Main) {
                     throw cancel
                 }
             }
-            PageContent(page, title, scroll, action, content)
+            PageContent(page, title, scroll && !paged, paged, action, content)
         }
         view.translationX = direction(view)
         host.frame.addView(view, -1, -1)
@@ -154,7 +157,7 @@ internal class AppPages(private val host: Main) {
     }
 
     @Composable
-    private fun PageContent(page: AppPage, title: String, scroll: Boolean,
+    private fun PageContent(page: AppPage, title: String, scroll: Boolean, paged: Boolean,
                             action: (@Composable (AppPage) -> Unit)?,
                             content: @Composable ColumnScope.(AppPage) -> Unit) {
         val style = DialogStyle.current(host)
@@ -173,9 +176,11 @@ internal class AppPages(private val host: Main) {
                             .semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    // Tab panes own their insets. The viewport still respects safe drawing and tablet width.
+                    val inset = if (paged) 0.dp else PageGutter
                     Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
                         .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                        .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp),
+                        .padding(start = inset, end = inset, top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         content(page)
                     }

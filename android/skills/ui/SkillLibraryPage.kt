@@ -67,7 +67,8 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 return
             }
         }
-        host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true), action = options) { page ->
+        host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true),
+            paged = supported(route) && provider?.usesPageTabs(route) == true, action = options) { page ->
             val open: (String) -> Unit = { key ->
                 if (page.isShowing && key != route && supported(key)) visit(root ?: page, item, key)
             }

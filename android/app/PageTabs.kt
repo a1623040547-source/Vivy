@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
     val ink=MaterialTheme.colorScheme.onSurface
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=PageGutter).selectableGroup().height(IntrinsicSize.Min)) {
             labels.forEachIndexed { index,label ->
                 val active=pager.currentPage==index
                 Box(Modifier.weight(1f).fillMaxHeight().heightIn(min=48.dp).selectable(active,enabled=enabled,role=Role.Tab) {
@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
                 }
             }
         }
-        Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+        Canvas(Modifier.fillMaxWidth().padding(horizontal=PageGutter).height(3.dp)) {
             val step=size.width/labels.size
             val x=(pager.currentPage+pager.currentPageOffsetFraction+.5f)*step
             val mid=if(layoutDirection==LayoutDirection.Rtl)size.width-x else x
@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
         }
         HorizontalPager(state=pager,userScrollEnabled=enabled,modifier=Modifier.weight(1f).fillMaxWidth(),
             verticalAlignment=Alignment.Top,beyondViewportPageCount=labels.size-1) { index ->
-            if(index in visited || index==pager.currentPage || index==pager.targetPage) Column(Modifier.fillMaxSize().then(if(scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(vertical=16.dp),
+            if(index in visited || index==pager.currentPage || index==pager.targetPage) Column(Modifier.fillMaxSize().then(if(scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal=PageGutter,vertical=16.dp),
                 verticalArrangement=Arrangement.spacedBy(16.dp)) { pane(index) }
         }
     }

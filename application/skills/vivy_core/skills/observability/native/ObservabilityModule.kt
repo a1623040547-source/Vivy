@@ -28,7 +28,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = setOf("observability")
 
-    override fun ownsScroll(route:String) = true
+    override fun usesPageTabs(route:String) = true
 
     @Composable override fun Page(host:Main, route:String, zh:Boolean, open:(String)->Unit) {
         fun t(en:String,cn:String) = if (zh) cn else en
@@ -130,7 +130,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 val title=t("Diagnostic events","诊断事件")
                 val errorLabel=if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else t("All events","全部事件")
                 Detail(host,"list-filter",title,errorLabel,navigate={
-                    host.pages.open(title,scroll=false){
+                    host.pages.open(title,paged=true){
                         val all=t("All","全部")
                         val only=t("Errors only","仅错误")
                         PageTabs(if(errors>0)listOf(only,all) else listOf(all,only),scrollContent=false){
