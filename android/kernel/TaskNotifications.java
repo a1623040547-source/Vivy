@@ -26,8 +26,14 @@ final class TaskNotifications {
         .put("channelBlocked", !allowed).put("scope", "background_task_outcomes");
   }
 
+  static String receipt(Context context, String thread, String job) {
+    String saved=context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE).getString("last:"+thread,"");
+    return saved.startsWith(job+"/") ? "posted" : "unconfirmed";
+  }
+
   static void afterSave(Main owner, String thread, JSONObject task, String result) {
-    String kind = TaskNotice.kind(task, thread, result, Main.reading(thread));
+    boolean scheduled = task.has("scheduledBy");
+    String kind = TaskNotice.kind(task, thread, result, !scheduled && Main.reading(thread));
     if (kind.isEmpty() || owner.isDestroyed()) return;
     String job = task.optString("taskId");
     // finishTask may run inside a larger transaction. Read back the committed task
@@ -45,7 +51,7 @@ final class TaskNotifications {
             JSONObject saved = new JSONObject(row.getString(0));
             if (!TaskNotice.current(saved,job,result) || !thread.equals(saved.optString("thread"))) return;
           }
-          if (!Main.reading(thread)) post(c, thread, job, kind);
+          if (scheduled || !Main.reading(thread)) post(c, thread, job, kind);
         } catch (Exception unavailable) {
           // Notification delivery cannot change the persisted task result.
         }

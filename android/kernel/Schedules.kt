@@ -157,10 +157,19 @@ internal object Schedules {
         val db=a.versions.db
         val op=input.getString("action")
         val list=rows(db,thread)
-        fun summary()=JSONObject().put("schedules",JSONArray(rows(db,thread).map { row ->
+        fun summary():JSONObject {
+            val access=runCatching { TaskNotifications.status(a) }.getOrElse { JSONObject().put("status","unknown") }
+            return JSONObject().put("notificationAccess",access).put("schedules",JSONArray(rows(db,thread).map { row ->
+            val job=row.optString("job")
+            if(job.isNotBlank())row.put("notification",TaskNotifications.receipt(a,thread,job))
+            if(row.optString("state")=="armed"){
+                val pending=scheduler(a).getPendingJob(OFFSET+row.getInt("id"))
+                row.put("registered",pending!=null && pending.extras.getInt("revision")==row.getInt("revision"))
+            }
             blocked(a,row).takeIf{it.isNotEmpty()}?.let{row.put("blocked",it)}
             row.remove("profile");row.remove("thread");row.remove("revision");row
         }))
+        }
         if(op=="list")return summary()
         var id=input.optInt("id",-1)
         val prior=list.find{it.getInt("id")==id}
@@ -232,8 +241,9 @@ internal object Schedules {
                 else->error("Unknown action")
             }
             rows(db,thread).find{it.getInt("id")==id}?.let{arm(a,it)}
+            val receipt=summary().put("scheduleId",id)
             db.setTransactionSuccessful()
-            return summary()
+            return receipt
         } finally {
             db.endTransaction()
         }
