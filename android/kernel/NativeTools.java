@@ -108,7 +108,7 @@ final class NativeTools {
           "If blocked, keep the requested installation target. Do not substitute unrelated source edits. Ask only for genuine ambiguity or no match. offset: next page returned by search.","{query:string,offset:integer}");
       break;
     }
-    if(checkout && !plan) {
+    if(!inspect && !plan) {
       add("app_operation","Call Android operation.","{name:string,args:object}");
       JSONObject environment=Operations.catalog();
       for(String key:List.of("android.catalog","android.run"))operations.put(key,environment.getString(key));

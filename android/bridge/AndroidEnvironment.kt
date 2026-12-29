@@ -7,6 +7,7 @@ internal object AndroidEnvironment {
     private val entries=mapOf(
         "apps.list" to "Visible apps only. Optional query, offset, limit.",
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
+        "location.request" to "Request Android location permission for a foreground user request. Recheck status afterwards.",
         "location.status" to "Check foreground location permission and service.",
         "location.current" to "Single foreground location with age and accuracy. Optional timeoutMs.",
         "sensors.list" to "Default sensors and units.",
@@ -30,10 +31,24 @@ internal object AndroidEnvironment {
         if(key !in entries)return reject("unknown_operation")
         if(!host.access.automatic() || host.task.optBoolean("readOnly") ||
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
-        if(key in setOf("location.current","apps.open","sensors.read") && !host.visible())return reject("foreground_required")
+        val target=if(key in setOf("location.current","location.status","location.request","apps.open","sensors.read")){
+            val window=java.util.concurrent.FutureTask<Main?>{host.deviceWindow()}
+            android.os.Handler(android.os.Looper.getMainLooper()).post(window)
+            window.get(3,java.util.concurrent.TimeUnit.SECONDS) ?:return reject("foreground_required")
+        }else host
+        if(key=="location.request"){
+            val job=host.task.optString("taskId")
+            val ask=java.util.concurrent.FutureTask<Boolean>{
+                if(host.deviceWindow()!==target || !host.access.automatic() || host.task.optString("taskId")!=job)false
+                else {target.askLocation();true}
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post(ask)
+            return if(ask.get(3,java.util.concurrent.TimeUnit.SECONDS))JSONObject().put("status","requested")
+                else reject("foreground_required")
+        }
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
-        return AndroidLocal.call(host,name,input) ?: AndroidDevices.call(host,name,input)
+        return AndroidLocal.call(target,name,input) ?: AndroidDevices.call(target,name,input)
             ?: AndroidSurfaces.call(host,name,input) ?: reject("unsupported")
     }
 }

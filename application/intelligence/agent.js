@@ -344,7 +344,7 @@ function decision(action) {
           ["Implement the requested change","Check each outcome against the result"])}, true);
     } else if (action.op !== "plan" && action.acceptance && !session.acceptance)
       session.acceptance = String(action.acceptance).slice(0, 1200);
-    if (session.projectId && !["skill","knowledge"].includes(action.op)) return projectDecision(action);
+    if (session.projectId && !["skill","knowledge"].includes(action.op) && !(action.op === "invoke" && ["android.catalog","android.run"].includes(action.name))) return projectDecision(action);
     const result = environment.invoke(action, session.seen);
     if (action.op === "skill" && result !== waiting && action.action !== "inject") return next(result);
     if (result !== waiting) completed(action, result);

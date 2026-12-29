@@ -145,6 +145,16 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   boolean isFinishing(){return screen!=null && screen.isFinishing();}
   boolean hasWindow(){return screen!=null;}
   boolean visible(){return foreground;}
+  java.lang.ref.WeakReference<RoomPort> roomWindow;
+  Main deviceWindow() {
+    if (visible() && !destroyed && recoveryThread==null) return this;
+    RoomPort port=roomWindow==null?null:roomWindow.get();
+    return instance!=null && instance.foregroundAgent==this && port!=null && port.attachedHere() ? instance : null;
+  }
+  void askLocation(){
+    if(screen!=null && visible())screen.requestPermissions(new String[]{
+        android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},30987);
+  }
   Window getWindow(){return screen.getWindow();}
   View getCurrentFocus(){return screen==null?null:screen.getCurrentFocus();}
   void runOnUiThread(Runnable r){if(Looper.myLooper()==Looper.getMainLooper())r.run();else ui.post(r);}
