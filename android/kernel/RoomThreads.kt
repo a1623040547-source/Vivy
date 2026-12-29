@@ -18,7 +18,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job
                      AND p.item LIKE 'comment:%' ORDER BY rowid DESC LIMIT 1),
                 CASE WHEN r.status IN ('Interrupted','Provider failed','Failed') THEN r.activity END
-                FROM room_turns b JOIN room_agents a ON a.scope=b.scope AND a.thread=b.thread
+                FROM room_turns b JOIN room_agents a ON (a.scope=b.scope OR a.scope=b.scope||'/concurrent') AND a.thread=b.thread
                 JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user'
                 JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
                 LEFT JOIN turns f ON f.thread=b.thread AND f.seq=b.seq+1 AND f.role='assistant'

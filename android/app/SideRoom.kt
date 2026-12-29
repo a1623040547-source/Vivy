@@ -75,9 +75,33 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
         val owner=scope(roomId)
+        val admission="$owner/$sourceUid"
+        if(host.roomAdmissions.putIfAbsent(admission,"")!=null)return null
+        try {
+            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner)
+        } finally { host.roomAdmissions.remove(admission) }
+    }
+
+    private suspend fun dispatch(roomId:String,sourceUid:String,goal:String,guidance:String,
+                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
-        val id=withContext(Dispatchers.IO){checkNotNull(RoomThreads(host.versions.db).agentId(owner,true))}
+        val bound=agentTurn(roomId,sourceUid)
+        if(bound!=null && resumeJob.isEmpty()){
+            check(bound.getString("goal")==goal)
+            return bound
+        }
+        suspend fun lane(key:String)=withContext(Dispatchers.IO){
+            checkNotNull(RoomThreads(host.versions.db).agentId(key,true))
+        }
+        // Bind a retry to its original thread. Only a new user turn may overlap.
+        val primary=bound?.getString("thread") ?: lane(owner)
+        val currentAgent=host.agentSession(owner,primary,false)
+        val overlap=bound==null && event==null && (host.roomAdmissions.containsValue(primary) ||
+            (currentAgent!=null && (currentAgent.running || currentAgent.requests.hasWork())))
+        val id=if(overlap)lane("$owner/concurrent") else primary
+        if(host.roomAdmissions.containsValue(id))return null
+        host.roomAdmissions["$owner/$sourceUid"]=id
         val w=host.agentSession(owner,id,true) ?:return null
         repeat(160){
             if(!w.agentReady() && !w.isDestroyed) kotlinx.coroutines.delay(100)
@@ -122,7 +146,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     fun stopAgent(roomId:String,sourceUid:String,job:String):Boolean {
         if(!current() || !visible())return false
         val owner=scope(roomId)
-        val w=host.agentSession(owner,host.foregroundId(owner)?:return false,false)?:return false
+        val w=host.roomJob(owner,job)?:return false
         if(!w.running || w.task.optString("roomOwner")!=owner || w.task.optString("roomOrigin")!=sourceUid ||
             w.task.optString("taskId")!=job)return false
         w.tasks.cancel()
