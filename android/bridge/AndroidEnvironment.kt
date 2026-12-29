@@ -7,11 +7,11 @@ internal object AndroidEnvironment {
     private val entries=mapOf(
         "apps.list" to "Visible apps only. Optional query, offset, limit.",
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
-        "location.request" to "Request Android location permission for a foreground user request. Recheck status afterwards.",
+        "location.request" to "Request approximate location only for a foreground user request. Check location.status if pending. Never loop.",
         "location.status" to "Check foreground location permission and service.",
         "location.current" to "Single foreground location with age and accuracy. Optional timeoutMs.",
         "notifications.status" to "Check permission and channel for private background task outcomes.",
-        "notifications.request" to "Request permission only when the user asks for task notifications. Recheck status after the system prompt.",
+        "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
         "calendar.status" to "Read permission only.",
@@ -37,7 +37,9 @@ internal object AndroidEnvironment {
         private val visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
         private fun authorized()=host.access.automatic() && host.access.epoch()==epoch &&
-            host.thread==thread && host.task.optString("taskId")==job
+            host.thread==thread && host.task.optString("taskId")==job &&
+            !host.task.optBoolean("readOnly") && !host.task.optBoolean("planMode") &&
+            !host.task.optBoolean("draftQuestion") && !host.task.optBoolean("userStopped")
         fun current():Main?=window?.takeIf { authorized() && it.visible() &&
             host.deviceWindow()===it && it.foregroundEpoch==visit && it.pages.generation==page &&
             (it!==host || !it.pages.active) }
@@ -45,6 +47,8 @@ internal object AndroidEnvironment {
             val sample=key=="location.current" || key=="location.status" || key=="sensors.read"
             return if(!authorized() || (sample && current()==null))
                 JSONObject().put("status","unavailable").put("reason","scope_changed")
+            else if(key in setOf("location.request","notifications.request","location.status","notifications.status"))
+                PermissionFlow.deliver(host,key.substringBefore('.'),answer)
             else answer
         }
     }
@@ -62,29 +66,32 @@ internal object AndroidEnvironment {
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
-        if(key=="notifications.status" || key=="notifications.request"){
-            val state=TaskNotifications.status(host)
-            if(key=="notifications.status" || state.optString("status")!="permission_required")return state
-            return onMain {
-                val target=scope.current() ?:return@onMain reject("foreground_required")
-                target.askNotifications()
-                JSONObject().put("status","requested")
+        if(key=="notifications.status" || key=="notifications.request" || key=="location.request"){
+            val kind=key.substringBefore('.')
+            val request=key.endsWith(".request")
+            fun inspect(ask:Boolean)=onMain {
+                val screen=scope.current()?.permissionWindow()
+                if(ask && screen==null) PermissionFlow.Attempt(reject("foreground_required"))
+                else PermissionFlow.inspect(host,screen,kind,ask)
             }
-        }
-        if(key=="location.request")return onMain {
-            val target=scope.current() ?:return@onMain reject("foreground_required")
-            target.askLocation()
-            JSONObject().put("status","requested")
+            val attempt=inspect(request)
+            val signal=attempt.signal ?: return attempt.answer
+            return if(signal.await(30,java.util.concurrent.TimeUnit.SECONDS)) inspect(false).answer
+                else attempt.answer
         }
         val target=if(key.startsWith("location.") || key=="sensors.read" || key=="apps.open"){
             onMain {scope.current()} ?:return reject("foreground_required")
         }else host
-        return AndroidLocal.call(target,name,input) { intent ->
+        val answer=AndroidLocal.call(target,name,input) { intent ->
             onMain {
                 if(scope.current()!==target) false
                 else {target.startActivity(intent); true}
             }
         } ?: AndroidDevices.call(target,name,input)
             ?: AndroidSurfaces.call(host,name,input) ?: reject("unsupported")
+        if(key=="location.status")answer.put("permissionState",onMain {
+            PermissionFlow.inspect(host,scope.current()?.permissionWindow(),"location",false).answer.optString("permissionState")
+        })
+        return answer
     }
 }

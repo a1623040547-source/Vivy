@@ -177,14 +177,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     pages.clear();
     sessions.open(destination);
   }
-  void askNotifications(){
-    if(screen!=null && visible() && Build.VERSION.SDK_INT>=33)
-      screen.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},30988);
-  }
-  void askLocation(){
-    if(screen!=null && visible())screen.requestPermissions(new String[]{
-        android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},30987);
-  }
+  ShellActivity permissionWindow(){return visible() && !isFinishing() ? screen : null;}
   Window getWindow(){return screen.getWindow();}
   View getCurrentFocus(){return screen==null?null:screen.getCurrentFocus();}
   void runOnUiThread(Runnable r){if(Looper.myLooper()==Looper.getMainLooper())r.run();else ui.post(r);}

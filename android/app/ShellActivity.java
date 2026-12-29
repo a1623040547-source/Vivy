@@ -22,6 +22,10 @@ public final class ShellActivity extends ComponentActivity {
     host.outcomeIntent(intent);
     RoomShares.INSTANCE.receive(this,intent);
   }
+  @Override public void onRequestPermissionsResult(int code,String[] names,int[] results) {
+    super.onRequestPermissionsResult(code,names,results);
+    PermissionFlow.complete(this,code,names,results);
+  }
   protected void onActivityResult(int code,int result,Intent intent) {
     super.onActivityResult(code,result,intent);
     if(code!=ChatGptOAuth.BROWSER)host.onActivityResult(code,result,intent);

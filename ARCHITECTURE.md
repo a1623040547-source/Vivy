@@ -224,3 +224,9 @@ An independently installed package owns its code, data, permissions and services
 Local binding pins the ID, component, installation time, signing certificate and revision floor. Discovery does not authenticate a publisher. The existing `app_operation` supports listing bound entries, requesting foreground launch from the originating visible chat and reading availability. Launch submission is not proof of use.
 
 An optional exported `app.vivy.action.STATUS_V1` service in that package receives a Messenger message (what 1) and returns what 1 to the one-shot reply channel. arg1 is 1 for ready or 2 for setup required. The host checks UID and binding again and waits at most three seconds. No secrets, input, grants or general commands cross this boundary. Sensitive operations require independent authorization and are outside this protocol.
+
+### Android permission results
+
+A foreground `android.run` for `notifications.request` or `location.request` uses the existing task authorization and the visible host. Only approximate location is requested. A system grant is distinct from a working location provider or an enabled notification channel. Permission status never authorizes a task. Read current Android state before use.
+
+The worker waits up to 30 seconds for the matching system result. For a pending response, check the corresponding `.status` later, without repeating the request. The latest callback per kind can supply a single `permissionReceipt` to the same thread and task after scope revalidation. A new request supersedes the previous record. A lost request blocks overlapping dialogs for up to two minutes. No worker is restarted by a callback. A first negative callback without a rationale may be dismissal or policy, so it is reported as `dismissed_or_blocked`. A denial that suppresses a previously available rationale directs the user to settings. Never infer a grant from the receipt.

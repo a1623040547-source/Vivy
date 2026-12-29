@@ -1,0 +1,30 @@
+package app.vivy.android;
+
+/** Run with the compiled release Kotlin classes and kotlin-stdlib on the JVM classpath. */
+public final class PermissionDecisionTest {
+  private static void expect(Object expected, Object actual) {
+    if (!expected.equals(actual)) throw new AssertionError(expected + " != " + actual);
+  }
+
+  public static void main(String[] args) {
+    var d = PermissionDecision.INSTANCE;
+    expect("first_request", d.state(false,true,false,"",false,false));
+    expect("foreground_required", d.state(false,false,false,"",false,false));
+    expect("pending", d.state(false,true,true,"",false,false));
+    expect("granted", d.state(true,true,false,"denied",false,false));
+    expect("denied", d.outcome(-1,false,false,true));
+    expect("already_requested", d.state(false,true,false,"denied",true,true));
+    expect("retry_allowed", d.state(false,true,false,"denied",true,false));
+    expect("settings_required", d.outcome(-1,false,true,false));
+    expect("settings_required", d.state(false,true,false,"denied",false,false));
+    expect("dismissed_or_blocked", d.outcome(-1,false,false,false));
+    expect("interrupted", d.outcome(null,false,false,false));
+    expect("changed", d.outcome(0,false,false,false));
+    expect("granted", d.outcome(0,true,false,false));
+    expect(false, d.recipient(true,"chat/1","chat/2"));
+    expect(false, d.recipient(true,"other/1","chat/1"));
+    expect(true, d.recipient(true,"chat/1","chat/1"));
+    expect(false, d.recipient(false,"chat/1","chat/1"));
+    System.out.println("Permission decisions and recipient checks passed");
+  }
+}
