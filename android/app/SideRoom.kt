@@ -77,7 +77,9 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         val agent=host.agentSession(owner,receipt.getString("thread"),false)
         if(agent?.running==true && agent.task.optString("taskId")==receipt.getString("job") &&
             agent.live?.streamingSeq==receipt.getInt("seq"))receipt.put("stream",agent.live.streamingText)
-        else if(receipt.optString("status")=="Running" && agent==null)receipt.put("status","Interrupted")
+        else if(receipt.optString("status")=="Running" &&
+            (agent==null || (agent.agentReady() && (!agent.running ||
+                agent.task.optString("taskId")!=receipt.getString("job")))))receipt.put("status","Interrupted")
         return receipt
     }
 

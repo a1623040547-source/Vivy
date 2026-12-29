@@ -249,6 +249,15 @@ final class TurnStore {
         "UPDATE turn_runs SET context=NULL,head=NULL,branch=NULL WHERE thread=? AND owner=?"
             + " AND context IS NOT NULL",
         new Object[] {a.thread, owner(t)});
+    // Sessions.append owns the transaction. A source binding must be observable
+    // while the first provider call is still pending, not only on completion.
+    if (t.optBoolean("roomForeground") || t.has("scheduledBy")) {
+      try {
+        record(a.versions, a.thread, new JSONObject(t.toString()), "");
+      } catch (Exception failure) {
+        throw new IllegalStateException("Could not bind the active turn",failure);
+      }
+    }
   }
 
   static JSONObject presentation(JSONObject t) throws JSONException {
