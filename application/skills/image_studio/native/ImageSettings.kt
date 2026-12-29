@@ -1,6 +1,5 @@
 package app.vivy.android
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -8,43 +7,68 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.selection.selectable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal class ImageStudio : ImageActions(), ConnectionOptions {
-    @Composable override fun Options(host: Main, zh: Boolean, saved: String, enabled: Boolean, save: (String) -> Unit) {
-        val current=saved.ifBlank { preferences(host).getString("model",null)?:"gpt-image-1" }
-        var choice by remember(current) { mutableStateOf(current) }
-        var editing by remember { mutableStateOf(false) }
+    @Composable override fun Options(host: Main, zh: Boolean, revision: String, enabled: Boolean, save: (() -> Unit) -> Unit) {
+        var routes by remember(revision) { mutableStateOf<JSONObject?>(null) }
+        var failed by remember(revision) { mutableStateOf(false) }
+        LaunchedEffect(revision) {
+            try { routes=withContext(Dispatchers.IO){host.gateway.imageRoutes(revision)} }
+            catch(_:Exception){failed=true}
+        }
+        val data=routes
         val colors=MaterialTheme.colorScheme
-        val title=if(zh)"生图模型" else "Image model"
-        if(!editing) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .clickable(enabled=enabled,role=Role.Button){editing=true}
-                .heightIn(min=50.dp).padding(vertical=6.dp),
-                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                Glyph("photo",colors.onSurface,Modifier.size(20.dp))
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    Text(title,fontSize=16.sp,fontWeight=FontWeight.Medium,lineHeight=21.sp)
-                    Text(current,color=colors.onSurfaceVariant,fontSize=14.sp,lineHeight=19.sp)
-                }
-                Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
-            }
+        Text(if(zh)"图像生成" else "Image generation",fontWeight=FontWeight.Medium,fontSize=15.sp)
+        if(data==null){
+            if(failed) Text(if(zh)"无法读取连接" else "Couldn’t load connections",color=colors.error)
+            else LinearProgressIndicator()
             return
         }
-        val valid=modelId.matches(choice.trim())
-        OutlinedTextField(choice,{choice=it},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth(),
-            label={Text(title)},isError=!valid,
-            supportingText={Text(if(!valid) {
-                if(zh)"请使用 1–120 个英文字母、数字或 . _ : / -" else "Use 1–120 letters, numbers or . _ : / -"
-            } else if(zh)"使用这条连接的密钥和同源服务，可能产生费用。"
-              else "Uses this connection’s key and origin. Charges may apply.")})
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-            TextButton({choice=current;editing=false},enabled=enabled){Text(if(zh)"取消" else "Cancel")}
-            TextButton({save(choice.trim())},enabled=enabled&&valid){Text(if(zh)"保存" else "Save")}
+        val rows=data.getJSONArray("choices")
+        val initial=data.optString("selected")
+        if(rows.length()==0 && initial.isEmpty()){
+            Text(if(zh)"未保存兼容的自定义连接。" else "No compatible custom connection saved.",color=colors.onSurfaceVariant,fontSize=14.sp)
+            return
+        }
+        var selected by remember(data){mutableStateOf(initial)}
+        var model by remember(data){mutableStateOf(data.optString("model"))}
+        for(i in -1 until rows.length()){
+            val entry=rows.optJSONObject(i)
+            val id=entry?.optString("id").orEmpty()
+            val title=if(entry==null) {if(zh)"关闭" else "Off"} else entry.optString("label")
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(selected==id,enabled=enabled,role=Role.RadioButton){
+                if(id!=selected){
+                    selected=id
+                    model=if(id==initial)data.optString("model") else entry?.optString("model").orEmpty()
+                }
+            }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                RadioButton(selected==id,null,enabled=enabled,colors=RadioButtonDefaults.colors(selectedColor=colors.onSurface))
+                Text(title,Modifier.weight(1f))
+            }
+        }
+        val valid=selected.isEmpty() || modelId.matches(model.trim())
+        if(selected.isNotEmpty()) {
+            OutlinedTextField(model,{model=it},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth(),
+                label={Text(if(zh)"图像模型" else "Image model")},isError=!valid,
+                supportingText={Text(if(!valid) {
+                    if(zh)"请输入有效的模型 ID" else "Enter a valid model ID."
+                } else if(zh)"图像请求将发送给所选服务。请确认该服务支持此模型，调用可能收费。"
+                  else "Image prompts go to this provider. Check model support and pricing first.")})
+        }
+        if(selected!=initial || model.trim()!=data.optString("model")) {
+            Button(onClick={
+                val route=selected
+                val name=model.trim()
+                save { host.gateway.setImageRoute(revision,route,name) }
+            },enabled=enabled&&valid){Text(if(zh)"保存默认设置" else "Save default")}
         }
     }
 }

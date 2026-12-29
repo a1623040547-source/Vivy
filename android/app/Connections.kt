@@ -335,11 +335,6 @@ internal class Connections(private val host: Main) {
                                 update { host.gateway.saveEfforts(expected,levels) }
                             }
                         }
-                        if(!plan && !cfg.optBoolean("preset")) host.skills.library.installed().forEach { item ->
-                            (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh,cfg.optString("imageModel"),!switching){value->
-                                update { host.gateway.setImageModel(expected,value) }
-                            }
-                        }
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             val disconnect = if(plan)t("Sign out and remove connection","退出并移除连接") else t("Delete current connection", "删除当前连接")
                             Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
@@ -393,6 +388,25 @@ internal class Connections(private val host: Main) {
             HorizontalDivider()
             Column {
                 Text(t("Settings","设置"),fontSize=14.sp,color=muted,fontWeight=FontWeight.Medium)
+                val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
+                if(services.isNotEmpty()){
+                    var models by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled=!switching,role=Role.Button){models=!models}
+                        .heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
+                        Text(t("Model defaults","默认模型"),Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
+                        Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(models))
+                    }
+                    CollapseBody(models) {
+                        Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
+                            services.forEach { option ->
+                                option.Options(host,zh,expected,!switching) { work-> update(work=work) }
+                            }
+                        }
+                    }
+                }
                 Folder(page,next,!switching)
             }
 
@@ -494,13 +508,10 @@ internal class Connections(private val host: Main) {
 
             if(custom){
                 Field(t("Connection name (optional)","连接名称（可选）"),displayName,label,KeyboardType.Text,
-                error.takeIf{failed===label},if(custom)address else model){displayName=it;error=null}
-            if (custom) {
+                    error.takeIf{failed===label},address){displayName=it;error=null}
                 Field(t("HTTPS endpoint", "HTTPS 接口地址"), url, address, KeyboardType.Uri,
                     error.takeIf { failed === address }, model) { url = it; error = null }
-            }
-            Field(if(custom)t("Model name","模型名称") else t("Model (default deepseek-flash)","模型（默认 deepseek-flash）"),
-                name,model,KeyboardType.Ascii,null,credential){name=it;error=null}
+                Field(t("Model name","模型名称"),name,model,KeyboardType.Ascii,null,credential){name=it;error=null}
             }
             val keyLabel=if(cfg!=null)t("Key (blank to keep)","密钥（留空沿用）")
                 else if(custom)t("Provider token","模型服务密钥") else t("DeepSeek API key","DeepSeek API 密钥")
