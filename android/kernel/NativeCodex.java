@@ -1264,6 +1264,14 @@ final class NativeCodex {
           check(tools.permits(p.getString("tool")));
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
+          // An unsolicited completion turn may only read its own receipt.
+          if(host.task.has("roomReceipt") && (!tool.equals("task_status") ||
+              !host.task.getString("roomReceipt").equals(p.getJSONObject("arguments").optString("job")))){
+            send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
+                .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
+                .put("type","inputText").put("text","Only task_status of the triggering job is available for a completion notice.")))));
+            continue;
+          }
           pendingAt=System.nanoTime();
           pendingLog=log;
           pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|task_delegate|task_status|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|skill_search|app_operation")?tool:"dynamic";

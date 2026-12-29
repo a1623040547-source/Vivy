@@ -72,6 +72,21 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         }
     }.flowOn(Dispatchers.IO)
 
+    // Revalidate the original lease after process death, model changes and revocation.
+    fun notification(owner:String,event:JSONObject,agent:Main):Boolean {
+        val job=event.getString("job")
+        val orders=RoomOrders(db)
+        val order=orders.byJob(job)?:return false
+        if(order.room!=owner || order.state!="accepted" || order.thread!=event.getString("thread")
+            || order.origin!=event.getString("sourceUid")+"/"+event.getString("slot")
+            || orders.result(order)!=event.getString("status"))return false
+        return db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k='task'",arrayOf(order.thread)).use { c ->
+            if(!c.moveToFirst())return@use false
+            val task=JSONObject(c.getString(0))
+            task.getString("taskId")==job && RoomExecution.resumable(agent,task)
+        }
+    }
+
     fun acknowledge(owner:String,job:String,status:String):Boolean {
         val orders=RoomOrders(db)
         val o=orders.byJob(job) ?: return false

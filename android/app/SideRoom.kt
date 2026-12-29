@@ -51,7 +51,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return receipt
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String=""):JSONObject? {
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null):JSONObject? {
         check(current() && visible() && host.gateway.ready())
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
@@ -70,14 +70,20 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             if(resumeJob.isEmpty())return old
             check(old.getString("job")==resumeJob && old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
         } else check(resumeJob.isEmpty())
+        if(event!=null){
+            check(host.access.automatic() && withContext(Dispatchers.IO){
+                RoomThreads(host.versions.db).notification(owner,event,w)
+            })
+        }
         if(w.tasks.busyForMessage() || w.requests.hasWork())return null
         check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
             w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
         w.agentOrigin=sourceUid
+        w.agentReceipt=event?.getString("job")
         try {
             if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance,false)
             else w.tasks.resumeTurn(resumeJob)
-        } finally {w.agentOrigin=null}
+        } finally {w.agentOrigin=null;w.agentReceipt=null}
         return agentTurn(roomId,sourceUid) ?:error("Core did not accept this turn")
     }
     fun stopAgent(roomId:String,sourceUid:String,job:String):Boolean {
