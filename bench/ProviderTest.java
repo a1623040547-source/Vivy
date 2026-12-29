@@ -175,6 +175,29 @@ final class ProviderTest {
     JSONObject ordinary=new JSONObject(all.toString());
     room.scope(ordinary,false,submitted);
     check(ordinary.getString("instructions").contains("Current workspace") && !ordinary.toString().contains("Submitting project"));
+    for(boolean blocks:new boolean[]{true,false}) {
+      String body=new JSONObject("{job:'j',thread:'worker',origin:'origin',target:{id:'p',path:'/p',revision:'r'},status:'Answered',goal:'g'}")
+          .put("reply","evidence".repeat(40)).toString();
+      JSONArray log=new JSONArray("[{role:user},{type:function_call,name:task_status,call_id:old},{type:function_call_output,call_id:old},{role:user},{type:function_call,name:task_status,call_id:new},{type:function_call_output,call_id:new}]");
+      for(int i:new int[]{2,5})log.getJSONObject(i).put("output",blocks?
+          new JSONArray().put(new JSONObject().put("type","input_text").put("text",body)):body);
+      JSONObject prior=log.getJSONObject(2);
+      String original=prior.toString();
+      JSONArray ambiguous=new JSONArray(log.toString()).put(log.getJSONObject(1));
+      NativeTools.compactWorkHistory(ambiguous);
+      check(original.equals(ambiguous.getJSONObject(2).toString()));
+      NativeTools.compactWorkHistory(log);
+      check(original.equals(prior.toString()) && log.getJSONObject(5).toString().contains("worker"));
+      check(log.getJSONObject(2).toString().contains("revision") && !log.getJSONObject(2).toString().contains("worker") && log.getJSONObject(2).toString().contains("evidence"));
+      String unknown=" ".repeat(280)+"{unknown:true}";
+      JSONArray opaque=new JSONArray(log.toString());
+      opaque.getJSONObject(2).put("output",unknown);
+      NativeTools.compactWorkHistory(opaque);
+      check(unknown.equals(opaque.getJSONObject(2).getString("output")));
+      String once=log.toString();
+      NativeTools.compactWorkHistory(log);
+      check(once.equals(log.toString()));
+    }
     room.workspace=null;
     room.scope(all,true);
     String snapshot=all.toString();

@@ -363,6 +363,59 @@ final class NativeTools {
   }
 
   // A provider projection only. The registered Core tools, checkout and access gates never change.
+  // Wire projection only. Old task handles remain queryable. Never compact the current
+  // turn, file evidence, user text, errors, or outputs we cannot pair unambiguously.
+  static void compactWorkHistory(JSONArray input) throws JSONException {
+    int end=input==null?0:input.length();
+    while(end>0 && !"user".equals(input.optJSONObject(end-1)==null?"":input.getJSONObject(end-1).optString("role")))end--;
+    if(end<=1)return;
+    Set<String> seen=new HashSet<>(), invalid=new HashSet<>(), calls=new HashSet<>(), outputs=new HashSet<>();
+    for(int i=0;i<input.length();i++){
+      JSONObject row=input.optJSONObject(i);
+      if(row==null)continue;
+      String id=row.optString("call_id"), type=row.optString("type");
+      if(id.isEmpty())continue;
+      if("function_call_output".equals(type)){
+        if(!outputs.add(id) || !calls.contains(id))invalid.add(id);
+      }else if(!seen.add(id))invalid.add(id);
+      else if(i<end-1 && "function_call".equals(type) &&
+          Set.of("task_status","task_delegate").contains(row.optString("name")))calls.add(id);
+    }
+    calls.removeAll(invalid);
+    for(int i=end-2;i>=0;i--){
+      JSONObject row=input.optJSONObject(i);
+      if(row==null || !"function_call_output".equals(row.optString("type")) ||
+          !calls.contains(row.optString("call_id")))continue;
+      Object value=row.opt("output");
+      JSONArray parts=value instanceof JSONArray a?a:null;
+      if(parts!=null && parts.length()==1 && parts.optJSONObject(0)!=null &&
+          Set.of("input_text","output_text").contains(parts.getJSONObject(0).optString("type")))
+        value=parts.getJSONObject(0).opt("text");
+      if(!(value instanceof String text) || text.length()<240)continue;
+      try {
+        JSONObject report=new JSONObject(text);
+        if(report.has("error"))continue;
+        JSONArray jobs=report.has("jobs")?report.getJSONArray("jobs"):new JSONArray().put(report);
+        boolean changed=false;
+        for(int j=0;j<jobs.length();j++){
+          JSONObject job=jobs.getJSONObject(j);
+          if(job.has("error") || job.optString("job").isEmpty() || !job.has("status"))continue;
+          if(!job.has("thread") && !job.has("origin"))continue;
+          changed=true;
+          job.remove("thread");
+          job.remove("origin");
+        }
+        if(!changed)continue;
+        String reduced=report.toString();
+        if(reduced.length()>=text.length())continue;
+        JSONObject copy=new JSONObject(row.toString());
+        if(parts==null)copy.put("output",reduced);
+        else copy.getJSONArray("output").getJSONObject(0).put("text",reduced);
+        input.put(i,copy);
+      }catch(JSONException ignored){ /* Unknown response shape: leave it intact. */ }
+    }
+  }
+
   enum RoomTools {
     ENTRY, DIRECTORY, FULL;
 

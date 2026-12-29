@@ -540,6 +540,8 @@ final class NativeCodex {
         check(limited.length()==1);
         source.put("tools",limited);
       }
+      if(!roomPersona.isEmpty() || !receiptJob.isEmpty())
+        NativeTools.compactWorkHistory(source.optJSONArray("input"));
       JSONObject reasoning=source.optJSONObject("reasoning");
       android.util.Log.i("VivyCore","effort requested="+(!effort.isEmpty())+" matched="+
           (reasoning!=null && effort.equals(reasoning.optString("effort"))));
