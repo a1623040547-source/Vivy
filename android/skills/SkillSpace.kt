@@ -39,6 +39,17 @@ internal class SkillSpace(private val host: Main) {
     val installedBuild get() = host.versions.code
     val connectionConfigured get() = host.gateway.ready()
     val fullAccess get() = host.access.full()
+    // No coordinates, delivery history or permission prompts on a capability check.
+    suspend fun deviceAccess(): Pair<String,String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val location = AndroidLocal.call(host,"android.location.status",JSONObject(),{true}) { false }
+        val where = when (location?.optString("status")) {
+            "available" -> location.optString("precision")
+            "permission_required" -> "permission"
+            else -> location?.optString("reason").orEmpty()
+        }
+        val notices = runCatching { TaskNotifications.status(host).getString("status") }.getOrDefault("unknown")
+        where to notices
+    }
     fun target(): JSONObject =
         runCatching {
             val target=host.space.target()

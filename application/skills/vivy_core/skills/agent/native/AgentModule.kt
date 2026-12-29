@@ -5,6 +5,11 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import org.json.JSONObject
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 
 internal class AgentModule : SkillModule, SkillPages {
     override val id = "agent"
@@ -44,24 +49,55 @@ internal class AgentModule : SkillModule, SkillPages {
         val thread = host.thread
         val seq = current.optInt("requestSeq")
         val empty = current.optBoolean("empty") && !current.optBoolean("running")
-        SkillTitle(when {
-            empty -> t("No tasks yet", "还没有任务")
-            current.optBoolean("running") -> t("Current task", "当前任务")
-            else -> t("Latest task", "最近任务")
-        })
-        if (!empty && seq > 0) key(thread, seq) {
-            val title by produceState("") { value = host.skills.requestTitle(thread, seq) }
-            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleLarge,
-                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        val configured = host.skills.connectionConfigured
+        if (empty) {
+            SkillTitle(t("Tasks start in chat", "从聊天开始任务"))
+            SkillNote(t("Describe what you want to change. For example:", "说说想改变什么，例如："))
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                    Surface(modifier = Modifier.align(Alignment.End).padding(start=24.dp),
+                        shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface) {
+                        Text(t("Make the text easier to read.", "让文字更容易阅读。"), Modifier.padding(12.dp))
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        SkillIcon(host.skills.artwork(id,"icon"),"Agent",Modifier.size(24.dp))
+                        Text(t("The agent can adjust the layout and check how it fits on a narrow screen.",
+                            "Agent 可以调整排版，再检查窄屏上的显示效果。"),style=MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        } else {
+            val title by produceState("", thread, seq) {
+                if (seq > 0) value = host.skills.requestTitle(thread, seq)
+            }
+            SkillNote(if (current.optBoolean("running")) t("In this chat", "当前会话") else t("Latest task", "最近任务"))
+            if (title.isBlank()) SkillTitle(status)
+            else {
+                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                SkillNote(status)
+            }
+            if (current.optString("status") == "Provider failed" && current.optString("failure").isNotBlank())
+                Text(current.getString("failure"),color=MaterialTheme.colorScheme.error)
+        }
+        Button({ host.skills.composeInChat() }, Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+            Text(t("Return to chat","返回会话"))
         }
         Column {
-            if (!empty) SkillField(t("Status","状态"), status)
-            SkillField(t("Connection","模型连接"), if(host.skills.connectionConfigured)t("Configured","已配置") else t("Not configured","未配置"))
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().clickable(role=Role.Button) { host.skills.showConnection() }
+                .heightIn(min=56.dp).padding(vertical=10.dp), verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                SkillIcon(host.skills.artwork("connection","icon"),"Connection",Modifier.size(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t("Connection","模型连接"), style=MaterialTheme.typography.titleMedium)
+                    Text(if (configured) t("Configured","已配置") else t("Set up a model","设置模型"),
+                        style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("›",style=MaterialTheme.typography.headlineSmall)
+            }
+            HorizontalDivider()
         }
-        Disclosure(t("Session details","会话信息")) {
-            if(current.optInt("http")>0) Text("HTTP "+current.optInt("http")+" · "+current.optString("code"))
-            SkillField(t("Runtime", "运行时"), "Codex")
-            SkillField(t("Build", "版本"), code)
-        }
+        SkillNote("Codex   ·   "+t("Build ","构建 ")+code)
     }
 }

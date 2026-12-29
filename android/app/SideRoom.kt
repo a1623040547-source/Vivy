@@ -437,6 +437,14 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     val projectKey: String get() = target.ifBlank { "chat/" + thread }
     private var attached:AppPage?=null
     fun attach(page:AppPage){ if(attached==null)attached=page }
+    @Composable fun RoomTitle(content: @Composable () -> Unit) {
+        val page = attached ?: return
+        val current = androidx.compose.runtime.rememberUpdatedState(content)
+        androidx.compose.runtime.DisposableEffect(page) {
+            page.titleContent = { current.value() }
+            onDispose { page.titleContent = null }
+        }
+    }
     fun attachedHere()=current() && visible()
     private fun visible()=host.visible() && attached?.isShowing==true && attached?.active==true
     private var reading:RoomOutput?=null

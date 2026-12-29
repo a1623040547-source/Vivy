@@ -467,6 +467,11 @@ final class ProviderTest {
       NativeTools search=new NativeTools(true,external,false,plan,rows);
       check(search.definitions.toString().contains("use skill_creator action discover")==(!external && !plan));
       if(!plan){
+        NativeTools local=new NativeTools(true,external,false,new JSONArray("[{skill:web,action:fetch}]"));
+        check(!local.invalidCall("skill_call",new JSONObject("{namespace:unknown}")).contains("skill_search"));
+        JSONObject only=new JSONObject("{instructions:'core',input:[],tools:[{name:skill_call,type:function}]}");
+        local.scope(only);
+        check(!only.getJSONArray("tools").getJSONObject(0).getString("description").contains("skill_search"));
         JSONObject schema=null;
         for(int i=0;i<search.definitions.length();i++){
           JSONObject d=search.definitions.getJSONObject(i);

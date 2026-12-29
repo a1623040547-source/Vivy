@@ -20,6 +20,11 @@ final class NativeTools {
     return ids;
   }
 
+  // Checkout permits additional native tools. It does not register a Skill provider.
+  private boolean searchAvailable() {
+    return names.contains("skill_search") && permits("skill_search");
+  }
+
   String invalidCall(String tool, JSONObject args) {
     String message="Invalid arguments for "+tool;
     if(!"skill_call".equals(tool)||args==null||planning)return message;
@@ -27,7 +32,7 @@ final class NativeTools {
     Set<String> available=new LinkedHashSet<>();
     for(String key:calls.keySet())if(key.startsWith(namespace+"."))available.add(key.split("[.]")[1]);
     return message+". "+(available.isEmpty()?"Available namespaces: "+namespaces()+". ":("Available actions: "+available+". "))+
-        (permits("skill_search")?"For public extensions use skill_search with query first. ":"")+
+        (searchAvailable()?"For public extensions use skill_search with query first. ":"")+
         "Read core_info for registered actions. "+importRoute();
   }
 
@@ -453,7 +458,7 @@ final class NativeTools {
         JSONObject fields=parameters==null?null:parameters.optJSONObject("properties");
         JSONObject namespace=fields==null?null:fields.optJSONObject("namespace");
         if(namespace!=null)namespace.put("enum",new JSONArray(ids));
-        tool.put("description","Call a registered namespace and action. " + (permits("skill_search")?"Find public extensions with skill_search first. ":"") + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
+        tool.put("description","Call a registered namespace and action. " + (searchAvailable()?"Find public extensions with skill_search first. ":"") + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
         tool.put("description","Use named operation with args. For a requested finished image, audio, video, Markdown or HTML document use android.run operation media.deliver with inputs.path. "+new JSONObject(operations));

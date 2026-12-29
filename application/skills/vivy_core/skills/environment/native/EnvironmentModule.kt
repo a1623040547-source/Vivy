@@ -20,7 +20,9 @@ internal class EnvironmentModule : SkillModule, SkillPages {
         val target=skillTarget(host) ?: return
         val path=runCatching { WorkspacePath.resolve(target.getString("path")) }.getOrNull()
         if(path==null || target.optBoolean("unavailable")) {
-            Text(t("Workspace unavailable","工作区不可用"))
+            SkillTitle(t("Workspace unavailable","工作区不可用"))
+            SkillNote(t("Choose a project at the top of the chat.", "请在会话顶部选择工程。"))
+            TextButton({ host.skills.composeInChat() }) { Text(t("Return to chat","返回会话")) }
             return
         }
         SkillNote(t("Project in this chat","当前会话的工作项目"))
@@ -42,6 +44,7 @@ internal class EnvironmentModule : SkillModule, SkillPages {
             if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))
             SkillField(t("Chat access","会话权限"),if(host.skills.fullAccess)t("Full access","完全访问") else t("Limited","受限"))
         }
+        DevicePermissions(host,zh)
         Disclosure(t("Directory and revision","目录与修订")) {
             androidx.compose.foundation.text.selection.SelectionContainer {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -52,5 +55,45 @@ internal class EnvironmentModule : SkillModule, SkillPages {
             }
         }
         SkillNote(t("To switch projects, tap the project name at the top of the chat.","切换项目时，点会话顶部的项目名。"))
+        OutlinedButton({ host.skills.composeInChat() },Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+            Text(t("Return to chat","返回会话"))
+        }
+    }
+}
+
+@Composable private fun DevicePermissions(host: Main, zh: Boolean) {
+    fun t(en: String, cn: String) = if (zh) cn else en
+    val view = androidx.compose.ui.platform.LocalView.current
+    var generation by remember { mutableIntStateOf(0) }
+    DisposableEffect(view) {
+        val observer = view.viewTreeObserver
+        val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { if (it) generation++ }
+        observer.addOnWindowFocusChangeListener(listener)
+        onDispose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+    }
+    val access by produceState<Pair<String,String>?>(null,host,generation) {
+        value = host.skills.deviceAccess()
+    }
+    val unknown = if (access == null) t("Checking…","检查中…") else t("Unavailable","暂不可用")
+    val denied = t("Not granted","未授权")
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        HorizontalDivider()
+        Text(t("Android permissions","Android 权限"),Modifier.padding(top=12.dp),
+            style=MaterialTheme.typography.titleMedium)
+        SkillNote(t("Chat access doesn’t grant phone permissions.","会话访问范围不改变手机的授权。"))
+        SkillField(t("Location","位置"),when(access?.first) {
+            "permission" -> denied
+            "location_disabled" -> t("Location off","定位已关闭")
+            "fine" -> t("Precise allowed","允许精确位置")
+            "approximate" -> t("Approximate allowed","允许大致位置")
+            "no_eligible_provider" -> t("No provider","无可用来源")
+            else -> unknown
+        })
+        SkillField(t("Task notifications","任务通知"),when(access?.second) {
+            "available" -> t("Allowed","已允许")
+            "permission_required" -> denied
+            "unavailable" -> t("Off","已关闭")
+            else -> unknown
+        })
     }
 }

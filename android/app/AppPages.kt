@@ -172,7 +172,10 @@ internal class AppPages(private val host: Main) {
                             Glyph("arrow", ink, Modifier.rotate(90f))
                         }
                         if (action != null) Box(Modifier.align(Alignment.CenterEnd)) { action(page) }
-                        Text(title, Modifier.align(Alignment.Center).padding(horizontal = 58.dp)
+                        val custom = page.titleContent
+                        if (custom != null) Box(Modifier.align(Alignment.Center).padding(horizontal=58.dp)) {
+                            custom()
+                        } else Text(title, Modifier.align(Alignment.Center).padding(horizontal = 58.dp)
                             .semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -191,6 +194,7 @@ internal class AppPages(private val host: Main) {
 }
 
 internal class AppPage(private val pages: AppPages, val view: ComposeView) {
+    var titleContent by mutableStateOf<(@Composable () -> Unit)?>(null)
     var active by mutableStateOf(true)
     var onEntered: (() -> Unit)? = null
     var interceptsBack by mutableStateOf(false)
