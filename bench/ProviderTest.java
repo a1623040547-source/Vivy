@@ -504,6 +504,20 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
+    // A background receipt may inspect just its own job, even in a writable checkout.
+    for (String name : new String[]{"task_status","project_edit","app_operation"}) {
+      for (String receiptId : new String[]{"mine","other"}) {
+        JSONObject item=new JSONObject().put("type","function_call").put("call_id","receipt")
+            .put("name",name).put("arguments",new JSONObject().put("job",receiptId).toString());
+        JSONObject envelope=new JSONObject().put("id","test").put("status","completed")
+            .put("output",new JSONArray().put(item));
+        boolean allowed=name.equals("task_status") && receiptId.equals("mine");
+        try {
+          full.checked(ChatWire.events(envelope.toString().getBytes()),"mine");
+          check(allowed);
+        } catch (ModelFailure blocked) { check(!allowed); }
+      }
+    }
     for(NativeTools scope:new NativeTools[]{limited,inspect,project,full}){
       JSONObject schema=null;
       for(int i=0;i<scope.definitions.length();i++){
@@ -577,7 +591,14 @@ final class ProviderTest {
       profile.scope(offered);
       check(offered.getJSONArray("tools").length()==(profile.checkout?3:1));
       check(offered.getJSONArray("tools").toString().contains("project_read"));
-      for(String name:new String[]{"install_update","export_apk","app_operation","android_shell","write"})
+      for (String operation : new String[]{"android.catalog","android.run","model.request","device.open"}) {
+        boolean permitted=(profile==independent || profile==project) && operation.startsWith("android.");
+        try {
+          JSONObject invoke=profile.action("app_operation",new JSONObject().put("name",operation));
+          check(permitted && invoke.getString("op").equals("invoke"));
+        } catch (ModelFailure rejected) { check(!permitted); }
+      }
+      for(String name:new String[]{"install_update","export_apk","android_shell","write"})
         try { profile.action(name,new JSONObject());throw new AssertionError(); }
         catch(ModelFailure rejected){check(true);}
     }

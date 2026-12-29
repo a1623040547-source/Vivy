@@ -7,7 +7,14 @@ cd "$(dirname "$0")/.."
   sed -n '/^  static String hash(byte\[\] bytes)/,/^  }/p' android/kernel/Gateway.java
   echo '}'
 } > "$out/Gateway.java"
-javac -cp "$1" -d "$out" "$out/Gateway.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java android/kernel/PlanTransport.java bench/ProviderTest.java
+{
+  echo 'package app.vivy.android; import org.json.*; final class PlatformExecutor {'
+  sed -n '/^  static final String NAME=/p' android/kernel/PlatformExecutor.java
+  echo '} final class Operations {'
+  sed -n '/^  static JSONObject catalog()/,/^  }/p' android/bridge/Operations.java
+  echo '}'
+} > "$out/Operations.java"
+javac -cp "$1" -d "$out" "$out/Gateway.java" "$out/Operations.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java android/kernel/PlanTransport.java bench/ProviderTest.java
 java -cp "$1:$out" app.vivy.android.ProviderTest
 javac -cp "$1:$out" -d "$out" android/environment/RoutineFiles.java bench/RoutineTest.java
 java -cp "$1:$out" app.vivy.android.RoutineTest
