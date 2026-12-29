@@ -544,7 +544,9 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
                             else (if(zh)"运行命令或写入远端前询问" else "Ask before commands and remote writes"),
                             ink,full){if(s.current()){access.setFull(it);full=access.full()}}
                         HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
-                        control("standby",if(zh)"调暗本机屏幕" else "Dim this screen",
+                        Text(if(zh)"本机" else "This device",Modifier.padding(horizontal=18.dp),
+                            color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
+                        control("standby",if(zh)"调暗屏幕" else "Dim screen",
                             if(zh)"长按返回会话" else "Press and hold to return"){s.host.standby.enter()}
                     }
                 }

@@ -23,12 +23,19 @@ internal fun openSchedules(host:Main){
         var revision by remember {mutableIntStateOf(0)}
         val changed=host.sessions.observe()
         val rows=remember(revision,changed){Schedules.rows(host.versions.db,thread)}
-        Text(t("In this chat","当前会话"),fontSize=15.sp,fontWeight=FontWeight.Medium)
         if(rows.isEmpty()){
-            Text(t("Tell Vivy when and what to do.","告诉 Vivy 什么时候做什么。"),fontSize=21.sp,lineHeight=29.sp)
-            Text(t("“Tomorrow at 5 pm, summarize this project’s changes.”",
-                "“明天下午五点，总结这个工程今天的改动。”"),color=LocalContentColor.current.copy(alpha=.68f))
-        }
+            Column(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Glyph("schedule",LocalContentColor.current,Modifier.size(26.dp))
+                Text(t("No tasks scheduled in this chat","当前会话还没有定时任务"),
+                    style=MaterialTheme.typography.titleLarge)
+                Text(t("To schedule a task, go back to this chat and tell Vivy what to do and when.",
+                    "返回当前会话，告诉 Vivy 什么时候做什么。"),
+                    style=MaterialTheme.typography.bodyLarge)
+                Text(t("Example: Summarize today’s changes at 5 pm.",
+                    "例如，今天下午五点总结工程改动。"),
+                    style=MaterialTheme.typography.bodyMedium,color=LocalContentColor.current.copy(alpha=.72f))
+            }
+        }else Text(t("In this chat","当前会话"),fontSize=15.sp,fontWeight=FontWeight.Medium)
         for(row in rows){
             val id=row.getInt("id")
             key(id){
