@@ -73,8 +73,22 @@ internal object Schedules {
     // Only a Keystore-sealed digest lives in the local scheduler database.
     fun sealedDestination(g:Gateway):String =
         g.seal(JSONObject().put("destination",destination(g)))
+    private fun sameProfile(g:Gateway,profile:String):Boolean =
+        g.ready() && g.open(profile).getString("destination")==destination(g)
     fun matchesDestination(g:Gateway,profile:String):Boolean =
-        g.ready() && g.open(profile).getString("destination")==destination(g) && g.canSchedule()
+        sameProfile(g,profile) && g.canSchedule()
+
+    // The foreground uses the same profile identity, without acquiring background rights.
+    // Old checkpoints carry only a revision key. Never broaden them to a different profile.
+    fun foregroundProfile(g:Gateway):String {
+        val revision=g.modelRevision()
+        if(revision.isEmpty() || revision!=g.defaultRevision())return Gateway.profileKey(revision)
+        return runCatching { sealedDestination(g).also { check(revision==g.defaultRevision()) } }
+            .getOrElse { Gateway.profileKey(revision) }
+    }
+    fun matchesForeground(g:Gateway,profile:String):Boolean =
+        g.ready() && (profile==g.profileKey() ||
+            (g.modelRevision()==g.defaultRevision() && sameProfile(g,profile)))
     private fun destination(g:Gateway):String {
         val selected=g.context.getSharedPreferences("vault",0).getString("activeProfile","").orEmpty()
         require(selected.isNotEmpty()){"Reconnect before scheduling"}

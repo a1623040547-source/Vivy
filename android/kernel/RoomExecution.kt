@@ -92,7 +92,7 @@ internal object RoomExecution {
         val job=t.getString("taskId")
         if(t.optBoolean("roomForeground"))return a.agentScope==t.getString("roomOwner") &&
             a.recoveryThread==t.getString("thread") && a.thread==a.recoveryThread &&
-            a.access.epoch()==t.getLong("roomEpoch") && a.gateway.profileKey()==t.getString("roomProfile") &&
+            a.access.epoch()==t.getLong("roomEpoch") && Schedules.matchesForeground(a.gateway,t.getString("roomProfile")) &&
             a.versions.db.rawQuery("SELECT 1 FROM room_turns WHERE scope=? AND origin=? AND thread=? AND job=?",
                 arrayOf(a.agentScope,t.getString("roomOrigin"),a.thread,job)).use{it.moveToFirst()}
         val orders=RoomOrders(a.versions.db)

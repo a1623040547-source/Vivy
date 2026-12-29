@@ -523,7 +523,7 @@ final class Tasks {
           a.task.put("roomForeground",true).put("roomOwner",a.agentScope)
               .put("roomTarget",a.agentTarget)
               .put("roomPersona",a.agentPersona).put("roomOrigin",a.agentOrigin).put("roomEpoch",a.access.epoch())
-              .put("roomProfile",a.gateway.profileKey());
+              .put("roomProfile",Schedules.INSTANCE.foregroundProfile(a.gateway));
         if(a.agentReceipt!=null && a.task.optBoolean("roomForeground"))
           a.task.put("roomReceipt",a.agentReceipt);
         if (order!=null && RoomOrders.research(order))
