@@ -47,7 +47,7 @@ javac -cp "$1:$out" -d "$out" android/kernel/SkillScope.java android/kernel/Core
 java -cp "$1:$out" app.vivy.android.CompositionTest
 javac -cp "$1:$out" -d "$out" android/quality/QualityPlan.java bench/DispatchTest.java
 java -cp "$1:$out" app.vivy.android.DispatchTest
-javac -cp "$1" -d "$out" android/kernel/ConnectionBook.java android/kernel/ConnectionRecord.java bench/ConnectionBookTest.java
+javac -cp "$1:$out" -d "$out" android/kernel/ConnectionBook.java android/kernel/ConnectionRecord.java bench/ConnectionBookTest.java
 java -cp "$1:$out" app.vivy.android.ConnectionBookTest
 javac -cp "$1:$out" -d "$out" android/environment/SourceReference.java android/skills/RuntimePackages.java android/skills/icons/SkillPng.java android/skills/SkillImport.java android/skills/SkillRepository.java android/skills/SkillDocument.java android/recovery/InstalledModules.java bench/SkillImportTest.java
 java -cp "$1:$out" app.vivy.android.SkillImportTest

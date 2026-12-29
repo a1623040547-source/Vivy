@@ -17,6 +17,8 @@ final class ImageGeneration {
   static URL endpoint(JSONObject config) throws Exception {
     if(config.optBoolean("chatgpt"))throw new ModelFailure("unsupported");
     URL endpoint=new URL(config.getString("url"));
+    if("api.deepseek.com".equalsIgnoreCase(endpoint.getHost().replaceFirst("[.]$","")))
+      throw new ModelFailure("unsupported");
     if(!"https".equals(endpoint.getProtocol()) || endpoint.getHost().isEmpty() ||
         endpoint.getUserInfo()!=null || endpoint.getQuery()!=null || endpoint.getRef()!=null ||
         !endpoint.getPath().matches(".*/(chat/completions|responses)/?"))

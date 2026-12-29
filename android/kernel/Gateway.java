@@ -131,14 +131,20 @@ final class Gateway {
 
   String imageModel() throws Exception {
     JSONObject cfg=config();
+    if(cfg.has("imageProvider") && cfg.optString("imageProvider").isEmpty())return "";
     return cfg.has("imageModel")?ConnectionBook.safe(cfg,"imageModel"):ConnectionFolder.legacyImage(this);
   }
 
+  JSONObject imageRoutes(String expected) throws Exception {
+    return ConnectionFolder.imageRoutes(this,expected);
+  }
+
+  void setImageRoute(String expected,String id,String model) throws Exception {
+    ConnectionFolder.setImageRoute(this,expected,id,model);
+  }
+
   void setImageModel(String expected,String model) throws Exception {
-    if(!model.matches("[a-zA-Z0-9._:/-]{1,120}"))throw new IOException("Invalid image model");
-    JSONObject cfg=open(expected).put("imageModel",model);
-    if(ConnectionBook.safe(cfg,"imageModel").isEmpty())throw new IOException("Invalid image model");
-    ConnectionFolder.store(this,expected,seal(cfg));
+    ConnectionFolder.setImageRoute(this,expected,null,model);
   }
 
   boolean folderEnabled() { return context.getSharedPreferences("vault",0).contains("tree"); }
@@ -477,12 +483,14 @@ final class Gateway {
           (gemini ? "" : "Bearer ") + cfg.getString("token"));
   }
 
-  // Only the selected connection may supply the origin and credentials.
+  // Resolve the origin, certificate and key together, never from a worker argument.
   byte[] createImage(String prompt,String model) throws Exception {
-    JSONObject cfg=config();
+    String expected=modelRevision();
+    JSONObject cfg=ConnectionFolder.imageProvider(this);
+    if(cfg==null)throw new ModelFailure("unsupported");
     URL url=ImageGeneration.endpoint(cfg);
     JSONObject body=ImageGeneration.request(prompt,model);
-    ConnectionFolder.verify(this,cfg);
+    if(!expected.equals(defaultRevision()) || !expected.equals(modelRevision()))throw new ModelFailure("changed");
     HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
     connection=h;
     try {
