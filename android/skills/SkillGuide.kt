@@ -136,6 +136,25 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         }
     }
 
+    fun connectionCapabilities() {
+        if (!current() || page != null || source?.id != "connection") return fail("denied")
+        val origin = workspacePath
+        fun generationBinding(): String? {
+            val active = host.skills.library.forTurn()
+            require(active.any { it.id == "connection" && "capabilities" in it.actions })
+            return active.firstOrNull { it.id == "image_studio" && "generate" in it.actions }?.binding
+        }
+        val generation = generationBinding()
+        host.providers.capabilities(generation != null) { result ->
+            if (current()) {
+                if (result == null) fail("unavailable")
+                else if (!runCatching { origin == workspacePath && generation == generationBinding() }.getOrDefault(false))
+                    fail("stale")
+                else finish(JSONObject().put("ok", true).put("data", result))
+            }
+        }
+    }
+
     fun repositorySkill(request: JSONObject) {
         if (page != null || !current() || (request.optString("action") != "search_public" && workspacePath != WorkspacePath.HOST)) {
             fail("denied")

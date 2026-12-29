@@ -23,6 +23,7 @@
   },
   "members": [
     "agent",
+    "connection",
     "environment",
     "build",
     "observability",

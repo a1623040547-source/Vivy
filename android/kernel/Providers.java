@@ -59,6 +59,31 @@ final class Providers {
     return null;
   }
 
+  // Snapshot the same task and model catalog used by the live turn. Never refresh or probe here.
+  void capabilities(boolean generationInScope, java.util.function.Consumer<JSONObject> deliver) {
+    syncRevision();
+    String expected = revision;
+    Gateway transport = a.gateway.transport();
+    JSONArray cached = fresh() ? catalog : null;
+    String effort = transport.profileKey().equals(a.task.optString("effortProfile"))
+        ? a.task.optString("effort") : "";
+    a.io.execute(() -> {
+      JSONObject reply;
+      try {
+        JSONObject cfg = expected.isEmpty() ? null : transport.config();
+        String modelId = cfg == null ? "" : Gateway.modelId(cfg);
+        boolean hasDefault = generationInScope && cfg != null && !cfg.optBoolean("chatgpt")
+            && transport.imageModel().matches("[a-zA-Z0-9._:/-]{1,120}");
+        reply = ConnectionCapabilities.describe(cfg, modelId, effort, cached, generationInScope, hasDefault);
+      } catch (Exception unavailable) {
+        reply = null;
+      }
+      JSONObject result = reply;
+      a.runOnUiThread(() -> deliver.accept(expected.equals(a.gateway.modelRevision())
+          && (cached == null || (cached == catalog && fresh())) ? result : null));
+    });
+  }
+
   JSONObject inspect() throws Exception {
     syncRevision();
     if (revision.isEmpty()) return new JSONObject().put("configured", false);

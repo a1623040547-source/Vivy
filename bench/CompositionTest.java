@@ -28,7 +28,7 @@ public final class CompositionTest {
       }
     }
     SkillAssembly.checkMembers(graph);
-    check(graph.get("vivy_core").equals(List.of("agent","environment","build","observability","mobile_design","ui_preview")));
+    check(graph.get("vivy_core").equals(List.of("agent","connection","environment","build","observability","mobile_design","ui_preview")));
     graph.put("build",List.of("environment"));SkillAssembly.checkMembers(graph);
     for(List<String> broken:List.of(List.of("missing"),List.of("build"),List.of("environment","environment"),List.of("vivy_core"))){
       graph.put("build",broken);
@@ -68,6 +68,10 @@ public final class CompositionTest {
     JSONObject repeated=catalog.query(member,tools.definitions,"{}");
     check(repeated.getBoolean("unchanged"));
     check(catalog.query(member.put("refresh",true),tools.definitions,"{}").has("members"));
+    JSONObject connection=catalog.query(new JSONObject("{member:connection}"),tools.definitions,"{}")
+        .getJSONArray("members").getJSONObject(0);
+    check(connection.getJSONObject("actionSpecs").getJSONObject("capabilities").getString("effect").equals("read"));
+    check(catalog.query(new JSONObject("{query:media}"),tools.definitions,"{}").toString().contains("connection"));
     JSONObject lookup=new JSONObject("{member:image_studio}");
     JSONObject image=catalog.query(lookup,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
     check(!image.has("selected") && image.getJSONObject("actionSpecs").has("generate") &&
