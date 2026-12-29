@@ -190,7 +190,7 @@ final class ChatRequests {
     if (calls.containsKey(a.thread)) throw new IOException("Another request owns this chat");
     if (observation.length() > 16000) throw new IOException();
     JSONObject pending=a.sessions.creation(a.thread,a.task.getString("taskId"));
-    if(pending!=null) {
+    if(pending!=null && !a.task.optBoolean("roomForeground")) {
       if(inspect || a.task.optBoolean("planMode") || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion"))
         throw new IOException("Workspace transfer requires the original access");
       a.busy=false;
@@ -203,6 +203,7 @@ final class ChatRequests {
         a.task.optBoolean("planMode"),extensions);
     c.tools.noteOnly=c.tools.external && c.tools.checkout && !c.tools.planning &&
         !c.taskId.isEmpty() && c.taskId.equals(a.task.optString("localReviewJob"));
+    if(a.task.has("roomOwner")) c.tools.detachedWorkspace(a.task.optBoolean("roomForeground"));
     if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)

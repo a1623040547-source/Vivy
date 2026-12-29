@@ -1292,7 +1292,13 @@ final class NativeCodex {
                   moving=false;
                   result=new JSONObject().put("alreadyCreated",existing).put("currentPath",here.getString("path"))
                       .put("next","Creation complete. Continue the remaining work without creating or transferring again.");
-                } else result=host.sessions.createAndroid(this,chat,task,here,args);
+                } else {
+                  JSONObject move=host.sessions.createAndroid(this,chat,task,here,args);
+                  if(host.task.optBoolean("roomForeground")) {
+                    moving=false;
+                    result=new JSONObject().put("created",move.getJSONObject("created")).put("path",move.getString("path"));
+                  } else result=move;
+                }
               } else if(tool.equals("workspace_read")) {
                 problem="Check Full access, mount and file. List again with empty file and revision if the source changed.";
                 result=host.sessions.reference(this,chat,task,here,args);

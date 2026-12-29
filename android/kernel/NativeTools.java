@@ -149,6 +149,20 @@ final class NativeTools {
     }
   }
 
+  void detachedWorkspace(boolean foreground) throws JSONException {
+    // A detached worker cannot navigate the user's mounted chat.
+    for(int i=definitions.length()-1;i>=0;i--){
+      JSONObject row=definitions.getJSONObject(i);
+      String tool=row.getString("name");
+      if(tool.equals("workspace_open") || (!foreground && tool.equals("workspace_create_android"))){
+        definitions.remove(i);
+        names.remove(tool);
+      } else if(tool.equals("workspace_create_android")){
+        row.put("description","Create a standalone Android project with a display name and unique packageId. Returns the saved project path. Continue development with task_delegate at that path. This conversation stays open.");
+      }
+    }
+  }
+
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
     add("task_delegate","Start independent asynchronous work on a saved workspace. Use an exact path from workspace_list and a concise goal. Use a stable slot per assignment, reused on retry. Returns a job receipt, not completion. Research can also run directly here.","{path:string,goal:string,slot:string}");
@@ -291,7 +305,7 @@ final class NativeTools {
           : "This checkout is Vivy itself. A requested new standalone app can be created in its own project during execution.";
       request.put("instructions",request.optString("instructions")+"\nRead-only planning. "+scope);
     }
-    if(!noteOnly && !planning && names.contains("workspace_create_android")) {
+    if(!noteOnly && !planning && names.contains("workspace_open") && names.contains("workspace_create_android")) {
       String context=names.contains("project_export")
           ? "This is an independent Android project. Use project_edit or native checkout tools for source changes, and project_export to save an APK. Read before replacing. Shell and Git act on a private snapshot. Up to 32 supported source changes inside the selected folder sync at the next project/Skill call or final answer. Do not edit the same file with project_edit in that call. Tool paths are project-root-relative. Build output, scratch files and local commits are private to this checkout. For project dependencies see core_info(member=build)."
               + (installExcluded ? "" : " When the goal is a usable app on this phone, verify the implementation and continue with project_install on the saved APK in this task without waiting for another prompt. Respect narrower goals such as source, build or export only, and any request not to install. Android handles consent. Report the actual result, distinguish cancellation or pending confirmation from installation, and do not claim unobserved behavior.")
