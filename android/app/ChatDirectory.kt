@@ -122,7 +122,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                     db.rawQuery(CHAT_HEADERS,arrayOf(batch.toString(),before.toString())).use { c ->
                         while(c.moveToNext()) {
                             coroutineContext.ensureActive()
-                            val path=WorkspacePath.resolve(c.getString(5).orEmpty())
+                            val path=WorkspacePath.resolve(s.host.space.chatPath(c.getString(0),c.getString(5).orEmpty()))
                             val project=names.getOrPut(path.mount){
                                 val scope=if(path.local())WorkspacePath.DEVICE else shared
                                 scope.takeIf { it.isNotEmpty() }?.let { SpaceHistory(db,it).projectTitle(path.project) }

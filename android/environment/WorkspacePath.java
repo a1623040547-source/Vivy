@@ -11,7 +11,7 @@ final class WorkspacePath {
 
   private WorkspacePath(String mount, String project, String relative) throws IOException {
     if (!relative.isEmpty() && !ProjectFiles.safe(relative)
-        && !(project.isEmpty() && SkillAssembly.appId(relative+"/skill.json")!=null)) throw new IOException("Invalid directory");
+        && !(project.isEmpty() && SkillAssembly.skillFolder(relative))) throw new IOException("Invalid directory");
     this.mount = mount;
     this.project = project;
     this.root = relative.isEmpty() ? "" : relative + "/";
@@ -38,7 +38,8 @@ final class WorkspacePath {
   }
   String leaf() { return path.substring(path.lastIndexOf('/')+1); }
   void check(String file) throws IOException {
-    if (!ProjectFiles.safe(file) || !file.startsWith(root) || file.length() <= root.length())
+    if (!file.startsWith(root) || file.length() <= root.length()
+        || (!ProjectFiles.safe(file) && !(host() && SkillAssembly.skillFile(file))))
       throw new IOException("File is outside the current directory " + path);
   }
 
@@ -59,7 +60,11 @@ final class WorkspacePath {
       String file = it.next();
       if (!file.startsWith(root)) continue;
       int slash = file.indexOf('/',root.length());
-      if (slash > root.length() && ProjectFiles.safe(file.substring(0,slash))) folders.add(file.substring(root.length(),slash));
+      if (slash > root.length()) {
+        String directory=file.substring(0,slash);
+        if (ProjectFiles.safe(directory) || (host() && SkillAssembly.skillFolder(directory)))
+          folders.add(file.substring(root.length(),slash));
+      }
     }
     return new ArrayList<>(folders);
   }

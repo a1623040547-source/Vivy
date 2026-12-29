@@ -19,6 +19,12 @@ public final class SkillAssembly {
   private static final Pattern ASSET = Pattern.compile(PACKAGE +
       "(?!skills/)(?:[a-zA-Z0-9_-]{1,48}[.](svg|png)|(?:[a-zA-Z0-9_-]{1,48}/){0,3}[a-zA-Z0-9_-]{1,48}[.](json|js)|AGENTS[.]md|[.]skill/skills[.]json)");
 
+  private static final Pattern NATIVE_DIR = Pattern.compile(PACKAGE+"native/.*");
+  private static final Pattern FOLDER = Pattern.compile(PACKAGE+
+      "(?:skills/|native/|(?!(?:skills|native)/)(?:[a-zA-Z0-9_-]{1,48}/){0,3})");
+  public static boolean skillFolder(String path) { return FOLDER.matcher(path+"/").matches(); }
+  public static boolean skillFile(String path) { return nativePath(path) || assetPath(path); }
+
   public static boolean assetPath(String path) { return ASSET.matcher(path).matches(); }
 
   public static boolean owns(String dir, String path) {
@@ -77,7 +83,7 @@ public final class SkillAssembly {
     StringBuilder components = new StringBuilder();
     Set<String> registered = new HashSet<>(), classes = new HashSet<>();
     for (String path : new TreeSet<>(files.keySet())) {
-      if (!path.startsWith(ROOT) || !path.contains("/native/")) continue;
+      if (!path.startsWith(ROOT) || !NATIVE_DIR.matcher(path).matches()) continue;
       Matcher match = NATIVE.matcher(path);
       if (!match.matches() || !entries.containsKey(match.group(1))
           || !path.equals(roots.get(match.group(1))+"native/"+match.group(2)))

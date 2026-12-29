@@ -78,7 +78,29 @@ final class SharedSpace {
     a.frame.removeCallbacks(publish);
   }
 
-  String project(String thread) {
+  private JSONObject mountedSource;
+  private SkillMounts mounts;
+  private synchronized SkillMounts skillMounts() {
+    JSONObject source=a.versions.live;
+    if (mounts==null || mountedSource!=source) {
+      mounts=new SkillMounts(source);
+      mountedSource=source;
+    }
+    return mounts;
+  }
+
+  String chatPath(String thread,String stored) {
+    if (!stored.startsWith(SkillMounts.PREFIX) || a.versions.live==null) return stored;
+    return skillMounts().resolve(stored,Objects.equals(thread,a.thread) ? a.versions.draft : null);
+  }
+
+  String previousPath(String path) {
+    return path.startsWith(SkillMounts.PREFIX) ? skillMounts().previous(path) : path;
+  }
+
+  String project(String thread) { return chatPath(thread,storedProject(thread)); }
+
+  private String storedProject(String thread) {
     if (db == null || thread == null) return "";
     try (Cursor c =
         db.rawQuery("SELECT project FROM space_context WHERE thread=?", new String[] {thread})) {
@@ -92,10 +114,10 @@ final class SharedSpace {
   String currentProject() {
     if (db == null || a.thread == null || db.inTransaction()) return project(a.thread);
     if (!a.thread.equals(owner)) {
-      boundPath = project(a.thread);
+      boundPath = storedProject(a.thread);
       owner = a.thread;
     }
-    return boundPath;
+    return chatPath(a.thread,boundPath);
   }
 
   private String bound() {
