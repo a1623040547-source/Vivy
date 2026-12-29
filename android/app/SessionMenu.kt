@@ -99,7 +99,7 @@ internal fun ChatNavigation(
     val locale = LocalConfiguration.current.locales[0]
     val revision = s.host.sessions.observe()
     val space = s.host.space.observe()
-    LaunchedEffect(s, showing, revision, space, locale, directory.limit, directory.filter) {
+    LaunchedEffect(s, showing, revision, space, locale, directory.limit, directory.filter, directory.disclosure) {
         if (showing || !directory.loaded || directory.resetSearch || directory.pinRefresh) directory.refresh(s, locale, revision, space)
     }
     LaunchedEffect(drawer.isOpen) {
@@ -245,6 +245,8 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
 
                     val current = chat.id == s.host.thread
                     ChatItem(chat, current, ink, zh,
+                        onToggle = { directory.toggle(chat) },
+                        onParent = { dismiss { update { sessions.open(chat.parent) } } },
                         onOpen = { dismiss { update { sessions.open(chat.id) } } },
                         referenceState = {
                             if (current) -1 else sessions.referenceState(chat.id)
@@ -392,12 +394,15 @@ private class ChatAnchor(val groups: Map<String,List<ChatRow>>)
 @Composable
 private fun ChatItem(
     chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
+    onToggle: () -> Unit, onParent: () -> Unit,
     referenceState: () -> Int, onReference: (Boolean) -> Unit, holdMenu: () -> (() -> Unit),
     onCopyId: () -> Unit, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
-    val status = listOf(chat.subtitle(zh),chat.distinction,chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
+    val ancestor=if(chat.depth>3)chat.parentTitle else ""
+    val status = listOf(chat.subtitle(zh),ancestor,chat.distinction,chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+    val indent = (chat.depth.coerceAtMost(3)*10).dp
+    Row(Modifier.fillMaxWidth().padding(start=indent).clip(RoundedCornerShape(15.dp))
         .background(if (current) Color(0xffeceff2) else Color.Transparent)
         .drawBehind {
             if(current){
@@ -411,7 +416,14 @@ private fun ChatItem(
             if (status.isNotBlank()) stateDescription = status
         }
         .clickable(role = Role.Button, onClick = onOpen)
-        .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(start = if(chat.expandable || chat.depth>0) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if(chat.expandable) IconButton(onToggle,Modifier.semantics {
+            contentDescription = if(zh) (if(chat.expanded)"收起子会话" else "展开子会话") + "，"+chat.title
+                else (if(chat.expanded)"Collapse child chats for " else "Expand child chats for ")+chat.title
+        }) { Glyph("arrow",ink.copy(alpha=.72f),Modifier.size(16.dp).disclosureRotation(chat.expanded)) }
+        else if(chat.depth>0) IconButton(onParent,Modifier.semantics {
+            contentDescription=(if(zh)"返回上级会话，" else "Open parent, ")+chat.parentTitle
+        }) { Glyph("prev",ink.copy(alpha=.6f),Modifier.size(16.dp)) }
         Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(chat.title, modifier = Modifier.weight(1f).alignByBaseline(), maxLines = 1,
@@ -443,6 +455,9 @@ private fun ChatItem(
                         color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
                 }
                 HorizontalDivider()
+                if(chat.expandable && chat.parent.isNotEmpty())DropdownMenuItem(
+                    text={Text((if(zh)"返回上级会话 · " else "Open parent · ")+chat.parentTitle,maxLines=2,overflow=TextOverflow.Ellipsis)},
+                    onClick={if(options){options=false;onParent()}})
                 DropdownMenuItem(text={ Text(if(pinned) (if(zh)"取消置顶" else "Unpin") else (if(zh)"置顶" else "Pin")) },
                     leadingIcon={ Glyph("pin",ink,Modifier.size(20.dp)) },onClick={if(options){options=false;onPin()}})
                 val reference = referenceState()
