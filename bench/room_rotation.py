@@ -100,3 +100,23 @@ assert not blocked()
 db.execute("UPDATE room_orders SET state='pending'")
 assert blocked()
 print("PASS active room, uncertain run and orphan cleanup")
+
+# A concurrent reply belongs to the original room and immutable origin, even
+# when the first request hasn't yet written its answer.
+receipt_sql = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[1].split('"""')[0]
+db.executescript("""
+ALTER TABLE turn_runs ADD COLUMN activity TEXT;
+ALTER TABLE room_turns ADD COLUMN origin TEXT;
+CREATE TABLE turn_public(thread, seq, job, item, body);
+INSERT INTO room_agents VALUES ('room/concurrent','other'), ('foreign','alien');
+INSERT INTO room_turns(scope,origin,thread,job,seq) VALUES ('room','one','private','j1',1), ('room','two','other','j2',1),
+ ('room','cross','alien','j3',1);
+INSERT INTO turns VALUES ('private',1,'user','one'), ('other',1,'user','two'),
+ ('other',2,'assistant','second result'), ('alien',1,'user','foreign');
+INSERT INTO turn_runs VALUES ('private',1,'j1','Running',NULL), ('other',1,'j2','Answered',NULL),
+ ('alien',1,'j3','Answered',NULL);
+""")
+assert db.execute(receipt_sql, ('room','one')).fetchone()[4:6]==('Running',None)
+assert db.execute(receipt_sql, ('room','two')).fetchone()[4:6]==('Answered','second result')
+assert not db.execute(receipt_sql, ('room','cross')).fetchone()
+assert not db.execute(receipt_sql, ('foreign','two')).fetchone()
