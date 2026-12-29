@@ -926,7 +926,7 @@ private fun Composer(
                     BasicTextField(value, { next ->
                         if (next.text.length <= 4000) {
                             field = next
-                            s.draft = next.text
+                            if (next.text != s.draft) s.input("requirement",next.text)
                         } else if (!s.trial) s.host.message(if (zh) "消息最多 4000 个字符，原文已保留。" else "Limit: 4,000 characters. Draft preserved.")
                     }, inputModifier, textStyle = style, cursorBrush = SolidColor(ink),
                         maxLines = lines, decorationBox = decorate)
