@@ -32,6 +32,34 @@ final class RoutineTest {
       check(!failed.getBoolean("ok") && !failed.has("proof") && !failed.has("verified"));
       check(failed.getString("code").equals(status.equals("quota")?"too_large":status.equals("timeout")?"timeout":"check_failed"));
     }
+    JSONObject run=new JSONObject().put("owner","current").put("name","count").put("digest",digest);
+    check(root.prepare(run,"root").stdin.isEmpty());
+    reject(()->root.prepare(run,"/local/demo.app"));
+    reject(()->app.prepare(run,"/local/demo.app"));
+    run.put("owner","root").put("input",new JSONObject().put("stdin","a\nb\n"));
+    RoutineFiles.Invocation call=root.prepare(run,"/local/demo.app");
+    for(Object bad : new Object[]{JSONObject.NULL,"raw",new JSONObject(),
+        new JSONObject().put("stdin",true),new JSONObject().put("stdin","").put("path","bad"),
+        new JSONObject().put("stdin","x".repeat(96001)),new JSONObject().put("stdin","\ud800")})
+      reject(()->root.prepare(run.put("input",bad),"root"));
+    run.put("input",new JSONObject().put("stdin","x".repeat(96000)));
+    check(root.prepare(run,"root").stdin.length()==96000);
+    for(String field:new String[]{"owner","name","digest"}) {
+      Object original=run.remove(field);
+      reject(()->root.prepare(run,"root"));
+      reject(()->root.prepare(run.put(field,123),"root"));
+      run.put(field,original);
+    }
+    reject(()->root.prepare(run.put("digest","new"),"root"));
+    reject(()->root.prepare(run.put("digest","f".repeat(64)),"root"));
+    check(call.command().equals("wc -l") && call.stdin.equals("a\nb\n"));
+    JSONObject bound=call.receipt(new JSONObject().put("status","ok").put("output","2").put("digest","bad"));
+    check(bound.getString("revision").equals(digest) && bound.getString("proof").equals(proof));
+    check(!call.receipt(new JSONObject().put("status","timeout")).has("proof"));
+    RoutineFiles prompt=new RoutineFiles("root","s");
+    prompt.add("note.json",()->"{\"description\":\"note\",\"prompt\":\"read\"}");
+    JSONObject note=prompt.inspect(new JSONObject().put("name","note"));
+    reject(()->prompt.prepare(note,"root").command());
     root.expect("count",digest);
     reject(()->root.expect("count","new"));
     reject(()->app.inspect(request.put("digest",digest)));
@@ -43,6 +71,9 @@ final class RoutineTest {
     RoutineFiles replaced=new RoutineFiles("root","other");
     replaced.add("count.json",()->raw);
     reject(()->replaced.inspect(request));
+    run.put("digest",digest);
+    reject(()->replaced.prepare(run,"root"));
+    reject(()->changed.prepare(run,"root"));
     reject(()->RoutineFiles.candidate(request.put("document",source.put("android","a\nb"))));
     source.remove("android");
     check(!RoutineFiles.candidate(request).contains("android"));

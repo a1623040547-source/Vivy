@@ -53,6 +53,51 @@ final class RoutineFiles {
         (scope+"\n"+owner+"\n"+name+"\n"+raw).getBytes(StandardCharsets.UTF_8)));
   }
 
+  // Admission binds the data, not the authority to run. SkillGuide rechecks the live turn.
+  static final class Invocation {
+    final String owner, name, digest, stdin;
+    private final String script;
+
+    private Invocation(JSONObject doc,String stdin) throws JSONException {
+      owner=doc.getString("owner");
+      name=doc.getString("name");
+      digest=doc.getString("digest");
+      script=doc.has("android") ? doc.getString("android") : null;
+      this.stdin=stdin;
+    }
+
+    String command() {
+      if (script==null) throw new IllegalArgumentException("No Android command");
+      return script;
+    }
+
+    JSONObject receipt(JSONObject result) throws Exception {
+      return RoutineFiles.receipt("run_routine",result.put("owner",owner)
+          .put("name",name).put("digest",digest),stdin);
+    }
+  }
+
+  Invocation prepare(JSONObject request,String currentOwner) throws Exception {
+    Object id=request.opt("owner"), name=request.opt("name"), digest=request.opt("digest");
+    if (!(id instanceof String) || !owner.equals("current".equals(id) ? currentOwner : id)
+        || !(name instanceof String) || !((String)name).matches(NAME)
+        || !(digest instanceof String) || !((String)digest).matches("[a-f0-9]{64}"))
+      throw new IllegalArgumentException("Invalid routine identity");
+    String stdin="";
+    if(request.has("input")) {
+      JSONObject input=request.optJSONObject("input");
+      if(input==null || input.length()!=1 || !(input.opt("stdin") instanceof String))
+        throw new IllegalArgumentException("Expected stdin only");
+      stdin=input.getString("stdin");
+      // Match NativeProbeService's Binder limit. Reject lossy UTF-8 before proving the input.
+      if(stdin.length()>96000 || !StandardCharsets.UTF_8.newEncoder().canEncode(stdin))
+        throw new IllegalArgumentException("Invalid stdin");
+    }
+    JSONObject doc=load((String)name);
+    if(!digest.equals(doc.getString("digest"))) throw new ConcurrentModificationException();
+    return new Invocation(doc,stdin);
+  }
+
   // Same revision and input count as one check, even when the command prints a timestamp.
   // An execution receipt confirms exit status only. Assess the output against the task separately.
   static JSONObject receipt(String action, JSONObject data, String stdin) throws Exception {

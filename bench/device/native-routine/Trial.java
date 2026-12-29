@@ -60,12 +60,17 @@ public final class Trial extends Activity {
       other.add("native.json",()->raw);
       try{other.expect("native",digest);throw new AssertionError("Cross-project");}
       catch(ConcurrentModificationException ok){android.util.Log.i(TAG,"JNI other project rejected");}
-      files.expect("native",digest);
+      RoutineFiles.Invocation call=files.prepare(new JSONObject().put("owner","root")
+          .put("name","native").put("digest",digest)
+          .put("input",new JSONObject().put("stdin","19")),"root");
+      // Fixture-only dispatch. The production shell route must reject this prompt-only document.
+      try{call.command();throw new AssertionError("Unexpected command");}
+      catch(IllegalArgumentException expected){}
       long start=SystemClock.elapsedRealtime();
       int value=execute(null,version);
       if(value!=19*version)throw new AssertionError("Wrong JNI output");
       JSONObject data=new JSONObject().put("digest",digest).put("status","ok").put("output",String.valueOf(value));
-      JSONObject receipt=RoutineFiles.receipt("run_routine",data,"19");
+      JSONObject receipt=call.receipt(data);
       String current=receipt.getString("proof");
       if(!receipt.getBoolean("verified") || !digest.equals(receipt.getString("revision")) ||
           current.equals(proof) || !current.equals(RoutineFiles.receipt("run_routine",data,"19").getString("proof")) ||
