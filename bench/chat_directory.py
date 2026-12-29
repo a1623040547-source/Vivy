@@ -15,6 +15,7 @@ db = sqlite3.connect(':memory:')
 # silently acquire a dependency on any of these tables.
 db.executescript("""
 CREATE TABLE chats(id TEXT PRIMARY KEY,title TEXT,updated INTEGER,n INTEGER);
+CREATE TABLE room_agents(scope TEXT PRIMARY KEY,thread TEXT UNIQUE NOT NULL);
 CREATE TABLE chat_state(thread TEXT,k TEXT,v TEXT,PRIMARY KEY(thread,k));
 CREATE TABLE space_context(thread TEXT PRIMARY KEY,scope TEXT,project TEXT);
 CREATE TABLE space_nodes(scope TEXT,rev TEXT,item TEXT,parent TEXT,merged TEXT,title TEXT,
@@ -37,6 +38,21 @@ for offset in range(0, len(rows), 65):
         print('first 65 headers (ms)', round(1000 * (time.perf_counter() - start), 3))
     assert actual == expected[offset:offset + 65]
 assert [r[0] for r in db.execute(headers, ('-1', '65'))] == [r[0] for r in expected[65:]]
+
+# Pin the same title across a page boundary, then undo it. The row keeps its
+# identity, unrelated pins survive and reserved room threads never enter the list.
+db.execute("INSERT INTO chats VALUES('room','Same title',99999,2)")
+db.execute("INSERT INTO room_agents VALUES('owner','room')")
+pin_sql = re.search(r'"(INSERT OR REPLACE INTO chat_state SELECT id,.*?FROM chats WHERE id=\?)"',sessions)[1]
+for target in ('room','1','1'):
+    db.execute(pin_sql,(target,))
+page = [(r[0],r[6]) for r in db.execute(headers,('-1','0'))]
+after = pins | {1}
+order = sorted(range(len(rows)), key=lambda i: (i in after, rows[i][2], i), reverse=True)
+assert page == [(str(i), int(i in after)) for i in order]
+db.execute("DELETE FROM chat_state WHERE thread=? AND k='pin'",('1',))
+assert [(r[0],r[6]) for r in db.execute(headers,('-1','0'))] == expected
+print('Pin/unpin: exact restoration, stable IDs, private room excluded')
 
 # Independent siblings, a merge, and a parent in another scope with the same id.
 db.executemany("INSERT INTO space_nodes(scope,rev,item,parent,merged) VALUES('local',?,'app/test',?,?)",

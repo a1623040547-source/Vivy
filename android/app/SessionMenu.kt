@@ -42,8 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 
 // Main pass runs after content (selection, scrolling) and before the Material drawer.
@@ -87,9 +85,9 @@ internal fun ChatNavigation(
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val history = rememberLazyListState()
-    val directory = remember(s) { ChatDirectory() }
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val directory = remember(s) { ChatDirectory(scope) }
     var sheetWidth by remember { mutableIntStateOf(0) }
     val showing by remember(drawer) {
         derivedStateOf {
@@ -102,7 +100,7 @@ internal fun ChatNavigation(
     val revision = s.host.sessions.observe()
     val space = s.host.space.observe()
     LaunchedEffect(s, showing, revision, space, locale, directory.limit, directory.filter) {
-        if (showing || !directory.loaded || directory.resetSearch) directory.refresh(s, locale, revision, space)
+        if (showing || !directory.loaded || directory.resetSearch || directory.pinRefresh) directory.refresh(s, locale, revision, space)
     }
     LaunchedEffect(drawer.isOpen) {
         if (drawer.isOpen) {
@@ -171,7 +169,9 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
     val sessions = s.host.sessions
-    val scope=rememberCoroutineScope()
+    // The popup remains attached to its row during Material's exit transition.
+    // Publish the new order only after the popup content leaves composition.
+    var anchor by remember { mutableStateOf<ChatAnchor?>(null) }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ChatRow?>(null) }
     var deleting by remember { mutableStateOf<ChatRow?>(null) }
@@ -180,7 +180,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
     val history = if (query.isBlank()) browsing else remember(query) { LazyListState() }
     DisposableEffect(directory) { onDispose { directory.filter="" } }
     LaunchedEffect(query) { directory.filter=query }
-    val groups=directory.groups
+    val groups=anchor?.groups ?: directory.groups
     LaunchedEffect(history,groups,directory.more,directory.failed) {
         if(directory.more && !directory.failed) {
             snapshotFlow { history.layoutInfo.visibleItemsInfo.any { it.key.toString() in directory.nearEnd } }
@@ -249,7 +249,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     Text(period, Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
                         color = muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 }
-                items(chats.size, key = { chats[it].id }) { index ->
+                items(chats.size, key = { chats[it].rowKey }) { index ->
                     sessions.observe() // Live status changes do not require replacing immutable headers.
                     val stored = chats[index]
                     val chat = stored.copy(status=sessions.status(stored.id,stored.status))
@@ -263,12 +263,13 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                         onReference = { allow ->
                             if (allow) linking = chat else update { sessions.reference(chat.id, false) }
                         },
-                        onPin = {
-                            scope.launch {
-                                val saved=withContext(Dispatchers.IO) { runCatching { sessions.pin(chat.id,!chat.pinned) }.isSuccess }
-                                if(saved) sessions.changed() else s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
-                            }
+                        holdMenu = {
+                            val held=ChatAnchor(groups)
+                            anchor=held
+                            val release: () -> Unit = { if (anchor === held) anchor=null }
+                            release
                         },
+                        onPin = { directory.pin(s,chat,zh) },
                         onCopyId = { s.host.copyTraceId("Thread ID", chat.id, zh) },
                         onRename = { editing = chat },
                         onDelete = { deleting = chat })
@@ -397,10 +398,12 @@ private fun MenuRow(icon: String?, text: String, ink: Color, artwork: String? = 
     }
 }
 
+private class ChatAnchor(val groups: Map<String,List<ChatRow>>)
+
 @Composable
 private fun ChatItem(
     chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
-    referenceState: () -> Int, onReference: (Boolean) -> Unit,
+    referenceState: () -> Int, onReference: (Boolean) -> Unit, holdMenu: () -> (() -> Unit),
     onCopyId: () -> Unit, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
     val status = listOf(chat.subtitle(zh),chat.distinction,chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -440,14 +443,19 @@ private fun ChatItem(
                 contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
             }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
             AnchoredMenu(options, { options = false }) {
+                DisposableEffect(chat.id) {
+                    val release=holdMenu()
+                    onDispose { release() }
+                }
+                val pinned=remember(chat.id) { chat.pinned }
                 Column(Modifier.widthIn(max=244.dp).padding(horizontal=16.dp,vertical=8.dp)){
                     Text(chat.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
                     Text(listOf(chat.excerpt.ifBlank{chat.project},chat.clock,chat.distinction).filter { it.isNotBlank() }.joinToString(" · "),maxLines=2,overflow=TextOverflow.Ellipsis,
                         color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
                 }
                 HorizontalDivider()
-                DropdownMenuItem(text={ Text(if(chat.pinned) (if(zh)"取消置顶" else "Unpin") else (if(zh)"置顶" else "Pin")) },
-                    leadingIcon={ Glyph("pin",ink,Modifier.size(20.dp)) },onClick={options=false;onPin()})
+                DropdownMenuItem(text={ Text(if(pinned) (if(zh)"取消置顶" else "Unpin") else (if(zh)"置顶" else "Pin")) },
+                    leadingIcon={ Glyph("pin",ink,Modifier.size(20.dp)) },onClick={if(options){options=false;onPin()}})
                 val reference = referenceState()
                 if (reference >= 0) DropdownMenuItem(
                     text = {
