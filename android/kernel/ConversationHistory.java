@@ -144,7 +144,7 @@ final class ConversationHistory {
   }
 
   // The native model never receives the linked-chat or task-detail interface.
-  JSONObject currentMessages(JSONObject q) throws JSONException {
+  private static void validate(JSONObject q) throws JSONException {
     boolean single = q.has("seq");
     for (java.util.Iterator<String> keys = q.keys(); keys.hasNext();) {
       String key = keys.next();
@@ -155,10 +155,107 @@ final class ConversationHistory {
           || !(value instanceof Integer) || (int)value < (key.matches("around|offset") ? 0 : 1))
         throw new IllegalArgumentException();
     }
-    if (single) return read(q, reader, end);
+  }
+
+  JSONObject currentMessages(JSONObject q) throws JSONException {
+    validate(q);
+    if (q.has("seq")) return read(q, reader, end);
     return search(new JSONObject(q.toString()).put("action", "search"), reader, end);
   }
 
+
+  // Only the host supplies the caller and its mounted project. Neither a thread ID nor
+  // a task receipt on its own confers read access to a room.
+  JSONObject roomMessages(JSONObject request,String scope,JSONObject task,String project) throws JSONException {
+    if(request.has("job")==request.has("origin"))throw new IllegalArgumentException();
+    String selector=request.has("job")?"job":"origin";
+    JSONObject q=new JSONObject(request.toString());
+    Object key=q.remove(selector);
+    if(!(key instanceof String id) || id.isBlank() || id.length()>260)throw new IllegalArgumentException();
+    validate(q);
+    String target=task.optString("targetId");
+    if(scope==null || scope.isEmpty() || !task.optBoolean("roomForeground")
+        || !scope.equals(task.optString("roomOwner")) || target.isEmpty()
+        || !reader.equals(task.optString("thread")))return unavailable();
+    // The query selects the original user row, plus only its bound terminal reply.
+    // Orders own the first pair in a dedicated execution chat. Foreground replies
+    // may arrive after newer turns and therefore require an explicit replyJob.
+    String sql="WITH candidate AS ("
+        +"SELECT b.job,b.origin,b.thread,b.seq,NULL target,NULL source,NULL goal FROM room_turns b "
+        +"JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent') "
+        +"WHERE b.scope=? AND b."+selector+"=? "
+        +"UNION ALL SELECT job,origin,thread,1,target,source,goal FROM room_orders "
+        +"WHERE room=? AND "+selector+"=? AND state='accepted' AND target IS NOT NULL AND source IS NOT NULL) "
+        +"SELECT m.seq,m.role,m.body,b.job,b.origin,b.target,b.source,r.status,instr(lower(m.body),lower(?)) "
+        +"FROM candidate b JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job "
+        +"JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "
+        +"JOIN turns m ON m.thread=b.thread AND (m.seq=b.seq OR (m.role='assistant' AND m.seq>b.seq AND "
+        +"((b.target IS NULL AND m.replyJob=b.job) OR (b.target IS NOT NULL AND m.seq=2 AND (m.replyJob IS NULL OR m.replyJob=b.job))))) "
+        +"JOIN room_turns active ON active.scope=? AND active.thread=? AND active.seq=? AND active.job=? AND active.origin=? "
+        +"JOIN room_agents owner ON owner.thread=active.thread AND owner.scope IN (active.scope,active.scope||'/concurrent') "
+        +"JOIN turns caller ON caller.thread=active.thread AND caller.seq=active.seq AND caller.role='user' AND caller.startJob=active.job "
+        +"LEFT JOIN space_context s ON s.thread=b.thread LEFT JOIN space_context t ON t.thread=active.thread "
+        +"WHERE (SELECT count(*) FROM candidate)=1 AND s.scope IS t.scope AND s.project IS t.project "
+        +"AND u.startProject=? AND caller.startProject=u.startProject AND (b.target IS NULL OR u.body=b.goal) "
+        +"AND (m.thread!=active.thread OR m.seq<active.seq) ORDER BY m.seq DESC";
+    String query=q.optString("query").trim();
+    if(query.length()>100)throw new IllegalArgumentException();
+    int seq=q.optInt("seq"),radius=Math.min(4,q.optInt("around")),limit=Math.min(20,q.optInt("limit",8));
+    int before=q.optInt("before",Integer.MAX_VALUE),next=0;
+    boolean found=false;
+    JSONArray rows=new JSONArray();
+    JSONObject page=null;
+    try(Cursor c=db.rawQuery(sql,new String[]{scope,id,scope,id,query,scope,reader,""+(end+1),
+        task.optString("taskId"),task.optString("roomOrigin"),project})){
+      while(c.moveToNext()){
+        int n=c.getInt(0);
+        String role=c.getString(1),body=c.getString(2),job=c.getString(3),origin=c.getString(4);
+        boolean order=!c.isNull(5);
+        String source=order?"room_order":"room_turn";
+        String status=c.isNull(7)?"unknown":c.getString(7);
+        if(page==null){
+          if(order && (!target.equals(new JSONObject(c.getString(5)).optString("id"))
+              || !orderSource(scope,origin,new JSONObject(c.getString(6)),project)))return unavailable();
+          page=new JSONObject().put("job",job).put("origin",origin).put("source",source).put("status",status);
+        }
+        if(notice(role,body))continue;
+        JSONObject row;
+        if(seq>0){
+          if(n==seq)found=true;
+          if(Math.abs(n-seq)>radius)continue;
+          row=n==seq?excerpt(c,q.optInt("offset"),Math.min(6000,q.optInt("length",6000))):excerpt(c,0,240);
+        } else {
+          if(n>=before || !role.equals(q.optString("speaker",role)) || c.getInt(8)==0)continue;
+          if(rows.length()==limit){next=rows.getJSONObject(rows.length()-1).getInt("seq");break;}
+          int match=body.offsetByCodePoints(0,c.getInt(8)-1);
+          int length=query.isEmpty()?6000:800;
+          row=excerpt(c,Math.max(0,Math.min(body.length()-length,match-length/2)),length);
+          if(!query.isEmpty())row.put("match",match);
+        }
+        rows.put(row.put("id",job+"/"+n).put("source",source).put("status",status).put("timestamp","unknown"));
+      }
+    }
+    if(page==null || (seq>0 && !found))return unavailable();
+    return page.put("messages",reverse(rows)).put("more",next!=0).put("before",next);
+  }
+
+  private boolean orderSource(String scope,String origin,JSONObject source,String project) {
+    // RoomPort reservations carry an assignment, not a model-generated delegation slot.
+    if(!source.has("sourceUid") && !source.has("thread") && !source.has("slot"))
+      return source.opt("assignment") instanceof String;
+    String uid=source.optString("sourceUid"), slot=source.optString("slot");
+    if(uid.isEmpty() || slot.isEmpty() || !origin.equals(uid+"/"+slot))return false;
+    try(Cursor c=db.rawQuery("SELECT 1 FROM room_turns b JOIN room_agents a ON a.thread=b.thread "
+        +"AND a.scope IN (b.scope,b.scope||'/concurrent') JOIN turns u ON u.thread=b.thread AND u.seq=b.seq "
+        +"AND u.role='user' AND u.startJob=b.job WHERE b.scope=? AND b.origin=? AND b.thread=? AND u.startProject=?",
+        new String[]{scope,uid,source.optString("thread"),project})){
+      return c.moveToFirst();
+    }
+  }
+
+  private static JSONObject unavailable() throws JSONException {
+    return new JSONObject().put("error","history_unavailable");
+  }
 
   JSONObject query(JSONObject q) throws JSONException {
     if (q.has("thread") || q.has("id")) throw new IllegalArgumentException("Use a listed path");

@@ -1478,8 +1478,11 @@ final class NativeCodex {
               if(worker || !turnId.equals(p.optString("turnId")) || closed || !host.running
                   || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
                 throw new IllegalStateException();
-              page=new ConversationHistory(host.versions.db,chat,userSeq-1)
-                  .currentMessages(p.getJSONObject("arguments"));
+              ConversationHistory history=new ConversationHistory(host.versions.db,chat,userSeq-1);
+              JSONObject args=p.getJSONObject("arguments");
+              page=args.has("job") || args.has("origin")
+                  ? history.roomMessages(args,host.agentScope,host.task,log.project)
+                  : history.currentMessages(args);
               if(closed || !host.running || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
                 throw new IllegalStateException();
             } catch(IllegalArgumentException | JSONException invalid) {
