@@ -20,6 +20,21 @@ final class InstalledModules {
     return found;
   }
 
+  // A displayed version can cover several reviewed Git revisions. Bind recovery
+  // to the exact packaged tree, never the order of entries in the catalog.
+  static JSONObject edition(JSONObject line,JSONObject members,String name,String version) throws Exception {
+    if(line==null)return null;
+    String active=members==null?"":members.optString(name);
+    if(!active.isEmpty()){
+      if((!active.equals(version) && !active.startsWith(version+"+")) || !line.has(active))
+        throw new SkillImport.Conflict("binding");
+      return line.getJSONObject(active);
+    }
+    for(Iterator<String> it=line.keys();it.hasNext();)
+      if(it.next().startsWith(version+"+"))throw new SkillImport.Conflict("unknown_base");
+    return line.optJSONObject(version);
+  }
+
   static void withdrawals(JSONObject limits,JSONObject before,JSONObject next,long row) throws JSONException {
     for(String id:pinned(before).keySet())if(SkillAssembly.path(next.keys(),id)==null)limits.put(id,row);
   }

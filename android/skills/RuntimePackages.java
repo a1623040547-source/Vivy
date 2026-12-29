@@ -132,7 +132,9 @@ public final class RuntimePackages {
       this.loader=root.dataOnly?loader:null;
       pending=new JSONObject(records.toString());
       if(root.dataOnly)stage(root);
-      visit(root.id,new JSONObject(root.files.get(SkillAssembly.path(root.files.keySet().iterator(),root.id))));
+      visit(root.id,root.replaces.isEmpty()
+          ?new JSONObject(root.files.get(SkillAssembly.path(root.files.keySet().iterator(),root.id)))
+          :new JSONObject(live.getString(SkillAssembly.path(live.keys(),root.id))));
       if(root.dataOnly){
         Map<String,JSONObject> changes=new HashMap<>();
         for(SkillImport item:additions)changes.put(item.id,pending.getJSONObject(item.id));

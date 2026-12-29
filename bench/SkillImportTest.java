@@ -125,6 +125,14 @@ public final class SkillImportTest {
     check(InstalledModules.missing(limits,clean,InstalledModules.pinned(other),5).isEmpty());
     check(InstalledModules.missing(limits,clean,InstalledModules.pinned(recovery),1).size()==1);
     check(InstalledModules.missing(limits,clean,InstalledModules.pinned(other),8).size()==1);
+    String revisionKey="1.0.0+"+"c".repeat(40);
+    JSONObject editionLine=new JSONObject().put("1.0.0",new JSONObject().put("tree","A"));
+    check(InstalledModules.edition(editionLine,null,"Theme","1.0.0").getString("tree").equals("A"));
+    editionLine.put(revisionKey,new JSONObject().put("tree","B"));
+    JSONObject selectedRevision=new JSONObject().put("Theme",revisionKey);
+    check(InstalledModules.edition(editionLine,selectedRevision,"Theme","1.0.0").getString("tree").equals("B"));
+    conflict("unknown_base",()->InstalledModules.edition(editionLine,null,"Theme","1.0.0"));
+    conflict("binding",()->InstalledModules.edition(editionLine,selectedRevision,"Theme","2.0.0"));
     String original=recovery.toString();
     SkillImport batch=new SkillImport(live,recovery,"Previously installed",REV);
     check(batch.files.size()==3 && batch.id.isEmpty() && batch.hostChanges && !batch.dataOnly);

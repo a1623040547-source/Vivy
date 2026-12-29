@@ -189,8 +189,24 @@ final class LocalEditions {
     return new LocalEditions(host,null).describe();
   }
 
-  // Only an exact, previously reviewed repository commit in both trees is current.
   // The same Skill ID or display version alone does not prove source identity.
+  // Keep the first immutable record. Later repository revisions use distinct local labels.
+  private String releaseKey(JSONObject line,String version,String id,String source,String digest) throws Exception {
+    if(line==null||!line.has(version))return version;
+    JSONObject base=line.getJSONObject(version);
+    String recorded=base.optString("origin");
+    if(recorded.equalsIgnoreCase(source+" · "+digest))return version;
+    if(!SkillImport.sameRepository(recorded,source) || recorded.regionMatches(true,0,source,0,source.length()))
+      throw new SkillImport.Conflict("version_conflict");
+    JSONObject prior=tree(base.getString("after"));
+    String path=SkillAssembly.path(prior.keys(),id);
+    if(path==null || !version.equals(new JSONObject(prior.getString(path)).optString("version")))
+      throw new SkillImport.Conflict("version_conflict");
+    String tag=label(version)+"+"+source.substring(source.length()-40);
+    if(line.has(tag))SkillImport.verifyOrigin(line.getJSONObject(tag).getString("origin"),source,digest);
+    return tag;
+  }
+
   static synchronized JSONObject installedRelease(Main host,JSONObject draft,String id,String origin) throws Exception {
     String path=SkillAssembly.path(draft.keys(),id);
     if(path==null||!host.versions.live.has(path))return null;
@@ -200,12 +216,15 @@ final class LocalEditions {
     String name=SkillImport.historyName(spec.getString("name")),version=spec.getString("version");
     JSONObject line=e.lines.optJSONObject(name);
     if(!id.equals(spec.getString("id")) || line==null || !line.has(version))return null;
+    String active=e.members(e.running).optString(name);
+    if(!active.equals(version) && !active.startsWith(version+"+"))return null;
+    version=active;
     String recorded=line.getJSONObject(version).optString("origin");
     String prefix=origin+" · ";
     if(!recorded.regionMatches(true,0,prefix,0,prefix.length())||!recorded.substring(prefix.length()).matches("[a-f0-9]{64}"))return null;
     if(!version.equals(e.members(e.running).optString(name)) ||
         !version.equals(e.members(e.digest).optString(name)))return null;
-    return new JSONObject().put("id",id).put("name",name).put("version",version)
+    return new JSONObject().put("id",id).put("name",name).put("version",spec.getString("version"))
         .put("digest",recorded.substring(prefix.length())).put("installed",true)
         .put("sameRevision",true).put("staged",false);
   }
@@ -216,8 +235,26 @@ final class LocalEditions {
     if(!e.self)return;
     JSONObject line=e.lines.optJSONObject(SkillImport.historyName(item.name));
     if(line==null || !line.has(item.version))return;
+    // A previously seen tree cannot silently acquire a different Git origin.
+    JSONObject proposed=EnvironmentStore.copy(draft);
+    for(String path:item.removals)proposed.remove(path);
+    for(Map.Entry<String,String> entry:item.files.entrySet())proposed.put(entry.getKey(),entry.getValue());
+    String treeKey=UpgradeJournal.digest(proposed);
+    if(e.states.has(treeKey)){
+      String tag=e.members(treeKey).optString(SkillImport.historyName(item.name));
+      if(!line.has(tag))throw new SkillImport.Conflict("version_conflict");
+      SkillImport.verifyOrigin(line.getJSONObject(tag).optString("origin"),item.source,item.digest);
+    }
     String prior=line.getJSONObject(item.version).optString("origin");
-    SkillImport.verifyOrigin(prior,item.source,item.digest);
+    if(item.version.equals(item.replaces)){
+      String key=e.releaseKey(line,item.version,item.id,item.source,item.digest);
+      String active=e.members(e.running).optString(SkillImport.historyName(item.name));
+      if(active.equals(key) || !active.equals(e.members(e.digest).optString(SkillImport.historyName(item.name))) ||
+          !line.has(active) || !SkillImport.sameRepository(line.getJSONObject(active).optString("origin"),item.source))
+        throw new SkillImport.Conflict("existing");
+    }else if(SkillAssembly.path(draft.keys(),item.id)!=null || SkillAssembly.path(e.live.keys(),item.id)!=null)
+      SkillImport.verifyOrigin(prior,item.source,item.digest);
+    else e.releaseKey(line,item.version,item.id,item.source,item.digest);
   }
 
   // Isolate exactly one tracked release, using the same inverse as remove_change.
@@ -230,6 +267,8 @@ final class LocalEditions {
     JSONObject spec=new JSONObject(draft.getString(path));
     String name=SkillImport.historyName(spec.getString("name")),version=spec.getString("version");
     JSONObject line=e.lines.optJSONObject(name);
+    String active=e.members(e.running).optString(name);
+    if(active.startsWith(version+"+"))version=active;
     JSONObject old=line==null?null:line.optJSONObject(version);
     if(old==null || !id.equals(spec.getString("id")) ||
         !SkillImport.sameRepository(old.optString("origin"),origin))return draft;
@@ -251,13 +290,28 @@ final class LocalEditions {
   // A rejected install only creates history. Only the source loaded on restart
   // determines which features are actually running.
   static synchronized boolean capture(Main host,JSONObject src,JSONObject review) throws Exception {
+    return capture(host,src,review,null);
+  }
+
+  // A same-version delta leaves skills.json unchanged. Preserve unrelated
+  // staged work by using the exact pre-edit tree instead of the running APK.
+  static synchronized boolean capture(Main host,JSONObject src,JSONObject review,JSONObject before) throws Exception {
     LocalEditions e=new LocalEditions(host,src);
     if(!e.self || e.running.equals(e.digest))return false;
     boolean restoring=review!=null && review.getString("id").isEmpty() && "local".equals(review.getString("source"));
-    if(!restoring && e.states.has(e.digest))return true;
-    JSONObject baseline=e.live;
+    if(!restoring && e.states.has(e.digest)){
+      if(review==null)return true;
+      String id=review.getString("id"),path=SkillAssembly.path(src.keys(),id);
+      if(path==null)return false;
+      String name=SkillImport.historyName(new JSONObject(src.getString(path)).getString("name"));
+      String tag=e.members(e.digest).optString(name);
+      JSONObject line=e.lines.optJSONObject(name);
+      return line!=null && line.has(tag) && line.getJSONObject(tag).optString("origin")
+          .equalsIgnoreCase(review.getString("source")+" · "+review.getString("sha256"));
+    }
+    JSONObject baseline=before==null?e.live:before;
     String after=host.versions.get("binding.after","");
-    if(!after.isEmpty() && host.versions.get("draft","").equals(EnvironmentStore.PREFIX+after)){
+    if(before==null && !after.isEmpty() && host.versions.get("draft","").equals(EnvironmentStore.PREFIX+after)){
       baseline=host.versions.store.read(host.versions.get("binding.before",""));
     }
     String start=UpgradeJournal.digest(baseline);
@@ -286,6 +340,11 @@ final class LocalEditions {
         found=id;
       }
     }
+    if(found.isEmpty() && review!=null){
+      String id=review.optString("id");
+      if(!id.isEmpty() && old.has(id) && refs.optString(id).equals(review.optString("version")) &&
+          old.optString(id).equals(refs.optString(id)))found=id;
+    }
     if(found.isEmpty())return false;
     JSONObject spec=new JSONObject(src.getString(SkillAssembly.path(src.keys(),found)));
     if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return false;
@@ -294,6 +353,8 @@ final class LocalEditions {
     if(old.has(found) && !e.members(start).has(name))return false;
     String version=label(spec.getString("version"));
     JSONObject known=e.lines.optJSONObject(name);
+    if(known!=null && known.has(version) && review!=null && found.equals(review.optString("id")))
+      version=e.releaseKey(known,version,found,review.getString("source"),review.getString("sha256"));
     if(known!=null && known.has(version)){
       // Reapplying an unchanged edition to an upgraded host must not overwrite its history.
       if(!origin.equalsIgnoreCase(known.getJSONObject(version).optString("origin")))return false;

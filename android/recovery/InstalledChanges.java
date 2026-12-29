@@ -57,15 +57,18 @@ final class InstalledChanges {
           JSONObject next=EnvironmentStore.copy(now);
           JSONObject pins=new JSONObject(now.optString(SkillScope.FILE,"{}"));
           String head=v.store.history.head("state/catalog");
-          JSONObject lines=head.isEmpty()?new JSONObject():new JSONObject(v.store.history.read(head).getString("editions.json")).getJSONObject("lines");
+          JSONObject catalog=head.isEmpty()?new JSONObject():new JSONObject(v.store.history.read(head).getString("editions.json"));
+          JSONObject lines=catalog.optJSONObject("lines"),states=catalog.optJSONObject("states");
+          JSONObject state=states==null?null:states.optJSONObject(UpgradeJournal.digest(old));
+          JSONObject members=state==null?null:state.getJSONObject("members");
           List<SkillImport> modules=new ArrayList<>();
           for(Map.Entry<String,String> member:versions.entrySet()) {
             String id=member.getKey(), version=member.getValue(), dir=roots.get(id);
             if(shelf.records.has(id)||pins.has(id))throw new SkillImport.Conflict("binding");
             JSONObject spec=new JSONObject(old.getString(roots.get(id)+"skill.json"));
             String name=SkillImport.historyName(spec.getString("name"));
-            JSONObject list=lines.optJSONObject(name);
-            JSONObject pair=list==null?null:list.optJSONObject(version);
+            JSONObject list=lines==null?null:lines.optJSONObject(name);
+            JSONObject pair=InstalledModules.edition(list,members,name,version);
             if(pair!=null) {
               JSONObject before=v.store.history.read(pair.getString("before"));
               JSONObject after=v.store.history.read(pair.getString("after"));

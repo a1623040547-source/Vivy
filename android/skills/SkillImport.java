@@ -58,6 +58,15 @@ public final class SkillImport {
   // The candidate has already passed normal first-install validation against
   // the three-way withdrawal. Review and apply only the net transition.
   SkillImport(SkillImport candidate,JSONObject current,JSONObject withdrawn,String previous) throws Exception {
+    this(candidate,current,withdrawn,previous,false);
+  }
+
+  // The repository review already isolated this release by verified Git origin.
+  static SkillImport reviewedDelta(SkillImport item,JSONObject current,JSONObject withdrawn,String previous)throws Exception {
+    return new SkillImport(item,current,withdrawn,previous,true);
+  }
+
+  private SkillImport(SkillImport candidate,JSONObject current,JSONObject withdrawn,String previous,boolean reviewed)throws Exception {
     id=candidate.id;
     name=candidate.name;
     version=candidate.version;
@@ -72,7 +81,7 @@ public final class SkillImport {
     int order=0;
     for(int i=0;i<3 && order==0;i++)
       order=new java.math.BigInteger(to[i]).compareTo(new java.math.BigInteger(from[i]));
-    if(order<=0)throw new Conflict("existing");
+    if(order<0 || (order==0 && (!reviewed || !version.equals(previous))))throw new Conflict("existing");
     String dir=SkillAssembly.roots(current.keys()).get(id);
     if(dir==null)throw new Conflict("binding");
     JSONObject spec=new JSONObject(current.getString(dir+"skill.json"));
@@ -94,8 +103,11 @@ public final class SkillImport {
       }
       if(next==null)deleted.add(path); else writes.put(path,next);
     }
-    check(writes.containsKey(SkillScope.FILE) && writes.containsKey(dir+"skill.json")
-        && writes.size()+deleted.size()<=64);
+    if(order==0){
+      if(writes.isEmpty() && deleted.isEmpty())throw new Conflict("existing");
+      check(!deleted.contains(SkillScope.FILE) && !deleted.contains(dir+"skill.json"));
+    } else check(writes.containsKey(SkillScope.FILE) && writes.containsKey(dir+"skill.json"));
+    check(writes.size()+deleted.size()<=64);
     files=Collections.unmodifiableMap(writes);
     removals=Collections.unmodifiableSet(deleted);
     hostChanges=overlay;

@@ -66,10 +66,12 @@ internal class SkillReview(private val host: Main) {
             if(residual.isNotEmpty())throw SkillImport.Conflict("patch",residual.joinToString("\n"))
         }
         val incoming=repo.prepare(id,clean,cache,git)
-        LocalEditions.checkRelease(host,draft,incoming)
-        if(clean===draft)return incoming
-        val old=JSONObject(draft.getString(SkillAssembly.path(draft.keys(),id)))
-        return SkillImport(incoming,draft,clean,old.getString("version"))
+        val reviewed = if(clean===draft) incoming else {
+            val old=JSONObject(draft.getString(SkillAssembly.path(draft.keys(),id)))
+            SkillImport.reviewedDelta(incoming,draft,clean,old.getString("version"))
+        }
+        LocalEditions.checkRelease(host,draft,reviewed)
+        return reviewed
     }
 
     suspend fun fromRepo(repo: SkillRepository, id: String) = withContext(Dispatchers.IO) {
@@ -290,7 +292,7 @@ internal class SkillReview(private val host: Main) {
                         val written=host.versions.draft
                         val provenance=item.provenance()
                         val indexed=runCatching {
-                            LocalEditions.capture(host,written,provenance)
+                            LocalEditions.capture(host,written,provenance,draft)
                         }.getOrDefault(false)
                         result.put("historyChecked",indexed)
                         if(!indexed) result.put("warning","Draft retained. Version history was not confirmed. Check editions before installation.")

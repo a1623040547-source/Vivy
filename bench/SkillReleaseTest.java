@@ -72,6 +72,12 @@ public final class SkillReleaseTest {
     check(new SkillScope(staged,"").reason("reader","1.0.10",false).isEmpty());
     RuntimePackages shelf=new RuntimePackages("{}");
     shelf.plan(upgrade,ours,null);
+    SkillImport delta=SkillImport.reviewedDelta(release(withdrawn,"1.0.9",false),ours,withdrawn,"1.0.9");
+    check(delta.removals.equals(Set.of(image)) && !delta.files.containsKey(manifest));
+    shelf.plan(delta,ours,null);
+    check(clean(repo.merge(after,current,before)).similar(withdrawn));
+    try{SkillImport.reviewedDelta(release(withdrawn,"1.0.8",false),ours,withdrawn,"1.0.9");
+      throw new AssertionError("downgrade");}catch(SkillImport.Conflict expected){}
     for(String consumer:List.of("application/skills/peer/skill.json","android/.skill/skills.json")){
       JSONObject pinned=new JSONObject(ours.toString()).put(consumer,consumer.endsWith("/skills.json") ?
           "{\"reader\":\"1.0.9\"}" : "{\"dependencies\":{\"reader\":{\"version\":\"1.0.9\"}}}");
