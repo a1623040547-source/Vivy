@@ -93,6 +93,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(w.tasks.busyForMessage() || w.requests.hasWork())return null
         check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
             w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
+        w.roomWindow=java.lang.ref.WeakReference(this)
         w.agentOrigin=sourceUid
         w.agentReceipt=event?.getString("job")
         try {
@@ -248,6 +249,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     private val target = host.space.currentProject()
     private var attached:AppPage?=null
     fun attach(page:AppPage){ if(attached==null)attached=page }
+    fun attachedHere()=current() && visible()
     private fun visible()=host.visible() && attached?.isShowing==true && attached?.active==true
     private var reading:RoomOutput?=null
     private var digest=""

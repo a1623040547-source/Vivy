@@ -108,6 +108,11 @@ final class NativeTools {
           "If blocked, keep the requested installation target. Do not substitute unrelated source edits. Ask only for genuine ambiguity or no match. offset: next page returned by search.","{query:string,offset:integer}");
       break;
     }
+    if(!inspect && !plan) {
+      add("app_operation","Call Android operation.","{name:string,args:object}");
+      JSONObject environment=Operations.catalog();
+      for(String key:List.of("android.catalog","android.run"))operations.put(key,environment.getString(key));
+    }
     if(external) {
       add("project_list","List the selected project and revision.","{}");
       add("project_read","Read a project-root-relative path from project_list, even in a subfolder. Continue at next offset.","{path:string,offset:integer}");
@@ -133,7 +138,7 @@ final class NativeTools {
     add("install_update","Verify the current Vivy draft, including saved edits from earlier turns, compile and sign it on device, then request Android installation. No new edit or shell Gradle needed. An APK or pending install is not installed."+expected,"{expected:object}");
     add("export_apk","Export the current draft, including edits already present in this chat, to private project storage without installation."+expected,"{expected:object}");
     // Stable Core definitions preserve the thread across project reference changes.
-    add("app_operation","Call Android operation.","{name:string,args:object}");
+
     if(extensions!=null)for(int i=0;i<extensions.length();i++) {
       JSONObject row=extensions.getJSONObject(i);
       if(row.has("skill"))continue;

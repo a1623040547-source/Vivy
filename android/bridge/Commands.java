@@ -52,7 +52,8 @@ final class Commands {
     if (trial || (!a.running && !op.equals("recover"))) throw new IOException();
     boolean project = a.task.has("projectId");
     if (project) {
-      if (!op.matches("state|info|history|request|progress|project|skill|knowledge|end")
+      boolean environment=op.equals("invoke") && q.optString("name").matches("android[.](catalog|run)");
+      if ((!environment && !op.matches("state|info|history|request|progress|project|skill|knowledge|end"))
           || q.optBoolean("propose")
           || !a.thread.equals(a.task.optString("thread"))) throw new IOException();
       if (op.equals("info"))
@@ -262,6 +263,22 @@ final class Commands {
           }
           a.executor.invoke(args);
           return true;
+        }
+        if(name.equals("android.catalog") || name.equals("android.run")){
+          if(trial || !a.running)throw new IOException();
+          String job=a.task.getString("taskId");
+          JSONObject params=q.getJSONObject("args");
+          boolean discovery=name.equals("android.catalog");
+          return (AgentWorker.Work) () -> {
+            if(!a.running || !job.equals(a.task.optString("taskId")))throw new IOException();
+            JSONObject answer=discovery ? AndroidEnvironment.INSTANCE.catalog(params) :
+                AndroidEnvironment.INSTANCE.run(a,params);
+            return () -> {
+              if(!a.running || !job.equals(a.task.optString("taskId"))) throw new IOException();
+              a.agent.event("invoke",answer);
+              return true;
+            };
+          };
         }
         if (name.equals("device.list") || name.equals("device.open") || name.equals("device.status")) {
           if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")

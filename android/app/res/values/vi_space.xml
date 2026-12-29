@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_space_label">Device storage</string>
+    <string name="vi_space_free">%1$s free</string>
+    <string name="vi_space_refresh">Refresh available space</string>
+</resources>
