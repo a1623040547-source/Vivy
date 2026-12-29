@@ -67,7 +67,7 @@ final class ConnectionCapabilities {
         .put("assetFields",new JSONArray().put("id").put("mime").put("bytes").put("sha256"))
         .put("next","inspect_project_routines"))
         .put("smartRouting",new JSONObject().put("enabled",false).put("initialization",cfg==null?"connection_required":"local_review")
-            .put("providerEvaluation",false));
+            .put("providerEvaluation",false).put("manualTrial","settings_confirmation_only"));
     if (cfg == null) return result;
     JSONObject selection = new JSONObject().put("selected", !model.isEmpty())
         .put("effort", ChatWire.MANUAL_EFFORTS.contains(effort) ? effort : "default");

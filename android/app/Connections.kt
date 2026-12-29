@@ -249,6 +249,7 @@ internal class Connections(private val host: Main) {
 
     @Composable private fun Routing(expected:String,enabled:Boolean) {
         val scope=rememberCoroutineScope()
+        var testing by remember { mutableStateOf(false) }
         var pending by remember { mutableStateOf(false) }
         var review by remember { mutableStateOf<RoutingReview?>(null) }
         var failed by remember { mutableStateOf(false) }
@@ -260,9 +261,9 @@ internal class Connections(private val host: Main) {
                 contentDescription=t("Smart routing off","智能路由已关闭")
             })
         }
-        Text(t("Manual selection takes priority. Check saved models and cached capabilities without contacting providers.",
-            "手动选择优先。仅检查已保存的模型和本地能力记录，不向服务商发起请求。"),color=muted,fontSize=14.sp)
-        TextButton(enabled=enabled && !pending,onClick={
+        Text(t("Manual selection takes priority. Local initialization checks saved models and cached capabilities offline.",
+            "手动选择优先。本地初始化仅离线检查已保存的模型和能力记录。"),color=muted,fontSize=14.sp)
+        TextButton(enabled=enabled && !pending && !testing,onClick={
             failed=false
             pending=true
             review=null
@@ -312,7 +313,76 @@ internal class Connections(private val host: Main) {
                 Text(report.additional.take(4).joinToString(" · ")+
                     (if(report.additional.size>4)" +${report.additional.size-4}" else ""),color=muted,fontSize=14.sp)
             }
+            report.rows.firstOrNull { it.current() && it.input()!=RoutingReview.Input.NO_DEFAULT &&
+                it.input()!=RoutingReview.Input.NON_TEXT }?.let { row ->
+                Trial(expected,row.label(),enabled,testing){ testing=it }
+            }
         }
+    }
+
+    @Composable private fun Trial(expected:String,label:String,enabled:Boolean,running:Boolean,setRunning:(Boolean)->Unit) {
+        val scope=rememberCoroutineScope()
+        var confirm by remember { mutableStateOf(false) }
+        var active by remember { mutableStateOf<Gateway?>(null) }
+        var status by remember { mutableStateOf("") }
+        fun stop(){
+            active?.let { transport ->
+                transport.cancelled=true
+                transport.connection?.let { socket -> host.io.execute { socket.disconnect() } }
+            }
+        }
+        DisposableEffect(enabled){
+            onDispose { stop() }
+        }
+        TextButton(enabled=enabled && !running,onClick={confirm=true}){
+            Text(t("Test current model…","测试当前模型…"))
+        }
+        if(status.isNotEmpty())Text(status,Modifier.semantics { liveRegion=LiveRegionMode.Polite },fontSize=14.sp)
+        if(running)TextButton(onClick={stop()}){Text(t("Stop test","停止测试"))}
+        if(confirm)AlertDialog(onDismissRequest={confirm=false},
+            title={ Text(t("Test tool use?","测试工具调用？")) },
+            text={ Text(label+"\n\n"+t("Up to 2 model requests to this provider may use quota or incur charges. Price unknown. Stopping won’t undo charges for sent requests.\n\nA sample lookup tests tool choice and the final answer. No chats, files or real tools are used. Routing stays off.",
+                "最多向此服务商发送 2 次模型请求，可能消耗额度或产生费用，价格未知。停止后已发送的请求仍可能计费。\n\n用模拟查询检查工具选择和最终答案，不使用会话、文件或真实工具。路由保持关闭。")) },
+            dismissButton={ TextButton(onClick={confirm=false}){ Text(t("Cancel","取消")) } },
+            confirmButton={ TextButton(enabled=enabled && !running,onClick={
+                if(!confirm || active!=null)return@TextButton
+                confirm=false
+                val foreground=host.foregroundEpoch
+                val transport=Gateway(host)
+                active=transport
+                setRunning(true)
+                status=t("Testing…","测试中…")
+                scope.launch {
+                    try {
+                        val result=withContext(Dispatchers.IO) {
+                            transport.beginTurn()
+                            fun guard(){
+                                ensureActive()
+                                check(!transport.cancelled && host.visible() && foreground==host.foregroundEpoch &&
+                                    expected==transport.modelRevision() &&
+                                    expected==transport.defaultRevision())
+                            }
+                            try {
+                                RoutingTrial.run { request,wire ->
+                                    guard()
+                                    transport.responses(request,expected,wire,null,{},{}).also { guard() }
+                                }
+                            } finally { transport.endTurn() }
+                        }
+                        check(!transport.cancelled && expected==host.gateway.defaultRevision())
+                        val summary=when(result.outcome()){
+                            RoutingTrial.Outcome.PASSED -> t("Correct tool and answer","工具与答案正确")
+                            RoutingTrial.Outcome.WRONG_TOOL -> t("Expected one matching lookup","未正确选择唯一的查询工具和参数")
+                            else -> t("Correct lookup, incorrect answer","查询正确，答案不符")
+                        }
+                        status=summary+" · "+result.replies()+t(" of 2 replies"," / 2 次响应")+" · "+result.millis()+" ms"
+                    } catch(cancel:CancellationException){ throw cancel }
+                    catch(_:Exception){
+                        status=if(transport.cancelled)t("Test stopped.","测试已停止。")
+                            else t("Test incomplete. Check the connection and tool support.","测试未完成，请检查连接和工具支持。")
+                    } finally { active=null;setRunning(false) }
+                }
+            }){ Text(t("Start test","开始测试")) } })
     }
 
     private fun projectRoutines():String {
