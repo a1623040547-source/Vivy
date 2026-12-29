@@ -1,0 +1,169 @@
+package app.vivy.android
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal val DeviceEntry.sidebarId get() =
+    "device:$id:" + java.net.URLEncoder.encode(key, "UTF-8") + ":$firstInstallTime"
+
+@Composable
+internal fun SidebarActions(s: ChatScreen, id: String, zh: Boolean, exit: (() -> Unit) -> Unit,
+                            close: () -> Unit, reorder: Boolean = false) {
+    fun t(en: String, cn: String) = if (zh) cn else en
+    val host = s.host
+    val pins = host.skills.sidebar
+    val order = pins.ids ?: return
+    val index = order.indexOf(id)
+    fun live() = host.skills.library.installed().find { it.id == id && it.visible && !it.portable }
+    DropdownMenuItem(text = { Text(if (index < 0) t("Pin to sidebar","固定到侧边栏") else t("Unpin","取消固定")) },
+        onClick = {
+            close()
+            if (s.current() && pins.ids == order) {
+                val next = SidebarOrder.toggle(order, id)
+                if (next == order) host.message(t("Unpin a shortcut first. You can pin up to three.","最多固定三个入口，请先取消一个。"))
+                else pins.save(next)
+            }
+        })
+    if (reorder && index >= 0) for (delta in listOf(-1,1)) if (index + delta in order.indices) {
+        DropdownMenuItem(text = { Text(if (delta < 0) t("Move up","上移") else t("Move down","下移")) },
+            onClick = {
+                close()
+                if (s.current() && pins.ids == order) pins.save(SidebarOrder.move(order,id,index+delta))
+            })
+    }
+    val item = live() ?: return
+    fun navigate(fresh: Boolean) {
+        close()
+        exit {
+            if (s.current() && live()?.workspace == item.workspace) {
+                try {
+                    if (fresh) host.sessions.fresh(item.workspace) else host.sessions.develop(item.workspace)
+                } catch (_: Exception) { host.message(t("Workspace unavailable","工作空间不可用")) }
+            }
+        }
+    }
+    DropdownMenuItem(text = { Text(t("New chat here","在此新建会话")) }, onClick = { navigate(true) })
+    DropdownMenuItem(text = { Text(t("Open project","打开工程")) }, onClick = { navigate(false) })
+}
+
+internal class LibraryActions(val s: ChatScreen, val root: AppPage, val zh: Boolean) {
+    @Composable fun Entry(id: String, open: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean=true, content: @Composable (Modifier) -> Unit) {
+        var expanded by remember(id) { mutableStateOf(false) }
+        Box(modifier) {
+            val label = if (zh) "快捷操作" else "Shortcut options"
+            content(Modifier.combinedClickable(enabled=enabled, role = Role.Button, onLongClickLabel = label,
+                onLongClick = if (s.trial) null else ({ if (root.isShowing && s.current()) expanded = true }),
+                onClick = open))
+            if (expanded) AnchoredMenu(true, { expanded = false }) {
+                SidebarActions(s,id,zh,{ action -> if (root.isShowing) { root.dismiss(); action() } },{ expanded=false })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
+                              visit: (() -> Unit) -> Unit, dismiss: (() -> Unit) -> Unit) {
+    val host = s.host
+    val pins = host.skills.sidebar
+    LaunchedEffect(host) { pins.load(host) }
+    val ids = pins.ids ?: return
+    if (ids.isEmpty()) return
+    val skills = host.skills.library.installed().filter { it.visible && !it.portable }.associateBy { it.id }
+    val external = if (ids.any { it.startsWith("device:") }) deviceEntries(host,0,strict=true) else emptyList()
+    val devices = external.orEmpty().filter { it.available }.associateBy { it.sidebarId }
+    val rows = SidebarOrder.clean(ids,skills.keys + devices.keys)
+    if (external != null && skills.isNotEmpty() && rows != ids) LaunchedEffect(ids,rows) {
+        if (s.current() && pins.ids == ids) pins.save(rows)
+    }
+    val feedback = LocalHapticFeedback.current
+    val height = 52.dp
+    val step = with(androidx.compose.ui.platform.LocalDensity.current) { height.toPx() }
+    var held by remember(rows) { mutableIntStateOf(-1) }
+    var offset by remember(rows) { mutableFloatStateOf(0f) }
+    val target = if (held < 0) -1 else (held + (offset / step).roundToInt()).coerceIn(rows.indices)
+    for ((index,id) in rows.withIndex()) key(id) {
+        val item = skills[id]
+        val device = devices[id]
+        val name = item?.name ?: device?.label ?: return@key
+        var menu by remember { mutableStateOf(false) }
+        fun open() {
+            if (!s.current() || held >= 0 || menu) return
+            if (device == null) visit { openSkillLibrary(s,directId=id) }
+            else dismiss { host.lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { check(device in DeviceEntries.list(host)) }
+                    if (s.current() && host.visible() && host.pages.top == null) {
+                        host.startActivity(android.content.Intent(DeviceEntries.OPEN).setComponent(device.component))
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { host.message(host.getString(R.string.vi_device_unavailable)) }
+            } }
+        }
+        val dy = when {
+            index == held -> offset
+            held < 0 -> 0f
+            index > held && index <= target -> -step
+            index < held && index >= target -> step
+            else -> 0f
+        }
+        Box(Modifier.zIndex(if (held == index) 1f else 0f).graphicsLayer { translationY = dy }) {
+            Row(Modifier.fillMaxWidth().height(height)
+                .clickable(role = Role.Button, onClick = ::open)
+                .semantics { onLongClick(if (zh) "快捷操作" else "Shortcut options") { menu=true; true } }
+                .pointerInput(rows, step) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            held = index
+                            offset = 0f
+                            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDragCancel = { held = -1 },
+                        onDragEnd = {
+                            if (s.current() && held == index && pins.ids == rows) {
+                                if (kotlin.math.abs(offset) < viewConfiguration.touchSlop) menu=true
+                                else pins.save(SidebarOrder.move(rows,id,index+(offset/step).roundToInt()))
+                            }
+                            held = -1
+                        },
+                        onDrag = { change, delta ->
+                            change.consume()
+                            offset = (offset+delta.y).coerceIn(-index*step,(rows.lastIndex-index)*step)
+                        }
+                    )
+                }.padding(horizontal=12.dp),
+                verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                if (item == null) Glyph("layers",ink,Modifier.size(22.dp))
+                else SkillIcon(item.icon,name,Modifier.size(22.dp))
+                Text(name,color=ink,fontSize=16.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            if (menu) AnchoredMenu(true,{menu=false}) {
+                SidebarActions(s,id,zh,dismiss,{menu=false},reorder=true)
+            }
+        }
+    }
+}

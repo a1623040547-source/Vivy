@@ -6,6 +6,7 @@ import org.json.JSONObject
 
 /** The installed revision owns the catalog. A draft can stage skills but cannot activate a host action. */
 internal class SkillSpace(private val host: Main) {
+    val sidebar = SidebarPins()
     companion object {
         @JvmStatic fun catalog(host: Main): JSONArray = host.skills.library.catalog()
 

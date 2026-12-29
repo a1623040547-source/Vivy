@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun SkillOptions(host: Main, item: InstalledSkill, zh: Boolean, develop: () -> Unit) {
+internal fun SkillOptions(host: Main, item: InstalledSkill, zh: Boolean, canDevelop: Boolean, develop: () -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.padding(end=10.dp)) {
@@ -24,7 +24,7 @@ internal fun SkillOptions(host: Main, item: InstalledSkill, zh: Boolean, develop
             }
         }
         AnchoredMenu(expanded, { expanded = false }) {
-            if (!item.portable) DropdownMenuItem(text = {
+            if (canDevelop && !item.portable) DropdownMenuItem(text = {
                 Column {
                     Text(t("Develop this skill","开发此技能"), fontWeight = FontWeight.Medium)
                     Text(t("Open source workspace for ${item.name}", "打开「${item.name}」源码工作区"),
