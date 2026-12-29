@@ -229,6 +229,44 @@ internal class Connections(private val host: Main) {
         }
     }
 
+    @Composable private fun LocalCheck(label:String,enabled:Boolean,read:()->String) {
+        val scope=rememberCoroutineScope()
+        var pending by remember { mutableStateOf(false) }
+        var report by remember { mutableStateOf("") }
+        TextButton(enabled=enabled && !pending, onClick={
+            pending=true
+            scope.launch {
+                report=try { withContext(Dispatchers.IO) { read() } }
+                catch(cancel:CancellationException){ throw cancel }
+                catch(_:Exception){ t("Couldn’t read local settings. Check access and retry.","无法读取本地配置，请检查访问权限后重试。") }
+                finally { pending=false }
+            }
+        }) { Text(if(pending)t("Checking…","检查中…") else label) }
+        if(report.isNotEmpty())Text(report,Modifier.semantics { liveRegion=LiveRegionMode.Polite },
+            fontSize=14.sp,lineHeight=21.sp)
+    }
+
+    private fun projectRoutines():String {
+        val target=host.space.target()
+        check(!target.optBoolean("unavailable"))
+        val path=WorkspacePath.resolve(target.getString("path"))
+        if(path.host() && host.space.sharedScope().isEmpty())
+            return t("Choose a shared workspace in Workspace first.","请先在工作空间中选择共享目录。")
+        val page=host.space.routines(if(path.host()) "root" else path.mount).inspect(JSONObject())
+        val rows=page.getJSONArray("routines")
+        val project=target.getString("projectName")
+        if(rows.length()==0)return t("No saved routines in $project.","$project 中没有已保存的流程。")
+        return buildString {
+            append(project)
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                append("\n").append(row.getString("name")).append(" · ")
+                append(if(row.optBoolean("invalid"))t("Invalid file","文件无效") else row.getString("description"))
+            }
+            if(page.has("next"))append(t("\nShowing the first 12.","\n仅显示前 12 项。"))
+        }
+    }
+
     fun show(next: Runnable?) = show(next,false)
     private fun show(next: Runnable?, openModels:Boolean) {
         val title = t("Connection", "模型连接")
@@ -415,13 +453,23 @@ internal class Connections(private val host: Main) {
                             }
                             if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
                             Text(t("Smart routing · Off","智能路由 · 已关闭"),fontSize=15.sp,fontWeight=FontWeight.Medium)
-                            Text(t("Your selected model handles chat. Manual evaluation isn’t available yet.",
-                                "对话使用你选择的模型。手动评估尚未开放。"),fontSize=14.sp,color=muted)
+                            Text(t("Chat stays on your selected model. No automatic switching or model evaluation.",
+                                "对话沿用所选模型。暂不支持自动切换或模型评测。"),fontSize=14.sp,color=muted)
+                            LocalCheck(t("Review saved models","查看已保存的模型"),!switching) {
+                                val models=ConnectionFolder.savedModels(host.gateway,expected)
+                                models.values.mapIndexed { i,value ->
+                                    (if(i==0)t("Current · ","当前 · ") else "") +
+                                        value.ifBlank { t("Unnamed connection","未命名连接") }
+                                }.joinToString("\n")
+                            }
                             HorizontalDivider(Modifier.padding(vertical=14.dp))
                             Text(if (services.isEmpty()) t("Image, video, audio and 3D","图像、视频、音频和 3D")
                                 else t("Video, audio and 3D","视频、音频和 3D"),fontSize=15.sp,fontWeight=FontWeight.Medium)
-                            Text(t("No generator connected. Vivy can check your project for one.",
-                                "尚未接入。可以让 Vivy 在工程中查找可用的生成服务。"),fontSize=14.sp,color=muted)
+                            Text(t("No generator connected. Review saved routines without running them. A listing doesn’t confirm generation support.",
+                                "尚未接入生成服务。可查看工程已保存的流程，不会运行或验证生成能力。"),fontSize=14.sp,color=muted)
+                            key(host.thread,host.space.observe()) {
+                                LocalCheck(t("Check project routines","查看工程流程"),!switching,::projectRoutines)
+                            }
                         }
                     }
                 }

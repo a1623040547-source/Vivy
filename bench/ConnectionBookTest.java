@@ -77,6 +77,14 @@ public final class ConnectionBookTest {
     for(String bad:new String[]{"self",deep,"missing",chat}) {
       try {book.withImageRoute(bad,"art-model");throw new AssertionError();}catch(IOException expected){}
     }
+    String persisted=book.data.toString();
+    java.util.Map<String,String> saved=book.savedModels();
+    check(saved.size()==3 && saved.keySet().iterator().next().equals(chat));
+    check("Image service · paint".equals(saved.get(art)) && saved.get(chat).endsWith("chat"));
+    check(book.data.toString().equals(persisted) && !saved.toString().contains("test-only"));
+    ConnectionBook hidden=new ConnectionBook(null);
+    hidden.update(fixture("test-only","sample-pin"),true,null);
+    check(hidden.savedModels().get(hidden.active()).isEmpty());
     JSONObject options=book.imageRoutes("legacy");
     check(options.getJSONArray("choices").length()==1 && options.getString("selected").isEmpty());
     check(!options.toString().contains("secret") && !options.toString().contains("image-pin")

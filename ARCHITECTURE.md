@@ -49,7 +49,7 @@ Self-update recovery follows the original task and installer session while the a
 
 ## Connections and model transport
 
-Connection reports registered generation routes separately from model input formats. Video, audio and 3D currently expose the proposed file contract only. Check project Routines before delegating an integration. An adapter test is not proof that a requested file was generated. Smart routing has no runtime initializer and stays off.
+Connection reports registered generation routes separately from model input formats. Video, audio and 3D currently expose the proposed file contract only. Check project Routines before delegating an integration. An adapter test is not proof that a requested file was generated. Smart routing has no runtime initializer and stays off. In Connection → Models and routing, review the saved model per connection without calling providers or changing selection. Check project routines reads only the current owner’s first page of names and descriptions. A listed workflow does not establish a generation route. The tool description advertises connection.capabilities only when the action is in scope.
 
 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/) uses Vivy’s identity, the system browser, loopback, and PKCE. OAuth registrations are per account. Keystore-protected tokens and separate background consent are local. Restoring an entry on another device or after reinstall requires sign-in. Removal clears local state before attempting revocation. Check uncertain outcomes in ChatGPT settings. Service eligibility and quotas apply. A subscription cannot serve as a general API key.
 

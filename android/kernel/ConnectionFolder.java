@@ -351,7 +351,7 @@ final class ConnectionFolder {
     return (g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g)).alternatives();
   }
 
-  private static ConnectionBook imageBook(Gateway g,String expected) throws Exception {
+  private static ConnectionBook checkedBook(Gateway g,String expected) throws Exception {
     ConnectionBook original=readableLocal(g);
     if(expected.isEmpty() || !expected.equals(g.defaultRevision()))throw new ModelFailure("changed");
     if(original!=null)return original;
@@ -361,17 +361,21 @@ final class ConnectionFolder {
     return book;
   }
 
+  static synchronized Map<String,String> savedModels(Gateway g,String expected) throws Exception {
+    return checkedBook(g,expected).savedModels();
+  }
+
   static synchronized JSONObject imageRoutes(Gateway g,String expected) throws Exception {
-    return imageBook(g,expected).imageRoutes(legacyImage(g));
+    return checkedBook(g,expected).imageRoutes(legacyImage(g));
   }
 
   static synchronized void setImageRoute(Gateway g,String expected,String id,String model) throws Exception {
-    ConnectionBook book=imageBook(g,expected);
+    ConnectionBook book=checkedBook(g,expected);
     store(g,expected,g.seal(book.withImageRoute(id,model)));
   }
 
   static synchronized JSONObject imageProvider(Gateway g) throws Exception {
-    return imageBook(g,g.modelRevision()).imageProvider();
+    return checkedBook(g,g.modelRevision()).imageProvider();
   }
 
   static void store(Gateway g,String expected,String prepared) throws IOException {
