@@ -48,13 +48,15 @@ internal fun Modifier.softEdge(radius: Dp, floating: Boolean = false) = drawWith
 @Composable
 internal fun AnchoredMenu(
     expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
-    paper: Color = MaterialTheme.colorScheme.surface, content: @Composable ColumnScope.() -> Unit
+    paper: Color = MaterialTheme.colorScheme.surface, focusable: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     // Keep the entire falloff inside the popup window and outside its scrolling clip.
     val radius = 20.dp
     val shape = RoundedCornerShape(radius)
     DropdownMenu(
         expanded = expanded, onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = focusable, dismissOnClickOutside = focusable),
         modifier = Modifier.padding(9.dp).then(modifier).softEdge(radius, floating = true)
             .background(paper, shape).border(1.dp, Color(0x1710141a), shape).clip(shape),
         shape = RectangleShape, containerColor = Color.Transparent,

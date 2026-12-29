@@ -202,7 +202,24 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+    val accessibility = androidx.compose.ui.platform.LocalContext.current
+        .getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+    val modal = accessibility?.isTouchExplorationEnabled == true ||
+        androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
+    // Touch dismissal belongs to the drawer, not the popup window: an exiting
+    // menu still occupies its own bounds but must not eat the next outside tap.
+    Column(Modifier.fillMaxSize().pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (anchor?.dismissOpen?.invoke() == true) {
+                down.consume()
+                do {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }.padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(start=3.dp,top=10.dp,bottom=4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -249,7 +266,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     val chat = stored.copy(status=sessions.status(stored.id,stored.status))
 
                     val current = chat.id == s.host.thread
-                    ChatItem(chat, current, ink, zh,
+                    ChatItem(chat, current, ink, zh, modal = modal,
                         onToggle = { directory.toggle(chat) },
                         onParent = { switchChat { update { sessions.open(chat.parent) } } },
                         onOpen = { if (current) dismiss {} else switchChat { update { sessions.open(chat.id) } } },
@@ -260,7 +277,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                             if (allow) linking = chat else update { sessions.reference(chat.id, false) }
                         },
                         holdMenu = {
-                            val held=ChatAnchor(groups)
+                            val held=ChatAnchor(groups, it)
                             anchor=held
                             val release: () -> Unit = { if (anchor === held) anchor=null }
                             release
@@ -394,13 +411,13 @@ private fun MenuRow(icon: String?, text: String, ink: Color, artwork: String? = 
     }
 }
 
-private class ChatAnchor(val groups: Map<String,List<ChatRow>>)
+private class ChatAnchor(val groups: Map<String,List<ChatRow>>, val dismissOpen: () -> Boolean)
 
 @Composable
 private fun ChatItem(
     chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
     onToggle: () -> Unit, onParent: () -> Unit,
-    referenceState: () -> Int, onReference: (Boolean) -> Unit, holdMenu: () -> (() -> Unit),
+    modal: Boolean, referenceState: () -> Int, onReference: (Boolean) -> Unit, holdMenu: (() -> Boolean) -> (() -> Unit),
     onCopyId: () -> Unit, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
     val ancestor=if(chat.depth>3)chat.parentTitle else ""
@@ -448,9 +465,14 @@ private fun ChatItem(
             IconButton({ options = true }, Modifier.semantics {
                 contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
             }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
-            AnchoredMenu(options, { options = false }) {
+            if (options && !modal) androidx.activity.compose.BackHandler { options = false }
+            AnchoredMenu(options, { options = false }, focusable = modal) {
                 DisposableEffect(chat.id) {
-                    val release=holdMenu()
+                    val release=holdMenu {
+                        val open=options
+                        if (open) options=false
+                        open
+                    }
                     onDispose { release() }
                 }
                 val pinned=remember(chat.id) { chat.pinned }

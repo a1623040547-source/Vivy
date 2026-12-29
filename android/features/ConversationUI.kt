@@ -318,7 +318,12 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                 }
             }
             "new" -> {
-                if (!s.trial) SessionOptions(s,zh,ink)
+                if (s.switchingChat) {
+                    // Keep the toolbar geometry without exposing the outgoing thread's mode.
+                    Box(Modifier.size(48.dp), contentAlignment=Alignment.Center) {
+                        Glyph("adjust",ink,Modifier.size(21.dp))
+                    }
+                } else if (!s.trial) SessionOptions(s,zh,ink)
                 IconButton(
                 onClick = {
                     focus.clearFocus()
@@ -337,7 +342,7 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
 internal fun ActionMenu(visible:Boolean,close:()->Unit,paper:Color,width:Int,
                         content:@Composable ColumnScope.()->Unit) {
     val available = (LocalConfiguration.current.screenWidthDp - 18).coerceAtLeast(1)
-    AnchoredMenu(visible, close, Modifier.width(minOf(width,available).dp), paper, content)
+    AnchoredMenu(visible, close, Modifier.width(minOf(width,available).dp), paper, content = content)
 }
 
 @Composable
