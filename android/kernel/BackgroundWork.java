@@ -23,8 +23,15 @@ final class BackgroundWork {
         return status(a,orders,owner,id);
       }
       JSONArray rows=new JSONArray();
-      try(Cursor c=a.versions.db.rawQuery("SELECT job FROM room_orders WHERE room=? AND job IS NOT NULL ORDER BY rowid DESC LIMIT 10",new String[]{owner})){
-        while(c.moveToNext())rows.put(receipt(orders,orders.byJob(c.getString(0))));
+      try(Cursor c=orders.recent(owner)){
+        while(c.moveToNext()){
+          RoomOrders.Order order=orders.byJob(c.getString(0));
+          if(order==null || !owner.equals(order.room) || "forgotten".equals(order.state))continue;
+          JSONObject item=receipt(orders,order);
+          // Full lineage and execution references stay available by job.
+          for(String key:new String[]{"thread","origin","taskRoot","revises"})item.remove(key);
+          rows.put(item);
+        }
       }
       return new JSONObject().put("jobs",rows);
     }
@@ -88,7 +95,7 @@ final class BackgroundWork {
   // The caller must revalidate the active lease before attaching a result.
   static JSONObject status(Main a,RoomOrders orders,String owner,String id) throws Exception {
     RoomOrders.Order o=orders.byJob(id);
-    if(o==null || !owner.equals(o.room))return error("unknown_job");
+    if(o==null || !owner.equals(o.room) || "forgotten".equals(o.state))return error("unknown_job");
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     result.remove("goalTruncated");
     if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){

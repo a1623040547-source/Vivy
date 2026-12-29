@@ -126,6 +126,17 @@ public class RoomLeaseTest {
       d.setTransactionSuccessful();
     }finally{d.endTransaction();}
     System.out.println("PASS retry versus revision in both orders, cancelled successor recovery");
+    d.execSQL("UPDATE room_orders SET source='',goal='',state='forgotten' WHERE job=?",new Object[]{moved.job});
+    boolean found=false;
+    try(android.database.Cursor rows=r.recent(room)){
+      while(rows.moveToNext()){
+        String hit=rows.getString(0);
+        ok(!hit.equals(moved.job) && !hit.equals(foreign.job) && r.successor(hit)==null);
+        if(hit.equals(last.job))found=true;
+      }
+    }
+    ok(found && r.byJob(first.job)!=null);
+    System.out.println("PASS current heads only, history retained and forgotten jobs absent");
     System.out.println("PASS invented, foreign, changed target/mode, live edit, retry and stale correction");
     d.close();
   }

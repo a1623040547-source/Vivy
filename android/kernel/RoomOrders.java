@@ -54,6 +54,11 @@ final class RoomOrders {
   }
 
   // Each job is an immutable version. Only explicit corrections link different sources.
+  Cursor recent(String owner) {
+    return db.rawQuery("SELECT o.job FROM room_orders o WHERE o.room=? AND o.job IS NOT NULL AND o.state!='forgotten' "
+          +"AND NOT EXISTS (SELECT 1 FROM room_revisions r WHERE r.previous=o.job) ORDER BY o.rowid DESC LIMIT 10",new String[]{owner});
+  }
+
   String successor(String job) {
     try(Cursor c=db.rawQuery("SELECT job FROM room_revisions WHERE previous=?",new String[]{job})){
       return c.moveToFirst()?c.getString(0):null;
