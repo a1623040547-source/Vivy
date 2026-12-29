@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_acceptance_scope">Vivy · 本机记录</string>
+    <string name="vi_acceptance_empty">暂无 Vivy 构建记录</string>
+    <string name="vi_acceptance_created">在会话中让 Agent 构建 Vivy 更新。构建成功后，这里会自动生成一条验收记录。</string>
+</resources>

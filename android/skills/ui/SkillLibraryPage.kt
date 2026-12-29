@@ -76,10 +76,16 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                 if (children.isEmpty()) SkillDetail(item, ink, zh)
                 else {
                     provider?.Home(host, item, zh, open)
-                    Column {
-                        children.forEachIndexed { index, child ->
-                            if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
-                            SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
+                    children.groupBy { provider?.memberGroup(it.id,zh) }.forEach { (group, members) ->
+                        Column {
+                            if (group != null) Text(group,
+                                modifier=Modifier.padding(top=6.dp,bottom=2.dp).semantics { heading() },
+                                fontSize=14.sp, fontWeight=FontWeight.SemiBold,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            members.forEachIndexed { index, child ->
+                                if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
+                                SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
+                            }
                         }
                     }
                 }

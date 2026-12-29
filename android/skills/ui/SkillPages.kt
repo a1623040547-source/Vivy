@@ -24,6 +24,7 @@ internal interface SkillPages {
     val routes:Set<String>
     fun launchActivity(host: Main, route: String) = false
     fun ownsScroll(route:String) = false
+    fun memberGroup(id:String, zh:Boolean):String? = null
     @Composable fun Home(host:Main,item:InstalledSkill, zh:Boolean, open:(String)->Unit) {}
     @Composable fun Page(host:Main, route:String, zh:Boolean,open:(String)->Unit) {}
 }
