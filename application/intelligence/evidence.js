@@ -9,7 +9,7 @@ function capabilities(paths = []) {
   const rows = paths.length ? call("paths", {paths: [...new Set(paths)]}) : [];
   const nativeAccess = {};
   for (const path of paths) {
-    const root = path.match(/^(application\/skills\/[a-z][a-z0-9_]{0,30})\/native\//)?.[1];
+    const root = path.match(/^(application(?:\/skills\/[a-z][a-z0-9_]{0,30}){1,8})\/native\//)?.[1];
     if (!root || nativeAccess[root]) continue;
     const manifest = root + "/skill.json";
     try {
@@ -43,7 +43,7 @@ function recordHostFailure(tool, result) {
 }
 
 function repairLocation(message) {
-  const match = /(?:^|[\s/])((?:android|application\/skills\/[\w-]+\/native)\/[\w/-]+\.[a-z]+):(\d+)(?::(\d+))?/.exec(message);
+  const match = /(?:^|[\s/])((?:android|application(?:\/skills\/[\w-]+){1,8}\/native)\/[\w/-]+\.[a-z]+):(\d+)(?::(\d+))?/.exec(message);
   if (!match || !session.files.includes(match[1])) return;
   const line = Number(match[2]);
   if (!Number.isSafeInteger(line) || line < 1) return;

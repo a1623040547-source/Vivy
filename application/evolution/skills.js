@@ -106,11 +106,28 @@ function validSkillIcon(source,root,file,sampling) {
     !/<\/?(?!(?:svg|g|path|circle|ellipse|line|rect|polyline|polygon)(?:\s|\/?>))[a-z]/i.test(value);
 }
 
-function skillDestinations(source) {
-  const owners = new Map();
+// The mount path defines file ownership. Lookup and dispatch use the stable id.
+function skillIndex(source) {
+  const roots = new Map();
   for (const path of Object.keys(source)) {
-    const id = /^application\/skills\/([a-z][a-z0-9_]{0,30})\/skill\.json$/.exec(path)?.[1];
-    if (!id) continue;
+    if (!path.startsWith(skillRoot)) continue;
+    if (!editable(path)) throw Error("Invalid package path " + path);
+    const parts = path.slice(skillRoot.length).split("/");
+    let index = 0;
+    while (parts[index + 1] === "skills") index += 2;
+    const id = parts[index], root = skillRoot + parts.slice(0,index+1).join("/") + "/";
+    if (!skillName(id) || index > 14 || !source[root+"skill.json"])
+      throw Error("Missing Skill manifest at " + root);
+    if (roots.has(id) && roots.get(id) !== root) throw Error("Duplicate Skill id: " + id);
+    roots.set(id,root);
+  }
+  return roots;
+}
+
+function skillDestinations(source,roots = skillIndex(source)) {
+  const owners = new Map();
+  for (const [id,root] of roots) {
+    const path = root+"skill.json";
     for (const target of Object.keys(JSON.parse(source[path])?.sources || {})) {
       const key = target.toLowerCase(), prior = owners.get(key);
       if (prior) throw Error("Conflicting installation target " + target + " in " + prior + " and " + id);
@@ -120,19 +137,20 @@ function skillDestinations(source) {
 }
 
 function scopedSkillFiles(source,id) {
-  const root = skillRoot + id + "/";
+  const root = skillIndex(source).get(id);
   return Object.fromEntries(Object.entries(source).filter(([path]) =>
-    !path.startsWith(skillRoot) || path.startsWith(root)));
+    !path.startsWith(skillRoot) || (root && path.startsWith(root) && !path.startsWith(root+"skills/"))));
 }
 
-function skillPackage(source, id) {
+function skillPackage(source, id, roots = skillIndex(source)) {
   if (!skillName(id)) throw Error("Choose a registered skill namespace.");
-  const root = skillRoot + id + "/";
+  const root = roots.get(id);
+  if (!root) throw Error("Missing Skill: " + id);
   const fail = reason => { throw Error("Skill " + id + " · " + reason); };
   const plain = value => value && typeof value === "object" && !Array.isArray(value);
   const short = value => typeof value === "string" && value.trim() && value.length <= 320;
   function asset(path) {
-    if (typeof path !== "string" || !/^(?:[\w-]{1,48}\/){0,3}[\w-]{1,48}\.json$/.test(path) ||
+    if (typeof path !== "string" || path.startsWith("skills/") || !/^(?:[\w-]{1,48}\/){0,3}[\w-]{1,48}\.json$/.test(path) ||
         typeof source[root + path] !== "string") fail("Missing or invalid asset " + path);
     return source[root + path];
   }
@@ -289,14 +307,15 @@ function skillPackage(source, id) {
 }
 
 function skillCatalog(source) {
-  const ids = new Set();
-  for (const path of Object.keys(source)) {
-    if (!path.startsWith(skillRoot)) continue;
-    if (!editable(path)) throw Error("Invalid package path " + path);
-    ids.add(path.slice(skillRoot.length).split("/")[0]);
+  const roots = skillIndex(source), ids = [...roots.keys()].sort();
+  skillDestinations(source,roots);
+  const packages=new Map(ids.map(id=>[id,skillPackage(source,id,roots)]));
+  for (const [id,root] of roots) {
+    const segments = root.split("/");
+    if (segments.length <= 4) continue;
+    const parent = segments[segments.length-4];
+    if (!packages.get(parent)?.info.members.includes(id)) throw Error("Undeclared child: " + id);
   }
-  skillDestinations(source);
-  const packages=new Map([...ids].sort().map(id=>[id,skillPackage(source,id)]));
   const visiting=new Set(), done=new Set();
   function visit(id){
     if(done.has(id))return;
