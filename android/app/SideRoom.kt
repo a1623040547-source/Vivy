@@ -48,6 +48,17 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return idle && current()
     }
 
+    suspend fun scheduledReplies(roomId:String):org.json.JSONArray {
+        val owner=scope(roomId)
+        if(!current() || !visible())return org.json.JSONArray()
+        val rows=withContext(Dispatchers.IO){RoomThreads(host.versions.db).scheduled(owner)}
+        return if(current() && visible())rows else org.json.JSONArray()
+    }
+    suspend fun ackScheduledReply(roomId:String,job:String):Boolean {
+        val owner=scope(roomId)
+        if(!current())return false
+        return withContext(Dispatchers.IO){RoomThreads(host.versions.db).ackScheduled(owner,job)}
+    }
     fun orderEvents(roomId:String) = RoomThreads(host.versions.db).events(scope(roomId))
         .filter { current() && host.access.full() }
 
@@ -349,4 +360,19 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
 
     fun active(job: String) = job.isNotBlank() && host.running && job == this.job()
+}
+
+internal object RoomOutcome {
+    @JvmStatic fun open(host:Main,thread:String):Boolean {
+        val owner=RoomThreads(host.versions.db).ownerOf(thread) ?: return false
+        val id=owner.substringBefore('/')
+        val entry=host.skills.library.installed().singleOrNull {
+            it.id==id && it.visible && it.application && !it.portable
+        } ?:return true
+        val target=host.skills.module(id) as? SideRoom ?:return true
+        val port=RoomPort(host.live,id)
+        host.pages.clear()
+        host.pages.open(entry.name,scroll=false){ port.attach(it);target.Content(host,port,host.outcomes.chinese()) }
+        return true
+    }
 }

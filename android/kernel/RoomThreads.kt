@@ -6,6 +6,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 
 internal class RoomThreads(private val db:SQLiteDatabase) {
+    fun ownerOf(thread:String):String? = db.rawQuery("SELECT scope FROM room_agents WHERE thread=?",arrayOf(thread)).use {
+        if(it.moveToFirst())it.getString(0).removeSuffix("/concurrent") else null
+    }
+    fun scheduled(owner:String):org.json.JSONArray {
+        val out=org.json.JSONArray()
+        db.rawQuery("SELECT d.rule,d.job,r.status,f.body FROM room_due d " +
+            "JOIN room_agents a ON a.thread=d.thread JOIN turn_runs r ON r.thread=d.thread AND r.job=d.job " +
+            "JOIN turns f ON f.thread=r.thread AND f.seq=r.seq+1 AND f.role='assistant' " +
+            "WHERE a.scope IN (?,?) AND r.status IN ('Answered','Completed','Exported','Activated','Draft saved','Failed','Provider failed') " +
+            "AND length(trim(f.body))>0 ORDER BY d.rowid LIMIT 12",arrayOf(owner,"$owner/concurrent")).use {
+            while(it.moveToNext())out.put(JSONObject().put("scheduleId",it.getInt(0)).put("job",it.getString(1))
+                .put("status",it.getString(2)).put("text",it.getString(3)))
+        }
+        return out
+    }
+    fun ackScheduled(owner:String,job:String):Boolean =
+        db.delete("room_due","job=? AND thread IN (SELECT thread FROM room_agents WHERE scope IN (?,?))",
+            arrayOf(job,owner,"$owner/concurrent"))==1
+
     fun agentId(owner:String,create:Boolean):String? {
         if(create)db.execSQL("INSERT OR IGNORE INTO room_agents VALUES(?,?)",
             arrayOf(owner,java.util.UUID.randomUUID().toString()))

@@ -80,7 +80,9 @@ internal object PermissionFlow {
                 prefs.getString("$kind.owner",""),owner(host))){
             val result=prefs.getString("$kind.result","")
             prefs.edit().remove("$kind.unread").apply()
-            answer.put("permissionReceipt",result).put("permissionGrantedNow",granted(host,kind))
+            val available=granted(host,kind)
+            answer.put("permissionReceipt",result).put("permissionGrantedNow",available)
+                .put("permissionState",if(available) "granted" else if(result=="granted") "changed" else result)
         }
         return answer
     }

@@ -41,6 +41,7 @@ internal object Schedules {
     private const val OFFSET = 48000
     private const val TABLE = "agent_schedule"
     fun open(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS room_due(job TEXT PRIMARY KEY,thread TEXT NOT NULL,rule INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE(id INTEGER PRIMARY KEY AUTOINCREMENT,thread TEXT NOT NULL,target TEXT,profile TEXT,body TEXT,due INTEGER,period INTEGER,network INTEGER,charging INTEGER,event TEXT,state TEXT,job TEXT,last TEXT,revision INTEGER DEFAULT 1)")
     }
     private fun scheduler(c:Context) = c.getSystemService(JobScheduler::class.java)!!
@@ -275,6 +276,11 @@ internal object Schedules {
             put("last","Running");put("revision",row.getInt("revision")+1)
         }
         check(a.versions.db.update(TABLE,values,"id=? AND state='armed' AND revision=?",arrayOf(id.toString(),row.getString("revision")))==1)
+        if(a.agentScope!=null) {
+            check(a.agentScope==RoomThreads(a.versions.db).ownerOf(a.thread))
+            a.versions.db.execSQL("INSERT INTO room_due(job,thread,rule) VALUES(?,?,?)",
+                arrayOf(a.task.getString("taskId"),a.thread,id))
+        }
         a.task.put("scheduledBy",id)
     }
     fun result(db:SQLiteDatabase,task:JSONObject,status:String) {

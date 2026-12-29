@@ -26,6 +26,7 @@ class AgentJob : JobService() {
         var waits=0
         private var mountWaits=0
         private var worker:Main?=null
+        private var scheduledRoom:Main?=null
         fun release(){ a.releaseRoom(worker) }
         private val peers=p.jobId==Schedules.PEERS
         private val watch=peers || Schedules.check(p.jobId)
@@ -97,22 +98,34 @@ class AgentJob : JobService() {
                     val row=Schedules.row(a,p) ?: return finish(false)
                     if(Schedules.blocked(a,row).isNotEmpty())return finish(false)
                     if(!Schedules.satisfied(a,row))return finish(true)
-                    if(row.getString("thread")!=a.thread) {
+                    val id=row.getString("thread")
+                    val owner=RoomThreads(a.versions.db).ownerOf(id)
+                    if(owner!=null){
+                        // Private room threads are deliberately excluded from chat navigation.
+                        val target=a.agentSession(owner,id,true) ?: return finish(true)
+                        if(!target.agentReady() || target.running || target.busy ||
+                            a.roomAdmissions.containsValue(id)){
+                            if(++mountWaits>45)return finish(true)
+                            later();return
+                        }
+                        scheduledRoom=target
+                    } else if(id!=a.thread) {
                         // Never navigate away from an open window to fulfil a job.
                         if(waits++>10 || !a.visitScheduled(row.getString("thread")))return finish(true)
                         later();return
                     }
                     // An event often arrives from the still-running turn itself.
                     // Retain the Android lease briefly; rescheduling loses its deadline.
-                    if ((a.running || a.busy) && waits++ < 10) {
+                    if (scheduledRoom==null && (a.running || a.busy) && waits++ < 10) {
                         later()
                         return
                     }
-                    claimed=Schedules.start(a,row)
+                    claimed=Schedules.start(scheduledRoom ?: a,row)
                     if(!claimed)return finish(true)
                 }
-                if(a.requests.waitingForUser())return finish(false)
-                if(a.running || a.busy || a.requests.hasWork()){later();return}
+                val target=scheduledRoom ?: a
+                if(target.requests.waitingForUser())return finish(false)
+                if(target.running || target.busy || target.requests.hasWork()){later();return}
                 finish(false)
             } catch(failure:Exception){
                 android.util.Log.w("VivyJob","Deferred "+failure.javaClass.simpleName)

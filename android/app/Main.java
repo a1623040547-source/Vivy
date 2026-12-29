@@ -182,7 +182,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(noticeThread==null || !foreground || !readyForQueue || live==null || !live.checked)return;
     String destination=noticeThread;
     noticeThread=null;
-    if(!sessions.exists(destination))return;
+    if(RoomOutcome.open(this,destination) || !sessions.exists(destination))return;
     pages.clear();
     sessions.open(destination);
   }
