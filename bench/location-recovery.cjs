@@ -31,6 +31,27 @@ function run(failure) {
   receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Plan a short trip. Use my location if available.'});
   const check = (operation,inputs) => receive('decision',{op:'invoke',name:'android.run',args:{operation,inputs}});
   const current='location.current', status='location.status';
+  if (failure.permissionState==='first_request') {
+    check(current);
+    receive('invoke',failure);
+    check(current,{requestPermission:true});
+    assert.deepEqual(calls,[current,current]);
+    receive('invoke',{status:'available',permissionState:'granted',fixAvailable:true});
+    check(current,{requestPermission:false});
+    assert.deepEqual(calls,[current,current]);
+    return;
+  }
+  if (failure.other) {
+    const list='apps.list';
+    check(list,{query:'alpha'});
+    receive('invoke',{status:'available',apps:[]});
+    check(list,{query:'beta'});
+    receive('invoke',{status:'available',apps:[]});
+    check(list,{query:'alpha'});
+    assert.deepEqual(calls,[list,list]);
+    assert.match(requests.at(-1).observation,/Already attempted/);
+    return;
+  }
   if (failure.permissionState==='pending') {
     check(current,{requestPermission:true});
     receive('invoke',failure);
@@ -39,7 +60,7 @@ function run(failure) {
     check(current,{timeoutMs:15000,requestPermission:true});
     assert.deepEqual(calls,[current,status,current]);
     receive('invoke',{status:'unavailable',permissionState:'granted',reason:'timeout'});
-    check(current,{requestPermission:true});
+    check(current,{requestPermission:false});
     assert.deepEqual(calls,[current,status,current]);
     return;
   }
@@ -56,7 +77,7 @@ function run(failure) {
     assert.match(requests.at(-1).observation,/Already attempted/);
     check(status);
     receive('invoke',{status:'available',permissionState:'granted'});
-    check(current);
+    check(current,{requestPermission:true});
     assert.deepEqual(calls,[current,status]);
   } else {
     receive('decision',{op:'knowledge',action:'search',query:'day trip packing checklist'});
@@ -66,4 +87,6 @@ function run(failure) {
 run({status:'unavailable',reason:'timeout',permissionState:'granted',next:'continue_without_location'});
 run({status:'permission_required',reason:'foreground_location',permissionState:'denied',next:'continue_without_location'});
 run({status:'requested',permissionState:'pending',fixAvailable:false,next:'check_permission_status'});
-console.log('Worker: normalized duplicates, unchanged access, one retry after grant, denial followed by unrelated search.');
+run({status:'permission_required',permissionState:'first_request'});
+run({other:true});
+console.log('Worker: equivalent flags deduplicated, missing permission can prompt, confirmed grant resumes once, unrelated operation keys preserved.');
