@@ -15,15 +15,19 @@ internal object RoomExecution {
     // until the same transaction accepts or cancels that order.
     fun enqueue(a:Main,o:RoomOrders.Order) {
         check(a.access.full() && a.gateway.ready() && a.gateway.canSchedule())
+        seal(a,o,a.access.epoch(),Schedules.sealedDestination(a.gateway))
+        restore(a,o.job)
+    }
+
+    fun seal(a:Main,o:RoomOrders.Order,epoch:Long,profile:String) {
         val db=a.versions.db
         db.execSQL("INSERT OR IGNORE INTO room_leases SELECT job,?,? FROM room_orders WHERE job=? AND state='pending'",
-            arrayOf(a.access.epoch(),Schedules.sealedDestination(a.gateway),o.job))
-        restore(a,o.job)
+            arrayOf(epoch,profile,o.job))
     }
 
     fun restore(a:Main) = restore(a,null)
 
-    private fun restore(a:Main,only:String?) {
+    fun restore(a:Main,only:String?) {
         if((only==null && a.recoveryThread!=null) || a.gateway==null)return
         val db=a.versions.db
         val orders=RoomOrders(db)

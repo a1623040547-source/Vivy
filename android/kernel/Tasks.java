@@ -486,6 +486,7 @@ final class Tasks {
         // A note is content, never an instruction to release or set an installation hold.
         boolean held=InstallScope.begin(a.task,sameChat && targetId.equals(a.task.optString("targetId")),
             a.sessions.count()==0 ? new JSONObject(a.versions.get("workspace.link","{}")) : null,manual || note,requirement);
+        if(order!=null && new JSONObject(order.source).optBoolean("installExcluded"))held=true;
         a.task =
             new JSONObject()
                 .put("installExcluded",held)

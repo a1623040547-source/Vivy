@@ -20,7 +20,15 @@ final class BackgroundWork {
       String id=args.optString("job");
       if(!id.isBlank()){
         RoomOrders.Order o=orders.byJob(id);
-        return o!=null && owner.equals(o.room)?receipt(orders,o):error("unknown_job");
+        if(o==null || !owner.equals(o.room))return error("unknown_job");
+        JSONObject result=receipt(orders,o);
+        if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
+          try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000 FROM turns "
+              +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
+            if(c.moveToFirst())result.put("reply",c.getString(0)).put("truncated",c.getInt(1)!=0);
+          }
+        }
+        return result;
       }
       JSONArray rows=new JSONArray();
       try(Cursor c=a.versions.db.rawQuery("SELECT job FROM room_orders WHERE room=? AND job IS NOT NULL ORDER BY rowid DESC LIMIT 10",new String[]{owner})){
@@ -31,16 +39,32 @@ final class BackgroundWork {
     String slot=args.getString("slot").trim(), path=args.getString("path"), goal=args.getString("goal").trim();
     if(slot.isEmpty() || slot.length()>128 || goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
     if(!a.gateway.ready() || !a.gateway.canSchedule())return error("background_unavailable");
+    if(!a.gateway.profileKey().equals(t.optString("effortProfile")))return error("connection_changed");
+    String profile=Schedules.INSTANCE.sealedDestination(a.gateway);
     String origin=source+"/"+slot;
-    String binding=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).toString();
+    String binding=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).put("installExcluded",InstallScope.held(t)).toString();
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && "cancelled".equals(old.state))return error("cancelled");
     JSONObject target=old==null?a.space.resolveRoomTarget(path):new JSONObject(old.target);
     if(target==null || !path.equals(target.getString("path")))return error("invalid_or_rebound_target");
-    RoomOrders.Order o=orders.reserve(owner,origin,binding,target.toString(),goal,
-        () -> a.access.automatic() && epoch==a.access.epoch() && t==a.task && thread.equals(a.thread));
+    // An accepted tool call is itself consent to dispatch. Persist identity and lease together.
+    RoomOrders.Order o;
+    a.versions.db.beginTransactionNonExclusive();
+    try {
+      o=orders.reserve(owner,origin,binding,target.toString(),goal,
+          () -> a.access.automatic() && epoch==a.access.epoch() && t==a.task && thread.equals(a.thread));
+      if("cancelled".equals(o.state))return error("cancelled");
+      if("pending".equals(o.state)){
+        RoomExecution.INSTANCE.seal(a,o,epoch,profile);
+        try(Cursor c=a.versions.db.rawQuery("SELECT epoch,profile FROM room_leases WHERE job=?",new String[]{o.job})){
+          if(!c.moveToFirst() || c.getLong(0)!=epoch || !Schedules.INSTANCE.matchesDestination(a.gateway,c.getString(1)))
+            return error("authorization_changed");
+        }
+      }
+      a.versions.db.setTransactionSuccessful();
+    } finally { a.versions.db.endTransaction(); }
     if("pending".equals(o.state)){
-      try { RoomExecution.INSTANCE.enqueue(a,o); }
+      try { RoomExecution.INSTANCE.restore(a,o.job); }
       catch(Exception failure){return receipt(orders,o).put("error","schedule_unconfirmed");}
     }
     return receipt(orders,orders.byJob(o.job));
