@@ -118,7 +118,8 @@ internal object AndroidLocal {
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 if (fresh(age(location)) && location.hasAccuracy()) {
-                    fix.set(location)
+                    val prior=fix.get()
+                    if(prior==null || location.accuracy<prior.accuracy)fix.set(location)
                     received.countDown()
                 } else stale = true
             }
@@ -137,6 +138,13 @@ internal object AndroidLocal {
                 if (SystemClock.elapsedRealtime() >= deadline)
                     return result("unavailable", if (listener.stale) "stale_or_inaccurate" else "timeout")
             }
+            // A network estimate may arrive just before the requested satellite fix.
+            val until=minOf(deadline,SystemClock.elapsedRealtime()+1800)
+            while(fine && LocationManager.GPS_PROVIDER in providers &&
+                fix.get().accuracy>25f && SystemClock.elapsedRealtime()<until){
+                if(!visible(context)) return result("unavailable","foreground_required")
+                Thread.sleep(75)
+            }
         } finally {
             manager.removeUpdates(listener)
         }
@@ -148,7 +156,7 @@ internal object AndroidLocal {
         val location = fix.get()
         val elapsed = age(location)
         if (!fresh(elapsed)) return result("unavailable", "stale")
-        return response.put("latitude", location.latitude).put("longitude", location.longitude)
+        return response.put("provider",location.provider).put("latitude", location.latitude).put("longitude", location.longitude)
             .put("accuracyMeters", location.accuracy.toDouble()).put("timestampMs", location.time)
             .put("ageMs", elapsed).put("mock", location.isFromMockProvider)
     }
