@@ -1,9 +1,11 @@
 package app.vivy.android
 
 import org.json.JSONObject
+import kotlinx.coroutines.asExecutor
 
 /** User-authorized Android facilities. Catalog discovery does not query device data. */
 internal object AndroidEnvironment {
+    val waitExecutor = kotlinx.coroutines.Dispatchers.IO.asExecutor()
     private val entries=mapOf(
         "ssh.authorize" to "Foreground SSH for an authorized remote task. Inputs host, user, absolute directory, optional port. User verifies host and selects Android RSA key. Returns task ref for 15 min, not login. Never send credentials.",
         "ssh.exec" to "Inputs ref, command, optional timeoutMs (1–60 s). Remote shell in approved directory. Check exit. After a dispatched timeout inspect effects before retry.",
@@ -12,9 +14,9 @@ internal object AndroidEnvironment {
         "ssh.close" to "Release this task's SSH ref. Inputs ref.",
         "apps.list" to "Visible apps only. Optional query, offset, limit.",
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
-        "location.request" to "Request approximate location only for a foreground user request. Check location.status if pending. Never loop.",
-        "location.status" to "Check foreground location permission and service.",
-        "location.current" to "Single foreground location with age and accuracy. Optional timeoutMs.",
+        "location.request" to "Request approximate permission only. No coordinates. To get a requested fix use location.current.",
+        "location.status" to "Check foreground permission, service and providers without reading a fix.",
+        "location.current" to "One foreground fix with age and accuracy. Set requestPermission=true only for a user-requested location to await Android consent and continue here. Optional timeoutMs (500–30000). If pending, check location.status. A timeout is not a denial.",
         "notifications.status" to "Check permission and channel for private background task outcomes.",
         "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
@@ -45,7 +47,7 @@ internal object AndroidEnvironment {
         private val thread=host.thread
         private val epoch=host.access.epoch()
         private val window=host.deviceWindow()
-        private val visit=window?.foregroundEpoch
+        private var visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
         private val seq=TurnStore.seq(host.task)
         private val cwd=if(key.startsWith("media."))host.requests.workingDirectory(thread,job) else null
@@ -77,11 +79,35 @@ internal object AndroidEnvironment {
         fun current():Main?=window?.takeIf { authorized() && it.visible() &&
             host.deviceWindow()===it && it.foregroundEpoch==visit && it.pages.generation==page &&
             (it!==host || !it.pages.active) }
+        // Android can deliver the result between onPause and onResume. Only the
+        // original room/page and its own returned dialog may renew this visit.
+        fun resumeLocation():Boolean {
+            val origin=window ?: return false
+            val start=visit ?: return false
+            if(!authorized() || host.deviceWindow()!==origin || !origin.visible() ||
+                (origin===host && origin.pages.active)) return false
+            if(!PermissionDecision.canResumeLocation(PermissionFlow.returnedTo(host,"location"),
+                    origin.pages.generation==page, origin.foregroundEpoch-start)) return false
+            visit=origin.foregroundEpoch
+            return true
+        }
         fun publish(answer:JSONObject):JSONObject {
             val sample=key=="location.current" || key=="location.status" || key=="sensors.read"
-            return if(!authorized() || (sample && current()==null))
-                JSONObject().put("status","unavailable").put("reason","scope_changed")
-            else if(key in setOf("location.request","notifications.request","location.status","notifications.status"))
+            if(!authorized() || (sample && current()==null)) {
+                // Never forward coordinates across visits. Preserve a non-data failure
+                // when the originating request already had no foreground window.
+                val reason=answer.optString("reason")
+                if(authorized() && key.startsWith("location.") && !answer.has("latitude") &&
+                    (reason=="foreground_required" || answer.optString("status")=="requested")) return answer
+                return JSONObject().put("status","unavailable").put("reason","scope_changed")
+            }
+            if(key=="location.current" && answer.has("latitude")) {
+                val permission=if(answer.optString("precision")=="fine") android.Manifest.permission.ACCESS_FINE_LOCATION
+                    else android.Manifest.permission.ACCESS_COARSE_LOCATION
+                if(host.checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    return JSONObject().put("status","permission_required").put("reason","permission_changed")
+            }
+            return if(key in setOf("location.request","notifications.request","location.status","location.current","notifications.status"))
                 PermissionFlow.deliver(host,key.substringBefore('.'),answer)
             else answer
         }
@@ -102,30 +128,47 @@ internal object AndroidEnvironment {
         val input=args.optJSONObject("inputs") ?: JSONObject()
         if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)
         if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
-        if(key=="notifications.status" || key=="notifications.request" || key=="location.request"){
+        val locate=key=="location.current" && input.opt("requestPermission")==true
+        if(key=="notifications.status" || key=="notifications.request" || key=="location.request" || locate){
             val kind=key.substringBefore('.')
-            val request=key.endsWith(".request")
+            val request=locate || key.endsWith(".request")
             fun inspect(ask:Boolean)=onMain {
                 val screen=scope.current()?.permissionWindow()
                 if(ask && screen==null) PermissionFlow.Attempt(reject("foreground_required"))
                 else PermissionFlow.inspect(host,screen,kind,ask)
             }
             val attempt=inspect(request)
-            val signal=attempt.signal ?: return attempt.answer
-            return if(signal.await(30,java.util.concurrent.TimeUnit.SECONDS)) inspect(false).answer
-                else attempt.answer
+            val signal=attempt.signal
+            if(kind!="location") {
+                return if(signal!=null && signal.await(30,java.util.concurrent.TimeUnit.SECONDS))
+                    inspect(false).answer else attempt.answer
+            }
+            if(signal!=null) {
+                val end=android.os.SystemClock.elapsedRealtime()+115_000L
+                while(!signal.await(1,java.util.concurrent.TimeUnit.SECONDS)) {
+                    if(!onMain { scope.authorized() }) return reject("scope_changed")
+                    if(android.os.SystemClock.elapsedRealtime()>=end) return attempt.answer
+                }
+                val resumeBy=android.os.SystemClock.elapsedRealtime()+2_000L
+                while(!onMain { scope.resumeLocation() }) {
+                    if(android.os.SystemClock.elapsedRealtime()>=resumeBy) return reject("foreground_required")
+                    Thread.sleep(60)
+                }
+            }
+            val permission=if(signal==null) attempt.answer else inspect(false).answer
+            if(!locate || permission.optString("status")!="granted") return permission
         }
         val target=if(key.startsWith("location.") || key=="sensors.read" || key=="apps.open"){
             onMain {scope.current()} ?:return reject("foreground_required")
         }else host
-        val answer=AndroidLocal.call(target,name,input) { intent ->
+        val answer=AndroidLocal.call(target,name,input,{ onMain { scope.current()===target } }) { intent ->
             onMain {
                 if(scope.current()!==target) false
                 else {target.startActivity(intent); true}
             }
         } ?: AndroidDevices.call(target,name,input)
             ?: AndroidSurfaces.call(host,name,input) ?: reject("unsupported")
-        if(key=="location.status")answer.put("permissionState",onMain {
+        if(key=="location.status" || key=="location.current")answer.put("permissionState",onMain {
             PermissionFlow.inspect(host,scope.current()?.permissionWindow(),"location",false).answer.optString("permissionState")
         })
         return answer

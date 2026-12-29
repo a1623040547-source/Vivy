@@ -4,6 +4,9 @@ internal object PermissionDecision {
     fun recipient(unread:Boolean, recorded:String?, current:String) =
         unread && recorded==current && current.isNotBlank()
 
+    fun canResumeLocation(ownReceipt:Boolean, samePage:Boolean, pauses:Long) =
+        ownReceipt && samePage && pauses in 0L..1L
+
     fun outcome(result:Int?, granted:Boolean, before:Boolean, after:Boolean) = when {
         result==null -> "interrupted"
         result==0 && granted -> "granted"

@@ -168,6 +168,8 @@ final class AgentWorker extends WebView {
   // and no new request from this worker can overtake an uncommitted edit.
   record Encoded(String value) {}
   interface Work { Result run() throws Exception; }
+  // Waiting for Android callbacks does not need the serialized workspace.
+  interface DeviceWait extends Work {}
   interface Result { Object publish() throws Exception; }
 
   private void dispatch(String input, JsPromptResult reply) {
@@ -190,7 +192,9 @@ final class AgentWorker extends WebView {
       reply.confirm(result instanceof Encoded e ? e.value() : new JSONObject().put("value",result).toString());
       return;
     }
-    host.workspace.execute(() -> {
+    java.util.concurrent.Executor executor=work instanceof DeviceWait
+        ? AndroidEnvironment.INSTANCE.getWaitExecutor() : host.workspace;
+    executor.execute(() -> {
       try {
         if (generation != host.generation) throw new IOException();
         Result ready = work.run();

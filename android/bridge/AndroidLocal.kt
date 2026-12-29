@@ -22,7 +22,7 @@ internal object AndroidLocal {
     private fun result(status: String, reason: String? = null) =
         JSONObject().put("status", status).put("reason", reason)
 
-    fun call(context: Context, name: String, args: JSONObject, launch: (Intent)->Boolean): JSONObject? {
+    fun call(context: Context, name: String, args: JSONObject, active:()->Boolean, launch: (Intent)->Boolean): JSONObject? {
         if (name !in setOf("android.apps.list", "android.apps.open",
                 "android.location.status", "android.location.current")) return null
         if (Looper.myLooper() == Looper.getMainLooper()) return result("error", "worker_required")
@@ -30,7 +30,7 @@ internal object AndroidLocal {
             when (name) {
                 "android.apps.list" -> apps(context, args)
                 "android.apps.open" -> open(context, args, launch)
-                else -> location(context, args, name == "android.location.current")
+                else -> location(context, args, name == "android.location.current", active)
             }
         } catch (_: android.content.ActivityNotFoundException) {
             result("unavailable", "no_handler")
@@ -94,10 +94,15 @@ internal object AndroidLocal {
 
     internal fun fresh(ageMs: Long) = ageMs in 0..30_000L
 
+    internal fun usable(ageMs:Long, accuracy:Float) =
+        fresh(ageMs) && accuracy.isFinite() && accuracy>=0f
+
+    internal fun waitMs(request:Long) = request.coerceIn(500L,30_000L)
+
     private fun age(fix: Location) = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000L
 
     @Suppress("DEPRECATION")
-    private fun location(context: Context, args: JSONObject, read: Boolean): JSONObject {
+    private fun location(context: Context, args: JSONObject, read: Boolean, active:()->Boolean): JSONObject {
         val manager = context.getSystemService(LocationManager::class.java)
             ?: return result("unsupported", "no_location_service")
         val fine = context.checkSelfPermission(ACCESS_FINE_LOCATION) == PERMISSION_GRANTED
@@ -105,57 +110,99 @@ internal object AndroidLocal {
             return result("permission_required", "foreground_location")
         if (!visible(context)) return result("unavailable", "foreground_required")
         if (!manager.isLocationEnabled) return result("unavailable", "location_disabled")
+        val permission = if (fine) ACCESS_FINE_LOCATION else ACCESS_COARSE_LOCATION
         val providers = manager.getProviders(true).filter {
-            it == LocationManager.NETWORK_PROVIDER || (it == LocationManager.GPS_PROVIDER && fine) ||
-                (android.os.Build.VERSION.SDK_INT >= 31 && it == LocationManager.FUSED_PROVIDER)
+            it == LocationManager.NETWORK_PROVIDER || (it == LocationManager.GPS_PROVIDER && fine)
+        }.toMutableList()
+        // Fused is not guaranteed to appear in getProviders(). It is public since API 31.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val fused=LocationManager.FUSED_PROVIDER
+            try {
+                if(manager.hasProvider(fused) && manager.isProviderEnabled(fused)) providers.add(fused)
+            } catch (_:SecurityException) {
+                if(providers.isEmpty()) return result("unavailable","provider_restricted")
+            }
         }
-        if (providers.isEmpty()) return result("unavailable", "no_eligible_provider")
         val response = result("available").put("precision", if (fine) "fine" else "approximate")
-            .put("maxAgeMs", 30_000)
+            .put("maxAgeMs", 30_000).put("providers",JSONArray(providers))
+        fun unavailable(reason:String) = response.put("status","unavailable").put("reason",reason)
+        if (providers.isEmpty()) return unavailable("no_eligible_provider")
         if (!read) return response
+
+        var scopeCheck=0L
+        fun lost():JSONObject? {
+            if(!visible(context)) return unavailable("foreground_required")
+            if(context.checkSelfPermission(permission)!=PERMISSION_GRANTED)
+                return result("permission_required","permission_changed")
+            if(!manager.isLocationEnabled) return unavailable("location_disabled")
+            if(SystemClock.elapsedRealtime()>=scopeCheck) {
+                if(!active()) return unavailable("scope_changed")
+                scopeCheck=SystemClock.elapsedRealtime()+400L
+            }
+            return null
+        }
+        val start=SystemClock.elapsedRealtime()
+        val timeout=waitMs(args.optLong("timeoutMs",15_000L))
+        val deadline=start+timeout
         val received = CountDownLatch(1)
         val fix = AtomicReference<Location>()
         val listener = object : LocationListener {
+            @Volatile var stale = false
             override fun onLocationChanged(location: Location) {
-                if (fresh(age(location)) && location.hasAccuracy()) {
+                if (location.hasAccuracy() && usable(age(location), location.accuracy)) {
                     val prior=fix.get()
-                    if(prior==null || location.accuracy<prior.accuracy)fix.set(location)
+                    if(prior==null || !fresh(age(prior)) || location.accuracy<prior.accuracy)fix.set(location)
                     received.countDown()
                 } else stale = true
             }
-            @Volatile var stale = false
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         }
-        try {
-            providers.forEach { manager.requestLocationUpdates(it, 1000L, 0f, listener, Looper.getMainLooper()) }
-            val deadline = SystemClock.elapsedRealtime() + args.optLong("timeoutMs", 10000).coerceIn(500L, 20000L)
-            while (!received.await(100, TimeUnit.MILLISECONDS)) {
-                if (!visible(context)) return result("unavailable", "foreground_required")
-                if (!manager.isLocationEnabled) return result("unavailable", "location_disabled")
-                if (SystemClock.elapsedRealtime() >= deadline)
-                    return result("unavailable", if (listener.stale) "stale_or_inaccurate" else "timeout")
+        // Read only for an explicit current request. Approximate fixes may be throttled.
+        for(provider in providers) {
+            lost()?.let { return it }
+            try { manager.getLastKnownLocation(provider)?.let(listener::onLocationChanged) }
+            catch (_:IllegalArgumentException) { /* provider removed */ }
+            catch (_:SecurityException) { lost()?.let { return it } }
+        }
+        val cached=fix.get()
+        val listening=mutableListOf<String>()
+        val refine=fine && LocationManager.GPS_PROVIDER in providers &&
+            cached!=null && cached.accuracy>25f && age(cached)<28_000L
+        if(cached==null || refine) try {
+            for(provider in providers) {
+                lost()?.let { return it }
+                try {
+                    manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
+                    listening.add(provider)
+                } catch (_:IllegalArgumentException) { /* provider removed */ }
+                catch (_:SecurityException) { lost()?.let { return it } }
             }
-            // A network estimate may arrive just before the requested satellite fix.
+            response.put("listening",JSONArray(listening)).put("timeoutMs",timeout)
+            if(listening.isEmpty() && cached==null)return unavailable("provider_rejected")
+            while (!received.await(100, TimeUnit.MILLISECONDS)) {
+                lost()?.let { return it }
+                if (SystemClock.elapsedRealtime() >= deadline)
+                    return unavailable(if (listener.stale) "stale_or_inaccurate" else "timeout")
+                        .put("waitedMs",SystemClock.elapsedRealtime()-start)
+            }
             val until=minOf(deadline,SystemClock.elapsedRealtime()+1800)
-            while(fine && LocationManager.GPS_PROVIDER in providers &&
+            while(fine && LocationManager.GPS_PROVIDER in listening &&
                 fix.get().accuracy>25f && SystemClock.elapsedRealtime()<until){
-                if(!visible(context)) return result("unavailable","foreground_required")
+                lost()?.let { return it }
                 Thread.sleep(75)
             }
         } finally {
-            manager.removeUpdates(listener)
+            if(listening.isNotEmpty()) manager.removeUpdates(listener)
         }
-        if (!visible(context)) return result("unavailable", "foreground_required")
-        val permission = if (fine) ACCESS_FINE_LOCATION else ACCESS_COARSE_LOCATION
-        if (context.checkSelfPermission(permission) != PERMISSION_GRANTED)
-            return result("permission_required", "permission_changed")
-        if (!manager.isLocationEnabled) return result("unavailable", "location_disabled")
-        val location = fix.get()
+        lost()?.let { return it }
+        val location = fix.get() ?: return unavailable("no_fix")
         val elapsed = age(location)
-        if (!fresh(elapsed)) return result("unavailable", "stale")
+        if (!fresh(elapsed)) return unavailable("stale")
+        response.put("source",if(location===cached)"last_known" else "update")
+            .put("waitedMs",SystemClock.elapsedRealtime()-start)
         return response.put("provider",location.provider).put("latitude", location.latitude).put("longitude", location.longitude)
             .put("accuracyMeters", location.accuracy.toDouble()).put("timestampMs", location.time)
             .put("ageMs", elapsed).put("mock", location.isFromMockProvider)
