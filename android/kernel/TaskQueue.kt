@@ -80,6 +80,7 @@ internal class TaskQueue(private val host: Main) {
                                 db.execSQL("INSERT INTO queue_files VALUES(?,?,?,?,?,?,?,?)",
                                     arrayOf(row.id,thread,i,item.sha,item.metadata().toString(),item.name,item.label,item.encodedThumb))
                             }
+                            if(files.isNotEmpty()) host.attachments.discardDraft(thread)
                             if(thread==host.versions.get("context.id","initial"))
                                 db.delete("kv","k='composer'",null)
                         } else if(old.getOrNull(rank)!=row) {

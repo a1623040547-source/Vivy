@@ -28,8 +28,8 @@ import kotlin.math.roundToInt
 /** Copy a picker grant once. All subsequent reads use the private, content-addressed file. */
 internal class AttachmentFiles(private val host:Main) {
     class Item(val name:String,val type:String,val file:File,val mime:String,val sha:String,
-               val size:Long,val thumbnail:Bitmap?,val pages:Int) {
-        val encodedThumb=thumbnail?.let { bitmap ->
+               val size:Long,val thumbnail:Bitmap?,val pages:Int,storedThumb:ByteArray?=null) {
+        val encodedThumb=storedThumb ?: thumbnail?.let { bitmap ->
             ByteArrayOutputStream().use { out ->
                 if(bitmap.compress(Bitmap.CompressFormat.JPEG,83,out))out.toByteArray() else null
             }
@@ -68,7 +68,7 @@ internal class AttachmentFiles(private val host:Main) {
     }
     fun reclaim(thread:String,pending:Set<String>) {
         val keep=pending.toMutableSet()
-        db.rawQuery("SELECT sha FROM imports WHERE thread=? UNION SELECT sha FROM queue_files WHERE thread=?",arrayOf(thread,thread)).use{
+        db.rawQuery("SELECT sha FROM imports WHERE thread=? UNION SELECT sha FROM queue_files WHERE thread=? UNION SELECT sha FROM draft_files WHERE thread=?",arrayOf(thread,thread,thread)).use{
             while(it.moveToNext())keep.add(it.getString(0))
         }
         collect(root(thread),keep)
@@ -76,7 +76,7 @@ internal class AttachmentFiles(private val host:Main) {
     fun sweep(){
         val codex=File(host.noBackupFilesDir.canonicalFile,"codex")
         val keep=mutableMapOf<String,MutableSet<String>>()
-        db.rawQuery("SELECT thread,sha FROM imports UNION SELECT thread,sha FROM queue_files",null).use{
+        db.rawQuery("SELECT thread,sha FROM imports UNION SELECT thread,sha FROM queue_files UNION SELECT thread,sha FROM draft_files",null).use{
             while(it.moveToNext())keep.getOrPut(NativeCodex.chatDirectory(host,it.getString(0)).name){mutableSetOf()}.add(it.getString(1))
         }
         for(session in codex.listFiles().orEmpty())collect(File(session,"imports"),keep[session.name].orEmpty())

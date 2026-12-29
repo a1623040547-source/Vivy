@@ -369,7 +369,7 @@ final class Sessions {
   void queueInput() {
     String thread=a.thread, draft=a.live.getDraft();
     int count=size;
-    boolean pending=a.attachments.hasPending();
+    boolean pending=a.attachments.hasDraft();
     a.workspace.execute(() -> {
       db.beginTransactionNonExclusive();
       try {
@@ -385,7 +385,9 @@ final class Sessions {
     if (size == 0) {
       String input = draft.trim();
       if (input.isEmpty() && !pending) {
-        db.delete("chats", "id=? AND n=0", new String[] {thread});
+        // A queued text snapshot can predate a completed picker import.
+        db.delete("chats", "id=? AND n=0 AND NOT EXISTS(SELECT 1 FROM draft_files WHERE thread=?)",
+            new String[] {thread,thread});
         db.execSQL("DELETE FROM kv WHERE k='composer'");
         return;
       }
@@ -542,7 +544,7 @@ final class Sessions {
             && a.thread.equals(handoff.optJSONObject("task").optString("thread")))
           db.execSQL("DELETE FROM kv WHERE k='upgrade'");
       } else {
-        if (a.live != null) saveInput(prior,size,a.live.getDraft(),a.attachments.hasPending());
+        if (a.live != null) saveInput(prior,size,a.live.getDraft(),a.attachments.hasDraft());
         if (size > 0 || exists(prior)) {
           db.execSQL(
               "INSERT OR REPLACE INTO chat_state(thread,k,v) VALUES(?,'chat.status',?)",

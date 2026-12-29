@@ -54,5 +54,49 @@ with tempfile.TemporaryDirectory() as tmp:
     assert db.execute(exact, ("A", 3, 2, sha)).fetchone() is None
     assert db.execute(exact, ("B", 3, 1, sha)).fetchone() is None
     assert db.execute(exact, ("B", 1, 0, sha)).fetchone() == (binary,)
+    # A composer selection can own bytes without granting any turn access.
+    for prefix in ("CREATE TABLE IF NOT EXISTS task_queue", "CREATE TRIGGER IF NOT EXISTS queue_cleanup"):
+        db.execute(sql(prefix, queue))
+    db.execute(sql("CREATE TABLE IF NOT EXISTS draft_files", picker))
+    draft = sql("INSERT INTO draft_files VALUES", picker)
+    discard = sql("DELETE FROM draft_files", picker)
+    restore = sql("SELECT thread,sha,info,pages,thumb", picker)
+    sweep = sql("SELECT thread,sha FROM imports")
+    reclaim = sql("SELECT sha FROM imports WHERE thread=?")
+    for chat in ("C", "D"):
+        db.execute(draft, (chat, 0, sha, image, 0, b"thumb"))
+    db.execute(draft, ("C", 1, sha, binary, 0, None))
+    db.commit()
     db.close()
+    db = sqlite3.connect(path)
+    assert db.execute(restore).fetchall() == [
+        ("C", sha, image, 0, b"thumb"), ("C", sha, binary, 0, None), ("D", sha, image, 0, b"thumb")]
+    assert not db.execute(legacy, ("C", sha)).fetchall()
+    assert {("C", sha), ("D", sha)} <= set(db.execute(sweep))
+
+    # Remove one alias, then interrupt an enqueue before its commit.
+    db.execute(discard, ("C",))
+    db.execute(draft, ("C", 0, sha, binary, 0, None))
+    db.commit()
+    for commit in (False, True):
+        db.execute("INSERT INTO task_queue(id,thread) VALUES('pending','C')")
+        db.execute(sql("INSERT INTO queue_files VALUES", queue),
+                   ("pending", "C", 0, sha, binary, "plot.bin", "BIN", None))
+        db.execute(discard, ("C",))
+        if commit:
+            db.commit()
+        db.close()
+        db = sqlite3.connect(path)
+        assert [r[0] for r in db.execute(restore)] == (["D"] if commit else ["C", "D"])
+        assert db.execute(reclaim, ("C",)*3).fetchall() == [(sha,)]
+    db.execute("DELETE FROM task_queue WHERE id='pending'")
+    assert not db.execute(reclaim, ("C",)*3).fetchall()
+    assert ("D", sha) in set(db.execute(sweep))
+    with db:
+        db.execute(discard, ("D",))
+        db.execute(insert, ("D", 1, 0, sha, image))
+    assert not db.execute(restore).fetchall()
+    assert db.execute(reclaim, ("D",)*3).fetchall() == [(sha,)]
+    db.close()
+print("Draft SQL: restart, isolation, aliases, queue rollback, cancellation and send passed")
 print("Attachment SQL: legacy aliases, message slots, queue claim, other chats and restart passed")
