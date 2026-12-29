@@ -293,7 +293,7 @@ final class ProviderTest {
     check(!names.contains("install_update") && !names.contains("exec_command"));
     room.action("task_delegate",new JSONObject("{path:'',goal:investigate,slot:study,mode:research}"));
     room.action("task_status",new JSONObject());
-    room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'android.location.current',inputs:{}}}"));
+    room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'location.current',inputs:{}}}"));
     room.action("skill_call",new JSONObject("{namespace:web,action:search,args:{query:example}}"));
     check(utf(directory.toString()).length<utf(snapshot).length);
     first.put("arguments","{\"member\":\"vivy_core\"}");

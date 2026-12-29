@@ -143,6 +143,7 @@ internal object AndroidEnvironment {
         if(key !in entries)return reject("unknown_operation")
         if(!host.access.automatic() || host.task.optBoolean("readOnly") ||
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
+        if(!scope.authorized())return reject("scope_changed")
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
         if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)

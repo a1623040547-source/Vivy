@@ -315,26 +315,67 @@ final class PublicSource {
 
   // Static reading has no browser, URL dispatch, resource loader or script engine.
   static String stripMarkup(String html, boolean paragraphs) {
+    return stripMarkup(html, paragraphs, null);
+  }
+
+  // Text extraction only. Never pass source tags or attributes to a rendering engine.
+  static String stripMarkup(String html, boolean paragraphs, String heading) {
     StringBuilder text = new StringBuilder();
     String skip = null;
-    for (int i = 0; i < html.length(); ) {
+    int n = html.length();
+    for (int i = 0; i < n; ) {
       int tag = html.indexOf('<', i);
-      if (skip == null) text.append(html, i, tag < 0 ? html.length() : tag).append(' ');
+      if (skip == null) text.append(html, i, tag < 0 ? n : tag);
       if (tag < 0) break;
-      int end = html.indexOf('>', tag + 1);
-      if (end < 0) break;
-      String name =
-          html.substring(tag + 1, Math.min(tag + 12, end))
-              .toLowerCase(Locale.ROOT)
-              .split("[\\s/]", 2)[0];
-      if (paragraphs && skip == null && name.matches("p|h[1-6]|li|br|div|tr|section|article|pre|blockquote"))
-        text.append('\n');
+      i = tag + 1;
       if (skip != null) {
-        if (html.regionMatches(true, tag + 1, skip, 0, skip.length())) skip = null;
-      } else if (name.equals("script") || name.equals("style") || name.equals("svg") || paragraphs && name.equals("head")) {
-        if (html.charAt(end - 1) != '/') skip = "/" + name;
+        int boundary = i + skip.length() + 1;
+        if (!html.regionMatches(true, i, "/" + skip, 0, skip.length()+1)
+            || boundary >= n || !Character.isWhitespace(html.charAt(boundary))
+                && "/>".indexOf(html.charAt(boundary)) < 0) continue;
       }
-      i = end + 1;
+      if (html.startsWith("!--", i)) {
+        int end = html.indexOf("-->", i+3);
+        if (end < 0) break;
+        if (!paragraphs) text.append(' ');
+        i = end+3;
+        continue;
+      }
+      boolean close = i < n && html.charAt(i)=='/';
+      int start = close ? i+1 : i;
+      char first = start < n ? html.charAt(start) : 0;
+      if (!(first>='a' && first<='z' || first>='A' && first<='Z' || first=='!' || first=='?')) {
+        if (skip == null) text.append(paragraphs ? "&lt;" : "<");
+        continue;
+      }
+      int stop = start;
+      while (stop<n && !Character.isWhitespace(html.charAt(stop)) && "/>".indexOf(html.charAt(stop))<0) stop++;
+      String name = html.substring(start,stop).toLowerCase(Locale.ROOT);
+      if (skip != null && !skip.equals(name)) continue;
+      char quote = 0;
+      int end = stop;
+      for (; end<n; end++) {
+        char c=html.charAt(end);
+        if (quote!=0) { if (c==quote) quote=0; }
+        else if (c=='\'' || c=='"') quote=c;
+        else if (c=='>') break;
+      }
+      if (end==n) break;
+      i=end+1;
+      if (skip!=null) {
+        skip=null;
+        if (!paragraphs) text.append(' ');
+        continue;
+      }
+      if (!close && (name.equals("script") || name.equals("style") || name.equals("svg")
+          || name.equals("template") || paragraphs && name.equals("head"))) {
+        if (!name.equals("svg") || html.charAt(end-1)!='/') skip=name;
+        continue;
+      }
+      if (name.matches("p|h[1-6]|li|br|div|tr|section|article|pre|blockquote|ul|ol|table")) {
+        text.append(paragraphs ? '\n' : ' ');
+        if (!close && heading!=null && name.startsWith("h")) text.append(heading).append(name.charAt(1)).append(' ');
+      } else if (name.equals("td") || name.equals("th") || !paragraphs) text.append(' ');
     }
     return text.toString();
   }

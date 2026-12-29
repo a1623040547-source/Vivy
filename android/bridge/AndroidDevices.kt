@@ -61,7 +61,8 @@ internal object AndroidDevices {
                     .apply { if (getString("status") == "available") put("enabled", adapter.isEnabled) }
             }
             "android.media.status" -> result("available").put("scope", "user_picker")
-                .put("operations", JSONArray().put("attachment.pick").put("attachment.file"))
+                .put("requiresUserAction", true).put("operations", JSONArray())
+                .put("userActions", JSONArray().put("attachment.pick").put("attachment.file"))
             "android.camera.status" -> result("unsupported", "capture_not_integrated")
                 .put("hardware", context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
             else -> null

@@ -25,10 +25,7 @@ internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref):D
     check(files.resolve(thread,seq,ref)==file)
     if(ref.stored.endsWith(".md")) return DocumentText(text)
     val heading=java.util.UUID.randomUUID().toString()
-    val separated=text.replace(Regex("""(?i)<(/?)h([1-6])(?:\s[^>]*)?>""")) { tag ->
-        if(tag.groupValues[1].isEmpty()) "<p>"+heading+tag.groupValues[2]+" " else "<p>"
-    }
-    val plain=PublicSource.stripMarkup(separated,true).replace("\n","<br>")
+    val plain=PublicSource.stripMarkup(text,true,heading).replace("\n","<br>")
     val body=Html.fromHtml(plain,Html.FROM_HTML_MODE_COMPACT).toString().trim().also { check(it.isNotEmpty()) }
     return DocumentText(body,heading)
 }

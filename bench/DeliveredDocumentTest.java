@@ -41,6 +41,11 @@ final class DeliveredDocumentTest {
     String safe=PublicSource.stripMarkup(html,true);
     check(safe.contains("Once") && safe.contains("Twice") && safe.contains("Read"));
     check(!safe.matches("(?s).*(hidden|oops|alert|https|private|[<>]).*"));
+    String report=PublicSource.stripMarkup("<h2 title='a > HiddenAttr'>Costs</h2>"+
+        "<p>Price < 40 and distance > 2</p><!-- a > HiddenComment -->"+
+        "<script>if (x < 4) alert(1)</script><p>Fin<b>ish</b></p>",true,"H");
+    check(report.contains("H2 Costs") && report.contains("Price &lt; 40 and distance > 2"));
+    check(report.contains("Finish") && !report.contains("Hidden") && !report.contains("alert"));
     JSONObject task=new JSONObject("{taskId:job,thread:chat,planMode:true,historyEnd:4,finalPlanSeq:6,targetId:target,status:Running}");
     check(PlanHandoff.document(task,"chat",6) && !PlanHandoff.available(task,"chat","job",6));
     check(PlanHandoff.available(task.put("status","Answered"),"chat","job",6));
