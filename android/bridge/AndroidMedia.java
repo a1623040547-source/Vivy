@@ -113,11 +113,14 @@ final class AndroidMedia {
       check(start>=0 && start<end && end<=ms,"invalid_range");
       check(output.isDirectory() || output.mkdirs(),"storage");
       check(output.getUsableSpace()>(mux?130:74)*MIB,"low_storage");
-      String ext=mux?(sound?".m4a":".mp4"):".jpg";
+      boolean wav=sound && "wav".equals(a.optString("format"));
+      check(!sound || wav || "m4a".equals(a.optString("format","m4a")),"unsupported_format");
+      String ext=wav?".wav":mux?(sound?".m4a":".mp4"):".jpg";
       File temp=File.createTempFile("render-",".part",output);
       File dest=new File(output,UUID.randomUUID()+ext);
       try{
-        if(mux) remux(ex,sound?-1:video,audio,rotation,start,end,temp,r);
+        if(wav) wave(ex,audio,start,end,temp,r);
+        else if(mux) remux(ex,sound?-1:video,audio,rotation,start,end,temp,r);
         else render(fd,bytes,op,a,start,end,w,h,rotation,temp,r);
         poll();
         check(temp.length()>0 && temp.length()<=64*MIB,"output_size");
@@ -188,6 +191,78 @@ final class AndroidMedia {
           .put("outputWidth",cropped.getWidth()).put("outputHeight",cropped.getHeight());
       }finally{if(cropped!=sheet)cropped.recycle();}
     }finally{sheet.recycle();reader.release();}
+  }
+
+  // Decode locally for analysis. Seek before the range, then trim on PCM frame boundaries.
+  private void wave(MediaExtractor ex,int track,long start,long end,File dest,JSONObject result) throws Exception {
+    check(end-start<=120000,"range_too_long");
+    MediaFormat input=ex.getTrackFormat(track);
+    ex.selectTrack(track);
+    ex.seekTo(start*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+    MediaCodec codec=MediaCodec.createDecoderByType(input.getString(MediaFormat.KEY_MIME));
+    try(RandomAccessFile out=new RandomAccessFile(dest,"rw")){
+      codec.configure(input,null,null,0);
+      codec.start();
+      out.seek(44);
+      MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+      boolean drained=false;
+      int rate=0,channels=0;
+      byte[] chunk=new byte[16384];
+      while(true){
+        poll();
+        if(!drained){
+          int i=codec.dequeueInputBuffer(5000);
+          if(i>=0){
+            long pts=ex.getSampleTime();
+            drained=pts<0 || pts>=end*1000;
+            if(drained)codec.queueInputBuffer(i,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            else {
+              ByteBuffer in=codec.getInputBuffer(i);
+              check(ex.getSampleSize()<=in.capacity(),"packet_size");
+              int size=ex.readSampleData(in,0);
+              check(size>0,"damaged_audio");
+              codec.queueInputBuffer(i,0,size,pts,0);
+              ex.advance();
+            }
+          }
+        }
+        int i=codec.dequeueOutputBuffer(info,5000);
+        if(i<0)continue;
+        try{
+          if(info.size>0 && (info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
+            MediaFormat f=codec.getOutputFormat(i);
+            int hz=f.getInteger(MediaFormat.KEY_SAMPLE_RATE),n=f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            check(hz>0 && hz<=192000 && n>=1 && n<=2 &&
+                (!f.containsKey(MediaFormat.KEY_PCM_ENCODING) || f.getInteger(MediaFormat.KEY_PCM_ENCODING)==AudioFormat.ENCODING_PCM_16BIT),"unsupported_pcm");
+            check(rate==0 || (rate==hz && channels==n),"audio_format_changed");
+            rate=hz;channels=n;
+            int align=n*2;
+            long pts=info.presentationTimeUs;
+            check(pts>=-10000000 && pts<=end*1000+10000000,"invalid_timestamp");
+            int from=(int)Math.min(info.size/align,(Math.max(0,start*1000-pts)*hz+999999)/1000000)*align;
+            int to=(int)Math.min(info.size/align,(Math.max(0,end*1000-pts)*hz+999999)/1000000)*align;
+            check(out.getFilePointer()+to-from<=64*MIB,"output_size");
+            ByteBuffer buf=codec.getOutputBuffer(i);
+            buf.position(info.offset+from).limit(info.offset+to);
+            while(buf.hasRemaining()){
+              int count=Math.min(buf.remaining(),chunk.length);
+              buf.get(chunk,0,count);
+              out.write(chunk,0,count);
+            }
+          }
+        }finally{codec.releaseOutputBuffer(i,false);}
+        if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)break;
+      }
+      check(out.length()>44,"no_samples");
+      int bytes=(int)out.length()-44;
+      ByteBuffer h=ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+      h.putInt(0x46464952).putInt(36+bytes).putInt(0x45564157).putInt(0x20746d66).putInt(16)
+          .putShort((short)1).putShort((short)channels).putInt(rate).putInt(rate*channels*2)
+          .putShort((short)(channels*2)).putShort((short)16).putInt(0x61746164).putInt(bytes);
+      out.seek(0);out.write(h.array());
+      result.put("encoding","pcm_s16le").put("sampleRate",rate).put("channels",channels)
+          .put("outputDurationMs",bytes*1000L/(rate*channels*2));
+    }finally{codec.release();}
   }
 
   private void remux(MediaExtractor ex,int video,int audio,int rotation,long start,long end,File dest,JSONObject result) throws Exception {

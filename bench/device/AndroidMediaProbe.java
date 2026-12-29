@@ -75,6 +75,11 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     JSONObject audio=invoke("audio",f,"{startMs:100,endMs:800}","ok");
     if(invoke("probe",audio.getString("path"),"{}","ok").has("video"))throw new AssertionError();
     invoke("frame",audio.getString("path"),"{}","no_video");
+    JSONObject wav=invoke("audio",audio.getString("path"),"{format:wav,startMs:125,endMs:525}","ok");
+    JSONObject decoded=invoke("probe",wav.getString("path"),"{}","ok");
+    if(Math.abs(decoded.getLong("durationMs")-400)>2 || !"audio/raw".equals(decoded.getString("audio")))
+      throw new AssertionError(decoded);
+    invoke("audio",f,"{format:bad}","unsupported_format");
     JSONObject cancelled=AndroidMedia.run("probe",new JSONObject(),cwd,root,root,()->false);
     if(!"cancelled".equals(cancelled.getString("status")))throw new AssertionError();
     File[] unfinished=new File(root,"media/video").listFiles((dir,name)->name.endsWith(".part"));
