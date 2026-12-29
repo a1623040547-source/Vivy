@@ -73,7 +73,12 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
         }
         val installed = try { host.packageManager.getPackageInfo(name,flags) }
             catch(_:PackageManager.NameNotFoundException) { null }
-        val entries=if(legacy!=null) DeviceEntries.review(host,id) else DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
+        // The visible list intentionally hides ambiguous unbound IDs. Installation
+        // must also account for those candidates, without trusting a replacement.
+        val candidates=DeviceEntries.review(host,id)
+        val entries=if(legacy!=null) candidates else DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
+        if(entries.any { it.bound && !it.available }) throw SkillImport.Conflict("stale_binding")
+        require(candidates.size<=1 || entries.singleOrNull()?.bound==true)
         require(entries.size<=1 && entries.all { it.id==id && it.available && it.component.packageName==name && it.signer==signer })
         installed?.let {
             checkIdentity(it)

@@ -5,6 +5,13 @@ import org.json.*;
 final class InstallScopeTest {
   static void check(boolean ok,String text) { if(!ok)throw new AssertionError(text); }
   public static void main(String[] args) throws Exception {
+    JSONObject task = new JSONObject().put("requirement","Build only");
+    java.util.function.BooleanSupplier current = () -> InstallScope.allowsSkillOperation(task,"install_device");
+    check(!current.getAsBoolean() && InstallScope.allowsSkillOperation(task,"inspect_skill"),"inspection during installation hold");
+    task.put("installExcluded",false);
+    check(current.getAsBoolean(),"permitted download");
+    task.put("installExcluded",true);
+    check(!current.getAsBoolean(),"steer during download must prevent Android handoff");
     for(String text:new String[]{"仅编译","先不要安装","先编译，等我确认再安装","改好后先别安装",
         "只要 APK 文件，暂不安装到手机","Build only","Check it. Do not install yet.",
         "等我同意，再安装","Wait for my approval before installing","只要 APK 文件","请不要自动安装"})

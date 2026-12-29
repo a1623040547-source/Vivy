@@ -112,7 +112,7 @@ internal class SkillReview(private val host: Main) {
         val epoch=host.generation
         fun current()=owner==host.thread && epoch==host.generation && host.running &&
             revision==host.versions.id && !host.isDestroyed && !host.isFinishing
-        fun writable()=current() && draft===host.versions.draft && host.access.full() &&
+        fun writable()=current() && InstallScope.allowsSkillOperation(host.task,op) && draft===host.versions.draft && host.access.full() &&
             !host.task.optBoolean("readOnly") && !host.task.optBoolean("planMode") &&
             !host.hasCandidate() && host.workspaces.editing()==null
         fun finish(data:JSONObject) {
@@ -138,6 +138,10 @@ internal class SkillReview(private val host: Main) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)
                         guide.finish(SkillSpace.failure("conflict").put("data", data))
+                    } else if(reason=="stale_binding") {
+                        guide.finish(SkillSpace.failure("conflict").put("data",JSONObject()
+                            .put("reason",reason).put("key",q.optString("key"))
+                            .put("hint","The saved app identity is no longer available. Review it in Applications. Removing a binding revokes its trust. Never transfer trust to a replacement.")))
                     } else if(reason=="auth" && q.optString("connection")=="github") {
                         guide.finish(SkillSpace.failure(reason).put("data",JSONObject()
                             .put("reason","github_connection_unavailable")
@@ -279,7 +283,7 @@ internal class SkillReview(private val host: Main) {
             } catch(e:SkillImport.Conflict) {
                 fail(when(e.message){
                     "dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced" -> e.message!!
-                    "auth","rate_limited","unavailable" -> e.message!!
+                    "auth","rate_limited","unavailable","stale_binding" -> e.message!!
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"

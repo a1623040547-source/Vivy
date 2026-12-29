@@ -47,6 +47,10 @@ final class InstallScope {
     return manual ? inherited : apply(inherited,request,prior.has("projectId"));
   }
 
+  static boolean allowsSkillOperation(JSONObject task,String operation) {
+    return !"install_device".equals(operation) || !held(task);
+  }
+
   static boolean held(JSONObject task) {
     return task.has("installExcluded") ? task.optBoolean("installExcluded")
         : apply(false,task.optString("requirement"));
