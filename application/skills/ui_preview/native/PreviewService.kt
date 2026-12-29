@@ -95,15 +95,20 @@ class PreviewService : Service() {
                 ctx.resources.addLoaders(loader)
                 meta.put("load_ms",elapsedRealtime()-started)
                 val begin=elapsedRealtime()
-                PreviewFrame.mount(box,ctx,config,entry,input.getInt("ink"),input.optJSONObject("hostPalette"),input.optJSONObject("data"),meta,input.optJSONArray("steps"),::failed) { bitmap ->
+                PreviewFrame.mount(box,ctx,config,entry,input.getInt("ink"),input.optJSONObject("hostPalette"),input.optJSONObject("data"),meta,input.optJSONArray("steps"),::failed) { bitmap,timeline ->
                     meta.put("render_ms",elapsedRealtime()-begin)
                     thread(name="preview-image") {
                         try {
+                            timeline?.write(working)
                             File(working,"frame.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
 
                             meta.put("capture_ms",elapsedRealtime()-begin-meta.getLong("render_ms"))
                             val receipt=JSONObject().put("ok",!meta.has("failedStep")).put("data",meta)
-                            if(meta.has("failedStep")) receipt.put("code","check_failed").put("error","check_failed")
+                            if(meta.has("failedStep")) {
+                                val code=if(meta.optJSONObject("timeline")?.optString("verdict")=="inconclusive")
+                                    "inconclusive" else "check_failed"
+                                receipt.put("code",code).put("error",code)
+                            }
                             complete(receipt)
                         } catch(t:Throwable){ failed(t) } finally { bitmap.recycle() }
                     }

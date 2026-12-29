@@ -18,7 +18,7 @@
   ],
   "actionSpecs": {
     "render": {
-      "description": "Render trusted Compose offscreen. Steps (max 16): tap, input (text), scroll (dy dp), expect (assert visible) by unique label or tag, or {action:drag,x,y,toX,toY,durationMs} in dp. Returns final frame and nodes.",
+      "description": "Render trusted Compose offscreen. Steps (max 16): tap, input (text), scroll (dy dp), expect (assert visible) by unique label or tag, or {action:drag,x,y,toX,toY,durationMs} in dp. Optional step.timeline for transient checks.",
       "effect": "read",
       "fields": [
         "component",
@@ -64,6 +64,6 @@
       }
     }
   },
-  "agentGuide": "Run trusted code only under app UID. Use files relative to the active folder. At project root, dependencies and resources resolve as in export. For check pass function (qualified Boolean Kotlin test); for render pass component (qualified Compose screen), optional width/height in dp and font scale. Both functions must be accessible at top level with no arguments or one JSONObject via data. For design, mobile_design provides patterns and contrast. Render without steps to inspect labels and pixel bounds. Drag coordinates use dp from top left, duration 64–1500 ms. A gesture receipt only proves dispatch. Assert a visible outcome with expect or check real state changes in logic. Include a near miss that must not succeed. Use observe=true only for one frame to a trusted model. A failed expect stops at failedStep with check_failed. Inspect the frame, nodes and prior steps. Retest after changes.",
+  "agentGuide": "Run trusted code only under app UID. Use files relative to the active folder. At project root, dependencies and resources resolve as in export. For check pass function (qualified Boolean Kotlin test); for render pass component (qualified Compose screen), optional width/height in dp and font scale. Both functions must be accessible at top level with no arguments or one JSONObject via data. For design, mobile_design provides patterns and contrast. Render without steps to inspect labels and pixel bounds. Drag coordinates use dp from top left, duration 64–1500 ms. A gesture receipt only proves dispatch. Assert a visible outcome with expect or check real state changes in logic. Include a near miss that must not succeed. Use observe=true only for one frame to a trusted model. A failed expect stops at failedStep with check_failed. Inspect the frame, nodes and prior steps. Retest after changes. For flicker or placement trace ONE tap/input/drag/scroll step with timeline:{surface:compose,tag:watchedTestTag,phase:stay|enter|exit,maxJumpDp:8,frames:60}. Optional maxJumpDp bounds consecutive top-left movement. Optional frames 4..96, roi:[left,top,right,bottom] dp crops images only. Start with state only. Inspect timeline.index, reviewFrames and failureFrame. Repeat with images:true only for a local PNG sheet (zero-based row-major tiles). Sampling can perturb timing. Semantic visibility means nonempty bounds, not opacity. Review pixels too. Only the Compose surface is covered. Set surface to popup, ime or system for those tasks: inconclusive requires an authorized device test, never count an app frame as system evidence.",
   "scope": "host"
 }

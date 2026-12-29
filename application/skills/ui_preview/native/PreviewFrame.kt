@@ -16,7 +16,7 @@ import org.json.*
 import kotlin.math.roundToInt
 
 internal object PreviewFrame {
-    fun mount(host:FrameLayout, ctx:Context, config:Configuration, entry:Any, ink:Int, palette:JSONObject?, data:JSONObject?, metrics:JSONObject, steps:JSONArray?, fail:(Throwable)->Unit, capture:(Bitmap)->Unit) {
+    fun mount(host:FrameLayout, ctx:Context, config:Configuration, entry:Any, ink:Int, palette:JSONObject?, data:JSONObject?, metrics:JSONObject, steps:JSONArray?, fail:(Throwable)->Unit, capture:(Bitmap,PreviewTimeline?)->Unit) {
         val density=ctx.resources.displayMetrics.density
         val width=(config.screenWidthDp*density).roundToInt()
         val height=(config.screenHeightDp*density).roundToInt()
@@ -28,6 +28,8 @@ internal object PreviewFrame {
         host.addView(view,FrameLayout.LayoutParams(width,height))
         val count=steps?.length() ?: 0
         require(count<=16)
+        require((0 until count).count { steps?.optJSONObject(it)?.has("timeline")==true }<=1) { "Trace one action per render" }
+        var timeline:PreviewTimeline?=null
         val receipts=JSONArray()
         fun snapshot(nodes:JSONArray) {
             metrics.put("width",view.width).put("height",view.height).put("density",density.toDouble())
@@ -35,9 +37,9 @@ internal object PreviewFrame {
                 .put("renderer","private_display")
             val image=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
             view.draw(Canvas(image))
-            capture(image)
+            capture(image,timeline)
         }
-        fun frame(index:Int) {
+        fun frame(index:Int, stop:Boolean=false) {
             try {
                 check(view.width==width && view.height==height) { "Unexpected preview bounds" }
                 val root=(view.getChildAt(0) as RootForTest).semanticsOwner.rootSemanticsNode
@@ -61,12 +63,27 @@ internal object PreviewFrame {
                     n.children.forEach(::append)
                 }
                 append(root)
-                if(index<count) {
+                if(!stop && index<count) {
                     val op=requireNotNull(step).getString("action")
+                    val trace=if(step.has("timeline")) {
+                        require(op in setOf("tap","drag","input","scroll"))
+                        PreviewTimeline(view,density,index,step.getJSONObject("timeline"),metrics).also { timeline=it }
+                    } else null
+                    if(trace!=null && !trace.start()) {
+                        trace.finish(false)
+                        return snapshot(nodes)
+                    }
+                    fun afterAction() {
+                        trace?.mark("accepted")
+                        settle(view,metrics) {
+                            try { frame(index+1,trace?.finish(metrics.optBoolean("settle_timeout"))==false) }
+                            catch(t:Throwable){fail(t)}
+                        }
+                    }
                     if(op=="drag") {
                         drag(view,step,density,fail) { moves ->
                             receipts.put(JSONObject().put("action",op).put("moves",moves).put("accepted",true))
-                            settle(view,metrics) { frame(index+1) }
+                            afterAction()
                         }
                         return
                     }
@@ -93,7 +110,7 @@ internal object PreviewFrame {
                     }
                     check(accepted==true) { "Step $index ($op) was not accepted" }
                     receipts.put(JSONObject().put("action",op).put("accepted",true).put("target",tag.ifEmpty{label}.take(96)))
-                    settle(view,metrics) { frame(index+1) }
+                    afterAction()
                     return
                 }
                 snapshot(nodes)

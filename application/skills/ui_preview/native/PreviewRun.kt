@@ -85,7 +85,7 @@ internal class PreviewRun {
                                     else SkillSpace.failure("render_failed").put("data",JSONObject().put("stale",true))
                                 File(dir,"input").delete()
                                 val png=File(dir,"frame.png")
-                                val captured=!logic && answer.optString("code")=="check_failed" &&
+                                val captured=!logic && answer.optString("code") in setOf("check_failed","inconclusive") &&
                                     answer.optJSONObject("data")?.has("failedStep")==true
                                 if(answer.optBoolean("ok") || captured){
                                     check(sameTarget()) { "Project changed" }
@@ -99,6 +99,10 @@ internal class PreviewRun {
                                         if(q.optString("observe")=="true")
                                             image=checkNotNull(BitmapFactory.decodeFile(png.path))
                                         data.put("file",png.path)
+                                        data.optJSONObject("timeline")?.apply {
+                                            if(optBoolean("images"))put("sheet",File(dir,"timeline.png").path)
+                                            put("index",File(dir,"timeline.json").path)
+                                        }
                                     }
                                 }
                                 if(logic || (!answer.optBoolean("ok") && !captured)) dir.deleteRecursively()
