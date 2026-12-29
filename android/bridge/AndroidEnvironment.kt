@@ -21,6 +21,11 @@ internal object AndroidEnvironment {
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
         "calendar.status" to "Read permission only.",
         "media.status" to "User-driven picker capabilities.",
+        "media.probe" to "Local media metadata only. All media tools take path: current chat attachment, checkout file or earlier output. Results stay in this workspace.",
+        "media.frame" to "Nearest video frame as JPEG. path, atMs (default 0), width 64–1280. Use view_image on the returned path.",
+        "media.sheet" to "JPEG contact sheet. path, optional startMs/endMs and count 2–24, or timesMs array for up to 24 event times. Optional minChange 0–1 filters by mean RGB change. Labels are requested times, not measured frame PTS.",
+        "media.clip" to "Remux local video and optional audio to MP4. path, startMs/endMs. Starts at preceding sync frame, reports actual sample times. Up to 120 seconds and 64 MiB.",
+        "media.audio" to "Extract a compatible audio track as M4A without transcoding. path, optional startMs/endMs. Up to 120 seconds and 64 MiB.",
         "camera.status" to "Camera hardware and capture availability.",
         "health.status" to "Health Connect steps permission only.",
         "bluetooth.status" to "Adapter and connect permission. No scan.",
@@ -41,6 +46,16 @@ internal object AndroidEnvironment {
         private val window=host.deviceWindow()
         private val visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
+        private val cwd=if(key.startsWith("media."))host.requests.workingDirectory(thread,job) else null
+        fun media(operation:String,input:JSONObject):JSONObject {
+            if(!authorized())return JSONObject().put("status","cancelled")
+            return try {
+                val files=AttachmentFiles(host)
+                val path=host.space.target().getString("path")
+                val media=java.io.File(files.mediaRoot(thread),EnvironmentStore.hash(path))
+                AndroidMedia.run(operation,input,cwd,files.root(thread),media,::authorized)
+            }catch(_:Exception){ JSONObject().put("status","unavailable").put("reason","workspace") }
+        }
         val owner=org.json.JSONArray().put(thread).put(job).put(epoch).toString()
         fun authorized()=host.access.automatic() && host.access.epoch()==epoch &&
             host.thread==thread && host.task.optString("taskId")==job &&
@@ -72,6 +87,7 @@ internal object AndroidEnvironment {
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
+        if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)
         if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
         if(key=="notifications.status" || key=="notifications.request" || key=="location.request"){
             val kind=key.substringBefore('.')

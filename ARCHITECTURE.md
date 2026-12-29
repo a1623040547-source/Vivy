@@ -229,6 +229,12 @@ Local binding pins the ID, component, installation time, signing certificate and
 
 An optional exported `app.vivy.action.STATUS_V1` service in that package receives a Messenger message (what 1) and returns what 1 to the one-shot reply channel. arg1 is 1 for ready or 2 for setup required. The host checks UID and binding again and waits at most three seconds. No secrets, input, grants or general commands cross this boundary. Sensitive operations require independent authorization and are outside this protocol.
 
+### Local media
+
+Discover `android.catalog` group `media`, then use `android.run` with an operation and inputs. `media.probe` reads tracks and duration. `media.frame` and `media.sheet` request nearest frames at millisecond offsets. A sheet accepts uniform samples or explicit event times. Its optional change filter compares normalized mean RGB differences on a 16 × 12 grid against the last retained sample. Labels record requested times, not exact decode timestamps.
+
+`media.clip` copies compatible tracks from the previous video sync sample. `media.audio` copies an audio track. Receipts report first and last sample timestamps in microseconds. These tools never transcode. Use a current chat attachment path, a checkout file or a previous workspace output. Results live in chat media under the workspace hash, outside source. No gallery permission, network fetch or automatic image upload is involved. Run `bash bench/media-local.sh` with a disposable emulator, SDK, JDK and FFmpeg to verify the native path.
+
 ### Android permission results
 
 Discover SSH with `android.catalog` group `ssh`. `ssh.authorize` probes a requested host without credentials. The user verifies its SHA-256 fingerprint against an independent source and selects an existing Android KeyChain RSA certificate. The server must already accept its public key. Authorization issues a temporary reference scoped to the chat, task and access generation. Each operation checks the host pin before authentication. Closing, task cancellation, expiry after 15 minutes or process death invalidates access. A successful probe or local grant does not establish remote authentication.
