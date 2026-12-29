@@ -340,7 +340,7 @@ final class TurnStore {
           v.db.execSQL("UPDATE turn_runs SET base=?,context=?,head=NULL WHERE thread=? AND job=? AND base=?",
               new Object[]{v.id,t.toString(),c.getString(0),c.getString(1),c.getLong(2)});
           // A detached chat can still have its old, unedited checkout mounted.
-          // Move only that exact reference for the job being rebound.
+          // An absent draft follows every new base. Drop only the redundant pointer, never a revision.
           if (!c.isNull(3)) {
             String thread=c.getString(0);
             try (Cursor row=v.db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k='task'",
@@ -349,9 +349,8 @@ final class TurnStore {
                 JSONObject mounted=new JSONObject(row.getString(0));
                 if (c.getString(1).equals(mounted.optString("taskId")) &&
                     thread.equals(mounted.optString("thread")) && mounted.optLong("base")==c.getLong(2))
-                  v.db.execSQL("UPDATE chat_state SET v=? WHERE thread=? AND k='draft' AND v=?",
-                      new Object[]{EnvironmentStore.PREFIX+v.store.ref(v.id),thread,
-                          EnvironmentStore.PREFIX+c.getString(3)});
+                  v.db.delete("chat_state","thread=? AND k='draft' AND v=?",
+                      new String[]{thread,EnvironmentStore.PREFIX+c.getString(3)});
               }
             }
           }
