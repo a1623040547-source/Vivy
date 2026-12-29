@@ -7,6 +7,7 @@ import org.json.JSONArray;
 
 /** Same document for a Keystore-sealed local book and an encrypted folder. */
 final class ConnectionBook {
+  static final String DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
   final JSONObject data, entries;
   ConnectionBook(JSONObject existing) throws Exception {
     data=existing!=null ? existing : new JSONObject().put("entries",new JSONObject()).put("active","");
@@ -41,6 +42,7 @@ final class ConnectionBook {
   static String label(JSONObject cfg) {
     String name=safe(cfg,"displayName").trim();
     if(!name.isEmpty())return name;
+    if(DEEPSEEK_URL.equals(cfg.optString("url")) && cfg.optString("pin").isEmpty())return "DeepSeek";
     String model=safe(cfg,"model");
     return model.matches("[a-zA-Z0-9._:/-]{1,120}")?model:"";
   }

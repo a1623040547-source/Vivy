@@ -13,7 +13,6 @@ import javax.net.ssl.*;
 import org.json.*;
 
 final class Gateway {
-  private static final String DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
   private static final String DEEPSEEK_MODEL = "deepseek-flash";
   final Context context;
   volatile HttpsURLConnection connection;
@@ -82,7 +81,7 @@ final class Gateway {
     JSONObject prior = !add && !expected.isEmpty() ? open(expected) : null;
     if(prior!=null&&prior.optBoolean("chatgpt"))throw new ModelFailure("auth");
     if (endpoint.isEmpty()) {
-      endpoint = DEEPSEEK_URL;
+      endpoint = ConnectionBook.DEEPSEEK_URL;
       if(model.isEmpty())model = DEEPSEEK_MODEL;
     }
     URL u = new URL(endpoint);
@@ -122,7 +121,7 @@ final class Gateway {
     String endpoint=ConnectionBook.safe(cfg,"url");
     return new JSONObject().put("displayName",ConnectionBook.safe(cfg,"displayName"))
         .put("chatgpt",cfg.optBoolean("chatgpt")).put("background",cfg.optBoolean("chatgpt")&&new PlanSessions(this).allowsBackground(cfg))
-        .put("url",endpoint).put("preset",DEEPSEEK_URL.equals(endpoint)&&cfg.optString("pin").isEmpty())
+        .put("url",endpoint).put("preset",ConnectionBook.DEEPSEEK_URL.equals(endpoint)&&cfg.optString("pin").isEmpty())
         .put("model",ConnectionBook.safe(cfg,"model")).put("pinned",!cfg.optString("pin").isEmpty())
         .put("imageModel",ConnectionBook.safe(cfg,"imageModel"))
         .put("manualAllowed",canConfigureEffort(cfg))
@@ -143,9 +142,7 @@ final class Gateway {
     ConnectionFolder.setImageRoute(this,expected,id,model);
   }
 
-  void setImageModel(String expected,String model) throws Exception {
-    ConnectionFolder.setImageRoute(this,expected,null,model);
-  }
+
 
   boolean folderEnabled() { return context.getSharedPreferences("vault",0).contains("tree"); }
 

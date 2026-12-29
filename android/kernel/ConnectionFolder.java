@@ -155,17 +155,36 @@ final class ConnectionFolder {
     if(merge)book.inheritImage(legacyImage(g));
     JSONObject selected=book.selected();
     int flags=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-    folder.resolver.takePersistableUriPermission(uri,flags);
+    int held=0;
+    for(UriPermission grant:folder.resolver.getPersistedUriPermissions()) {
+      if(!uri.equals(grant.getUri()))continue;
+      if(grant.isReadPermission()) held|=Intent.FLAG_GRANT_READ_URI_PERMISSION;
+      if(grant.isWritePermission()) held|=Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    }
+    int added=flags & ~held;
+    int previousFlags=folder.prefs.getInt("connectionGrantFlags",0) & flags;
+    int owned=previous.equals(uri.toString()) ? previousFlags|added : added;
     String cache=selected==null?"":g.seal(selected);
     String wrapped=folder.format.portable?g.seal(new JSONObject().put("key",Gateway.encode(folder.key.getEncoded()))):null;
-    if(create||merge||addRecovery) folder.publish(book.data);
-    if(!folder.prefs.edit().remove("localBook").putString("tree",uri.toString()).putString("unlock",wrapped)
-        .putString("verified",Gateway.hash(folder.record)).putString("model",cache)
-        .putString("activeProfile",book.active())
-        .putLong("disconnectEpoch",g.epoch()+1).commit()) throw new IOException();
+    if(added!=0)folder.resolver.takePersistableUriPermission(uri,added);
+    boolean committed=false;
+    try {
+      if(create||merge||addRecovery) folder.publish(book.data);
+      committed=folder.prefs.edit().remove("localBook").putString("tree",uri.toString()).putString("unlock",wrapped)
+          .putInt("connectionGrantFlags",owned)
+          .putString("verified",Gateway.hash(folder.record)).putString("model",cache)
+          .putString("activeProfile",book.active())
+          .putLong("disconnectEpoch",g.epoch()+1).commit();
+      if(!committed) throw new IOException();
+    } finally {
+      if(!committed && added!=0) {
+        try { folder.resolver.releasePersistableUriPermission(uri,added); }
+        catch(SecurityException ignored) {}
+      }
+    }
     if(merge||addRecovery)folder.retirePrevious();
-    if(!previous.isEmpty()&&!previous.equals(uri.toString())) {
-      try {folder.resolver.releasePersistableUriPermission(Uri.parse(previous),flags);}
+    if(previousFlags!=0&&!previous.isEmpty()&&!previous.equals(uri.toString())) {
+      try {folder.resolver.releasePersistableUriPermission(Uri.parse(previous),previousFlags);}
       catch(SecurityException ignored) {}
     }
     return !cache.isEmpty();
@@ -231,10 +250,6 @@ final class ConnectionFolder {
 
   static synchronized void setImageRoute(Gateway g,String expected,String id,String model) throws Exception {
     ConnectionBook book=imageBook(g,expected);
-    if(id==null) {
-      id=book.selected().optString("imageProvider","self");
-      if(id.isEmpty())throw new ModelFailure("unsupported");
-    }
     store(g,expected,g.seal(book.withImageRoute(id,model)));
   }
 

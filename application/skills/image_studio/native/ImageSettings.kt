@@ -26,7 +26,7 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
         }
         val data=routes
         val colors=MaterialTheme.colorScheme
-        Text(if(zh)"图像生成" else "Image generation",fontWeight=FontWeight.Medium,fontSize=15.sp)
+        Text(if(zh)"图像生成" else "Image generation",modifier=Modifier.padding(top=4.dp,bottom=6.dp),fontWeight=FontWeight.Medium,fontSize=15.sp)
         if(data==null){
             if(failed) Text(if(zh)"无法读取连接" else "Couldn’t load connections",color=colors.error)
             else LinearProgressIndicator()
@@ -43,7 +43,7 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
         for(i in -1 until rows.length()){
             val entry=rows.optJSONObject(i)
             val id=entry?.optString("id").orEmpty()
-            val title=if(entry==null) {if(zh)"关闭" else "Off"} else entry.optString("label")
+            val title=if(entry==null) {if(zh)"关闭" else "Off"} else (if(zh)"使用 " else "Use ")+entry.optString("label")
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(selected==id,enabled=enabled,role=Role.RadioButton){
                 if(id!=selected){
                     selected=id
@@ -68,7 +68,7 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
                 val route=selected
                 val name=model.trim()
                 save(route,name)
-            },enabled=enabled&&valid){Text(if(zh)"保存默认设置" else "Save default")}
+            },modifier=Modifier.padding(bottom=10.dp),enabled=enabled&&valid){Text(if(zh)"保存默认设置" else "Save default")}
         }
     }
 }
