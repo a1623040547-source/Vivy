@@ -18,7 +18,7 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
                              private val seq: Int, private val job: String) {
     companion object {
         private const val MAX = 64L * 1024 * 1024
-        val eventName = Regex("""(frame|sheet|clip|audio|view_image|attachment_read|render|delivery)\.[a-f0-9]{64}\.(jpg|png|webp|gif|mp4|m4a|wav|mp3|ogg|flac|webm)""")
+        val eventName = Regex("""delivery\.[a-f0-9]{64}\.(md|html)|(frame|sheet|clip|audio|view_image|attachment_read|render|delivery)\.[a-f0-9]{64}\.(jpg|png|webp|gif|mp4|m4a|wav|mp3|ogg|flac|webm)""")
 
         private fun <T> metadata(file: File, block: (MediaMetadataRetriever) -> T): T {
             val reader = MediaMetadataRetriever()
@@ -68,11 +68,13 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
 
     fun file(source: String, raw: String, cwd: CheckoutDirectory?, media: File, active: () -> Boolean): JSONObject {
         val file = scoped(raw,cwd,media)
-        return store(source,active) { out ->
+        val doc = DeliveredDocument.extension(source,file.name)
+        return store(source,active,doc,file.name) { out ->
             val fd = Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK,0)
             try {
                 val stat = Os.fstat(fd)
                 val named = Os.lstat(file.path)
+                if (doc.isNotEmpty()) require(stat.st_size <= DeliveredDocument.MAX)
                 require(OsConstants.S_ISREG(stat.st_mode) && stat.st_size in 1..MAX && stat.st_nlink == 1L)
                 require(stat.st_dev == named.st_dev && stat.st_ino == named.st_ino && file == file.canonicalFile)
                 require(scoped(raw,cwd,media) == file)
@@ -133,17 +135,23 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
         }
     }
 
-    private fun store(source: String, active: () -> Boolean = { true }, write: (OutputStream) -> Unit): JSONObject {
+    private fun store(source: String, active: () -> Boolean = { true },
+                      document: String = "", label: String = "", write: (OutputStream) -> Unit): JSONObject {
         check(live() && active())
         val dir = File(files.mediaRoot(thread),"events")
         check(dir == dir.canonicalFile && (dir.isDirectory || dir.mkdirs()) && dir.usableSpace > MAX*2)
         val temp = File.createTempFile("event-", ".part",dir)
         try {
             val hash = MessageDigest.getInstance("SHA-256")
-            hash.update("$job/$seq/".toByteArray())
+            if (document.isEmpty()) hash.update("$job/$seq/".toByteArray())
+            else DeliveredDocument.bind(hash,thread,seq,document)
             DigestOutputStream(temp.outputStream().buffered(),hash).use(write)
             require(temp.length() in 1..MAX)
-            val (kind,ext) = format(temp)
+            val (kind,ext) = if (document.isEmpty()) format(temp) else {
+                val body=DeliveredDocument.text(temp.readBytes())
+                if(document=="html") require(PublicSource.stripMarkup(body,true).isNotBlank())
+                DeliveredDocument.label(document,label) to document
+            }
             if (source in setOf("view_image","attachment_read","frame","sheet","render")) require(kind=="IMAGE")
             val id = hash.digest().joinToString("") { "%02x".format(it) }
             val name = "$source.$id.$ext"

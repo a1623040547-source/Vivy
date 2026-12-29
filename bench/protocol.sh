@@ -32,6 +32,8 @@ javac -cp "$1" -d "$out" android/bridge/DeviceControl.java bench/DeviceControlTe
 java -cp "$1:$out" app.vivy.android.DeviceControlTest
 javac -cp "$1" -d "$out" android/bridge/PublicSource.java bench/PublicSourceTest.java
 java -cp "$1:$out" app.vivy.android.PublicSourceTest
+javac -cp "$1:$out" -d "$out" android/environment/DeliveredDocument.java bench/DeliveredDocumentTest.java
+java -cp "$1:$out" app.vivy.android.DeliveredDocumentTest
 javac -cp "$1:$out" -d "$out" android/kernel/GitDraft.java bench/GitDraftTest.java
 java -cp "$1:$out" app.vivy.android.GitDraftTest
 javac -cp "$1:$out" -d "$out" android/kernel/InstallScope.java bench/InstallScopeTest.java
@@ -45,7 +47,7 @@ mkdir "$out/tree"
 java -cp "$1:$out" app.vivy.android.CheckoutTest "$out/tree"
 javac -cp "$1:$out" -d "$out" android/kernel/SkillScope.java android/kernel/CoreCatalog.java bench/CompositionTest.java
 java -cp "$1:$out" app.vivy.android.CompositionTest
-javac -cp "$1:$out" -d "$out" application/skills/vivy_core/skills/interaction_design/native/InteractionCheck.java bench/InteractionCheckTest.java
+javac -cp "$1:$out" -d "$out" application/skills/vivy_core/skills/interaction_design/native/InteractionCheck.java android/kernel/RoomComparison.java bench/InteractionCheckTest.java
 java -cp "$1:$out" app.vivy.android.InteractionCheckTest
 javac -cp "$1:$out" -d "$out" android/quality/QualityPlan.java bench/DispatchTest.java
 java -cp "$1:$out" app.vivy.android.DispatchTest

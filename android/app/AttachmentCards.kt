@@ -69,7 +69,10 @@ internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false
     val ink = Color(s.spec.ink)
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val observations = cards.filter { it.observation }
-    val visible = cards.filterNot { it.observation }
+    val visible = cards.filterNot { it.observation || it.isDocument() }
+    cards.filter { it.isDocument() }.forEach { ref ->
+        key(thread,seq,ref.position) { ReadingEntry(s,thread,seq,zh,ref=ref) }
+    }
     if (visible.isNotEmpty()) MediaStrip(s, thread, seq, visible, generated, zh, ink)
     if (observations.isNotEmpty()) {
         var expanded by remember(thread, seq) { mutableStateOf(false) }

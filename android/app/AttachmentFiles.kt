@@ -200,7 +200,12 @@ internal class AttachmentFiles(private val host:Main) {
         return media
     }
 
-    fun decode(file:File,edge:Int)=ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
+    fun decode(file:File,edge:Int)=decode(ImageDecoder.createSource(file),edge)
+    fun decodeSelection(uri:Uri,edge:Int):Bitmap {
+        require(uri.scheme=="content")
+        return decode(ImageDecoder.createSource(host.contentResolver,uri),edge)
+    }
+    private fun decode(source:ImageDecoder.Source,edge:Int)=ImageDecoder.decodeBitmap(source){decoder,info,_->
         val w=info.size.width
         val h=info.size.height
         require(w>0 && h>0 && w.toLong()*h<=64000000L)
@@ -378,8 +383,14 @@ internal fun renderFile(host:Main,token:String):File {
     val thread=host.thread
     host.versions.db.rawQuery("SELECT 1 FROM turn_public WHERE thread=? AND item='render' AND body=?",
         arrayOf(thread,token)).use { check(it.moveToFirst()) }
+    return renderCacheFile(host,token).also { check(thread==host.thread) }
+}
+
+// The caller has already resolved this token against its own turn.
+internal fun renderCacheFile(host:Main,token:String):File {
+    require(java.util.UUID.fromString(token).toString()==token)
     val file=File(host.cacheDir.canonicalFile,"ui-preview/$token/frame.png")
-    check(thread==host.thread && file==file.canonicalFile && file.isFile)
+    check(file==file.canonicalFile && file.isFile)
     return file
 }
 

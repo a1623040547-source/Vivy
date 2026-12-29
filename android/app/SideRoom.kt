@@ -13,6 +13,7 @@ import org.json.JSONObject
 
 /** Optional destination implemented by an installed native application. */
 internal interface SideRoom {
+    val supportsComparisons:Boolean get()=false
     val acceptsShares:Boolean get()=false
     @Composable fun Content(host: Main, port: RoomPort, zh: Boolean)
 }
@@ -91,11 +92,29 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return withContext(Dispatchers.IO){ RoomThreads(host.versions.db).acknowledge(scope(roomId),job,status) }
     }
 
+    suspend fun readComparisons(roomId:String,sourceUid:String):org.json.JSONArray {
+        if(!current() || !visible()) return org.json.JSONArray()
+        val owner=scope(roomId)
+        val rows=withContext(Dispatchers.IO) { RoomComparisons.list(host,owner,sourceUid) }
+        return if(current() && visible()) rows else org.json.JSONArray()
+    }
+
+    @Composable fun ComparisonDetail(roomId:String,id:String,revision:String,
+        onAnswer:(JSONObject)->Unit,onBack:()->Unit) {
+        RoomComparisonDetail(host,scope(roomId),id,revision,{current() && visible()},onAnswer,onBack)
+    }
+
     suspend fun agentTurn(roomId:String,sourceUid:String):JSONObject? {
         check(current() && visible())
         val owner=scope(roomId)
+        val compare=(host.skills.module(room) as? SideRoom)?.supportsComparisons==true
         val receipt=withContext(Dispatchers.IO) {
-            RoomThreads(host.versions.db).receipt(owner,sourceUid)
+            RoomThreads(host.versions.db).receipt(owner,sourceUid)?.also { row ->
+                if(compare && row.optString("status") in listOf("Answered","Completed","Activated","Draft saved","Exported")) {
+                    val comparisons=RoomComparisons.list(host,owner,sourceUid)
+                    if(comparisons.length()>0)row.put("comparisons",comparisons)
+                }
+            }
         } ?:return null
         check(current() && visible())
         val agent=host.agentSession(owner,receipt.getString("thread"),false)
@@ -105,6 +124,28 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             (agent==null || (agent.agentReady() && (!agent.running ||
                 agent.task.optString("taskId")!=receipt.getString("job")))))receipt.put("status","Interrupted")
         return receipt
+    }
+
+    suspend fun writingEvidence(roomId:String,projectKey:String,limit:Int):org.json.JSONArray {
+        check(current() && projectKey==this.projectKey && limit in 1..6)
+        val owner=scope(roomId)
+        val epoch=host.access.epoch()
+        val result=withContext(Dispatchers.IO) {
+            val info=host.space.projectInfo()
+            check(!info.optBoolean("unavailable"))
+            RoomThreads(host.versions.db).writingEvidence(owner,SessionLog.id(info.optString("id")),limit)
+        }
+        check(current() && epoch==host.access.epoch())
+        return result
+    }
+
+    suspend fun confirmSavedOpening(roomId:String,evidenceId:String,uid:String):Boolean {
+        if(!current())return false
+        return try {
+            val owner=scope(roomId)
+            withContext(Dispatchers.IO){RoomThreads(host.versions.db).confirmOpening(owner,evidenceId,uid)}
+        } catch(cancelled:CancellationException){ throw cancelled }
+          catch(_:Exception){ false }
     }
 
     private class Opening(val channel:RoomConversation) {
@@ -139,10 +180,17 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                     } finally { pending.channel.cancel() }
                 }
                 try { pending.channel.opening(instructions,evidenceId.isEmpty()) }
+                catch(cancelled:CancellationException){ throw cancelled }
+                catch(failed:Exception) {
+                    if(ready())withContext(NonCancellable+Dispatchers.IO) {
+                        threads.abandonGeneration(owner,evidenceId,uid)
+                    }
+                    throw failed
+                }
                 finally { watch.cancel() }
             }
             if(!ready() || !publish(uid,answer))return false
-            withContext(NonCancellable+Dispatchers.IO){threads.confirmOpening(owner,uid)}
+            withContext(NonCancellable+Dispatchers.IO){threads.confirmOpening(owner,evidenceId,uid)}
             return true
         } catch(cancelled:CancellationException){
             throw cancelled
@@ -381,6 +429,14 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     val inspection by lazy { RoomConversation(host,this, true) }
     val thread = host.thread
     private val target = host.space.currentProject()
+    val hostWorkspace: Boolean get() = target.isBlank()
+    fun hostShelfThreads(): List<String> {
+        check(hostWorkspace && room == "ophelia")
+        return host.versions.db.rawQuery(
+            "SELECT id FROM chats LEFT JOIN space_context ON thread=id WHERE coalesce(project,'')='' " +
+            "AND NOT EXISTS (SELECT 1 FROM room_agents a WHERE a.thread=chats.id)", null
+        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+    }
     val projectKey: String get() = target.ifBlank { "chat/" + thread }
     private var attached:AppPage?=null
     fun attach(page:AppPage){ if(attached==null)attached=page }

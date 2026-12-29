@@ -1,0 +1,101 @@
+package app.vivy.android
+
+import androidx.compose.ui.draw.rotate
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+// A single long line, table or code fence can exceed the normal chat block budget.
+// Show that block literally in bounded chunks, without treating its middle as fresh Markdown.
+private data class ReadingBlock(val text:String,val literal:Boolean,val heading:Int=0)
+
+private fun readingBlocks(body:String,marker:String?) = buildList {
+    val plain=marker!=null
+    val blocks=if(plain)body.lineSequence().map{it.trim()}.filter{it.isNotEmpty()} else AnswerBlocks().split(body).asSequence()
+    for (line in blocks) {
+        val heading=if(marker!=null && line.startsWith(marker))line.getOrNull(marker.length)?.digitToIntOrNull() ?: 0 else 0
+        val block=if(heading>0)line.drop(requireNotNull(marker).length+1).trimStart() else line
+        if(block.length<=8192) add(ReadingBlock(block,plain,heading))
+        else {
+            var start=0
+            while(start<block.length) {
+                var end=minOf(block.length,start+4096)
+                if(end<block.length && block[end-1].isHighSurrogate()) end--
+                add(ReadingBlock(block.substring(start,end),true))
+                start=end
+            }
+        }
+    }
+}
+
+@Composable internal fun ReadingEntry(s:ChatScreen,thread:String,seq:Int,zh:Boolean,
+                                     plan:String?=null,ref:Attachments.Ref?=null) {
+    require((plan!=null) != (ref!=null))
+    val ink=Color(s.spec.ink)
+    val title=if(ref!=null) ref.kind.substringAfter(" · ") else
+        plan!!.trimStart().lineSequence().first().trimStart('#',' ').take(110).ifBlank { if(zh)"计划" else "Plan" }
+    val format=when {
+        ref==null -> if(zh)"计划" else "Plan"
+        ref.stored.endsWith(".md") -> "Markdown"
+        else -> if(zh)"HTML · 阅读模式" else "HTML · Reader"
+    }
+    Surface(color=ink.copy(alpha=.05f),shape=MaterialTheme.shapes.large) {
+        Row(Modifier.fillMaxWidth().semantics { testTag=if(ref==null)"readPlan" else "readDocument" }
+            .clickable(role=Role.Button) {
+                val host=s.host
+                if(s.current() && !host.pages.active && host.thread==thread) {
+                    host.pages.open(if(plan==null)title else format,scroll=false,privateInput=true) { page ->
+                        val parts by produceState<List<ReadingBlock>?>(null,page) {
+                            val result=try {
+                                withContext(Dispatchers.IO) {
+                                    val doc=plan?.let{DocumentText(it)} ?: readDocument(host,thread,seq,requireNotNull(ref))
+                                    readingBlocks(doc.body,doc.headingMarker)
+                                }
+                            } catch(cancel:CancellationException) { throw cancel }
+                            catch(_:Exception) { emptyList() }
+                            value=if(s.current() && host.thread==thread)result else emptyList()
+                        }
+                        val content=parts
+                        when {
+                            content==null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                            content.isEmpty() || !s.current() || host.thread!=thread ->
+                                Text(if(zh)"无法读取此文档。" else "This document is unavailable.")
+                            else -> SelectionContainer {
+                                LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                    items(content) { part ->
+                                        if(part.heading>0) Text(part.text,Modifier.semantics{heading()},style=when(part.heading) {
+                                            1 -> MaterialTheme.typography.headlineSmall
+                                            2 -> MaterialTheme.typography.titleLarge
+                                            else -> MaterialTheme.typography.titleMedium
+                                        })
+                                        else if(part.literal) Text(part.text)
+                                        else AssistantMessage(part.text,s.spec)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }.padding(14.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Glyph(if(plan==null)"file" else "plan",ink,Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title,color=ink,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                Text(format,color=ink.copy(alpha=.68f),style=MaterialTheme.typography.bodySmall)
+            }
+            Glyph("arrow",ink,Modifier.size(18.dp).rotate(-90f))
+        }
+    }
+}

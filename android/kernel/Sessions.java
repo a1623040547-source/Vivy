@@ -108,6 +108,11 @@ final class Sessions {
     db.execSQL("CREATE TABLE IF NOT EXISTS workspace_creations(thread TEXT,task TEXT,receipt TEXT NOT NULL,"
         +"PRIMARY KEY(thread,task))");
     TraceLinks.open(db);
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_comparisons(scope TEXT NOT NULL,id TEXT NOT NULL,origin TEXT NOT NULL,"
+        +"thread TEXT NOT NULL,seq INTEGER NOT NULL,job TEXT NOT NULL,target TEXT NOT NULL,source TEXT NOT NULL,"
+        +"digestA TEXT NOT NULL,digestB TEXT NOT NULL,PRIMARY KEY(scope,id),UNIQUE(scope,origin),UNIQUE(thread,seq))");
+    db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_room_comparison AFTER DELETE ON turns BEGIN "
+        +"DELETE FROM room_comparisons WHERE thread=OLD.thread AND seq=OLD.seq; END");
     db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
     db.execSQL("CREATE INDEX IF NOT EXISTS chats_recent ON chats(updated)");
     db.execSQL("CREATE INDEX IF NOT EXISTS chat_pins ON chat_state(thread) WHERE k='pin'");
@@ -291,8 +296,8 @@ final class Sessions {
         if (task.optInt("historyEnd", -2) + 1 != count) return false;
         String text = answer.substring(0, Math.min(16000, answer.length()));
         insert(thread, count + 1, "assistant", text);
-        bindAnswer(thread,count+1,task);
         if (finalPlan) task.put("finalPlanSeq",count+1);
+        bindAnswer(thread,count+1,task);
         task.put("summary", text.substring(0, Math.min(160, text.length())));
         task.getJSONArray("actions").put("answer");
       }
@@ -334,6 +339,10 @@ final class Sessions {
 
   // A resumed turn can finish after newer user and assistant messages.
   private void bindAnswer(String thread,int seq,JSONObject task) {
+    // The marker lives beside the actual assistant message, with no duplicate plan body.
+    if(PlanHandoff.document(task,thread,seq))
+      db.execSQL("INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) VALUES(?,?,?,'plan-document','1')",
+          new Object[]{thread,seq,task.optString("taskId")});
     if(task==null || !thread.equals(task.optString("thread")) || !task.optBoolean("roomForeground"))return;
     db.execSQL("UPDATE turns SET replyJob=? WHERE thread=? AND seq=? AND role='assistant' AND EXISTS "+
         "(SELECT 1 FROM room_turns WHERE thread=? AND job=? AND seq=?)",
@@ -374,6 +383,8 @@ final class Sessions {
       a.attachments.committed();
     }
     size++;
+    if ("assistant".equals(role) && PlanHandoff.document(a.task,a.thread,size) && a.live!=null && a.live.current())
+      a.live.publicItem(size,a.task.optString("taskId")+"/plan-document","1");
     changed();
   }
 

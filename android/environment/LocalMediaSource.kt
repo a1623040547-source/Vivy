@@ -23,7 +23,7 @@ internal class LocalMediaSource private constructor(private val locate: () -> Fi
         check(file == original && file.isFile && file.length() > 0 && file == file.canonicalFile)
         return file
     }
-    fun picture(host: Main) = AttachmentFiles(host).decode(verified(), 2560)
+    fun picture(host: Main, edge: Int = 2560) = AttachmentFiles(host).decode(verified(), edge)
     fun type(kind: String) = MediaShare.type(verified(), kind)
     fun prepare(player: MediaPlayer) = verified().inputStream().use { player.setDataSource(it.fd) }
     suspend fun chooser(host: Main, mime: String) = MediaShare.chooser(host, verified(), mime)
@@ -33,6 +33,9 @@ internal class LocalMediaSource private constructor(private val locate: () -> Fi
         requireNotNull(host.contentResolver.openOutputStream(uri, "wt")).use { MediaShare.copy(source, it) }
     }
     companion object {
+        fun comparison(host:Main,owner:String,item:org.json.JSONObject,side:String) = LocalMediaSource {
+            RoomComparisons.file(host,owner,item,side)
+        }
         fun roomSent(host:Main,owner:String,uid:String,entry:RoomShares.Sent) = LocalMediaSource {
             RoomShares.sentFile(host,owner,uid,entry)
         }

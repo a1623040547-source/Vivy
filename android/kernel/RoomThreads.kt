@@ -40,9 +40,19 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
             it.executeInsert()!=-1L
         }
 
-    fun confirmOpening(owner:String,uid:String) {
-        db.execSQL("UPDATE room_openings SET published=1 WHERE scope=? AND uid=?",arrayOf(owner,uid))
+    // Release only failures observed before publishing. A missing confirmation on
+    // its own is ambiguous (the role may already have saved the message).
+    fun abandonGeneration(owner:String,evidence:String,uid:String) {
+        db.delete("room_openings","scope=? AND evidence=? AND uid=? AND published=0",arrayOf(owner,evidence,uid))
     }
+
+    fun confirmOpening(owner:String,evidence:String,uid:String):Boolean =
+        db.compileStatement("UPDATE room_openings SET published=1 WHERE scope=? AND evidence=? AND uid=?").use {
+            it.bindString(1,owner)
+            it.bindString(2,evidence)
+            it.bindString(3,uid)
+            it.executeUpdateDelete()==1
+        }
 
     fun agentId(owner:String,create:Boolean):String? {
         if(create)db.execSQL("INSERT OR IGNORE INTO room_agents VALUES(?,?)",
@@ -61,6 +71,25 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         }
         return out
     }
+    // Only completed exchanges from this role, room and project. Never substitute
+    // an adjacent reply or include commentary, progress, files or tool output.
+    fun writingEvidence(owner:String,project:String,limit:Int):org.json.JSONArray {
+        val out=org.json.JSONArray()
+        db.rawQuery("""SELECT b.origin,b.job,u.body,f.body FROM room_turns b
+            JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent')
+            JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job
+            JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
+            JOIN turns f ON f.thread=b.thread AND f.replyJob=b.job AND f.role='assistant' AND f.seq>b.seq
+            WHERE b.scope=? AND u.startProject=? AND r.status IN ('Answered','Completed')
+            AND f.seq=(SELECT max(t.seq) FROM turns t WHERE t.thread=b.thread AND t.replyJob=b.job)
+            AND length(trim(f.body))>0 AND length(trim(u.body))>0
+            ORDER BY b.rowid DESC LIMIT ?""",arrayOf(owner,project,limit.coerceIn(1,6).toString())).use {
+            while(it.moveToNext())out.put(JSONObject().put("sourceUid",it.getString(0))
+                .put("job",it.getString(1)).put("goal",it.getString(2)).put("text",it.getString(3)))
+        }
+        return out
+    }
+
     fun receipt(owner:String,sourceUid:String):JSONObject? =
             db.rawQuery("""SELECT b.thread,b.job,b.seq,u.body,r.status,f.body,
                 (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job

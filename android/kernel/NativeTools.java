@@ -334,30 +334,51 @@ final class NativeTools {
     return "ok";
   }
 
-  static boolean directoryRequested(JSONArray input) {
-    for(int i=input.length()-1;i>=0;i--) {
-      JSONObject row=input.optJSONObject(i);
-      if(row==null)continue;
-      if("user".equals(row.optString("role")))return false;
-      if("function_call".equals(row.optString("type")) && "core_info".equals(row.optString("name")))return true;
-    }
-    return false;
-  }
+  // A provider projection only. The registered Core tools, checkout and access gates never change.
+  enum RoomTools {
+    ENTRY, DIRECTORY, FULL;
 
-  static void conversationEntry(JSONObject request) throws JSONException {
-    JSONArray offered=request.getJSONArray("tools"), entry=new JSONArray();
-    boolean directory=false;
-    for(int i=0;i<offered.length();i++) {
-      JSONObject tool=offered.getJSONObject(i);
-      String name=tool.optString("name");
-      if(name.equals("core_info")){
-        tool=new JSONObject(tool.toString()).put("description",
-            "Open the available tools for this turn. Use {} for the directory, or query for a capability.");
-        directory=true;
-      }
-      if(name.matches("core_info|attachment_read|view_image"))entry.put(tool);
+    RoomTools opened(JSONObject args) {
+      if(this==FULL)return FULL;
+      String member=args==null?"":args.optString("member").trim();
+      return member.equals("vivy_core") || member.equals("build") || member.equals("ui_preview") ? FULL : DIRECTORY;
     }
-    if(directory)request.put("tools",entry);
+
+    RoomTools recover(JSONArray input) {
+      RoomTools state=this;
+      for(int i=input.length()-1;i>=0 && state!=FULL;i--) {
+        JSONObject row=input.optJSONObject(i);
+        if(row==null)continue;
+        if("user".equals(row.optString("role")))break;
+        if(!"function_call".equals(row.optString("type")) || !"core_info".equals(row.optString("name")))continue;
+        JSONObject args=row.optJSONObject("arguments");
+        if(args==null && row.opt("arguments") instanceof String text) {
+          try { args=new JSONObject(text); } catch(JSONException ignored) { /* directory only */ }
+        }
+        state=state.opened(args);
+      }
+      return state;
+    }
+
+    void project(JSONObject request) throws JSONException {
+      if(this==FULL)return;
+      JSONArray offered=request.getJSONArray("tools"), visible=new JSONArray();
+      boolean directory=false;
+      for(int i=0;i<offered.length();i++) {
+        JSONObject tool=offered.getJSONObject(i);
+        String name=tool.optString("name");
+        if(name.equals("core_info")) {
+          directory=true;
+          tool=new JSONObject(tool.toString()).put("description",
+              "Use {} for the directory and available Android, Skill and task tools. Search with query, or use an exact member id for details. Use member=vivy_core to expose every available tool including workspace, shell, testing and installation.");
+        }
+        if(name.matches("core_info|attachment_read|view_image") || this==DIRECTORY &&
+            name.matches("session_history|workspace_list|schedule|skill_call|skill_search|app_operation|task_delegate|task_status"))
+          visible.put(tool);
+      }
+      // Do not narrow a profile that has no way to disclose its tools again.
+      if(directory)request.put("tools",visible);
+    }
   }
 
   void scope(JSONObject request,boolean conversation) throws JSONException {
@@ -435,7 +456,7 @@ final class NativeTools {
         tool.put("description","Call a registered namespace and action. " + (permits("skill_search")?"Find public extensions with skill_search first. ":"") + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
-        tool.put("description","Use named operation with args. For a requested finished image, audio or video use android.run operation media.deliver with inputs.path. "+new JSONObject(operations));
+        tool.put("description","Use named operation with args. For a requested finished image, audio, video, Markdown or HTML document use android.run operation media.deliver with inputs.path. "+new JSONObject(operations));
       }
       if(checkout || ("function".equals(tool.optString("type")) && names.contains(name)))scoped.put(tool);
     }

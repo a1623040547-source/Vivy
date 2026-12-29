@@ -68,6 +68,13 @@ public final class CompositionTest {
     JSONObject terms=new JSONObject().put("query","github file compare");
     JSONObject best=catalog.query(terms,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
     check(best.getString("id").equals("git") && !best.has("actionSpecs"));
+    CoreCatalog order=new CoreCatalog(new JSONArray("[{id:east,description:lantern},{id:west,description:orchard}]"),
+        312,true,"Running",false,false,true);
+    for(String first:List.of("orchard lantern","lantern orchard","skill orchard lantern")) {
+      String id=order.query(new JSONObject().put("query",first).put("refresh",true),tools.definitions,"{}")
+          .getJSONArray("members").getJSONObject(0).getString("id");
+      check(id.equals(first.startsWith("lantern")?"east":"west"));
+    }
     JSONObject wrong=catalog.query(terms.put("member","skill"),tools.definitions,"{}");
     check(wrong.has("error") && wrong.getJSONArray("suggestedIds").getString(0).equals("git") && !wrong.has("members"));
     JSONObject near=catalog.query(new JSONObject("{member:'mobile-design'}"),tools.definitions,"{}");
@@ -75,6 +82,22 @@ public final class CompositionTest {
     JSONObject unknown=new JSONObject("{member:nonexistentextension}");
     check(!catalog.query(unknown,tools.definitions,"{}").has("publicSearch"));
     check(catalog.query(unknown,new JSONArray("[{name:skill_search}]"),"{}").getJSONObject("publicSearch").getString("tool").equals("skill_search"));
+    JSONArray publicTools=new JSONArray("[{name:skill_search}]");
+    for(String term:List.of("zqnorth-skill","zqnorth app","extension zqnorth","zqnorth applications")){
+      for(String field:List.of("member","query")){
+        JSONObject miss=new JSONObject().put(field,term);
+        JSONObject answer=catalog.query(miss,publicTools,"{}");
+        check(answer.getJSONArray("suggestedIds").length()==0 && answer.has("publicSearch")
+            && answer.getString("retry").contains("skill_search") && !answer.toString().contains("zqnorth"));
+        check(!catalog.query(miss,tools.definitions,"{}").has("publicSearch"));
+        check(!catalog.query(miss.put("offset",5),publicTools,"{}").has("publicSearch"));
+      }
+    }
+    JSONObject alias=catalog.query(new JSONObject("{member:'skill-creator'}"),publicTools,"{}");
+    check(alias.getJSONArray("suggestedIds").getString(0).equals("skill_creator") &&
+        !alias.has("publicSearch") && !alias.has("members"));
+    check(catalog.query(new JSONObject("{query:'Skill Creator'}"),publicTools,"{}")
+        .getJSONArray("members").getJSONObject(0).getString("id").equals("skill_creator"));
     JSONObject design=catalog.query(new JSONObject("{member:mobile_design}"),tools.definitions,"{}");
     check(design.toString().contains("session_log") && design.toString().contains("patterns"));
     JSONObject interaction=catalog.query(new JSONObject("{member:interaction_design}"),tools.definitions,"{}")
@@ -86,6 +109,11 @@ public final class CompositionTest {
     check(action.toString().contains("session_log")&&!action.toString().contains("DO_NOT_INLINE"));
     JSONObject repeated=catalog.query(member,tools.definitions,"{}");
     check(repeated.getBoolean("unchanged"));
+    check(repeated.getInt("build")==312 && !repeated.has("version")
+        && repeated.getString("memberVersion").equals(action.getJSONArray("members").getJSONObject(0).getString("version")));
+    JSONObject repeatSearch=catalog.query(q,tools.definitions,"{}");
+    check(repeatSearch.getBoolean("unchanged") && repeatSearch.getInt("build")==312
+        && !repeatSearch.has("version") && !repeatSearch.has("memberVersion"));
     check(catalog.query(member.put("refresh",true),tools.definitions,"{}").has("members"));
     JSONObject connection=catalog.query(new JSONObject("{member:connection}"),tools.definitions,"{}")
         .getJSONArray("members").getJSONObject(0);
@@ -109,7 +137,25 @@ public final class CompositionTest {
     check(nested.reason("local","1",false).isEmpty() && nested.reason("local","2",false).equals("version_mismatch"));
     check(!new SkillScope(new JSONObject(),"").reason("editor","1",false).isEmpty());
     check(!new SkillScope(src.put(".skill/skills.json","bad"),"").reason("web","1",true).isEmpty());
-    check(catalog.query(new JSONObject("{member:skill_creator}"),tools.definitions,"{}").toString().contains("workspace"));
+    JSONObject provider=new JSONObject("{member:skill_creator}");
+    JSONObject local=catalog.query(provider,tools.definitions,"{}");
+    check(local.toString().contains("workspace") && !local.has("publicSearch"));
+    NativeTools searchTools=new NativeTools(true,false,false,
+        new JSONArray("[{skill:skill_creator,action:search_public}]"));
+    JSONObject route=searchTools.action("skill_search",new JSONObject("{query:zqnorth}"));
+    JSONObject detail=catalog.query(provider,searchTools.definitions,"{}");
+    JSONObject owner=detail.getJSONArray("members").getJSONObject(0);
+    JSONObject search=detail.getJSONObject("publicSearch");
+    check(search.getString("provider").equals(route.getString("namespace"))
+        && owner.getString("id").equals(search.getString("provider"))
+        && search.getString("tool").equals("skill_search") && !search.getBoolean("targetChecked")
+        && !search.has("version") && !search.has("installed"));
+    JSONObject again=catalog.query(provider,searchTools.definitions,"{}");
+    check(again.getBoolean("unchanged") && again.getString("member").equals(owner.getString("id"))
+        && again.getString("memberVersion").equals(owner.getString("version"))
+        && !again.getJSONObject("publicSearch").getBoolean("targetChecked"));
+    check(!catalog.query(member,searchTools.definitions,"{}").has("publicSearch"));
+    check(!readOnly.query(provider,searchTools.definitions,"{}").has("publicSearch"));
     System.out.println(count+" reachable, index page="+bytes+" search+detail="+(size(action)+size(found))+
         " repeated="+size(repeated)+" all manifests="+size(apps)+" UTF8 bytes");
   }

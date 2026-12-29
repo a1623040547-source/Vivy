@@ -32,11 +32,16 @@ final class PlanHandoff {
         && body.equals(item.optString("text").trim()) && item.optString("text").length() <= 16000;
   }
 
-  static boolean available(JSONObject task, String thread, String job, int latest) {
-    return latest >= 2 && !job.isEmpty() && job.equals(task.optString("taskId"))
+  // Called inside the answer transaction, before the final status is committed.
+  static boolean document(JSONObject task, String thread, int seq) {
+    return task != null && seq >= 2 && !task.optString("taskId").isEmpty()
         && thread.equals(task.optString("thread")) && task.optBoolean("planMode")
-        && task.optInt("finalPlanSeq") == latest && task.optInt("historyEnd", -1) == latest - 2
-        && !task.optBoolean("userStopped") && !task.optString("targetId").isEmpty()
+        && task.optInt("finalPlanSeq") == seq && task.optInt("historyEnd", -1) == seq - 2
+        && !task.optBoolean("userStopped") && !task.optString("targetId").isEmpty();
+  }
+
+  static boolean available(JSONObject task, String thread, String job, int latest) {
+    return document(task, thread, latest) && job.equals(task.optString("taskId"))
         && task.optString("status").matches("Completed|Answered|Draft saved");
   }
 }

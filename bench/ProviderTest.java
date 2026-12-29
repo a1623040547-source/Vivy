@@ -146,6 +146,74 @@ final class ProviderTest {
     }
   }
 
+  static void roomDiscovery() throws Exception {
+    JSONArray ext=new JSONArray("[{skill:web,action:search},{skill:web,action:fetch},{skill:skill_creator,action:search_public},{skill:skill_creator,action:discover},{skill:ui_preview,action:render},{skill:matsumoto,action:learn}]");
+    JSONObject ops=Operations.catalog();
+    for(Iterator<String> keys=ops.keys();keys.hasNext();) {
+      String key=keys.next();
+      if(!key.startsWith("attachment."))ext.put(new JSONObject().put("operation",key).put("help",ops.getString(key)));
+    }
+    NativeTools room=new NativeTools(true,false,false,ext);
+    room.detachedWorkspace(true);
+    room.delegation();
+    JSONArray offer=new JSONArray(room.definitions.toString());
+    for(int i=0;i<offer.length();i++) {
+      JSONObject tool=offer.getJSONObject(i);
+      tool.put("parameters",tool.remove("inputSchema"));
+    }
+    // Native checkout entries are opaque to the directory projection.
+    for(String name:List.of("view_image","exec_command","apply_patch","write_stdin","update_plan","spawn_agent","wait_agent","close_agent"))
+      offer.put(new JSONObject().put("name",name).put("type",name.equals("apply_patch")?"custom":"function"));
+    JSONObject all=new JSONObject().put("tools",offer).put("input",new JSONArray("[{role:user,content:hello}]"));
+    room.scope(all,true);
+    String snapshot=all.toString();
+    JSONObject thin=new JSONObject(snapshot);
+    NativeTools.RoomTools.ENTRY.project(thin);
+    check(thin.getJSONArray("tools").length()==3);
+    JSONObject first=new JSONObject("{type:function_call,name:core_info,arguments:'{}'}");
+    JSONArray rows=new JSONArray("[{role:user,content:hello}]").put(first);
+    NativeTools.RoomTools disclosure=NativeTools.RoomTools.ENTRY.recover(rows);
+    check(disclosure==NativeTools.RoomTools.DIRECTORY);
+    first.put("arguments",new JSONObject("{member:environment}"));
+    check(NativeTools.RoomTools.ENTRY.recover(rows)==disclosure);
+    first.put("arguments","invalid");
+    check(NativeTools.RoomTools.ENTRY.recover(rows)==disclosure);
+    JSONObject directory=new JSONObject(snapshot);
+    disclosure.project(directory);
+    Set<String> names=new HashSet<>();
+    JSONArray focused=directory.getJSONArray("tools");
+    for(int i=0;i<focused.length();i++)names.add(focused.getJSONObject(i).getString("name"));
+    check(names.containsAll(List.of("app_operation","skill_call","skill_search","core_info","session_history",
+        "task_delegate","task_status","workspace_list","schedule","attachment_read","view_image")));
+    check(!names.contains("install_update") && !names.contains("exec_command"));
+    room.action("task_delegate",new JSONObject("{path:'',goal:investigate,slot:study,mode:research}"));
+    room.action("task_status",new JSONObject());
+    room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'android.location.current',inputs:{}}}"));
+    room.action("skill_call",new JSONObject("{namespace:web,action:search,args:{query:example}}"));
+    check(utf(directory.toString()).length<utf(snapshot).length);
+    first.put("arguments","{\"member\":\"vivy_core\"}");
+    rows.put(new JSONObject("{type:function_call,name:core_info,arguments:{query:location}}"));
+    check(NativeTools.RoomTools.ENTRY.recover(rows)==NativeTools.RoomTools.FULL);
+    NativeTools.RoomTools.ENTRY.recover(rows).project(all);
+    check(snapshot.equals(all.toString()));
+    rows.put(new JSONObject("{role:user,content:vivy_core}"));
+    check(NativeTools.RoomTools.ENTRY.recover(rows)==NativeTools.RoomTools.ENTRY);
+    check(disclosure.opened(new JSONObject("{member:build}"))==NativeTools.RoomTools.FULL);
+    check(disclosure.opened(new JSONObject("{member:ui_preview}"))==NativeTools.RoomTools.FULL);
+    // Disclosure never synthesizes capabilities or overrides an installation hold.
+    room.installExcluded=true;
+    JSONObject held=new JSONObject(snapshot);
+    room.scope(held,true);
+    NativeTools.RoomTools.FULL.project(held);
+    for(int i=0;i<held.getJSONArray("tools").length();i++)
+      check(!held.getJSONArray("tools").getJSONObject(i).getString("name").equals("install_update"));
+    JSONObject restricted=new JSONObject("{tools:[{name:core_info},{name:session_history}]}");
+    disclosure.project(restricted);
+    check(restricted.getJSONArray("tools").length()==2 && !restricted.toString().contains("task_delegate"));
+    System.out.println("Room fixture tools/UTF8: entry="+thin.getJSONArray("tools").length()+"/"+utf(thin.toString()).length+
+        " directory="+focused.length()+"/"+utf(directory.toString()).length+" full="+all.getJSONArray("tools").length()+"/"+utf(snapshot).length);
+  }
+
   static void planHandoff() throws Exception {
     String finalBody = "# Spacing\n保持标题可读";
     String envelope = "<proposed_plan>\n" + finalBody + "\n</proposed_plan>";
@@ -160,16 +228,17 @@ final class ProviderTest {
     check(NativeTools.outcome("app_operation",new JSONObject("{status:executed,exit:0}")).equals("ok"));
     check(NativeTools.outcome("task_status",unavailable).equals("ok"));
     JSONArray transcript=new JSONArray("[{role:user,content:core_info},{type:function_call,name:core_info},{type:function_call_output,output:ok}]");
-    check(NativeTools.directoryRequested(transcript));
+    check(NativeTools.RoomTools.ENTRY.recover(transcript)==NativeTools.RoomTools.DIRECTORY);
     transcript.put(new JSONObject("{role:user,content:core_info}")).put(new JSONObject("{type:function_call,name:view_image}"));
-    check(!NativeTools.directoryRequested(transcript));
+    check(NativeTools.RoomTools.ENTRY.recover(transcript)==NativeTools.RoomTools.ENTRY);
     JSONArray full=new JSONArray("[{name:core_info,description:original},{name:view_image},{name:install_update},{name:attachment_read}]");
     JSONObject compact=new JSONObject().put("tools",full);
-    NativeTools.conversationEntry(compact);
+    NativeTools.RoomTools.ENTRY.project(compact);
     check(compact.getJSONArray("tools").length()==3 && !compact.toString().contains("install_update"));
     check(full.length()==4 && full.getJSONObject(0).getString("description").equals("original"));
+    roomDiscovery();
     JSONObject limited=new JSONObject("{tools:[{name:read}]}");
-    NativeTools.conversationEntry(limited);
+    NativeTools.RoomTools.ENTRY.project(limited);
     check(limited.getJSONArray("tools").getJSONObject(0).getString("name").equals("read"));
     NativeTools scoped = new NativeTools(true,false,false,null);
     scoped.planning = true;

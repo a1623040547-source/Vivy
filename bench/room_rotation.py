@@ -107,7 +107,7 @@ print("PASS active room, uncertain run and orphan cleanup")
 
 # A concurrent reply belongs to the original room and immutable origin, even
 # when the first request hasn't yet written its answer.
-receipt_sql = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[1].split('"""')[0]
+receipt_sql = (kernel/"RoomThreads.kt").read_text().split('fun receipt(',1)[1].split('db.rawQuery("""')[1].split('"""')[0]
 db.executescript("""
 ALTER TABLE turn_runs ADD COLUMN activity TEXT;
 ALTER TABLE turns ADD COLUMN replyJob TEXT;
@@ -189,8 +189,8 @@ with TemporaryDirectory() as path:
     assert not admit("busy","","five")
     assert admit("busy","event","six")
     assert admit("room","event","seven")
-    assert store.execute(confirm_sql,("foreign","six")).rowcount==0
-    assert store.execute(confirm_sql,("busy","six")).rowcount==1
+    assert store.execute(confirm_sql,("foreign","event","six")).rowcount==0
+    assert store.execute(confirm_sql,("busy","event","six")).rowcount==1
     store.close()
     store = sqlite3.connect(file,isolation_level=None)
     assert not admit("room","","eight") and not admit("busy","event","nine")
@@ -199,3 +199,81 @@ with TemporaryDirectory() as path:
     assert store.execute("SELECT count(*) FROM room_turns").fetchone()==(1,)
     store.close()
 print("PASS first meeting, user priority, confirmation, scoped evidence and restart")
+
+# Use the shipped statement fragments against an actual cold-reopened store.
+comparison = (kernel/"RoomComparisons.kt").read_text()
+def fragment(prefix):
+    return comparison.split('"""'+prefix,1)[1].split('"""',1)[0]
+binding=' FROM room_turns'+fragment(' FROM room_turns')
+lookup='SELECT b.origin'+fragment('SELECT b.origin')+binding+'JOIN room_comparisons'+fragment('JOIN room_comparisons')
+publish='INSERT OR IGNORE INTO room_comparisons'+fragment('INSERT OR IGNORE INTO room_comparisons')
+matches='SELECT 1 FROM room_comparisons'+fragment('SELECT 1 FROM room_comparisons')
+with TemporaryDirectory() as directory:
+    path=Path(directory)/'compare.db'
+    store=sqlite3.connect(path,isolation_level=None)
+    store.executescript("""
+      CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,startJob TEXT,startProject TEXT);
+      CREATE TABLE room_agents(scope TEXT,thread TEXT);
+      CREATE TABLE room_turns(scope TEXT,origin TEXT,thread TEXT,job TEXT,seq INTEGER);
+      CREATE TABLE turn_runs(thread TEXT,seq INTEGER,job TEXT);
+      INSERT INTO room_agents VALUES('room/concurrent','worker');
+      INSERT INTO room_turns VALUES('room','origin','worker','job',9);
+      INSERT INTO turns VALUES('worker',9,'user','job','project');
+      INSERT INTO turn_runs VALUES('worker',9,'job');
+    """)
+    for prefix in ['CREATE TABLE IF NOT EXISTS room_comparisons','CREATE TRIGGER IF NOT EXISTS clear_room_comparison']:
+        command=prefix+sessions.split(prefix,1)[1].split('");',1)[0]
+        store.execute(re.sub(r'"\s*\+\s*"','',command))
+    row=['room','pair','origin','worker',9,'job','target','source','shaA','shaB']
+    def save(record):
+        store.execute(publish,record)
+        return bool(store.execute(matches,record).fetchone())
+    def read(owner='room',project='project',target='target',key='id',value='pair'):
+        return store.execute(lookup+'c.'+key+'=?',(owner,project,target,value)).fetchall()
+    assert save(row)
+    store.close()
+    store=sqlite3.connect(path,isolation_level=None)
+    assert save(row)
+    for index in range(1,len(row)):
+        modified=row.copy()
+        modified[index]='different'
+        assert not save(modified)
+    assert read()==read(key='origin',value='origin')==[('origin','worker','job',9,'source','shaA','shaB')]
+    assert not read(owner='other') and not read(project='other') and not read(target='other')
+    for update in ["turns SET startProject='other'", "turns SET startJob='other'", "turns SET role='assistant'",
+                   "room_agents SET scope='other'", "turn_runs SET job='other'", "room_turns SET origin='other'"]:
+        store.execute('BEGIN')
+        store.execute('UPDATE '+update)
+        assert not read()
+        store.rollback()
+    store.execute('DELETE FROM turns')
+    assert not store.execute("SELECT * FROM room_comparisons").fetchall()
+    store.close()
+print("PASS immutable room comparison, replay, cold read, project, target, origin, job and deletion")
+
+# Only recall the actual answer to the latest user request in this project.
+recall = room_source.split("fun writingEvidence(",1)[1].split('"""')[1]
+db = sqlite3.connect(":memory:")
+db.executescript("""
+CREATE TABLE room_turns(scope,thread,seq,job,origin);
+CREATE TABLE room_agents(scope,thread);
+CREATE TABLE turn_runs(thread,seq,job,status);
+CREATE TABLE turns(thread,seq,role,body,startJob,startProject,replyJob);
+INSERT INTO room_turns VALUES ('room','agent',1,'job','source');
+INSERT INTO room_agents VALUES ('room/concurrent','agent');
+INSERT INTO turn_runs VALUES ('agent',1,'job','Completed');
+INSERT INTO turns VALUES ('agent',1,'user','q','job','project',NULL);
+INSERT INTO turns VALUES ('agent',2,'assistant','a',NULL,NULL,NULL);
+""")
+def recalled(project='project'):
+    return db.execute(recall,('room',project,6)).fetchone()
+assert recalled() is None
+db.execute("UPDATE turns SET replyJob='job' WHERE seq=2")
+assert recalled()==('source','job','q','a') and recalled('other') is None
+db.execute("UPDATE turn_runs SET status='Running'")
+assert recalled() is None
+db.execute("UPDATE turn_runs SET status='Answered'")
+assert recalled()==('source','job','q','a')
+db.execute("INSERT INTO room_turns VALUES ('room','agent',3,'new','other')")
+assert recalled()==('source','job','q','a')
+print('PASS writing evidence requires matching project, job and final reply')

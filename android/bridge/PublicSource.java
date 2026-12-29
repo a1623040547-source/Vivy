@@ -310,6 +310,11 @@ final class PublicSource {
   // Strip markup in one forward pass. A page full of unterminated script tags
   // must not trigger repeated scans of the entire document.
   private String plain(String html) {
+    return decode.apply(stripMarkup(html, false)).replaceAll("\\s+", " ").trim();
+  }
+
+  // Static reading has no browser, URL dispatch, resource loader or script engine.
+  static String stripMarkup(String html, boolean paragraphs) {
     StringBuilder text = new StringBuilder();
     String skip = null;
     for (int i = 0; i < html.length(); ) {
@@ -322,16 +327,16 @@ final class PublicSource {
           html.substring(tag + 1, Math.min(tag + 12, end))
               .toLowerCase(Locale.ROOT)
               .split("[\\s/]", 2)[0];
+      if (paragraphs && skip == null && name.matches("p|h[1-6]|li|br|div|tr|section|article|pre|blockquote"))
+        text.append('\n');
       if (skip != null) {
         if (html.regionMatches(true, tag + 1, skip, 0, skip.length())) skip = null;
-      } else if (name.equals("script") || name.equals("style") || name.equals("svg")) {
+      } else if (name.equals("script") || name.equals("style") || name.equals("svg") || paragraphs && name.equals("head")) {
         if (html.charAt(end - 1) != '/') skip = "/" + name;
       }
       i = end + 1;
     }
-    return decode.apply(text.toString())
-        .replaceAll("\\s+", " ")
-        .trim();
+    return text.toString();
   }
 
   private JSONArray searchResults(String data) throws Exception {

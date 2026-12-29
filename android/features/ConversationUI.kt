@@ -621,6 +621,13 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 add(MessagePart(seq,role,body,body,0,true,"$seq/$key"))
             }
             for (part in parts) {
+                // Collapse completed plans before lazy layout. Keep the same message key and actions.
+                if(!s.trial && part.role=="assistant" &&
+                    (s.publicRows[part.seq].orEmpty().any { it.key.endsWith("/plan-document") } ||
+                     (part.seq==total && PlanHandoff.document(s.host.task,owner,total)))) {
+                    if(part.index==0) add(part.copy(role="plan",body=part.original,last=true))
+                    continue
+                }
                 add(part)
                 if (part.role != "user" || s.trial) continue
                 val seq = part.seq
@@ -736,6 +743,10 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if(content==null || provider==null || content.version!=1 || content.type !in provider.types)
                     Text(if(zh)"内容暂不可用" else "Content unavailable",color=Color(spec.ink).copy(alpha=.65f))
                 else provider.Render(content,MessageRenderContext(s,part.seq,zh))
+            }
+            "plan" -> Column(Modifier.fillMaxWidth()) {
+                ReadingEntry(s,owner,part.seq,zh,plan=part.original)
+                if(part.seq==total && s.current()) PlanActions(s,part.seq,zh)
             }
             "render" -> key(part.body) { RenderEvidence(s,part.body,zh) }
             "steer" -> SteeringReceipt(part.body,zh,Color(spec.ink))

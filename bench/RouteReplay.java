@@ -55,7 +55,7 @@ public final class RouteReplay {
 
     Summary summary(String candidate,Set<String> cases){
       Map<String,Trial> rows=runs.get(candidate);
-      int n=cases.size(),wins=0,calls=0,unknown=0;
+      int n=cases.size(),wins=0,calls=0,withReceipt=0,unknown=0;
       double quality=0,adherence=0;
       boolean receipt=true,incomplete=false;
       long cost=0;
@@ -66,6 +66,7 @@ public final class RouteReplay {
         Trial t=Objects.requireNonNull(rows.get(id));
         if(t.passed)wins++;
         calls+=t.calls;
+        if(t.toolReceipt)withReceipt++;
         if(t.passed && !t.toolReceipt)receipt=false;
         quality+=t.quality;adherence+=t.adherence;
         if(t.cost<0)unknown++;else cost=Math.addExact(cost,t.cost);
@@ -79,7 +80,7 @@ public final class RouteReplay {
       double center=(rate+z2/(2*n))/(1+z2/n);
       double width=z*Math.sqrt((rate*(1-rate)+z2/(4*n))/n)/(1+z2/n);
       return new Summary(new Evidence(task,n,adherence/n,quality/n,rate,p95,mean,wins>0 && receipt),
-          wins,calls,unknown,Math.max(0,center-width),Math.min(1,center+width));
+          wins,calls,withReceipt,unknown,Math.max(0,center-width),Math.min(1,center+width));
     }
 
     String paired(String selected){
@@ -93,7 +94,7 @@ public final class RouteReplay {
           +" p95ms="+value(a.p95Millis())+"->"+value(b.p95Millis());
     }
   }
-  record Summary(Evidence evidence,int wins,int calls,int unknownCosts,double low,double high){}
+  record Summary(Evidence evidence,int wins,int calls,int withReceipt,int unknownCosts,double low,double high){}
 
   private static boolean score(double x){return Double.isNaN(x)|| x>=0 && x<=1;}
   private static String value(double x){return x>=0?Double.toString(x):"unknown";}
@@ -161,8 +162,8 @@ public final class RouteReplay {
         Set<String> train=new TreeSet<>(c.training);train.retainAll(c.runs.get(name).keySet());
         if(train.isEmpty())continue;
         Summary s=c.summary(name,train);
-        System.out.printf(Locale.ROOT,"%s %s success=%d/%d Wilson95=[%.3f,%.3f] calls=%d unknownCost=%d quality=%s%n",
-            c.task,name,s.wins,train.size(),s.low,s.high,s.calls,s.unknownCosts,value(s.evidence.quality()));
+        System.out.printf(Locale.ROOT,"%s %s success=%d/%d Wilson95=[%.3f,%.3f] calls=%d tasksWithToolReceipt=%d unknownCost=%d quality=%s%n",
+            c.task,name,s.wins,train.size(),s.low,s.high,s.calls,s.withReceipt,s.unknownCosts,value(s.evidence.quality()));
       }
       Decision d=c.compare(byName,new Criteria(c.task,Set.of("text"),true,10,.9,.8,.9,5000,50));
       String selected=null;

@@ -92,6 +92,10 @@ public final class RouteEvaluationTest {
     check(c.summary("b",c.training).unknownCosts()==1 && c.compare(both,task).reason()==Reason.KEEP);
     c.add(new RouteReplay.Trial("repeat","b",true,true,1,true,1,1,1,1,"x"));
     check(c.duplicates==1 && c.compare(both,task).reason()==Reason.STOP);
+    RouteReplay.Cohort timed=new RouteReplay.Cohort("discovery","a");
+    timed.add(new RouteReplay.Trial("t","a",false,false,4,true,Double.NaN,Double.NaN,360000,-1,"-"));
+    var partial=timed.summary("a",timed.training);
+    check(partial.wins()==0 && partial.withReceipt()==1 && !partial.evidence().toolsVerified());
     RouteReplay.Cohort incomplete=new RouteReplay.Cohort("edit","a");
     incomplete.add(new RouteReplay.Trial("n","a",false,true,1,false,1,1,1,1,"?"));
     check(!incomplete.summary("a",incomplete.training).evidence().toolsVerified());

@@ -61,6 +61,22 @@ public class InteractionCheckTest {
     }
     input.put("source",pair).put("receipt",decision.put("images",images));
     test(input,"detail/matched");
+    JSONObject frozen=RoomComparison.freeze(pair);
+    JSONObject tap=RoomComparison.answer("room",origin,frozen,"a");
+    JSONObject retry=RoomComparison.answer("room",origin,RoomComparison.freeze(new JSONObject(pair.toString())),"b");
+    JSONObject neither=RoomComparison.answer("room",origin,frozen,null);
+    String submission=tap.getString("submissionUid");
+    if(!submission.equals(retry.getString("submissionUid")) || !submission.equals(neither.getString("submissionUid"))
+        || submission.equals(RoomComparison.answer("room",id(),frozen,"a").getString("submissionUid"))
+        || submission.equals(RoomComparison.answer("other",origin,frozen,"a").getString("submissionUid"))
+        || RoomComparison.answer("room",origin,frozen,"other")!=null)throw new AssertionError();
+    test(input.put("receipt",tap),"detail/matched");
+    test(input.put("receipt",neither),"detail/withdrawal_intent");
+    try {
+      RoomComparison.freeze(new JSONObject(pair.toString()).put("thread","foreign"));
+      throw new AssertionError();
+    }catch(IllegalArgumentException expected){}
+    input.put("receipt",decision);
     decision.put("selected","z");test(input,"invalid");
     decision.put("selected",JSONObject.NULL);test(input,"detail/withdrawal_intent");
     decision.remove("selected");test(input,"invalid");

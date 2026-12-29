@@ -39,6 +39,7 @@ final class CoreCatalog {
     }
     return ids.toString();
   }
+  private static final Set<String> CATEGORY=Set.of("skill","skills","app","apps","extension","extensions","application","applications");
   private static int score(String q,String id,JSONObject m) {
     if(q.isEmpty())return 1;
     if(id.equalsIgnoreCase(q))return 300;
@@ -47,8 +48,25 @@ final class CoreCatalog {
         m.optString("hostTools")+" "+m.optString("resources")).toLowerCase(Locale.ROOT);
     if(text.contains(q))return 100;
     int hits=0;
-    for(String word:q.split("[^\\p{L}\\p{N}]+",16))if(word.length()>=3 && text.contains(word))hits++;
-    return hits;
+    boolean first=true,leading=false;
+    // A category word alone cannot identify a named extension. Keep exact names
+    // and phrases above, including names like "Skill Creator".
+    String[] words=q.split("[^\\p{L}\\p{N}]+",16);
+    for(String word:words) {
+      if(words.length>1 && CATEGORY.contains(word))continue;
+      if(word.length()<3)continue;
+      if(text.contains(word)) {
+        hits++;
+        if(first)leading=true;
+      }
+      first=false;
+    }
+    // On equal coverage, prefer the leading search term over directory traversal order.
+    return 2*hits+(leading?1:0);
+  }
+  private static JSONObject publicSearch() throws JSONException {
+    return new JSONObject().put("tool","skill_search").put("argument","query")
+        .put("scope","Public extension name or capability only");
   }
   JSONObject query(JSONObject request,JSONArray definitions,String build)throws JSONException {
     String key=request.optString("member").trim();
@@ -87,6 +105,9 @@ final class CoreCatalog {
         if(id.equals("agent"))row.put("status",status);
         if(id.equals("build")&&ok&&!external)row.put("state",new JSONObject(build));
         if(!inspect && ok){
+          // The installed provider is not an inspection receipt for a search target.
+          if(id.equals("skill_creator") && offers(definitions,"skill_search"))
+            result.put("publicSearch",publicSearch().put("provider",id).put("targetChecked",false));
           row.put("authorization","Check current account, permissions and target at invocation.");
           for(String field:new String[]{"actions","actionSpecs","scripts","tools","entrySpecs"})row.put(field.equals("actions")?"operations":field,m.opt(field));
         }
@@ -109,15 +130,23 @@ final class CoreCatalog {
       }
       JSONArray suggestions=new JSONArray();
       for(String id:ordered)if(scores.get(id)>0 && suggestions.length()<6)suggestions.put(id);
-      if(suggestions.length()==0 && offset==0 && offers(definitions,"skill_search"))
-        result.put("publicSearch",new JSONObject().put("tool","skill_search").put("argument","query")
-            .put("scope","Public extension name or capability only"));
-      return result.put("error","no_matching_member").put("suggestedIds",suggestions)
-          .put("retry","Use an exact member id alone, or omit member and search by one keyword. Use {} to list.");
+      String retry="Use an exact member id alone, or omit member and search by one keyword. Use {} to list.";
+      if(offset==0 && (key.isEmpty()!=q.isEmpty())) {
+        if(!key.isEmpty() && !ordered.isEmpty() && scores.get(ordered.get(0))>=200)
+          retry="Use core_info with the exact installed member id from suggestedIds.";
+        else if(suggestions.length()==0 && offers(definitions,"skill_search")) {
+          result.put("publicSearch",publicSearch());
+          retry="No local match. For a public extension use skill_search with query. Never send private context.";
+        }
+      }
+      return result.put("error","no_matching_member").put("suggestedIds",suggestions).put("retry",retry);
     }
     result.put("members",rows);
-    if(!seen.add(UUID.nameUUIDFromBytes(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString()) && !request.optBoolean("refresh"))return new JSONObject().put("unchanged",true)
-        .put("member",key).put("version",version).put("matched",rows.length());
+    if(!seen.add(UUID.nameUUIDFromBytes(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString()) && !request.optBoolean("refresh")) {
+      result.remove("members");
+      if(!key.isEmpty())result.put("memberVersion",rows.getJSONObject(0).getString("version"));
+      return result.put("unchanged",true).put("member",key).put("matched",rows.length());
+    }
     return result;
   }
 }

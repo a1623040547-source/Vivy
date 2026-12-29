@@ -14,3 +14,8 @@ qa858.delegate replay a replay 0 1 1 1 ? ? 17084 ? ? ?
 # Never pool selection accuracy with executed tasks.
 mlx912.first-choice 4B a 4B 0 0 0 0 ? ? ? ? - ?
 mlx920.first-choice 4B a 4B 0 0 0 0 ? ? ? ? - ?
+# Discovery and installed-state lookup. Times from first model request to QA deadline.
+# 924 returned a public candidate but did not complete the task.
+# 925 repeat saw two local misses. Exclude the earlier pre-dispatch exchange failure.
+mlx924.discovery 4B a 4B 0 0 4 1 ? ? 360266 ? - ?
+mlx925.discovery 4B a 4B 0 0 2 0 ? ? 359799 ? - ?

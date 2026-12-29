@@ -8,12 +8,27 @@
   "version": "1.0.0",
   "name": "Interaction Design",
   "nameZh": "交互设计",
-  "description": "Keep short choices in the conversation. Open comparisons and longer material in detail without losing your place.",
-  "descriptionZh": "在对话中直接选择，打开详情对照图片或阅读长文，返回时保留原来的位置。",
+  "description": "Compare two images here or share a preference in a supported chat.",
+  "descriptionZh": "对照两张图片，或在支持此功能的对话里表达偏好。",
+  "ui": {"home":"compare","pages":["compare"]},
   "icon": "icon.svg",
   "resources": {"interactions": "resources/interactions.json"},
-  "actions": ["check"],
+  "actions": ["check","sources","publish"],
   "actionSpecs": {
+    "sources": {
+      "description": "List image handles in this foreground room message for a two-image comparison. Use data.images with publish. No paths or image bytes.",
+      "effect": "read",
+      "fields": [],
+      "outputs": {"data":"data"}
+    },
+    "publish": {
+      "description": "Publish one comparison in this room message. Supply version 1 and source {id,revision,prompt,a,b} with fresh string id and revision. Each side has {id,label,reference,version} using a different image from sources. This does not answer or dispatch a task.",
+      "effect": "localWrite",
+      "fields": ["version","source"],
+      "required": ["version","source"],
+      "format": {"source":"json"},
+      "outputs": {"data":"data"}
+    },
     "check": {
       "description": "Check supplied v1 interaction and optional receipt for structural consistency. source is {uid,interaction:{id,type,fields,optionIds,answeredBy?}} or {id,revision,prompt,a,b} for an image comparison. Read interactions for receipt fields. No publication, authorization or media access.",
       "effect": "read",
@@ -23,5 +38,5 @@
       "outputs": {"data":"data"}
     }
   },
-  "agentGuide": "Use a direct reply unless an interaction helps the person decide. Read interactions for supported objects and state transitions. Check the exact source snapshot and optional receipt together. A valid result only compares the supplied data. The owning room validates real identity, media access, consent and delivery."
+  "agentGuide": "Use a direct reply unless an interaction helps the person decide. For two real images in a supported room use sources then publish. Read interactions for supported objects and state transitions. Check the exact source snapshot and optional receipt together. A valid result only compares the supplied data. The owning room validates real identity, media access, consent and delivery."
 }

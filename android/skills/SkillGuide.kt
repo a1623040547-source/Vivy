@@ -15,6 +15,36 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             task.optString("roomOwner").substringBefore('/')!=source.id)return null
         return task.optString("roomOrigin").takeIf{it.isNotBlank()}
     }
+    fun comparison(snapshot:JSONObject?) {
+        val owner=host.task.optString("roomOwner")
+        val origin=host.task.optString("roomOrigin")
+        if(source?.id!="interaction_design" || page!=null ||
+            (host.skills.module(owner.substringBefore('/')) as? SideRoom)?.supportsComparisons!=true)
+            return fail("unavailable")
+        fun active():Boolean {
+            val t=host.task
+            return current() && host.authorized && t.optBoolean("roomForeground") &&
+                !t.has("roomReceipt") && !t.has("scheduledBy") && !t.optBoolean("userStopped") &&
+                !t.optBoolean("manual") && !t.optBoolean("draftQuestion") &&
+                (snapshot==null || !t.optBoolean("readOnly") && !t.optBoolean("planMode")) &&
+                host.agentScope==owner && t.optString("roomOwner")==owner &&
+                origin.isNotBlank() && t.optString("roomOrigin")==origin && thread==t.optString("thread") &&
+                host.access.epoch()==t.optLong("roomEpoch")
+        }
+        if(!active())return fail("denied")
+        host.io.execute {
+            val result=try {
+                JSONObject().put("ok",true).put("data",RoomComparisons.perform(host,snapshot,::active))
+            }catch(e:Exception){
+                SkillSpace.failure(when(e){
+                    is java.util.ConcurrentModificationException -> "stale"
+                    is IllegalArgumentException,is org.json.JSONException -> "invalid"
+                    else -> "unavailable"
+                })
+            }
+            host.runOnUiThread { if(current()) { if(active())finish(result) else fail("stale") } }
+        }
+    }
     val messageSeq get() = TurnStore.seq(host.task)
     val workspacePath get() = host.space.target().getString("path")
     val automaticAccess get() = current() && host.access.automatic()

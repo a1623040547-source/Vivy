@@ -5,6 +5,7 @@ import java.net.*;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.*;
 
 // One official app-server thread and working tree per chat and provider selection.
@@ -153,7 +154,7 @@ final class NativeCodex {
   private final String chat, waitToken;
   private final boolean roomWindow;
   private final String roomPersona;
-  private volatile boolean roomDirectoryOpen;
+  private final AtomicReference<NativeTools.RoomTools> roomTools=new AtomicReference<>(NativeTools.RoomTools.ENTRY);
   private File previousCheckout;
 
   private static String digest(JSONObject snapshot) throws Exception {
@@ -503,10 +504,10 @@ final class NativeCodex {
       }
       if(receiptJob.isEmpty()) {
         tools.scope(source,!roomPersona.isEmpty());
-        if(!roomPersona.isEmpty() && !roomDirectoryOpen) {
+        if(!roomPersona.isEmpty()) {
           // Reconstruct disclosure from the current turn, including after process replacement.
-          if(NativeTools.directoryRequested(source.getJSONArray("input")))roomDirectoryOpen=true;
-          else NativeTools.conversationEntry(source);
+          JSONArray input=source.getJSONArray("input");
+          roomTools.updateAndGet(stage->stage.recover(input)).project(source);
         }
         if(!tools.researchOnly && !tools.noteOnly) {
           String preferred="auto".equals(replyLanguage)
@@ -1446,8 +1447,8 @@ final class NativeCodex {
             continue;
           }
           if(tool.equals("core_info")) {
-            roomDirectoryOpen=true;
             JSONObject arguments=p.getJSONObject("arguments");
+            if(!roomPersona.isEmpty())roomTools.updateAndGet(stage->stage.opened(arguments));
             String build=tools.buildContext;
             if("build".equals(arguments.optString("member"))&&!build.isEmpty()){
               JSONObject latest=InstallReceipts.read(host.versions.db,chat,null);
