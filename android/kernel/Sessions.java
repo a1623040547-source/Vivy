@@ -451,6 +451,14 @@ final class Sessions {
   }
 
   private void erase(String id) {
+    // A delegated job can still be running in a different Android worker.
+    new RoomOrders(db);
+    if(android.database.DatabaseUtils.longForQuery(db,
+        "SELECT EXISTS(SELECT 1 FROM room_orders o JOIN turn_runs r ON r.thread=o.thread "
+        +"AND r.seq=1 AND r.job=o.job WHERE o.thread=? AND o.state='accepted' AND r.status='Running')",
+        new String[]{id})!=0)throw new IllegalStateException("Active delegated work");
+    db.execSQL("DELETE FROM room_seen WHERE job IN (SELECT job FROM room_orders WHERE thread=?)",new Object[]{id});
+    db.execSQL("UPDATE room_orders SET state='forgotten',goal='',source='' WHERE thread=? AND state='accepted'",new Object[]{id});
     ExportedBuild.forget(a,id);
     rememberReading(id,null,0);
     a.tasks.queue.erase(id);

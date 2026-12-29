@@ -39,7 +39,9 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         return db.rawQuery("""SELECT 1 FROM room_orders o
             LEFT JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
             WHERE o.room=? AND (o.state='pending' OR
-                (o.state='accepted' AND (r.status IS NULL OR r.status='Running')))
+                (o.state='accepted' AND (r.status='Running' OR
+                 (r.status IS NULL AND (EXISTS(SELECT 1 FROM chats WHERE id=o.thread)
+                 OR EXISTS(SELECT 1 FROM turns WHERE thread=o.thread))))))
             UNION ALL SELECT 1 FROM room_turns b JOIN turn_runs r
                 ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
                 WHERE b.scope=? AND r.status='Running' LIMIT 1""",arrayOf(owner,owner)).use { !it.moveToFirst() }

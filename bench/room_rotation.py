@@ -79,3 +79,24 @@ db.execute("DELETE FROM room_seen")
 db.execute("UPDATE room_orders SET goal='different'")
 assert not deliveries()
 print('PASS private thread exclusion and room-bound terminal event replay')
+
+# Deleting a finished child leaves its origin fenced. An old orphan without a
+# chat must not block the owning room. Missing status on a live chat is uncertain.
+clear = (kernel/"RoomThreads.kt").read_text().split("fun canClear(",1)[1].split('db.rawQuery("""')[1].split('"""')[0]
+db.executescript("""
+CREATE TABLE room_turns(scope,thread,seq,job);
+UPDATE room_orders SET goal='ask';
+UPDATE turn_runs SET status='Running';
+""")
+def blocked():
+    return db.execute(clear,('room','room')).fetchone() is not None
+assert blocked()
+db.execute("UPDATE turn_runs SET status='Completed'")
+assert not blocked()
+db.execute("DELETE FROM turn_runs")
+assert blocked()
+db.execute("DELETE FROM turns")
+assert not blocked()
+db.execute("UPDATE room_orders SET state='pending'")
+assert blocked()
+print("PASS active room, uncertain run and orphan cleanup")

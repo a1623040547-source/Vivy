@@ -44,7 +44,7 @@ final class BackgroundWork {
     String origin=source+"/"+slot;
     String binding=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).put("installExcluded",InstallScope.held(t)).toString();
     RoomOrders.Order old=orders.find(owner,origin);
-    if(old!=null && "cancelled".equals(old.state))return error("cancelled");
+    if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     JSONObject target=old==null?a.space.resolveRoomTarget(path):new JSONObject(old.target);
     if(target==null || !path.equals(target.getString("path")))return error("invalid_or_rebound_target");
     // An accepted tool call is itself consent to dispatch. Persist identity and lease together.
