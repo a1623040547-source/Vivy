@@ -20,7 +20,7 @@ final class ChatRequests {
 
   private final Map<String,NativeCodex> engines = new HashMap<>();
 
-  java.io.File workingDirectory(String thread,String job) {
+  CheckoutDirectory workingDirectory(String thread,String job) {
     NativeCodex core=engines.get(thread);
     return core!=null && core.task.equals(job) ? core.workingDirectory() : null;
   }

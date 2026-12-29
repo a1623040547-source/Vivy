@@ -8,12 +8,14 @@ sdk="${ANDROID_HOME:?}"
 api="$sdk/platforms/android-36/android.jar"
 tools="$sdk/build-tools/36.0.0"
 mkdir "$out/dex" "$out/assets"
-javac --release 17 -cp "$api" -d "$out" android/bridge/AndroidMedia.java bench/device/AndroidMediaProbe.java
+javac --release 17 -cp "$api" -d "$out" android/kernel/CheckoutDirectory.java android/bridge/AndroidMedia.java bench/device/AndroidMediaProbe.java
 "$sdk/build-tools/36.0.0/d8" --min-api 28 --lib "$api" --output "$out/dex" "$out"/app/vivy/android/*.class
 "${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i "color=red:s=320x180:r=10:d=1" \
   -f lavfi -i "color=blue:s=320x180:r=10:d=1" -f lavfi -i "color=green:s=320x180:r=10:d=1" \
   -f lavfi -i "sine=frequency=440:duration=3" -filter_complex "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]" \
   -map '[v]' -map 3:a -c:v libx264 -g 10 -bf 0 -c:a aac -b:a 24k "$out/assets/fixture.mp4"
+"${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i "color=blue:s=320x180:r=10:d=1" \
+  -f lavfi -i "sine=frequency=440:duration=3" -c:v libx264 -bf 0 -c:a aac -b:a 24k "$out/assets/short.mp4"
 cd "$out"
 pkg=app.vivy.test.media.p$$
 echo "$out"

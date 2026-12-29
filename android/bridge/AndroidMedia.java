@@ -3,6 +3,7 @@ package app.vivy.android;
 import android.graphics.*;
 import android.media.*;
 import android.os.SystemClock;
+import android.system.*;
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.util.*;
@@ -28,7 +29,7 @@ final class AndroidMedia {
     check(active.getAsBoolean() && !Thread.currentThread().isInterrupted(),"cancelled");
     check(SystemClock.elapsedRealtime()<deadline,"timeout");
   }
-  static JSONObject run(String op,JSONObject args,File cwd,File imports,File media,BooleanSupplier active) throws JSONException {
+  static JSONObject run(String op,JSONObject args,CheckoutDirectory cwd,File imports,File media,BooleanSupplier active) throws JSONException {
     if(!decoder.tryAcquire())return new JSONObject().put("status","busy");
     try {
       return new AndroidMedia(active).process(op,args,cwd,imports,media);
@@ -38,31 +39,43 @@ final class AndroidMedia {
     }finally{decoder.release();}
   }
 
-  private JSONObject process(String op,JSONObject a,File cwd,File imports,File media) throws Exception {
+  private JSONObject process(String op,JSONObject a,CheckoutDirectory cwd,File imports,File media) throws Exception {
     poll();
     String raw=a.getString("path");
     check(!raw.isBlank() && raw.length()<4096 && !raw.contains("://"),"invalid_path");
     File f=new File(raw);
     if(!f.isAbsolute()){
       check(cwd!=null,"no_checkout");
-      f=new File(cwd,raw);
+      f=new File(cwd.path,raw);
     }
+    check(cwd==null || cwd.unchanged(),"checkout_changed");
     f=f.getCanonicalFile();
     File output=new File(media,"video");
     check(output.equals(output.getCanonicalFile()),"invalid_workspace");
     boolean attached=imports.equals(f.getParentFile()) && f.getName().matches("[a-f0-9]{64}");
-    boolean local=cwd!=null && f.toPath().startsWith(cwd.getCanonicalFile().toPath())
+    boolean local=cwd!=null && f.toPath().startsWith(cwd.path.toPath())
         && !Arrays.asList(f.getPath().split("/")).contains(".git");
     check(attached || local || output.equals(f.getParentFile()),"outside_workspace");
     check(f.isFile() && f.length()>0,"missing_file");
-    check(f.length()<=1024*MIB,"input_too_large");
+    FileDescriptor fd=Os.open(f.getPath(),OsConstants.O_RDONLY|OsConstants.O_NOFOLLOW|OsConstants.O_NONBLOCK,0);
+    try{
+      StructStat opened=Os.fstat(fd), named=Os.lstat(f.getPath());
+      check(OsConstants.S_ISREG(opened.st_mode) && opened.st_size>0,"missing_file");
+      check(opened.st_size<=1024*MIB,"input_too_large");
+      check(opened.st_dev==named.st_dev && opened.st_ino==named.st_ino && f.equals(f.getCanonicalFile())
+          && (cwd==null || cwd.unchanged()),"checkout_changed");
+      return extract(op,a,output,fd,opened.st_size);
+    }finally{Os.close(fd);}
+  }
+
+  private JSONObject extract(String op,JSONObject a,File output,FileDescriptor fd,long bytes) throws Exception {
     MediaExtractor ex=new MediaExtractor();
-    try(FileInputStream stream=new FileInputStream(f)){
-      ex.setDataSource(stream.getFD());
+    try{
+      ex.setDataSource(fd,0,bytes);
       int video=-1,audio=-1;
-      long duration=0;
+      long videoUs=0,audioUs=0;
       int w=0,h=0,rotation=0;
-      JSONObject r=new JSONObject().put("status","ok").put("sourceBytes",f.length());
+      JSONObject r=new JSONObject().put("status","ok").put("sourceBytes",bytes);
       for(int i=0;i<ex.getTrackCount();i++){
         MediaFormat m=ex.getTrackFormat(i);
         String type=m.getString(MediaFormat.KEY_MIME);
@@ -77,15 +90,23 @@ final class AndroidMedia {
           audio=i;
           r.put("audio",type);
         }else continue;
-        if(m.containsKey(MediaFormat.KEY_DURATION))duration=Math.max(duration,m.getLong(MediaFormat.KEY_DURATION));
+        if(m.containsKey(MediaFormat.KEY_DURATION)){
+          long us=m.getLong(MediaFormat.KEY_DURATION);
+          if(i==video)videoUs=us;else audioUs=us;
+        }
       }
       check(video>=0 || audio>=0,"no_media_tracks");
+      long duration=Math.max(videoUs,audioUs);
       check(duration>0 && duration<=86400000000L,"unsupported_duration");
-      long ms=(duration+999)/1000;
-      r.put("durationMs",ms);
+      r.put("durationMs",(duration+999)/1000);
+      if(videoUs>0)r.put("videoDurationMs",(videoUs+999)/1000);
+      if(audioUs>0)r.put("audioDurationMs",(audioUs+999)/1000);
       if(op.equals("probe"))return r;
       boolean sound=op.equals("audio"),mux=sound || op.equals("clip");
       check(sound?audio>=0:video>=0,sound?"no_audio":"no_video");
+      long primaryUs=sound?audioUs:videoUs;
+      check(primaryUs>0,"unsupported_duration");
+      long ms=(primaryUs+999)/1000;
       if(!mux)check(w>0 && h>0 && (long)w*h<=16777216,"unsupported_resolution");
       long start=a.has("startMs")?a.getLong("startMs"):0;
       long end=a.has("endMs")?a.getLong("endMs"):ms;
@@ -97,7 +118,7 @@ final class AndroidMedia {
       File dest=new File(output,UUID.randomUUID()+ext);
       try{
         if(mux) remux(ex,sound?-1:video,audio,rotation,start,end,temp,r);
-        else render(stream.getFD(),op,a,start,end,w,h,rotation,temp,r);
+        else render(fd,bytes,op,a,start,end,w,h,rotation,temp,r);
         poll();
         check(temp.length()>0 && temp.length()<=64*MIB,"output_size");
         check(temp.renameTo(dest),"storage");
@@ -106,7 +127,7 @@ final class AndroidMedia {
     }finally{ex.release();}
   }
 
-  private void render(FileDescriptor fd,String op,JSONObject a,long start,long end,int w,int h,
+  private void render(FileDescriptor fd,long bytes,String op,JSONObject a,long start,long end,int w,int h,
                       int rotation,File dest,JSONObject result) throws Exception {
     boolean single=op.equals("frame");
     check(single || op.equals("sheet"),"unknown_operation");
@@ -126,7 +147,7 @@ final class AndroidMedia {
     Bitmap sheet=Bitmap.createBitmap(cols*tileW,((n+cols-1)/cols)*tileH,Bitmap.Config.ARGB_8888);
     MediaMetadataRetriever reader=new MediaMetadataRetriever();
     try{
-      reader.setDataSource(fd);
+      reader.setDataSource(fd,0,bytes);
       Canvas canvas=new Canvas(sheet);
       canvas.drawColor(Color.BLACK);
       Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);

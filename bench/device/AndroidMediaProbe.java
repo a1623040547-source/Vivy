@@ -12,8 +12,9 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     android.os.Bundle report=new android.os.Bundle();
     try{
       root=getTargetContext().getFilesDir().getCanonicalFile();
-      try(java.io.InputStream in=getTargetContext().getAssets().open("fixture.mp4")){
-        java.nio.file.Files.copy(in,new File(root,"fixture.mp4").toPath());
+      cwd=new CheckoutDirectory(root,"");
+      for(String asset:new String[]{"fixture.mp4","short.mp4"})try(java.io.InputStream in=getTargetContext().getAssets().open(asset)){
+        java.nio.file.Files.copy(in,new File(root,asset).toPath());
       }
       java.nio.file.Files.write(new File(root,"bad.mp4").toPath(),new byte[]{1,2});
       android.system.Os.symlink("/dev/null",new File(root,"outside-link").getPath());
@@ -26,9 +27,10 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     }
   }
   private static File root;
+  private static CheckoutDirectory cwd;
   static JSONObject invoke(String op,String path,String extra,String expected)throws Exception {
     JSONObject input=new JSONObject(extra).put("path",path);
-    JSONObject reply=AndroidMedia.run(op,input,root,new File(root,"imports"),new File(root,"media"),()->true);
+    JSONObject reply=AndroidMedia.run(op,input,cwd,new File(root,"imports"),new File(root,"media"),()->true);
     android.util.Log.i("VideoProbe",op+" "+reply);
     if(!expected.equals(reply.optString("reason",reply.getString("status"))))throw new AssertionError(expected);
     return reply;
@@ -49,13 +51,31 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     invoke("probe","../outside.mp4","{}","outside_workspace");
     invoke("probe","outside-link","{}","outside_workspace");
     invoke("probe","bad.mp4","{}","unsupported_or_damaged");
+    File project=new File(root,"project"), nested=new File(project,"child");
+    if(!nested.mkdirs())throw new AssertionError();
+    CheckoutDirectory original=cwd;
+    cwd=new CheckoutDirectory(project,"child");
+    if(!nested.renameTo(new File(project,"retained")))throw new AssertionError();
+    android.system.Os.symlink(root.getPath(),nested.getPath());
+    invoke("probe",f,"{}","checkout_changed");
+    java.nio.file.Files.delete(nested.toPath());
+    if(!nested.mkdir())throw new AssertionError();
+    invoke("probe",f,"{}","checkout_changed");
+    cwd=original;
+    JSONObject shortVideo=invoke("probe","short.mp4","{}","ok");
+    if(shortVideo.getLong("videoDurationMs")!=1000 || shortVideo.getLong("audioDurationMs")<2900)
+      throw new AssertionError("duration per track");
+    invoke("frame","short.mp4","{atMs:2000}","invalid_time");
+    invoke("sheet","short.mp4","{timesMs:[100,2000]}","invalid_time");
+    invoke("clip","short.mp4","{startMs:2000,endMs:2400}","invalid_range");
+    invoke("audio","short.mp4","{startMs:2000,endMs:2400}","ok");
     JSONObject clip=invoke("clip",f,"{startMs:1250,endMs:2300}","ok");
     if(clip.getLong("firstSampleUs")!=1000000 || clip.getInt("audioSamples")==0)throw new AssertionError();
     invoke("probe",clip.getString("path"),"{}","ok");
     JSONObject audio=invoke("audio",f,"{startMs:100,endMs:800}","ok");
     if(invoke("probe",audio.getString("path"),"{}","ok").has("video"))throw new AssertionError();
     invoke("frame",audio.getString("path"),"{}","no_video");
-    JSONObject cancelled=AndroidMedia.run("probe",new JSONObject(),root,root,root,()->false);
+    JSONObject cancelled=AndroidMedia.run("probe",new JSONObject(),cwd,root,root,()->false);
     if(!"cancelled".equals(cancelled.getString("status")))throw new AssertionError();
     File[] unfinished=new File(root,"media/video").listFiles((dir,name)->name.endsWith(".part"));
     if(unfinished==null || unfinished.length!=0)throw new AssertionError("unfinished outputs");

@@ -215,9 +215,9 @@ final class NativeCodex {
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
   private File root;
-  File workingDirectory() {
-    if(closed || !tools.checkout || root==null)return null;
-    return tools.directory.isEmpty() ? root : new File(root,tools.directory);
+  private volatile CheckoutDirectory checkoutDirectory;
+  CheckoutDirectory workingDirectory() {
+    return closed ? null : checkoutDirectory;
   }
   private static final ExecutorService cleanup = Executors.newSingleThreadExecutor();
   private volatile ModelFailure providerFailure;
@@ -962,6 +962,10 @@ final class NativeCodex {
     if(!directory.isEmpty()) {
       cwd=new File(root,directory);
       check(cwd.isDirectory() && cwd.getCanonicalFile().toPath().startsWith(root.getCanonicalFile().toPath()));
+    }
+    if(tools.checkout) {
+      try { checkoutDirectory=new CheckoutDirectory(root,directory); }
+      catch(IOException unavailable) { checkoutDirectory=null; }
     }
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     // Use a profile present in the pinned Core catalog so the native
