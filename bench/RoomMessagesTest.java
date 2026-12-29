@@ -1,0 +1,87 @@
+package app.vivy.android;
+
+import android.database.sqlite.SQLiteDatabase;
+import org.json.*;
+
+/** Synthetic SQLite fixture, independent of any device account or user history. */
+public final class RoomMessagesTest {
+  private static void check(boolean value){if(!value)throw new AssertionError();}
+  static final String OWNER="app/room";
+  static JSONObject task;
+  static ConversationHistory history;
+
+  static JSONObject page(String json)throws Exception {
+    JSONObject p=history.roomMessages(new JSONObject(json),OWNER,task,"");
+    for(String sentinel:new String[]{"internal","other-chat","other-job","private-source"})
+      check(!p.toString().contains(sentinel));
+    return p;
+  }
+  static void unavailable(String json)throws Exception {
+    check("history_unavailable".equals(page(json).getString("error")));
+  }
+
+  public static void main(String[] args)throws Exception{
+    try(SQLiteDatabase db=SQLiteDatabase.create(null)){
+      db.execSQL("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,startJob TEXT,startProject TEXT,replyJob TEXT,PRIMARY KEY(thread,seq))");
+      db.execSQL("CREATE TABLE turn_runs(thread TEXT,seq INTEGER,job TEXT,status TEXT,activity TEXT,PRIMARY KEY(thread,seq))");
+      db.execSQL("CREATE TABLE room_agents(scope TEXT PRIMARY KEY,thread TEXT UNIQUE)");
+      db.execSQL("CREATE TABLE room_turns(scope TEXT,origin TEXT,thread TEXT,job TEXT UNIQUE,seq INTEGER,PRIMARY KEY(scope,origin))");
+      db.execSQL("CREATE TABLE room_orders(room TEXT,origin TEXT,source TEXT,target TEXT,goal TEXT,thread TEXT,job TEXT,state TEXT,PRIMARY KEY(room,origin))");
+      db.execSQL("CREATE TABLE space_context(thread TEXT PRIMARY KEY,scope TEXT,project TEXT)");
+      db.execSQL("INSERT INTO room_agents VALUES('app/room','r'),('app/room/concurrent','c'),('else','x')");
+      db.execSQL("INSERT INTO room_turns VALUES('app/room','now','r','current',101),('app/room','old','r','original',1),('app/room','peer','c','sibling',1),('else','alien','x','foreign',1)");
+      db.execSQL("INSERT INTO turns VALUES('r',101,'user','new task','current','',NULL),('r',1,'user','natural wording','original','',NULL),('c',1,'user','parallel','sibling','',NULL),('x',1,'user','other-chat','foreign','',NULL)");
+      for(int n=2;n<=99;n++)
+        db.execSQL("INSERT INTO turns VALUES('r',?,'assistant','other-job',NULL,NULL,'unrelated')",new Object[]{n});
+      db.execSQL("INSERT INTO turns VALUES('r',100,'assistant','later answer',NULL,NULL,'original'),('c',2,'tool','internal',NULL,NULL,'sibling')");
+      db.execSQL("INSERT INTO turn_runs VALUES('r',1,'original','Answered','internal'),('c',1,'sibling','Running','internal'),('x',1,'foreign','Answered','internal'),('o',1,'work','Completed','internal')");
+      db.execSQL("INSERT INTO turns VALUES('o',1,'user','public goal','work','',NULL),('o',2,'assistant','public answer',NULL,NULL,NULL),('o',3,'assistant','other-job',NULL,NULL,NULL)");
+      String source=new JSONObject().put("sourceUid","old").put("slot","research").put("thread","r").put("preference","private-source").toString();
+      db.execSQL("INSERT INTO room_orders VALUES('app/room','old/research',?,?,'public goal','o','work','accepted')",
+          new Object[]{source,new JSONObject().put("id","/vivy").toString()});
+      history=new ConversationHistory(db,"r",100);
+      task=new JSONObject("{roomForeground:true,roomOwner:'app/room',roomOrigin:'now',thread:'r',targetId:'/vivy',taskId:'current'}");
+      JSONObject first=page("{origin:old,limit:1}");
+      check(first.getBoolean("more") && first.getInt("before")==100);
+      JSONObject item=first.getJSONArray("messages").getJSONObject(0);
+      check(item.getString("id").equals("original/100") && item.getString("timestamp").equals("unknown"));
+      check(page("{job:original,before:100}").getJSONArray("messages").getJSONObject(0).getString("text").equals("natural wording"));
+      check(page("{job:original,query:ANSWER}").getJSONArray("messages").length()==1);
+      check(page("{origin:peer}").getJSONArray("messages").length()==1);
+      check(page("{origin:'old/research'}").getJSONArray("messages").length()==2);
+      check(page("{job:work,seq:2,around:4}").getJSONArray("messages").length()==2);
+      unavailable("{job:work,seq:3}");
+      unavailable("{job:foreign}");unavailable("{origin:alien}");unavailable("{job:current}");
+      for(String q:new String[]{"{job:work,origin:old}","{job:work,thread:o}","{job:work,project:x}","{job:work,path:x}"}) {
+        try{ page(q);throw new AssertionError(); }catch(IllegalArgumentException expected){}
+      }
+      check(history.roomMessages(new JSONObject("{job:work}"),null,task,"").has("error"));
+      task.put("targetId","/another");
+      unavailable("{job:work}");
+      task.put("targetId","/vivy");
+      db.execSQL("INSERT INTO room_orders VALUES('app/room','peer',?,?,'ambiguous','bad','original','accepted')",
+          new Object[]{source,new JSONObject().put("id","/vivy").toString()});
+      unavailable("{job:original}");unavailable("{origin:peer}");
+      db.execSQL("DELETE FROM room_orders WHERE thread='bad'");
+      db.execSQL("UPDATE room_orders SET source=?",new Object[]{new JSONObject(source).put("thread","x").toString()});
+      unavailable("{job:work}");
+      db.execSQL("UPDATE room_orders SET source=?",new Object[]{source});
+      db.execSQL("INSERT INTO space_context VALUES('c','another','different')");
+      unavailable("{origin:peer}");
+      db.execSQL("UPDATE turns SET startProject='different' WHERE thread='r' AND seq=1");
+      unavailable("{job:original}");unavailable("{job:work}");
+      db.execSQL("UPDATE turns SET startProject='' WHERE thread='r' AND seq=1");
+      db.execSQL("INSERT INTO space_context VALUES('o','@device','/local/org.example'),('r','@device','/local/org.example')");
+      db.execSQL("UPDATE turns SET startProject='project-key' WHERE role='user' AND thread IN ('o','r')");
+      db.execSQL("UPDATE room_orders SET target=?",new Object[]{new JSONObject().put("id","@device/org.example").toString()});
+      task.put("targetId","@device/org.example");
+      check(history.roomMessages(new JSONObject("{job:work}"),OWNER,task,"project-key").getJSONArray("messages").length()==2);
+      db.execSQL("UPDATE room_orders SET state='forgotten'");
+      check(history.roomMessages(new JSONObject("{job:work}"),OWNER,task,"project-key").has("error"));
+      unavailable("{job:work}");
+      db.execSQL("DROP TABLE room_orders");
+      check(history.currentMessages(new JSONObject("{seq:1}")).getJSONArray("messages").length()==1);
+      System.out.println("Scoped room history passed: late reply, pagination, order, lane, project, provenance and ordinary recall");
+    }
+  }
+}
