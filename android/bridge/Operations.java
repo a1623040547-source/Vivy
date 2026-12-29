@@ -19,7 +19,7 @@ final class Operations {
   static JSONObject catalog() throws JSONException {
     return new JSONObject()
         .put(PlatformExecutor.NAME, "Agent only. skill, tool (words|bytes|upper|sort), key. Requires an in-scope skill, ask policy and one explicit approval. Never request credentials. Denied means stop.")
-        .put("android.catalog","List Android environment operations (apps, location, sensors, services and widgets). Optional group.")
+        .put("android.catalog","List Android environment operations (SSH, apps, location, sensors, services and widgets). Optional group.")
         .put("android.run","Use an operation from android.catalog. args: {operation,inputs}. Returns live availability or an explicit error.")
         .put("device.list", "List locally bound device apps. No arguments. Unbound packages are not accessible.")
         .put("device.status", "Read a bound app's availability. args: {id} from device.list. No permissions granted.")

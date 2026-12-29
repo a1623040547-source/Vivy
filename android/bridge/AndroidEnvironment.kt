@@ -5,6 +5,11 @@ import org.json.JSONObject
 /** User-authorized Android facilities. Catalog discovery does not query device data. */
 internal object AndroidEnvironment {
     private val entries=mapOf(
+        "ssh.authorize" to "Foreground SSH for an authorized remote task. Inputs host, user, absolute directory, optional port. User verifies host and selects Android RSA key. Returns task ref for 15 min, not login. Never send credentials.",
+        "ssh.exec" to "Inputs ref, command, optional timeoutMs (1–60 s). Remote shell in approved directory. Check exit. After a dispatched timeout inspect effects before retry.",
+        "ssh.get" to "SFTP download. Inputs ref, name (simple file in approved directory). Returns base64 up to 16 KiB.",
+        "ssh.put" to "SFTP upload new file. Inputs ref, name (simple filename), base64 up to 16 KiB.",
+        "ssh.close" to "Release this task's SSH ref. Inputs ref.",
         "apps.list" to "Visible apps only. Optional query, offset, limit.",
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
         "location.request" to "Request approximate location only for a foreground user request. Check location.status if pending. Never loop.",
@@ -36,7 +41,8 @@ internal object AndroidEnvironment {
         private val window=host.deviceWindow()
         private val visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
-        private fun authorized()=host.access.automatic() && host.access.epoch()==epoch &&
+        val owner=org.json.JSONArray().put(thread).put(job).put(epoch).toString()
+        fun authorized()=host.access.automatic() && host.access.epoch()==epoch &&
             host.thread==thread && host.task.optString("taskId")==job &&
             !host.task.optBoolean("readOnly") && !host.task.optBoolean("planMode") &&
             !host.task.optBoolean("draftQuestion") && !host.task.optBoolean("userStopped")
@@ -52,7 +58,7 @@ internal object AndroidEnvironment {
             else answer
         }
     }
-    private fun <T> onMain(block:()->T):T {
+    fun <T> onMain(block:()->T):T {
         val task=java.util.concurrent.FutureTask<T>{block()}
         android.os.Handler(android.os.Looper.getMainLooper()).post(task)
         try { return task.get(3,java.util.concurrent.TimeUnit.SECONDS) }
@@ -66,6 +72,7 @@ internal object AndroidEnvironment {
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
+        if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
         if(key=="notifications.status" || key=="notifications.request" || key=="location.request"){
             val kind=key.substringBefore('.')
             val request=key.endsWith(".request")

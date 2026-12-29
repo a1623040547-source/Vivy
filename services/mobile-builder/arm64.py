@@ -47,6 +47,9 @@ def verify(kit):
         with lzma.open(archive) as stream:
             shutil.copyfileobj(stream, raw, 1024 * 1024)
         with zipfile.ZipFile(raw) as contents:
+            if not any(n.startswith("api/") and "jsch-2.28.10" in n
+                       for n in contents.namelist()):
+                raise ValueError("Missing SSH dependency. Re-export the mobile kit and rerun package.py.")
             names = [n for n in contents.namelist() if n.startswith("jre/lib/") and ".so" in n]
             for required in ("jre/lib/libjli.so", "jre/lib/server/libjvm.so", "jre/lib/libandroid-spawn.so"):
                 if required not in names:

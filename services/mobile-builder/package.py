@@ -132,6 +132,16 @@ def contents(output, libraries, java):
         )
 
 
+def ssh_notice(path):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != "df69bf8c042e9335fdd11542eab6f27413105f4b9789c56f0ffaf5c72a2abc38":
+        raise ValueError("Expected com.github.mwiede:jsch:2.28.10")
+    with ZipFile(path) as jar:
+        return "JSch 2.28.10, https://github.com/mwiede/jsch\n" + "\n".join(
+            jar.read("META-INF/LICENSE" + suffix + ".txt").decode("utf-8")
+            for suffix in ("", ".JZlib", ".jBCrypt")
+        )
+
+
 def package(output, archive, launcher, aapt, xz):
     if (
         hashlib.sha256(xz.read_bytes()).hexdigest()
@@ -162,7 +172,8 @@ def package(output, archive, launcher, aapt, xz):
         "Termux OpenJDK 17.0.21.1 (jre/legal), https://github.com/termux/termux-packages/tree/master/packages/openjdk-17\n"
         "Termux aapt2 16.0.0.4-4 and dependencies (NOTICE-AAPT2.txt), https://github.com/termux/termux-packages\n"
         "XZ for Java 1.10, https://tukaani.org/xz/java.html\n"
-        "Kotlin 2.2.21 and AndroidX libraries, Apache License 2.0\n",
+        "Kotlin 2.2.21 and AndroidX libraries, Apache License 2.0\n"
+        + ssh_notice(dependency("jsch-2.28.10")),
         encoding="utf-8",
     )
     shutil.copyfile(archive, assets / "kit.xz")

@@ -5,6 +5,7 @@
 | 组件 | 来源及声明 |
 | --- | --- |
 | Codex app-server | [OpenAI Codex 固定版本](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412)，Apache-2.0。Android 移植和依赖收集见 [port](port/README.md)，包内见 `assets/CODEX-NOTICES.txt`。 |
+| [JSch 2.28.10](https://github.com/mwiede/jsch) | SSH client. Revised BSD and ISC notices from the pinned JAR are included in `assets/COMPONENTS.txt`, including on-device rebuilds. |
 | Git 2.49.1 | [上游 COPYING](https://github.com/git/git/blob/v2.49.1/COPYING)，GPLv2。包内保留 `assets/GIT-COPYING.txt`。分发二进制须另核对对应源码、修改和构建材料的提供义务。 |
 | 手机工具链 | [打包脚本](services/mobile-builder/arm64.py) 使用 Termux 仓库中的软件包。逐包适用其上游条款。AAPT2 声明见 `assets/NOTICE-AAPT2.txt`。Android SDK、JDK 及其他构建输入不随根许可重新授权。 |
 | UI 与依赖 | [图标实现](android/skills/icons/SkillIcon.kt) 保留 Lucide、Feather 相关声明。AndroidX、Compose、Kotlin 及传递依赖按[实际构建](build.gradle)和各自版本核对。 |
