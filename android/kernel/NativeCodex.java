@@ -842,13 +842,15 @@ final class NativeCodex {
 
   private void start(String goal, Gateway transport, String revision) throws Exception {
     check((!tools.checkout || host.access.full()) && binary.canExecute() && home.mkdir());
-    if(requireWait && waitBuild>0 && waitBuild<installedCode && !tools.external &&
+    if(requireWait && waitBuild>0 && waitBuild<installedCode &&
         host.getSharedPreferences("native_wait",0).contains(waitToken)) {
       String nativeId;
       try(android.database.Cursor c=host.versions.db.rawQuery(
-          "SELECT nativeThread FROM trace_alias WHERE thread=? AND seq=? AND job=? ORDER BY rowid DESC LIMIT 1",
+          "SELECT nativeThread,project FROM trace_alias WHERE thread=? AND seq=? AND job=? ORDER BY rowid DESC LIMIT 1",
           new String[]{chat,Integer.toString(userSeq),task})){
-        nativeId=c.moveToFirst()?c.getString(0):null;
+        // Tool definitions can change on upgrade for independent projects too.
+        // Resolve the exact recorded turn, never a different project or an older alias.
+        nativeId=c.moveToFirst() && log.project.equals(c.getString(1))?c.getString(0):null;
       }
       File retained=CheckpointHome.find(chatDirectory(host,chat),nativeId);
       if(retained==null)throw new ModelFailure("checkpoint_missing");
