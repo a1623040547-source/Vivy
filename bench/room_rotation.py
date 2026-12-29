@@ -36,3 +36,41 @@ for args in [dict(key='wrong'),dict(revision='wrong'),dict(epoch=8),dict(reader=
 assert rotate() and receipt()[:4]==('second','project','base','new')
 assert not rotate() and db.execute("SELECT body FROM note").fetchone()==('after',)
 print('PASS scoped receipt SQL, stale revision, foreign thread, epoch, rollback, renewal, replay')
+
+# The sidebar and workspace handoff must agree on hidden foreground threads.
+kernel = Path(__file__).resolve().parents[1]/"android/kernel"
+sessions = (kernel/"Sessions.java").read_text()
+latest = sessions.split("String latest(", 1)[1].split("new String[]{", 1)[0]
+sql = "".join(re.findall('"([^"]+)"', latest))
+db.executescript("""
+CREATE TABLE chats(id,title,updated,n);
+CREATE TABLE space_context(thread,project,scope);
+CREATE TABLE room_agents(scope,thread);
+INSERT INTO chats VALUES ('ordinary','chat',10,1),('private','agent',20,1);
+INSERT INTO room_agents VALUES ('room','private');
+""")
+assert db.execute(sql, ('', '/vivy', '/vivy')).fetchall() == [('ordinary',)]
+db.execute("DELETE FROM chats WHERE id='ordinary'")
+assert not db.execute(sql, ('', '/vivy', '/vivy')).fetchall()
+
+# A terminal receipt may be replayed after a crash, until the exact status is acknowledged.
+events = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[-1].split('"""')[0]
+db.executescript("""
+CREATE TABLE room_orders(room,source,thread,goal,job,state);
+CREATE TABLE room_seen(job PRIMARY KEY,status);
+INSERT INTO room_orders VALUES ('room','{}','chat','ask','job','accepted');
+UPDATE turns SET body='ask' WHERE thread='chat' AND seq=1;
+UPDATE turn_runs SET status='Completed' WHERE job='job';
+""")
+def deliveries(owner="room"):
+    return db.execute(events,(owner,)).fetchall()
+assert not deliveries("foreign")
+assert deliveries() == [('job','chat','{}','Completed')]
+db.execute("INSERT INTO room_seen VALUES('job','Failed')")
+assert deliveries()
+db.execute("UPDATE room_seen SET status='Completed'")
+assert not deliveries()
+db.execute("DELETE FROM room_seen")
+db.execute("UPDATE room_orders SET goal='different'")
+assert not deliveries()
+print('PASS private thread exclusion and room-bound terminal event replay')
