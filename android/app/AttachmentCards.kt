@@ -72,9 +72,12 @@ internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false
     if (visible.isNotEmpty()) MediaStrip(s, thread, seq, visible, generated, zh, ink)
     if (observations.isNotEmpty()) {
         var expanded by remember(thread, seq) { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+        Row(Modifier.fillMaxWidth().semantics {
+            stateDescription = if (expanded) (if (zh) "已展开" else "Expanded")
+                else (if (zh) "已收起" else "Collapsed")
+        }.clickable(role = Role.Button) { expanded = !expanded }
             .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (zh) "查看过的媒体 · ${observations.size}" else "Media inspected · ${observations.size}",
+            Text(if (zh) "工具媒体 · ${observations.size}" else "Tool media · ${observations.size}",
                 color = ink.copy(alpha = .72f), style = MaterialTheme.typography.labelLarge)
             Glyph("arrow", ink, Modifier.padding(start = 6.dp).size(18.dp).disclosureRotation(expanded))
         }
@@ -99,6 +102,13 @@ private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Atta
             }
             val name=when (ref.source) {
                 "generated" -> if(zh)"生成的图像" else "Generated image"
+                "view_image" -> if(zh)"工作区图片" else "Workspace image"
+                "attachment_read" -> if(zh)"附件预览" else "Attachment preview"
+                "delivery" -> when (ref.kind) {
+                    "AUDIO" -> if(zh)"音频" else "Audio"
+                    "VIDEO" -> if(zh)"视频" else "Video"
+                    else -> if(zh)"图片" else "Image"
+                }
                 "render" -> if(zh)"本次界面预览" else "Rendered preview"
                 "frame" -> if(zh)"视频帧" else "Video frame"
                 "sheet" -> if(zh)"画面采样" else "Contact sheet"
