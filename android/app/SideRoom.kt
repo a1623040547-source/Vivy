@@ -100,8 +100,8 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
 
     @Composable fun ComparisonDetail(roomId:String,id:String,revision:String,
-        onAnswer:(JSONObject)->Unit,onBack:()->Unit) {
-        RoomComparisonDetail(host,scope(roomId),id,revision,{current() && visible()},onAnswer,onBack)
+        onAnswer:((JSONObject)->Unit)?,onBack:()->Unit,recordedAnswer:String?=null) {
+        RoomComparisonDetail(host,scope(roomId),id,revision,{current() && visible()},onAnswer,onBack,recordedAnswer)
     }
 
     suspend fun agentTurn(roomId:String,sourceUid:String):JSONObject? {

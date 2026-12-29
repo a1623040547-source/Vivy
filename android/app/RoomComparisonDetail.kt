@@ -29,7 +29,7 @@ private data class ImagePair(val item:JSONObject,val left:Bitmap,val right:Bitma
 
 @Composable
 internal fun RoomComparisonDetail(host:Main,owner:String,id:String,revision:String,active:()->Boolean,
-    onAnswer:(JSONObject)->Unit,onBack:()->Unit) = key(owner,id,revision) {
+    onAnswer:((JSONObject)->Unit)?,onBack:()->Unit,recordedAnswer:String?) = key(owner,id,revision,recordedAnswer) {
     val scope=rememberCoroutineScope()
     val callback by rememberUpdatedState(onAnswer)
     var attempt by remember { mutableIntStateOf(0) }
@@ -72,7 +72,14 @@ internal fun RoomComparisonDetail(host:Main,owner:String,id:String,revision:Stri
                 val options=listOf(source.getJSONObject("a"),source.getJSONObject("b"))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text(source.getString("prompt"),style=MaterialTheme.typography.titleMedium)
-                    CompareImages(pair.left,pair.right)
+                    val wide=pair.left.width>pair.left.height && pair.right.width>pair.right.height
+                    CompareImages(pair.left,pair.right,slideFirst=wide)
+                    if(recordedAnswer!=null) {
+                        options.forEachIndexed { i,option ->
+                            Text((if(i==0)"A   " else "B   ")+option.getString("label"))
+                        }
+                        Text(recordedAnswer,style=MaterialTheme.typography.titleMedium)
+                    } else
                     Column(Modifier.selectableGroup()) {
                         (options.map{it.getString("label")}+"Neither").forEachIndexed { index,label ->
                             val chosen=selection==index
@@ -87,7 +94,7 @@ internal fun RoomComparisonDetail(host:Main,owner:String,id:String,revision:Stri
                         }
                     }
                 }
-                Button(colors=ButtonDefaults.buttonColors(containerColor=colors.onSurface,contentColor=colors.surface),enabled=selection>=0 && !busy,modifier=Modifier.fillMaxWidth().padding(vertical=12.dp).heightIn(min=48.dp),
+                if(recordedAnswer==null && onAnswer!=null) Button(colors=ButtonDefaults.buttonColors(containerColor=colors.onSurface,contentColor=colors.surface),enabled=selection>=0 && !busy,modifier=Modifier.fillMaxWidth().padding(vertical=12.dp).heightIn(min=48.dp),
                     onClick={
                         if(busy || !active())return@Button
                         busy=true
@@ -98,7 +105,7 @@ internal fun RoomComparisonDetail(host:Main,owner:String,id:String,revision:Stri
                                 catch(e:CancellationException){throw e}
                                 catch(_:Exception){null}
                             }
-                            if(answer!=null && active())callback(answer)
+                            if(answer!=null && active())callback?.invoke(answer)
                             else {busy=false;invalid=true}
                         }
                     }) { Text(if(busy)"Sending…" else "Send answer") }
@@ -112,7 +119,9 @@ internal fun CompareImages(left:Bitmap,right:Bitmap,slideFirst:Boolean=false,hin
     var split by rememberSaveable { mutableFloatStateOf(.5f) }
     var width by remember { mutableIntStateOf(1) }
     var overlay by rememberSaveable { mutableStateOf(slideFirst) }
-    val frame=Modifier.fillMaxWidth().heightIn(max=420.dp).aspectRatio(1.15f)
+    val ratio=minOf(left.width.toFloat()/left.height,right.width.toFloat()/right.height)
+    val aspect=(if(overlay)ratio else ratio*2).coerceIn(.75f,3.5f)
+    val frame=Modifier.fillMaxWidth().heightIn(max=420.dp).aspectRatio(aspect)
     val shape=RoundedCornerShape(16.dp)
     val ground=MaterialTheme.colorScheme.onSurface.copy(alpha=.06f).compositeOver(MaterialTheme.colorScheme.surface)
     @Composable fun picture(bitmap:Bitmap,name:String,m:Modifier) =
