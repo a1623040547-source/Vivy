@@ -271,7 +271,10 @@ function attemptIdentity(action) {
   const access = session.locationAccess;
   if (op === "location.status") return [op, access?.state || "unknown"];
   if (op !== "location.current") return session.lastAction;
-  return [op, action.args.inputs?.requestPermission === true, access?.epoch || 0];
+  // The flag only changes the operation after a read found a missing grant.
+  // With a grant (including a successful prompt), both forms are the same read.
+  const prompt = access?.canPrompt === true && action.args.inputs?.requestPermission === true;
+  return [op, prompt, access?.epoch || 0];
 }
 
 function observeLocation(action, receipt) {
@@ -284,7 +287,10 @@ function observeLocation(action, receipt) {
   const newGrant = op !== "location.current" && state === "granted" &&
     receipt.permissionGrantedNow !== false &&
     ["pending","first_request","retry_allowed","changed"].includes(prior?.state);
-  session.locationAccess = {state, epoch:(prior?.epoch || 0) + Number(newGrant)};
+  const canPrompt = ["first_request","retry_allowed"].includes(state) &&
+    (op === "location.current" ? action.args.inputs?.requestPermission !== true &&
+      receipt.status === "permission_required" : op === "location.status" && prior?.canPrompt);
+  session.locationAccess = {state, canPrompt, epoch:(prior?.epoch || 0) + Number(newGrant)};
 }
 
 function decision(action) {
