@@ -1,0 +1,124 @@
+package app.vivy.android;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.os.Process;
+import dalvik.system.InMemoryDexClassLoader;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.JSONObject;
+
+/** No external source, path, argument, URI, or class name accepted. Synthetic fixture only. */
+public final class Trial extends Activity {
+  private static final String TAG="RoutineTrial";
+  private static final int MAX=65536;
+  @Override public void onCreate(Bundle state){
+    super.onCreate(state);
+    if(!Build.FINGERPRINT.contains("sdk")){finish();return;}
+    new Thread(()->{
+      try{test();android.util.Log.i(TAG,"PASS");}
+      catch(Throwable error){android.util.Log.e(TAG,"FAIL",error);}
+      finally{runOnUiThread(this::finish);}
+    }).start();
+  }
+
+  static String source(int scale){
+    return "public final class Transform {public static int apply(int n){return n*"+scale+";}}";
+  }
+
+  private void test()throws Exception{
+    String prior=null;
+    for(int factor:new int[]{3,7}){
+      long start=SystemClock.elapsedRealtime();
+      String code=source(factor);
+      String raw=new JSONObject().put("description","Fixture "+factor)
+          .put("prompt","Run reviewed transform "+Gateway.hash(code.getBytes("UTF-8"))).toString();
+      RoutineFiles unit=new RoutineFiles("root","isolated-test");
+      unit.add("transform.json",()->raw);
+      String digest=unit.inspect(new JSONObject().put("name","transform")).getString("digest");
+      if(prior!=null){
+        try{unit.expect("transform",prior);throw new AssertionError("Stale revision");}
+        catch(ConcurrentModificationException expected){android.util.Log.i(TAG,"stale rejected");}
+      }
+      prior=digest;
+      File job=Files.createTempDirectory(getCacheDir().toPath(),"compile").toFile();
+      try{
+        Engine engine=new Engine(this,(n,en,zh)->android.util.Log.i(TAG,en),job);
+        String sdk=engine.tools()+"/android/android.jar";
+        Path src=Files.createDirectory(job.toPath().resolve("src"));
+        Files.write(src.resolve("Transform.java"),code.getBytes("UTF-8"));
+        File dex=engine.compile(src.toFile(),Files.createDirectory(job.toPath().resolve("r")).toFile(),
+            sdk,sdk,Collections.emptyList());
+        File file=new File(dex,"classes.dex");
+        if(file.length()==0 || file.length()>MAX)throw new IOException("Unexpected dex size");
+        byte[] bytes=Files.readAllBytes(file.toPath());
+        long compiled=SystemClock.elapsedRealtime();
+        android.util.Log.i(TAG,"DEX ready, bytes="+bytes.length);
+        unit.expect("transform",digest);
+        int n=execute(bytes);
+        if(n!=factor*19)throw new AssertionError("Wrong result");
+        android.util.Log.i(TAG,"version="+factor+" dexBytes="+bytes.length+" result="+n+
+            " prepareCompileMs="+(compiled-start)+" isolatedMs="+(SystemClock.elapsedRealtime()-compiled));
+      }finally{remove(job);}
+    }
+  }
+
+  private static void remove(File f)throws IOException{
+    File[] files=f.listFiles();
+    if(files!=null)for(File entry:files)remove(entry);
+    Files.deleteIfExists(f.toPath());
+  }
+
+  private int execute(byte[] bytes)throws Exception{
+    CompletableFuture<IBinder> ready=new CompletableFuture<>();
+    ServiceConnection conn=new ServiceConnection(){
+      public void onServiceConnected(ComponentName n,IBinder b){ready.complete(b);}
+      public void onServiceDisconnected(ComponentName n){ready.completeExceptionally(new IOException("Disconnected"));}
+      public void onBindingDied(ComponentName n){ready.completeExceptionally(new IOException("Binding died"));}
+      public void onNullBinding(ComponentName n){ready.completeExceptionally(new IOException("Empty binding"));}
+    };
+    Context app=getApplicationContext();
+    if(!app.bindIsolatedService(new Intent(app,Isolate.class),BIND_AUTO_CREATE,
+        "unit"+UUID.randomUUID().toString().replace("-",""),getMainExecutor(),conn))throw new IOException("Bind failed");
+    try{
+      IBinder target=ready.get(30,TimeUnit.SECONDS);
+      Parcel in=Parcel.obtain(),out=Parcel.obtain();
+      try{
+        in.writeByteArray(bytes);
+        if(!target.transact(IBinder.FIRST_CALL_TRANSACTION,in,out,0))throw new IOException("Call rejected");
+        int uid=out.readInt(),answer=out.readInt();
+        if(uid==Process.myUid() || out.dataAvail()!=0)throw new SecurityException("Isolation failed");
+        android.util.Log.i(TAG,"isolatedUid="+uid);
+        return answer;
+      }finally{in.recycle();out.recycle();}
+    }finally{app.unbindService(conn);}
+  }
+
+  public static final class Isolate extends Service {
+    @Override public IBinder onBind(Intent intent){
+      if(!Process.isIsolated())return null;
+      return new Binder(){
+        private boolean used;
+        @Override protected synchronized boolean onTransact(int code,Parcel data,Parcel reply,int flags)throws RemoteException{
+          if(code!=FIRST_CALL_TRANSACTION)return super.onTransact(code,data,reply,flags);
+          if(used || !Process.isIsolated() || data.dataSize()>MAX+4)return false;
+          used=true;
+          byte[] dex=data.createByteArray();
+          if(dex==null || dex.length==0 || data.dataAvail()!=0)return false;
+          try{
+            ClassLoader loader=new InMemoryDexClassLoader(ByteBuffer.wrap(dex),ClassLoader.getSystemClassLoader().getParent());
+            Class<?> type=loader.loadClass("Transform");
+            if(type.getClassLoader()!=loader)return false;
+            int answer=(Integer)type.getMethod("apply",int.class).invoke(null,19);
+            reply.writeInt(Process.myUid());reply.writeInt(answer);
+            return true;
+          }catch(ReflectiveOperationException bad){throw new IllegalStateException(bad);}
+        }
+      };
+    }
+  }
+}
