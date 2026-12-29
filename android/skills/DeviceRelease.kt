@@ -69,7 +69,7 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
             val root=SkillImport.ROOT+id+"/"
             if(clean===draft || clean.keys().asSequence().any { it.startsWith(root) })
                 throw SkillImport.Conflict("existing")
-            host.checkProjectPins(id,null)
+            host.checkProjectPins(mapOf(id to null),migrating=legacy)
         }
         val installed = try { host.packageManager.getPackageInfo(name,flags) }
             catch(_:PackageManager.NameNotFoundException) { null }

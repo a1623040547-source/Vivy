@@ -6,11 +6,19 @@ import org.json.JSONObject
 internal fun Main.checkProjectPins(id: String, nextVersion: String?) =
     checkProjectPins(mapOf(id to nextVersion))
 
-internal fun Main.checkProjectPins(changes: Map<String, String?>, release: SkillImport? = null) {
+internal fun Main.checkProjectPins(changes: Map<String, String?>, release: SkillImport? = null, migrating: InstalledSkill? = null) {
     val affected = linkedSetOf<String>()
     val v = versions
     fun inspect(source: JSONObject) {
-        if (SkillScope.affected(source, changes)) affected.add("Vivy")
+        val implicit = migrating?.takeIf { item ->
+            // A saved worktree with the same version but modified code is a consumer.
+            fun files(tree: JSONObject) = tree.keys().asSequence()
+                .filter { SkillAssembly.owns(item.root,it) }.toSet()
+            source === v.live || files(source).let { paths ->
+                paths.isNotEmpty() && paths == files(v.live) && paths.all { source.get(it) == v.live.get(it) }
+            }
+        }
+        if (SkillScope.affected(source, changes, implicit?.id, implicit?.version)) affected.add("Vivy")
     }
     // RuntimePackages already checks the composed host including nested pins.
     // Never treat the old root declaration being replaced as another consumer.

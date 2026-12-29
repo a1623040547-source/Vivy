@@ -152,8 +152,13 @@ internal class SkillLibrary(private val host: Main, private val source: SkillSou
             if ((0 until names.length()).any { names.getString(it).endsWith(SkillScope.FILE) })
                 host.space.projectSnapshot() else JSONObject()
         }
-        val scope = SkillScope(source,path.root)
-        val entries = installed()
+        val retired = mutableMapOf<String,String>()
+        val entries = this.source.installed().filterNot {
+            val hidden = !it.portable && shelf.retired(it)
+            if (hidden && path.host()) retired[it.id] = it.version
+            hidden
+        }
+        val scope = SkillScope(source,path.root,retired)
         val available = entries.associateBy { it.id }
         val evaluated = mutableMapOf<String,String>()
         fun reasonFor(item: InstalledSkill): String {

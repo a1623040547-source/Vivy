@@ -16,6 +16,15 @@ public final class CompositionTest {
     check(!SkillScope.affected(source,Collections.singletonMap("shared","2.1.1")));
     check(!SkillScope.affected(source,Collections.singletonMap("disabled",null)));
     check(!SkillScope.affected(source,Collections.singletonMap("unrelated",null)));
+    JSONObject host=new JSONObject().put(SkillScope.FILE,"{device:'1'}");
+    Map<String,String> removal=Collections.singletonMap("device",null);
+    check(SkillScope.affected(host,removal));
+    check(!SkillScope.affected(host,removal,"device","1"));
+    check(SkillScope.affected(host,removal,"device","2"));
+    host.put("nested/"+SkillScope.FILE,"{device:'1'}");
+    check(SkillScope.affected(host,removal,"device","1"));
+    check(!new SkillScope(host,"",Map.of("device","1")).requested().contains("device"));
+    check(new SkillScope(host,"nested",Map.of("device","1")).requested().contains("device"));
     Map<String,List<String>> graph=new HashMap<>();
     JSONArray apps=new JSONArray();
     try(var dirs=Files.walk(Path.of("application/skills"))){

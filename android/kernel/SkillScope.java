@@ -11,8 +11,13 @@ final class SkillScope {
   private boolean invalid;
 
   SkillScope(JSONObject source,String root) {
+    this(source,root,Collections.emptyMap());
+  }
+
+  SkillScope(JSONObject source,String root,Map<String,String> retired) {
     String prefix="";
     read(source,FILE);
+    retired.forEach((id,version) -> versions.remove(id,version));
     for(String part:root.split("/")) if(!part.isEmpty()){
       prefix+=part+"/";
       read(source,prefix+FILE);
@@ -57,6 +62,11 @@ final class SkillScope {
   // A false entry denies a capability; it is not a dependency. Check each subtree,
   // including references outside the currently selected working directory.
   static boolean affected(JSONObject source, Map<String,String> changes) throws JSONException {
+    return affected(source,changes,null,null);
+  }
+
+  // A verified migration only consumes the host's own root declaration.
+  static boolean affected(JSONObject source, Map<String,String> changes, String inheritedId, String inheritedVersion) throws JSONException {
     for (Iterator<String> keys=source.keys(); keys.hasNext();) {
       String path=keys.next();
       if (!path.equals(FILE) && !path.endsWith("/"+FILE)) continue;
@@ -67,6 +77,8 @@ final class SkillScope {
       catch (JSONException malformed) { continue; }
       for (Iterator<String> it=refs.keys();it.hasNext();) {
         String id=it.next();
+        if (path.equals(FILE) && id.equals(inheritedId) && refs.opt(id) instanceof String pin &&
+            pin.equals(inheritedVersion)) continue;
         if (changes.containsKey(id) && refs.opt(id) instanceof String version &&
             !version.equals(changes.get(id))) return true;
       }
