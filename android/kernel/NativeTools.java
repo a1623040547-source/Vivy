@@ -183,7 +183,7 @@ final class NativeTools {
 
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
-    add("task_delegate","Start async work at a saved workspace_list path. Optional mode research reads only saved project files (empty path uses current workspace). Pass a concise goal and stable retry slot. Check the job later via task_status.","{path:string,goal:string,slot:string,mode:string}");
+    add("task_delegate","Hand off longer work without holding this chat. For an investigation use mode research to read saved files only (empty path selects the current workspace). For implementation omit mode and use a saved workspace_list path. Give the question, scope and required evidence in goal. Reuse a stable slot on retry. A job ID confirms acceptance only. Return to chat and inspect task_status when the result arrives.","{path:string,goal:string,slot:string,mode:string}");
     add("task_status","Read this conversation’s background assignment by job, or omit job to find recent receipts. Pending is not completion.","{job:string}");
   }
 
