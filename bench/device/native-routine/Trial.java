@@ -16,13 +16,19 @@ import org.json.JSONObject;
 public final class Trial extends Activity {
   private static final String TAG="RoutineTrial";
   private static final int MAX=65536;
+  // A fresh fixture install is one trial, even if Android recreates its Activity.
+  private static final CompletableFuture<Void> done=new CompletableFuture<>();
+  private static boolean started;
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
     if(!Build.FINGERPRINT.contains("sdk")){finish();return;}
+    done.thenRunAsync(this::finish,getMainExecutor());
+    if(started)return;
+    started=true;
     new Thread(()->{
       try{test();android.util.Log.i(TAG,"PASS");}
       catch(Throwable error){android.util.Log.e(TAG,"FAIL",error);}
-      finally{runOnUiThread(this::finish);}
+      finally{done.complete(null);}
     }).start();
   }
 
