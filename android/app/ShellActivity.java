@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity;
 /** The window attaches to one process-local workspace. A job can own it without a window. */
 public final class ShellActivity extends ComponentActivity {
   Main host;
+  final RoomPicker roomPicker = new RoomPicker(this);
   public void onCreate(Bundle state) {
     super.onCreate(state);
     host=Main.acquire(this);
@@ -41,5 +42,5 @@ public final class ShellActivity extends ComponentActivity {
   protected void onPause(){host.onPause(); super.onPause();}
   protected void onStop(){host.onStop(); super.onStop();}
   public void onTrimMemory(int level){super.onTrimMemory(level); if(host!=null)host.attachments.trim();}
-  protected void onDestroy(){if(host!=null)host.detach(this); super.onDestroy();}
+  protected void onDestroy(){roomPicker.close();if(host!=null)host.detach(this); super.onDestroy();}
 }

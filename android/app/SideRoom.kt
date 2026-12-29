@@ -15,6 +15,25 @@ internal interface SideRoom {
 /** Dispatch through an isolated lease only. Never submit to the mounted conversation. */
 internal class RoomPort(private val screen: ChatScreen, private val room:String) {
     private val host = screen.host
+    @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean) =
+        RoomSentAttachments(screen,scope(roomId),sourceUid,zh)
+    @Composable fun AttachmentButton(roomId:String,zh:Boolean,enabled:Boolean=true) =
+        RoomAttachmentButton(this,roomId,zh,enabled)
+    @Composable fun AttachmentStrip(roomId:String,draft:JSONObject?,zh:Boolean,enabled:Boolean=true) =
+        RoomAttachmentStrip(screen,this,roomId,scope(roomId),draft,zh,enabled)
+    fun pickAttachments(roomId:String, photos:Boolean):Boolean {
+        if(!attachedHere())return false
+        return host.permissionWindow()?.roomPicker?.open(this,scope(roomId),photos)==true
+    }
+    fun pickingAttachments(roomId:String)=RoomPicker.busy(scope(roomId))
+    fun attachmentDraft(roomId:String)=RoomShares.draft(host,scope(roomId)).filter { current() }
+    suspend fun removeAttachment(roomId:String,id:String,ref:String):Boolean {
+        if(!attachedHere() || pickingAttachments(roomId))return false
+        val owner=scope(roomId)
+        return withContext(Dispatchers.IO) {
+            runCatching { RoomShares.remove(host,owner,id,ref) }.getOrDefault(false)
+        }
+    }
     fun sharedItems(roomId:String)=RoomShares.items(host,scope(roomId),thread).filter{current()}
     suspend fun ackShare(roomId:String,id:String)=endShare(roomId,id,false)
     suspend fun discardShare(roomId:String,id:String)=endShare(roomId,id,true)
@@ -143,7 +162,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
         val files=if(shareId.isEmpty())emptyList() else withContext(Dispatchers.IO){
             check(old==null && event==null)
-            try{ RoomShares.bind(w,owner,shareId) }catch(e:Exception){
+            try{ RoomShares.bind(w,owner,shareId,sourceUid) }catch(e:Exception){
                 android.util.Log.w("VivyShare","bind "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
                 throw e
             }

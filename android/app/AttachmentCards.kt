@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -215,6 +216,105 @@ internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
             Text(if(frame!=null || !loaded) caption else if(zh)"预览图暂不可用" else "Preview unavailable",
                 Modifier.weight(1f),fontWeight=FontWeight.Medium,color=ink)
             Glyph("arrow",ink,Modifier.size(20.dp).rotate(-90f))
+        }
+    }
+}
+
+
+@Composable
+internal fun RoomAttachmentButton(port:RoomPort,roomId:String,zh:Boolean,enabled:Boolean) {
+    val ink=MaterialTheme.colorScheme.onSurface
+    var open by remember(port,roomId){mutableStateOf(false)}
+    val focus=androidx.compose.ui.platform.LocalFocusManager.current
+    val ready=enabled && !port.pickingAttachments(roomId)
+    Box {
+        IconButton({open=true},enabled=ready,modifier=Modifier.semantics {
+            contentDescription=if(zh)"添加附件" else "Add attachments"
+        }) { Glyph("add",if(ready)ink else ink.copy(alpha=.4f),Modifier.size(20.dp)) }
+        ActionMenu(open && ready,{open=false},MaterialTheme.colorScheme.surface,200) {
+            for(photo in listOf(true,false)) DropdownMenuItem(
+                text={Text(if(photo){if(zh)"照片" else "Photos"} else if(zh)"文件" else "Files")},
+                leadingIcon={Glyph(if(photo)"photo" else "file",ink,Modifier.size(21.dp))},
+                onClick={open=false;focus.clearFocus();port.pickAttachments(roomId,photo)})
+        }
+    }
+}
+
+@Composable
+internal fun RoomAttachmentStrip(screen:ChatScreen,port:RoomPort,roomId:String,owner:String,
+                                draft:org.json.JSONObject?,zh:Boolean,enabled:Boolean) {
+    val busy=port.pickingAttachments(roomId)
+    val id=draft?.optString("id").orEmpty()
+    val rows=draft?.optJSONArray("attachments")
+    val ink=MaterialTheme.colorScheme.onSurface
+    val scope=rememberCoroutineScope()
+    var removing by remember(id){mutableStateOf(false)}
+    if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(rows==null || rows.length()==0 || draft.optString("owner")!=owner)return
+    MediaViewerHost(screen) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=5.dp),
+            horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            for(n in 0 until rows.length()) {
+                val row=rows.getJSONObject(n)
+                val ref=row.getString("ref")
+                val name=row.getString("name")
+                val kind=row.getString("format")
+                key(id,ref) {
+                    var loaded by remember {mutableStateOf(false)}
+                    var bitmap by remember {mutableStateOf<Bitmap?>(null)}
+                    LaunchedEffect(id,ref) {
+                        bitmap=withContext(Dispatchers.IO) {
+                            runCatching { RoomShares.thumbnail(screen.host,owner,id,ref,kind) }.getOrNull()
+                        }
+                        loaded=true
+                    }
+                    val label=if(kind in setOf("IMAGE","AUDIO","VIDEO"))kind else kind+" · "+row.getLong("size")+" B"
+                    Row(Modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                        verticalAlignment=Alignment.CenterVertically) {
+                        CardContent(Attachments.Card(name,label,bitmap),ink,true,zh,loaded) {
+                            LocalMediaSource.room(screen.host,owner,id,ref)
+                        }
+                        IconButton(onClick={
+                            removing=true
+                            scope.launch {
+                                try {
+                                    if(!port.removeAttachment(roomId,id,ref) && port.attachedHere())
+                                        screen.host.message(if(zh)"未能移除附件。" else "Couldn't remove attachment.")
+                                } finally {removing=false}
+                            }
+                        },enabled=enabled && !busy && !removing,modifier=Modifier.semantics {
+                            contentDescription=if(zh)"移除附件 $name" else "Remove attachment $name"
+                        }) { Glyph("close",ink,Modifier.size(19.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Boolean) {
+    if(!screen.current() || screen.trial || uid.isBlank())return
+    val host=screen.host
+    val rows by produceState(emptyList<RoomShares.Sent>(),owner,uid) {
+        value=withContext(Dispatchers.IO) { runCatching{RoomShares.sent(host,owner,uid)}.getOrDefault(emptyList()) }
+    }
+    if(rows.isEmpty())return
+    MediaViewerHost(screen) {
+        LazyRow(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            items(rows,key={it.position}) { entry ->
+                var loaded by remember(entry){mutableStateOf(false)}
+                var bitmap by remember(entry){mutableStateOf<Bitmap?>(null)}
+                LaunchedEffect(entry) {
+                    bitmap=withContext(Dispatchers.IO){
+                        runCatching { RoomShares.sentThumb(host,owner,uid,entry) }.getOrNull()
+                    }
+                    loaded=true
+                }
+                CardContent(Attachments.Card(entry.name,entry.kind,bitmap),MaterialTheme.colorScheme.onSurface,true,zh,loaded) {
+                    LocalMediaSource.roomSent(host,owner,uid,entry)
+                }
+            }
         }
     }
 }

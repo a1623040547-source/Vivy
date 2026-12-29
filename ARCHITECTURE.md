@@ -225,6 +225,8 @@ Screen dimming requires user confirmation. It overlays black and lowers only the
 
 An installed native app can implement [SideRoom](android/app/SideRoom.kt) for an independent sidebar destination. Ordinary pages keep SkillPages. RoomPort resolves a target project before reserving a separate execution chat. The visible chat retains its own drafts, attachments and queue. Submit plain text up to 4,000 characters. A negative cursor means rejection. Match replies to the original task ID, cursor, message, and context. The module owns its UI and data. Entry grants no extra authority.
 
+Room applications can render `RoomPort.AttachmentButton` and `AttachmentStrip` for a private document picker draft. Collect `attachmentDraft(roomId)` (null when empty). Freeze edits during import and admission. Pass the current draft ID to `sendAgent` as `shareId` with a nonempty goal of up to 1,600 characters. Keep the source UID across retries. After admission render `SentAttachments(roomId, sourceUid, zh)`; Core resolves the exact turn and imports. External Android shares still enter through `sharedItems` separately.
+
 Matsumoto is the default pinned Git submodule. The builder reads `application/skills` and optional `integration/android`. The module supplies the capitalized entry, for example `MatsumotoRoomModule`. Merge references into the root snapshot only. Desktop and phone builds share the same registry and source.
 
 ## Device applications

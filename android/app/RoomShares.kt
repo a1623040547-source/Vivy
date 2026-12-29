@@ -99,8 +99,143 @@ internal object RoomShares {
         staged.writeText(data.toString())
         check(staged.renameTo(File(dir,"item")))
     }
+    // Picker drafts are addressed by owner, never by the ordinary chat or the share inbox.
+    // Each edit rotates the id so a stale send cannot pick up different files.
+    private val revisions=MutableStateFlow(0L)
+    private fun picked(h:Main,owner:String):File {
+        val name=UUID.nameUUIDFromBytes(owner.toByteArray()).toString()
+        val dir=File(h.noBackupFilesDir.canonicalFile,"room-drafts/$name")
+        check(dir.canonicalFile==dir.absoluteFile)
+        return dir
+    }
+    private fun source(h:Main,owner:String,id:String):File =
+        folder(h,id).takeIf{it.isDirectory} ?: picked(h,owner)
+
+    @Synchronized private fun readDraft(h:Main,owner:String):JSONObject? {
+        val file=File(picked(h,owner),"item")
+        if(!file.isFile)return null
+        val data=JSONObject(file.readText())
+        check(data.getString("owner")==owner)
+        // If a window closed between the message transaction and cleanup, verify
+        // this exact admission before retiring the draft. Never infer success from a launch.
+        val uid=data.optString("admission")
+        if(uid.isNotEmpty()){
+            val records=sent(h,owner,uid)
+            val files=data.getJSONArray("attachments")
+            if(records.isNotEmpty() && records.size==files.length() && records.indices.all {
+                    records[it].position==it && records[it].sha==files.getJSONObject(it).getString("sha256")
+                }) {
+                publish(picked(h,owner),owner,JSONArray())
+                return null
+            }
+        }
+        data.remove("admission")
+        return data
+    }
+    fun draft(h:Main,owner:String)=revisions.map { readDraft(h,owner) }.flowOn(Dispatchers.IO)
+
+    private fun publish(dir:File,owner:String,files:JSONArray) {
+        val id=UUID.randomUUID().toString()
+        val keep=mutableSetOf<String>()
+        for(n in 0 until files.length()) {
+            val row=files.getJSONObject(n)
+            row.put("ref","$id/$n")
+            keep.add(row.getString("sha256"))
+        }
+        if(files.length()==0)check(File(dir,"item").delete())
+        else {
+            val data=JSONObject().put("id",id).put("owner",owner).put("target",owner.substringBefore('/'))
+                .put("source","android.picker").put("text","").put("attachments",files)
+            val tmp=File(dir,"item.tmp")
+            tmp.writeText(data.toString())
+            check(tmp.renameTo(File(dir,"item")))
+        }
+        revisions.value++
+        dir.listFiles().orEmpty().filter{it.name.matches(Regex("[a-f0-9]{64}")) && it.name !in keep}.forEach{it.delete()}
+    }
+
+    fun add(h:Main,owner:String,uris:Set<Uri>,photos:Boolean,signal:CancellationSignal){
+        val prior=readDraft(h,owner)
+        val files=prior?.getJSONArray("attachments") ?: JSONArray()
+        AttachmentFiles.checkCount(files.length()+uris.size)
+        val dir=picked(h,owner)
+        check(dir.mkdirs() || dir.isDirectory)
+        val stage=File(dir,UUID.randomUUID().toString())
+        check(stage.mkdir())
+        try {
+            for(uri in uris){
+                require(uri.scheme=="content" && uri.authority?.contains('@')==false)
+                val file=AttachmentFiles(h).read(owner,uri,photos,signal,stage){_,_->}
+                if((0 until files.length()).none { files.getJSONObject(it).getString("sha256")==file.sha })
+                    files.put(JSONObject().put("name",file.name).put("mime",file.mime).put("size",file.size)
+                        .put("format",file.type).put("sha256",file.sha))
+            }
+            synchronized(this) {
+                signal.throwIfCanceled()
+                check(readDraft(h,owner)?.getString("id")==prior?.getString("id"))
+                for(file in stage.listFiles().orEmpty()){
+                    val dest=File(dir,file.name)
+                    check(dest.canonicalFile==dest && (dest.exists() || file.renameTo(dest)))
+                }
+                publish(dir,owner,files)
+            }
+        } finally {stage.deleteRecursively()}
+    }
+    @Synchronized fun remove(h:Main,owner:String,id:String,ref:String):Boolean {
+        val draft=readDraft(h,owner) ?: return false
+        if(draft.getString("id")!=id)return false
+        val files=draft.getJSONArray("attachments")
+        val n=(0 until files.length()).firstOrNull {files.getJSONObject(it).getString("ref")==ref} ?: return false
+        files.remove(n)
+        publish(picked(h,owner),owner,files)
+        return true
+    }
+
+    data class Sent(val thread:String,val position:Int,val name:String,val kind:String,val sha:String)
+    fun sent(h:Main,owner:String,uid:String):List<Sent> {
+        val files=mutableListOf<Sent>()
+        h.versions.db.rawQuery("""SELECT b.thread,c.position,c.name,c.kind,i.sha
+            FROM room_turns b JOIN room_agents a ON a.thread=b.thread
+            JOIN chat_attachments c ON c.thread=b.thread AND c.seq=b.seq
+            JOIN imports i ON i.thread=c.thread AND i.seq=c.seq AND i.position=c.position
+            WHERE b.scope=? AND b.origin=? AND (a.scope=b.scope OR a.scope=b.scope||'/concurrent')
+            AND c.position BETWEEN 0 AND 5 ORDER BY c.position""",arrayOf(owner,uid)).use { rows ->
+            while(rows.moveToNext())files.add(Sent(rows.getString(0),rows.getInt(1),rows.getString(2),
+                rows.getString(3),rows.getString(4)))
+        }
+        return files
+    }
+    fun sentFile(h:Main,owner:String,uid:String,entry:Sent):File {
+        check(entry in sent(h,owner,uid) && entry.sha.matches(Regex("[a-f0-9]{64}")))
+        val file=File(AttachmentFiles(h).root(entry.thread),entry.sha)
+        check(file.canonicalFile==file && file.isFile)
+        return file
+    }
+    fun sentThumb(h:Main,owner:String,uid:String,entry:Sent):android.graphics.Bitmap? =
+        when(entry.kind) {
+            "IMAGE" -> AttachmentFiles(h).decode(sentFile(h,owner,uid,entry),256)
+            "VIDEO" -> ChatArtifacts.poster(sentFile(h,owner,uid,entry))
+            else -> null
+        }
+    fun thumbnail(h:Main,owner:String,id:String,ref:String,kind:String):android.graphics.Bitmap? =
+        when(kind){
+            "IMAGE" -> AttachmentFiles(h).decode(preview(h,owner,id,ref),256)
+            "VIDEO" -> ChatArtifacts.poster(preview(h,owner,id,ref))
+            else -> null
+        }
+
+    fun preview(h:Main,owner:String,id:String,ref:String):File {
+        val files=item(h,owner,id).getJSONArray("attachments")
+        val entry=(0 until files.length()).map { files.getJSONObject(it) }.single{it.getString("ref")==ref}
+        val hash=entry.getString("sha256")
+        check(hash.matches(Regex("[a-f0-9]{64}")))
+        val file=File(source(h,owner,id),hash)
+        check(file.canonicalFile==file && file.isFile && file.length()==entry.getLong("size"))
+        return file
+    }
+
     @Synchronized private fun item(h:Main,owner:String,id:String,claim:Boolean=false):JSONObject{
-        val dir=folder(h,id)
+        val dir=source(h,owner,id)
         val f=File(dir,"item")
         val data=JSONObject(f.readText())
         check(data.getString("target")==owner.substringBefore('/') && data.getString("id")==id)
@@ -131,17 +266,32 @@ internal object RoomShares {
         }
     }.flowOn(Dispatchers.IO)
     @Synchronized fun finish(h:Main,owner:String,id:String,discard:Boolean):Boolean {
-        item(h,owner,id)
+        val row=item(h,owner,id)
+        if(row.optString("source")=="android.picker"){
+            if(!discard)return false
+            publish(picked(h,owner),owner,JSONArray())
+            return true
+        }
         val dir=folder(h,id)
         return if(discard)dir.deleteRecursively() else File(dir,"ack").let{it.exists() || it.createNewFile()}
     }
-    fun bind(h:Main,owner:String,id:String):List<AttachmentFiles.Item>{
-        val files=item(h,owner,id).getJSONArray("attachments")
+    @Synchronized private fun claim(h:Main,owner:String,id:String,uid:String):JSONArray {
+        val row=item(h,owner,id)
+        if(row.optString("source")=="android.picker") {
+            val dir=picked(h,owner)
+            val tmp=File(dir,"item.tmp")
+            tmp.writeText(row.put("admission",uid).toString())
+            check(tmp.renameTo(File(dir,"item")))
+        }
+        return row.getJSONArray("attachments")
+    }
+    fun bind(h:Main,owner:String,id:String,uid:String):List<AttachmentFiles.Item>{
+        val files=claim(h,owner,id,uid)
         return List(files.length()){ n->
             val row=files.getJSONObject(n)
             val sha=row.getString("sha256")
             require(sha.matches(Regex("[a-f0-9]{64}")))
-            val source=File(folder(h,id),sha)
+            val source=preview(h,owner,id,row.getString("ref"))
             val dest=File(AttachmentFiles(h).root(h.thread),sha)
             check(source.isFile && source.length()==row.getLong("size") && dest.absoluteFile==dest.canonicalFile)
             dest.parentFile!!.mkdirs()
