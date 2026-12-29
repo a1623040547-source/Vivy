@@ -104,6 +104,21 @@ function runBatch(actions) {
         // Exact results remain distinct from bounded suggestions. Search never
         // authorizes a write and does not silently redirect any edit.
         const hits = result.slice();
+        // Compare nearby conditions without another full model round trip.
+        // Read ranges from the same snapshot. A search never grants edit access.
+        if (session.researchOnly && hits.length > 1) {
+          let budget = 3600;
+          for (const hit of hits.slice(0, 12)) {
+            if (!budget) break;
+            if (hit.line <= 1 || !hits.some(other => other !== hit && other.path === hit.path)) continue;
+            const start = Math.max(1, hit.line - 12);
+            const before = env.fs.read(hit.path, start, hit.line - 1);
+            if (before.length > Math.min(1200, budget)) continue;
+            hit.before = before;
+            hit.start = start;
+            budget -= before.length;
+          }
+        }
         const settings = session.state.runtimeUI;
         const order = (x,y)=> Number(y.path===settings)-Number(x.path===settings);
         if (!hits.length && typeof a.pattern === "string") {

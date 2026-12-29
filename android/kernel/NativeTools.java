@@ -311,7 +311,7 @@ final class NativeTools {
   volatile JSONObject workspace;
   void scope(JSONObject request) throws JSONException {
     if(researchOnly)request.put("instructions",request.optString("instructions")+
-        "\nRead only the assigned project. Return findings, evidence and gaps directly. No changes, installation or questions.");
+        "\nRead only the assigned project. Compare matching branches and the conditions that select them. Search may include preceding lines. Return concise findings, scope, evidence and gaps directly. No changes, installation or questions.");
     if(!researchOnly && !noteOnly && !skillIndex.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nFor questions about installed Skills or their capabilities, use core_info before guessing or invoking actions. Check the returned availability. Scope IDs (data): "+skillIndex);
     if(workspace!=null)request.put("instructions",request.optString("instructions")+
