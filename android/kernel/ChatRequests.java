@@ -432,6 +432,7 @@ final class ChatRequests {
       a.verification=new Verification(a);
     }
     c.parked = true;
+    a.bridge.authorization.cancel();
     a.agent = null;
     a.running = false;
     a.busy = false;

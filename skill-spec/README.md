@@ -14,6 +14,28 @@ Skill Creator uses `discover` to read the host’s `importContract` and `inspect
 
 Follow the [source review process](../ARCHITECTURE.md#verification-and-app-spaces). The [local discovery test](../bench/skill_discovery.py) checks the index and an external release patch without running extension code.
 
+### Device applications (integration builds)
+
+A self-contained Android app owns its code, permissions and storage. It has one
+`application/skills/{id}/skill.json` with exactly these fields: `runtime`
+(`device`), `hostApi` (1), `id`, `package`, `versionCode`, `tag`, `asset`,
+`bytes`, `sha256` (APK) and `signerSha256` (certificate). Use lowercase hex,
+a single signed non-debug APK and a GitHub release in that same public repository.
+Do not include a host patch. The exported activity must declare
+`app.vivy.action.OPEN_V1`, the default category and `app.vivy.id` metadata.
+
+Inspect the pinned commit. For an explicitly requested installation, call
+`install_device` with the returned digest. Android handles confirmation. Check
+the installed bytes and entry again after return. An installed package does
+not imply a trusted binding or a grant. Keep package, signer, ID and activity
+stable across updates and increment versionCode. Never retry a declined grant or substitute a source rebuild.
+
+An existing source installation can migrate only from its recorded repository.
+The host checks the Git inverse and dependent projects before Android install.
+Only verified installed bytes retire the exact old source binding. Removing the
+app does not resurrect that binding. Local edits, source history and user data
+stay in place. No grant or trusted binding transfers to the device app.
+
 ## Project Routines
 
 A Routine is a UTF-8 file in `.routine/<name>.json` (16 KiB maximum). Use a lowercase letter followed by up to 47 lowercase letters, digits, underscores or hyphens. Example:

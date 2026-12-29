@@ -13,12 +13,35 @@ internal class RuntimeShelf(private val host: Main) {
         private val generation = mutableStateOf(0L)
     }
     private val disk by lazy { AtomicFile(File(host.filesDir, "skill-packages.json")) }
+    private val migrations by lazy { AtomicFile(File(host.filesDir,"device-migrations.json")) }
+    private var retiredBindings = JSONObject()
+    private fun bindings() = try { JSONObject(migrations.readFully().decodeToString()) }
+        catch (_: FileNotFoundException) { JSONObject() }
+
+    fun retired(entry:InstalledSkill):Boolean = synchronized(lock) {
+        snapshot()
+        retiredBindings.optString(entry.id)==entry.binding
+    }
+
+    fun retire(entry:InstalledSkill) = synchronized(lock) {
+        val next=bindings().put(entry.id,entry.binding)
+        val stream=migrations.startWrite()
+        try {
+            stream.write(next.toString().encodeToByteArray())
+            migrations.finishWrite(stream)
+        } catch (e:Exception) {
+            migrations.failWrite(stream)
+            throw e
+        }
+        generation.value++
+    }
     private var loaded = -1L
     private var packages = RuntimePackages("{}")
 
     fun snapshot(): RuntimePackages = synchronized(lock) {
         if (loaded != generation.value) {
             val raw = try { disk.readFully().decodeToString() } catch (_: FileNotFoundException) { "{}" }
+            retiredBindings = bindings()
             packages = RuntimePackages(raw)
             loaded = generation.value
         }

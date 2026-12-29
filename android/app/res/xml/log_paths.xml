@@ -1,4 +1,5 @@
 <paths>
     <cache-path name="diagnostics" path="diagnostic-share/" />
     <cache-path name="media" path="media-share/" />
+    <cache-path name="device_install" path="device-install/" />
 </paths>

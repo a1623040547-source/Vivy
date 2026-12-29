@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,6 +167,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 if (!root.isShowing || !s.current()) return
                 scope.launch {
                     try {
+                        if (bind && entry.bound) host.bridge.authorization.withdraw(entry.id)
                         withContext(kotlinx.coroutines.Dispatchers.IO) {
                             if (bind) DeviceEntries.changeBinding(host, entry)
                             else check(entry.available && entry in DeviceEntries.list(host))
@@ -199,7 +201,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 actions.Entry(entry.sidebarId, { if(entry.available) operate(false) }, Modifier.weight(1f), enabled=entry.available) { click ->
                     Row(Modifier.fillMaxWidth().then(click)
                         .padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Glyph("layers", ink, Modifier.size(24.dp))
+                        DeviceIcon(host, entry, ink)
                         Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
                             Text(if (entry.available) entry.label else host.getString(R.string.vi_device_stale, entry.id),
                                 fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -311,6 +313,29 @@ private fun SkillTile(item: InstalledSkill, ink: Color, click: Modifier) {
             }
             Text(label, Modifier.clearAndSetSemantics { text=androidx.compose.ui.text.AnnotatedString(name) },
                 style = style, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DeviceIcon(host: Main, entry: DeviceEntry, ink: Color) {
+    val size = with(LocalDensity.current) { 36.dp.roundToPx().coerceIn(1, 256) }
+    key(entry, size) {
+        val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+            if (entry.available) value = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val icon = host.packageManager.getActivityIcon(entry.component).mutate()
+                    val target = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                    icon.setBounds(0, 0, size, size)
+                    icon.draw(android.graphics.Canvas(target))
+                    target.asImageBitmap()
+                } catch (_: android.content.pm.PackageManager.NameNotFoundException) { null }
+                catch (_: android.content.res.Resources.NotFoundException) { null }
+            }
+        }
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            bitmap?.let { Image(it, null, Modifier.fillMaxSize()) }
+                ?: Glyph("layers", ink, Modifier.size(24.dp))
         }
     }
 }

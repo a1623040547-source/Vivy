@@ -21,7 +21,7 @@ internal object DeviceEntries {
     const val OPEN = "app.vivy.action.OPEN_V1"
     private val validId = Regex("[a-z][a-z0-9_]{0,30}")
 
-    private fun scan(host: Main, target: String?): List<DeviceEntry> {
+    private fun scan(host: Main, target: String?, reviewing: String? = null): List<DeviceEntry> {
         val pm = host.packageManager
         val flags = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.GET_META_DATA
         val reserved = host.skills.library.installed().map { it.id }.toSet()
@@ -30,7 +30,7 @@ internal object DeviceEntries {
                 val a = info.activityInfo
                 require(a.exported && a.enabled && a.permission.isNullOrEmpty() && a.packageName != host.packageName)
                 val id = requireNotNull(a.metaData?.getString("app.vivy.id"))
-                require(validId.matches(id) && id !in reserved)
+                require(validId.matches(id) && (id !in reserved || id==reviewing))
                 val pkg = pm.getPackageInfo(a.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
                 val cert = pkg.signingInfo!!.apkContentsSigners.single().toByteArray()
                 val signer = MessageDigest.getInstance("SHA-256").digest(cert).joinToString("") { "%02x".format(it) }
@@ -109,6 +109,8 @@ internal object DeviceEntries {
         return result
     }
 
+    // A collision may be inspected for migration but cannot be bound or invoked.
+    fun review(host:Main,id:String) = scan(host,null,id).filter { it.id==id }
     @Synchronized fun list(host: Main) = resolve(host)
 
     // The only mutation path is explicit local confirmation of this exact installed snapshot.
