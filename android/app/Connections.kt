@@ -457,7 +457,7 @@ internal class Connections(private val host: Main) {
             Text(t("Test current model…","测试当前模型…"))
         }
         if(status.isNotEmpty())Text(status,Modifier.semantics { liveRegion=LiveRegionMode.Polite },fontSize=14.sp)
-        if(running)TextButton(onClick={stop()}){Text(t("Stop test","停止测试"))}
+        if(active!=null)TextButton(onClick={stop()}){Text(t("Stop test","停止测试"))}
         if(confirm)AlertDialog(onDismissRequest={confirm=false},
             title={ Text(t("Test tool use?","测试工具调用？")) },
             text={ Text(label+"\n\n"+t("Up to 2 model requests to this provider may use quota or incur charges. Price unknown. Stopping won’t undo charges for sent requests.\n\nA sample lookup tests tool choice and the final answer. No chats, files or real tools are used. Routing stays off.",
