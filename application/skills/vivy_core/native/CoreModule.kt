@@ -9,7 +9,7 @@ internal class CoreModule : SkillModule, SkillPages {
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
     override val routes = emptySet<String>()
     override fun memberGroup(id:String, zh:Boolean) = when (id) {
-        "agent", "environment" -> if (zh) "任务与工程" else "Task and project"
+        "agent", "connection", "environment" -> if (zh) "任务与工程" else "Task and project"
         "mobile_design", "ui_preview", "build" -> if (zh) "设计与交付" else "Design and delivery"
         "observability" -> if (zh) "诊断" else "Diagnostics"
         else -> null

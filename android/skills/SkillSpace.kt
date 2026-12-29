@@ -12,6 +12,14 @@ internal class SkillSpace(private val host: Main) {
         fun failure(code: String) = JSONObject().put("ok", false).put("code", code).put("error", code)
     }
 
+    // Keep the sidebar and the Core member on the same editor and navigation stack.
+    fun showConnection(): Boolean {
+        val screen = host.live ?: return false
+        if (screen.trial || !screen.current()) return false
+        screen.action("connection")
+        return true
+    }
+
     fun composeInChat() = host.pages.composeInChat()
     fun locateEvent(row:JSONObject)=TraceLinks.locate(host.versions.db,row.optString("latestFailedSession"),row.optString("latestFailedTurn"))
     fun loggedSkill(id:String) = library.installed().firstOrNull{SessionLog.id(it.id)==id}
