@@ -2,6 +2,8 @@ package app.vivy.android
 
 import android.text.format.DateUtils
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -16,6 +18,7 @@ internal data class ChatRow(
     val directory: String, val pinned:Boolean, val excerpt:String, val count:Int, val project:String="", val clock:String="",
     val distinction:String=""
 ) {
+    val rowKey get() = "chat:$id"
     fun subtitle(zh: Boolean) = when (status) {
         "Running" -> if (zh) "进行中" else "Working"
         "Ready" -> if (zh) "可继续" else "Ready to continue"
@@ -30,7 +33,29 @@ internal data class ChatRow(
 internal const val CHAT_PAGE=64
 
 /** A screen-owned projection. No task contexts, project sources, media or messages in the index. */
-internal class ChatDirectory {
+internal class ChatDirectory(private val navigation:CoroutineScope) {
+    // The drawer may close before SQLite returns. Invalidate from its parent,
+    // and never apply a second tap based on a stale row during that round trip.
+    private val writing=mutableSetOf<String>()
+    var pinRefresh by mutableStateOf(false)
+        private set
+    fun pin(s:ChatScreen,row:ChatRow,zh:Boolean) {
+        if (!s.current() || !writing.add(row.id)) return
+        navigation.launch {
+            try {
+                withContext(Dispatchers.IO) { s.host.sessions.pin(row.id,!row.pinned) }
+                pinRefresh=true
+                s.host.sessions.changed()
+            } catch (cancel:kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_:Exception) {
+                if (s.current()) s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
+            } finally {
+                writing.remove(row.id)
+            }
+        }
+    }
+
     private data class Stamp(val locale:java.util.Locale,val revision:Int,val space:Int,val day:Long)
     private var stamp:Stamp?=null
     private var headers=emptyList<ChatRow>()
@@ -55,6 +80,8 @@ internal class ChatDirectory {
         val same=stamp==key
         val query=filter.trim()
         val count=limit
+        fun current()=s.current() && s.host.sessions.observe()==revision &&
+            s.host.space.observe()==space && filter.trim()==query && limit==count
         if(same && !failed && lastFilter==query && lastLimit==count)return
         val zh=locale.language=="zh"
         val previous=if(same)headers else emptyList()
@@ -159,15 +186,16 @@ internal class ChatDirectory {
                             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_NO_MONTH_DAY)
                     }
                 }
-                Page(rows,end,sections,matches.size>count,chats.takeLast(12).map { it.id }.toSet())
+                Page(rows,end,sections,matches.size>count,chats.takeLast(12).map { it.rowKey }.toSet())
             }
-            if(!s.current() || s.host.sessions.observe()!=revision || s.host.space.observe()!=space)return
+            if(!current())return
             headers=result.headers; complete=result.complete; excerpts=snippets
             groups=result.groups;more=result.more;nearEnd=result.nearEnd
             stamp=key;lastFilter=query;lastLimit=count;failed=false
         } catch(e:kotlinx.coroutines.CancellationException) {
             throw e
         } catch(e:Exception) {
+            if(!current())return
             if(!same || lastFilter!=query) {
                 groups=emptyMap()
                 more=false
@@ -175,6 +203,7 @@ internal class ChatDirectory {
             }
             failed=true
         }
+        pinRefresh=false
         loaded=true
     }
     private data class Page(val headers:List<ChatRow>,val complete:Boolean,val groups:Map<String,List<ChatRow>>,
