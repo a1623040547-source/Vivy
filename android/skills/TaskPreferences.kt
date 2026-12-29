@@ -35,7 +35,10 @@ internal object TaskPreferences {
             val purpose = JSONObject(o.source).optString("preference")
             if (purpose.isEmpty()) return goal
             val party = o.room.substringBefore('/')
-            val project = JSONObject(o.target).getString("path")
+            val target = JSONObject(o.target)
+            val project = target.getString("path")
+            if (project == "/vivy" && target.getString("id") != project) return goal
+            if (goal != o.goal && !goal.startsWith(o.goal + "\n")) return goal
             val provider = sources(a).singleOrNull { purpose in it.purposes(party) } ?: return goal
             val value = provider.preference(a,party,project,purpose) ?: return goal
             if (value.isBlank() || value.length > 512) return goal
