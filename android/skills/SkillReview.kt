@@ -138,6 +138,10 @@ internal class SkillReview(private val host: Main) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)
                         guide.finish(SkillSpace.failure("conflict").put("data", data))
+                    } else if(reason=="signer_mismatch" || reason=="debug_signer") {
+                        guide.finish(SkillSpace.failure("conflict").put("data",JSONObject()
+                            .put("reason",reason).put("key",q.optString("key"))
+                            .put("hint","The Android signing identity is incompatible with this release. Keep the installed app and its data. A matching signed release is required.")))
                     } else if(reason=="stale_binding") {
                         guide.finish(SkillSpace.failure("conflict").put("data",JSONObject()
                             .put("reason",reason).put("key",q.optString("key"))
@@ -194,7 +198,10 @@ internal class SkillReview(private val host: Main) {
                     val apk=DeviceRelease(key,repo.origin,device)
                     try { apk.inspect(host,result) }
                     catch(_:IllegalArgumentException) { return@thread fail("conflict") }
-                    if(op=="inspect_skill")return@thread finish(if(result.getBoolean("installed") && !result.optBoolean("migrationRequired")) result else hint(result,"install_device"))
+                    if(op=="inspect_skill")return@thread finish(if(result.getBoolean("installed") && !result.optBoolean("migrationRequired")) {
+                        if(!result.optBoolean("bound")) result.put("hint","Already installed. Binding in Applications is required for tool access. Reinstalling will not grant access.")
+                        result
+                    } else hint(result,"install_device"))
                     if(op!="install_device" || q.optString("digest")!=apk.digest)return@thread fail("stale")
                     if(result.getBoolean("installed"))return@thread finish(apk.inspect(host,result,::writable))
                     return@thread route.install(guide,apk,result,::writable)
@@ -283,7 +290,7 @@ internal class SkillReview(private val host: Main) {
             } catch(e:SkillImport.Conflict) {
                 fail(when(e.message){
                     "dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced" -> e.message!!
-                    "auth","rate_limited","unavailable","stale_binding" -> e.message!!
+                    "auth","rate_limited","unavailable","stale_binding","signer_mismatch","debug_signer" -> e.message!!
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"

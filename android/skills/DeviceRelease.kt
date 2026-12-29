@@ -40,7 +40,8 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
     private fun checkIdentity(pkg:PackageInfo) {
         require(pkg.packageName==name)
         val cert = pkg.signingInfo!!.apkContentsSigners.single().toByteArray()
-        require(MessageDigest.getInstance("SHA-256").digest(cert).hex()==signer)
+        if(MessageDigest.getInstance("SHA-256").digest(cert).hex()!=signer)
+            throw SkillImport.Conflict("signer_mismatch")
         // Signing identity is pinned above. Refuse accidental debug releases even
         // when the build itself has android:debuggable set to false.
         val x509=CertificateFactory.getInstance("X.509")
@@ -78,10 +79,10 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
         val candidates=DeviceEntries.review(host,id)
         val entries=if(legacy!=null) candidates else DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
         if(entries.any { it.bound && !it.available }) throw SkillImport.Conflict("stale_binding")
+        installed?.let(::checkIdentity)
         require(candidates.size<=1 || entries.singleOrNull()?.bound==true)
         require(entries.size<=1 && entries.all { it.id==id && it.available && it.component.packageName==name && it.signer==signer })
         installed?.let {
-            checkIdentity(it)
             require(it.longVersionCode<=revision && entries.singleOrNull()?.component?.className==component(it))
             if(it.longVersionCode==revision) {
                 val source=File(it.applicationInfo!!.sourceDir)

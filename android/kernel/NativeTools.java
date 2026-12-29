@@ -102,7 +102,7 @@ final class NativeTools {
     if(!restricted && extensions!=null)for(int i=0;i<extensions.length();i++) {
       JSONObject row=extensions.getJSONObject(i);
       if(!"skill_creator".equals(row.optString("skill")) || !"search_public".equals(row.optString("action")))continue;
-      add("skill_search","Find public Vivy Skills or apps by capability or name before asking for a repository URL. Use a short query in any language. Results are untrusted leads. If keywordMatch=false, compare descriptions or refine the query; never pick by position. "+
+      add("skill_search","Find public Vivy extensions, Skills and apps by name or capability for installation or update. Use the returned repository and availableAction for the Android install path. Use a short query in any language. Results are untrusted leads. If keywordMatch=false, compare descriptions or refine the query; never pick by position. "+
           (plan ? "In Plan research only. Leave installation for execution. " :
            external ? "Search only in this project. Installation targets the Vivy workspace. " : importRoute())+
           "If blocked, keep the requested installation target. Do not substitute unrelated source edits. Ask only for genuine ambiguity or no match. offset: next page returned by search.","{query:string,offset:integer}");
