@@ -15,16 +15,29 @@ internal object RoutineDevice {
     data class Endpoint(val app:DeviceEntry,val service:ComponentName,val updated:Long,val ref:String) {
         val fingerprint=Gateway.hash("${app.key}\n${app.firstInstallTime}\n$updated\n${service.flattenToString()}\n$ref".toByteArray())
     }
-    fun resolve(host:Main,ref:String):Endpoint? {
-        val app=DeviceEntries.trusted(host,ref.substringBefore('@')) ?:return null
-        if(app.revision.toString()!=ref.substringAfter('@').substringBefore('/'))return null
+    private fun service(host:Main,app:DeviceEntry):ServiceInfo? {
         val pkg=app.component.packageName
         val pm=host.packageManager
-        val info=pm.queryIntentServices(Intent(ACTION).setPackage(pkg),0).singleOrNull()?.serviceInfo ?:return null
+        val info=pm.queryIntentServices(Intent(ACTION).setPackage(pkg),android.content.pm.PackageManager.GET_META_DATA).singleOrNull()?.serviceInfo ?:return null
         if(info.packageName!=pkg || !info.enabled || !info.exported ||
             info.flags and ServiceInfo.FLAG_ISOLATED_PROCESS==0 ||
             info.flags and ServiceInfo.FLAG_EXTERNAL_SERVICE!=0 || !DeviceStatus.sameInstallation(host,app))return null
-        return Endpoint(app,ComponentName(pkg,info.name),pm.getPackageInfo(pkg,0).lastUpdateTime,ref)
+        return info
+    }
+
+    @JvmStatic fun capabilities(host:Main,app:DeviceEntry):org.json.JSONArray? = runCatching {
+        val names=service(host,app)?.metaData?.getString("app.vivy.routines") ?: return null
+        val keys=names.split(',').distinct()
+        if(keys.size>16 || keys.any{!it.matches(Regex(RoutineFiles.NAME))})return null
+        org.json.JSONArray(keys.map{"${app.id}@${app.revision}/$it"})
+    }.getOrNull()
+
+    fun resolve(host:Main,ref:String):Endpoint? {
+        val app=DeviceEntries.trusted(host,ref.substringBefore('@')) ?:return null
+        if(app.revision.toString()!=ref.substringAfter('@').substringBefore('/'))return null
+        val info=service(host,app) ?: return null
+        return Endpoint(app,ComponentName(info.packageName,info.name),
+            host.packageManager.getPackageInfo(info.packageName,0).lastUpdateTime,ref)
     }
 
     fun run(host:Main,call:RoutineFiles.Invocation,valid:()->Boolean):JSONObject {

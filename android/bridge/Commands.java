@@ -301,7 +301,7 @@ final class Commands {
               for(String key:DeviceEntries.boundIds(a)){
                 DeviceEntry item=DeviceEntries.trusted(a,key);
                 if(item!=null)items.put(new JSONObject().put("id",key).put("name",item.getLabel())
-                    .put("revision",item.getRevision()).put("canAuthorize",DeviceAuthorization.supported(a,item)));
+                    .put("revision",item.getRevision()).put("jni",RoutineDevice.capabilities(a,item)).put("canAuthorize",DeviceAuthorization.supported(a,item)));
               }
               answer.put("applications",items);
             }else if(entry==null) answer.put("error","not_bound_or_unavailable");

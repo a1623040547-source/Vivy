@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.vivy.qa.arith">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+  <application android:label="Arithmetic test" android:allowBackup="false" android:extractNativeLibs="true">
+    <activity android:name=".Arithmetic" android:exported="true">
+      <meta-data android:name="app.vivy.id" android:value="arith_test"/>
+      <intent-filter>
+        <action android:name="app.vivy.action.OPEN_V1"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </activity>
+    <service android:name=".Multiply" android:exported="true" android:isolatedProcess="true" android:process=":multiply">
+      <meta-data android:name="app.vivy.routines" android:value="multiply"/>
+      <intent-filter>
+        <action android:name="app.vivy.action.ROUTINE_V1"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </service>
+  </application>
+</manifest>
