@@ -11,10 +11,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
@@ -193,18 +197,22 @@ import kotlinx.coroutines.*
             TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
         } else {
             val snapshot = review.shelf.snapshot()
-            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){host.skills.composeInChat()}
-                .heightIn(min=56.dp).padding(vertical=12.dp),
-                verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                Column(Modifier.weight(1f).padding(end=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text(t("Import or update in chat","在会话中导入或更新"),style=MaterialTheme.typography.titleMedium)
-                    SkillNote(t("Describe the skill, send its link or attach a file.","描述需要的技能，或发送链接、附件。"))
+            val chat = t("Import or update in chat", "在会话中导入或更新")
+            val discuss = { host.skills.composeInChat() }
+            val empty = snapshot.records.length() == 0
+            if (empty && !manual.value) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkillTitle(t("External skills", "外部技能"))
+                    SkillNote(t("No skills imported from external sources yet.", "尚未从外部来源导入技能。"))
                 }
-                val rtl=androidx.compose.ui.platform.LocalLayoutDirection.current==androidx.compose.ui.unit.LayoutDirection.Rtl
-                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(20.dp).rotate(if(rtl)90f else -90f))
+                Button(discuss, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled = !loading) { Text(chat) }
+                SkillNote(t("Describe what you need, paste a link or attach a file.", "说出你的需求，或发送链接、附件。"))
+            } else {
+                SourceLink(chat, enabled = !loading, onClick = discuss)
             }
-            if (snapshot.records.length() > 0) {
-                SkillTitle(t("Installed in Vivy", "已安装到 Vivy"))
+            if (!empty) {
+                SkillTitle(t("External skills", "外部技能"))
                 for (id in snapshot.records.keys().asSequence().sorted()) key(id) {
                     val row = snapshot.records.getJSONObject(id)
                     val enabled = row.getBoolean("enabled")
@@ -244,25 +252,39 @@ import kotlinx.coroutines.*
                     HorizontalDivider()
                 }
             }
-            if(snapshot.records.length()==0)SkillNote(t("No skills installed from external sources.",
-                "尚未从外部来源安装技能。"))
-            Disclosure(t("Review source manually","手动审查来源"),manual) {
-                SkillNote(t("Find apps and skills in a public GitHub repository. No sign-in required.",
-                    "从 GitHub 公开仓库查找应用和技能，无需登录。"))
-                OutlinedTextField(address, { address = it }, label = { Text(t("Repository URL", "仓库地址")) },
-                    placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(ref, { ref = it }, label = { Text(t("Branch, tag or commit (optional)", "分支、标签或提交（可选）")) },
-                    singleLine = true, enabled = !loading, modifier = Modifier.fillMaxWidth())
+            Text(t("Manual review", "手动检查来源"), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Disclosure(if (manual.value) t("Public GitHub repository", "公开 GitHub 仓库")
+                       else t("Public repository or local file", "公开仓库或本地文件"), manual) {
+                SkillNote(t("No sign-in required.", "无需登录。"))
+                val colors = MaterialTheme.colorScheme
+                val fieldColors = TextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceVariant, unfocusedContainerColor = colors.surfaceVariant,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
+                val shape = RoundedCornerShape(16.dp)
+                TextField(address, { address = it; if (errorRow == null) error = "" }, label = { Text(t("Repository URL", "仓库地址")) },
+                    placeholder = { Text("https://github.com/owner/repo") }, singleLine = true, enabled = !loading,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next),
+                    shape = shape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                TextField(ref, { ref = it; if (errorRow == null) error = "" }, label = { Text(t("Revision (optional)", "版本（可选）")) },
+                    placeholder = { Text(t("Branch, tag or commit", "分支、标签或提交")) }, singleLine = true,
+                    enabled = !loading, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                    shape = shape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { load {
                     repository = withContext(Dispatchers.IO) { host.skills.workspace.repository(address.trim(), ref.trim(), false) { !host.isDestroyed && !host.isFinishing } }
-                } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                } }, enabled = !loading && address.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(t("Find apps and skills", "查找应用和技能"))
                 }
-                HorizontalDivider()
-                SkillNote(t("Or select a Git patch, a self-contained skill.json or a reference SKILL.md.",
-                    "也可以选择 Git 补丁、独立的 skill.json 或说明文档 SKILL.md。"))
-                OutlinedButton({ try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { report(e) } },
-                    enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(t("Choose file", "选择文件")) }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text(t("Or use a local file", "或从本机选择"), style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant)
+                SourceLink(t("Choose file", "选择文件"),
+                    t("Git patch, self-contained skill.json or SKILL.md", "Git 补丁、独立技能清单或技能说明文件"),
+                    enabled = !loading) {
+                    try { picker.launch(arrayOf("*/*")) }
+                    catch (e: Exception) { errorRow = null; report(e) }
+                }
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())

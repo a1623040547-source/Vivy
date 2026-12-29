@@ -187,7 +187,7 @@ import org.json.JSONObject
     }
     Column(Modifier.fillMaxWidth()){
         HorizontalDivider()
-        Text(t("Agent browser","Agent 浏览器"),Modifier.padding(top=20.dp,bottom=4.dp).semantics{heading()},
+        Text(t("Agent browser","助手浏览器"),Modifier.padding(top=20.dp,bottom=4.dp).semantics{heading()},
             fontSize=17.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
         if(host.skills.fullAccess){
             Text(t("With Full Access, tasks can use signed-in sites across models. Revoked sites still ask.",
@@ -207,12 +207,16 @@ import org.json.JSONObject
             Text(t("Retry loading site permissions","重新读取网站授权"))
         }
         outcome("revoke")
+        Text(t("Tabs and site data","标签页与网站数据"), Modifier.padding(top=24.dp,bottom=4.dp).semantics{heading()},
+            style=MaterialTheme.typography.labelLarge,color=muted)
         action("closeAll","layers",t("Close all tabs","关闭全部标签页"),
+            t("Affects browsing in all chats","影响所有会话中的网页任务"),
             confirmation=t("This can interrupt browsing tasks in other chats.","这可能中断其他会话的网页任务。"))
         HorizontalDivider(Modifier.padding(start=34.dp))
         action("cache","folder",t("Clear cached files","清除缓存文件"),t("Keeps you signed in","保留网站登录状态"))
         HorizontalDivider(Modifier.padding(start=34.dp))
         action("clear","delete",t("Clear site data","清除网站数据"),
+            t("Signs you out and removes site permissions","退出网站登录并移除网站授权"),
             confirmation=t("Closes all agent tabs, signs out of websites and removes site permissions.",
                 "将关闭全部 Agent 标签页，退出网站登录并移除网站授权。"))
     }

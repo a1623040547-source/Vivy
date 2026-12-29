@@ -3,6 +3,13 @@ package app.vivy.android
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
@@ -26,32 +33,55 @@ internal class CreatorModule : SkillModule, SkillPages {
             ImportPage(host, zh)
             return
         }
-        SkillTitle(t("Turn routine steps into a skill", "把常用步骤做成技能"))
-        SkillNote(t("Keep repeated instructions in the project. Next time, just describe the goal.",
-            "把反复交代的步骤留在工程里。下次只说目标，助手就能按约定处理。"))
-        Button({ host.skills.composeInChat() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(t("Discuss in chat", "在会话中描述需求"))
-        }
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.large)
-            .padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Text(t("Example · Release notes","示例 · 发布前整理变更"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-            Step(host, "git-branch", t("Compare with the last release","对照上次发布"), t("Find what changed","找出本次改动"))
-            Step(host, "list-checks", t("Group by use case","按使用场景归类"), t("Keep user-visible changes","保留用户能感受到的变化"))
+        val colors = MaterialTheme.colorScheme
+        SkillTitle(t("Reuse a workflow", "复用常用步骤"))
+        SkillNote(t("A Routine saves steps in your project. A Skill adds a capability to Vivy.",
+            "Routine 把步骤保存在工程里。技能为 Vivy 增加新能力。"))
+        Column(Modifier.fillMaxWidth().background(colors.surfaceVariant, MaterialTheme.shapes.large)
+            .padding(18.dp)) {
+            Text(t("Routine example · Release notes","Routine 示例 · 整理更新说明"),
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(16.dp))
+            Step(host, "git-branch", t("Compare releases","对照上次发布"), t("Find what changed","找出本次改动"))
+            Step(host, "list-checks", t("Group by use case","按使用场景归类"), t("Keep changes people will notice","保留用户能感受到的变化"))
             Step(host, "file-text", t("Draft the release notes","生成更新说明草稿"), "")
         }
-        OutlinedButton({ open("import_skill") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(t("Installed skills and sources", "已安装技能与来源"))
+        Button({ host.skills.composeInChat() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(t("Describe your goal in chat", "在会话中描述需求"))
         }
+        HorizontalDivider()
+        SourceLink(t("Installed skills and sources", "已安装技能与来源"),
+            icon = "skills", onClick = { open("import_skill") })
     }
 
     @Composable private fun Step(host: Main, icon: String, label: String, note: String) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SkillIcon(host.skills.artwork(id, icon), label, Modifier.size(22.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, fontWeight = FontWeight.SemiBold)
+        val colors = MaterialTheme.colorScheme
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).background(colors.surface, CircleShape), contentAlignment = Alignment.Center) {
+                SkillIcon(host.skills.artwork(id, icon), label, Modifier.size(19.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, fontWeight = FontWeight.Medium)
                 if (note.isNotEmpty()) SkillNote(note)
             }
         }
+        if (note.isNotEmpty()) Spacer(Modifier.padding(start = 17.dp, top = 4.dp, bottom = 4.dp)
+            .width(1.dp).height(12.dp).background(colors.outlineVariant))
+    }
+}
+
+@Composable internal fun SourceLink(label: String, note: String = "", icon: String? = null,
+                                    enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 52.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (icon != null) Glyph(icon, colors.onSurface, Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            if (note.isNotEmpty()) SkillNote(note)
+        }
+        Glyph("arrow", colors.onSurfaceVariant, Modifier.size(20.dp).rotate(if (rtl) 90f else -90f))
     }
 }
