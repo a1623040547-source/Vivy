@@ -118,6 +118,11 @@ final class Sessions {
     db.execSQL("CREATE INDEX IF NOT EXISTS chat_pins ON chat_state(thread) WHERE k='pin'");
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
+    restoreSelection();
+  }
+
+  private void restoreSelection() throws Exception {
+    Versions v = a.versions;
     a.thread = v.get("context.id", "initial");
     if(a.thread.equals("initial")&&!exists("initial") && v.get("task","{}").equals("{}")){
       a.thread=UUID.randomUUID().toString();
@@ -605,7 +610,10 @@ final class Sessions {
     a.tasks.changeThread();
     a.generation++;
     v.load();
-    restore();
+    // This transaction only changed the selected chat. Schema checks and
+    // migrations belong to opening the database, not every drawer selection.
+    if (db == v.db) restoreSelection();
+    else restore();
     changed();
   }
 
