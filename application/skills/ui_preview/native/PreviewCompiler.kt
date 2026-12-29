@@ -88,9 +88,12 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
             stamp.writeText(resourceId)
         }
         val linkedAt=elapsedRealtime()
-        val input=if(request.optBoolean("takes_data")) "org.json.JSONObject(payload)" else ""
+        val input=if(request.optBoolean("takes_data")) "org.json.JSONObject(payload).apply { fixture?.let { put(\"_fixture\",it) } }" else ""
+        val binding="""private var fixture:java.util.function.Function<String,org.json.JSONObject>?=null
+ fun bind(value:java.util.function.Function<String,org.json.JSONObject>) { fixture=value }"""
         val wrapper=if(request.has("function")) """package app.vivy.preview
-class Entry { fun runCase(payload:String): Boolean = $component($input) }
+class Entry { $binding
+ fun runCase(payload:String): Boolean = $component($input) }
 """ else """package app.vivy.preview
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.material3.*
@@ -98,7 +101,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
-class Entry {
+class Entry { $binding
  fun show(view:ComposeView,payload:String,ink:Int,scheme:ColorScheme?) {
   view.setContent { MaterialTheme(colorScheme=scheme ?: MaterialTheme.colorScheme) { CompositionLocalProvider(LocalContentColor provides Color(ink)) { Column(Modifier.fillMaxWidth()) { $component($input) } } } }
  }
