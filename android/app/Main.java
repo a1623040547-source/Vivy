@@ -255,7 +255,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     try {
       FrameLayout box=display.open(app,config);
       setBaseContext(box.getContext());
-      if(frame==null)frame=new FrameLayout(this);
+      if(frame==null)frame=new SessionFrame();
       box.addView(frame);
       start(null);
     } catch(RuntimeException failure) {display.close();display=null;setBaseContext(app);throw failure;}
@@ -470,7 +470,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       // The matching app artwork owns the exit. Leave system-only restores to Android.
       owner.getSplashScreen().setOnExitAnimationListener(view -> view.remove());
     }
-    if(frame==null)frame = new FrameLayout(this);
+    if(frame==null)frame = new SessionFrame();
     frame.setBackgroundResource(R.drawable.vi_window);
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     if (live==null && opening==null) {
@@ -589,26 +589,43 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
   }
 
-  // The worker can be ready while the Activity has no render target. Record the
-  // actual chat draw separately from the root pre-draw and the worker self-check.
-  void chatDrawn(ChatScreen view) {
-    if (destroyed || live!=view || screen==null || display!=null || !foreground) return;
-    startupEvent("presented","ok");
-    traceLaunch("chatDrawn");
-    frame.setBackgroundColor(Color.WHITE);
+  private FrameLayout opening;
+  private android.animation.ValueAnimator openingExit;
+
+  // A private display, a detached tree and a root pre-draw are not a visible
+  // chat. Recheck the child and window after draw before removing the cover.
+  private final class SessionFrame extends FrameLayout {
+    private View presented;
+    SessionFrame(){super(Main.this);}
+    @Override protected void onDetachedFromWindow(){
+      presented=null;
+      super.onDetachedFromWindow();
+    }
+    @Override protected boolean drawChild(Canvas canvas,View child,long time) {
+      boolean more=super.drawChild(canvas,child,time);
+      if(child!=presented && live!=null && child==live.view && Main.this.visible() && display==null
+          && child.isShown() && child.getWidth()>0 && child.getHeight()>0) {
+        presented=child;
+        final ShellActivity window=screen;
+        post(()->{
+          if(presented!=child)return;
+          if(destroyed || screen!=window || !Main.this.visible() || display!=null || live==null ||
+              child!=live.view || !child.isShown() || child.getParent()!=this || isFinishing()) {
+            presented=null;
+            return;
+          }
+          setBackgroundColor(Color.WHITE);
+          startupEvent("presented","ok");
+          revealSession();
+        });
+      }
+      return more;
+    }
   }
 
-  private FrameLayout opening;
-
-  private android.animation.ValueAnimator openingExit;
-  private androidx.core.view.OneShotPreDrawListener openingDraw;
   private void revealSession() {
-    final FrameLayout stage = opening;
-    if (stage == null || openingDraw != null || openingExit != null || live==null) return;
-    // Pre-draw observes layout without cancelling the draw or delaying input.
-    openingDraw = androidx.core.view.OneShotPreDrawListener.add(live.view, () -> {
-      openingDraw = null;
-      if (opening != stage) return;
+      final FrameLayout stage=opening;
+      if(stage==null || openingExit!=null || launch!=Launch.MOUNTED)return;
       traceLaunch("firstLayout");
       startupEvent("layout","ok");
       if (!foreground || isFinishing() || isDestroyed()) return;
@@ -635,14 +652,9 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         }
       });
       exit.start();
-    });
   }
 
   private void dismissOpening() {
-    if (openingDraw != null) {
-      openingDraw.removeListener();
-      openingDraw = null;
-    }
     android.animation.ValueAnimator exit = openingExit;
     openingExit = null;
     if (exit != null) exit.cancel();
@@ -662,7 +674,6 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       if ("Running".equals(task.optString("status"))) tasks.finishTask("Interrupted");
       restart();
       launch=Launch.MOUNTED;
-      revealSession();
       if (foreground) Updates.watch(this);
       space.sync(false);
     } catch (Exception e) {
@@ -950,7 +961,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     foreground = true;
     bindLaunch();
     restoreWindow();
-    if(launch==Launch.MOUNTED)revealSession();
+    if(frame!=null && opening!=null)frame.invalidate();
     openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);

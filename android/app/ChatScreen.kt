@@ -334,20 +334,6 @@ internal class ChatScreen private constructor(
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         host.frame.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
-        if (!trial) {
-            val observer=view.viewTreeObserver
-            observer.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
-                var posted = false
-                override fun onDraw() {
-                    if (posted || !view.isShown || view.width<=0 || view.height<=0) return
-                    posted=true
-                    view.post {
-                        if(observer.isAlive) observer.removeOnDrawListener(this)
-                        host.chatDrawn(this@ChatScreen)
-                    }
-                }
-            })
-        }
         view.setContent { ConversationUI(this) }
     }
 
