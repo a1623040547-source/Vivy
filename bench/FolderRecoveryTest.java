@@ -69,6 +69,10 @@ public final class FolderRecoveryTest {
     catch(IOException | ProcessLost expected){}
     c.restart();
     check(vault.contains("pendingConnection"));
+    c.resolver.deniedTree=A;
+    try{ConnectionFolder.inspect(g,A);throw new AssertionError();}catch(SecurityException expected){}
+    check(vault.contains("pendingConnection"));
+    c.resolver.deniedTree=null;
     if(tamper)c.resolver.files.get("a/VivyConnection-3.vcy")[50]^=1;
     ConnectionFolder.restore(c);
     check(!vault.contains("pendingConnection"));
@@ -80,6 +84,39 @@ public final class FolderRecoveryTest {
     c.restart();
     ConnectionFolder.restore(c);
     check(queries==c.resolver.queries);
+  }
+  static void abandon(boolean stale)throws Exception {
+    Context c=new Context();
+    Gateway g=new Gateway(c);
+    bind(g,A);
+    c.resolver.flags.put(B,1);
+    var vault=c.getSharedPreferences("vault",0);
+    vault.failCache=true;
+    try{bind(g,B);throw new AssertionError();}catch(IOException expected){}
+    c.restart();
+    c.resolver.deniedTree=B;
+    ConnectionFolder.restore(c);
+    try{ConnectionFolder.alternatives(g);throw new AssertionError();}catch(SecurityException expected){}
+    try{ConnectionFolder.inspect(g,new Uri("third"));throw new AssertionError();}catch(SecurityException expected){}
+    var selection=ConnectionFolder.inspect(g,A);
+    check(vault.contains("pendingConnection") && c.resolver.flags.get(B)==3);
+    if(stale){
+      c.resolver.files.get("a/VivyConnection-1.vcy")[50]^=1;
+      try{ConnectionFolder.bind(g,A,null,selection);throw new AssertionError();}catch(IOException expected){}
+      try{ConnectionFolder.inspect(g,A);throw new AssertionError();}catch(IOException expected){}
+      check(vault.contains("pendingConnection") && c.resolver.flags.get(B)==3);
+      return;
+    }
+    byte[] copy=c.resolver.files.get("b/VivyConnection-1.vcy").clone();
+    ConnectionFolder.bind(g,A,null,selection);
+    check(!vault.contains("pendingConnection") && c.resolver.flags.get(B)==1);
+    check(c.resolver.flags.get(A)==3 && ConnectionFolder.alternatives(g).isEmpty());
+    c.restart();
+    c.resolver.deniedTree=null;
+    ConnectionFolder.restore(c);
+    check(vault.getString("tree","").equals("a"));
+    check(Arrays.equals(copy,c.resolver.files.get("b/VivyConnection-1.vcy")));
+    try{ConnectionFolder.bind(g,A,null,selection);throw new AssertionError();}catch(IOException expected){}
   }
   static void migrate()throws Exception {
     Context c=new Context();
@@ -106,7 +143,7 @@ public final class FolderRecoveryTest {
   }
   public static void main(String[] args)throws Exception{
     for(int prior=0;prior<=3;prior++){grants(true,prior);grants(false,prior);}
-    overlap();crash(true,false);crash(false,false);crash(false,true);migrate();
+    overlap();crash(true,false);crash(false,false);crash(false,true);migrate();abandon(false);abandon(true);
     System.out.println("Folder recovery passed: both owners, partial grants, rename, cache loss, substitution, migration and repeated startup");
   }
 }
@@ -174,7 +211,7 @@ record UriPermission(Uri getUri,int flags) {
 class Document {static String COLUMN_DOCUMENT_ID="id",COLUMN_DISPLAY_NAME="name";}
 class ProcessLost extends Error {}
 class ContentResolver {
-  int queries; boolean denied;
+  int queries; boolean denied; Uri deniedTree;
   boolean abortRename,killBeforeRename;
   Map<Uri,Integer> flags=new HashMap<>();
   Map<String,byte[]> files=new HashMap<>();
@@ -191,7 +228,7 @@ class ContentResolver {
   };}
   Cursor query(Uri uri,String[] columns,String x,String y,String z){
     queries++;
-    if(denied)throw new SecurityException();
+    if(denied || uri.equals(deniedTree))throw new SecurityException();
     return new Cursor(files.keySet().stream().filter(k->k.startsWith(uri+"/")).iterator());
   }
   static class Cursor implements AutoCloseable {

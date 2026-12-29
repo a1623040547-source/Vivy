@@ -166,18 +166,28 @@ final class ConnectionFolder {
 
   static final class Selection {
     final Protection mode;
-    private final String source, destination;
+    private final String source, destination, pending;
     final boolean migrating;
 
     Selection(ConnectionFolder target, Protection mode) throws Exception {
       this.mode=mode;
       source=target.prefs.getString("tree","");
+      pending=target.prefs.getString("pendingConnection","");
       destination=target.record==null?"":Gateway.hash(target.record);
       migrating=mode==Protection.NEW && !source.isEmpty();
     }
   }
 
   static synchronized Selection inspect(Gateway g, Uri uri) throws Exception {
+    // Explicitly selecting the original folder can abandon a pending migration.
+    // Inspection alone never changes ownership or acknowledges a pending write.
+    SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+    if(prefs.contains("pendingConnection") && uri.toString().equals(prefs.getString("tree",""))
+        && !uri.toString().equals(prefs.getString("pendingTree",""))) {
+      ConnectionFolder original=current(g);
+      original.decode();
+      return new Selection(original,protection(original));
+    }
     settle(g);
     ConnectionFolder target=new ConnectionFolder(g,uri);
     Selection selected=new Selection(target,protection(target));
@@ -196,7 +206,16 @@ final class ConnectionFolder {
   }
 
   static synchronized boolean bind(Gateway g, Uri uri, char[] password, Selection selection) throws Exception {
-    settle(g);
+    SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+    if(!selection.pending.equals(prefs.getString("pendingConnection","")))throw new IOException();
+    JSONObject cancel=null;
+    if(!selection.pending.isEmpty()) {
+      cancel=g.open(selection.pending);
+      String source=uri.toString();
+      if(!source.equals(cancel.getString("previous")) || source.equals(cancel.getString("tree"))
+          || !source.equals(prefs.getString("tree",""))
+          || !selection.destination.equals(prefs.getString("verified","")))throw new IOException();
+    }
     ConnectionFolder folder = new ConnectionFolder(g,uri);
     Protection expected=selection.mode;
     String previous=folder.prefs.getString("tree","");
@@ -229,6 +248,11 @@ final class ConnectionFolder {
     int owned=previous.equals(uri.toString()) ? previousFlags|added : added;
     boolean committed=false;
     try {
+      if(cancel!=null) {
+        // The user confirmed the same verified source and unlocked it successfully.
+        clearPending(prefs);
+        FolderGrants.release(g.context,Uri.parse(cancel.getString("tree")),cancel.getInt("added"));
+      }
       JSONObject receipt=folder.receipt(cache,book.active(),wrapped,owned,added,g.epoch()+1);
       if(create||merge||addRecovery) folder.publish(book.data,receipt);
       else receipt.put("verified",Gateway.hash(folder.record));
