@@ -1,0 +1,222 @@
+package app.vivy.android;
+
+import android.graphics.*;
+import android.media.*;
+import android.os.SystemClock;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.util.*;
+import java.util.concurrent.Semaphore;
+import java.util.function.BooleanSupplier;
+import org.json.*;
+
+/** A bounded local operation. Never accepts a network URL or a caller-chosen destination. */
+final class AndroidMedia {
+  private static final long MIB=1L<<20;
+  private static final Semaphore decoder=new Semaphore(1);
+  private final long deadline=SystemClock.elapsedRealtime()+30000;
+  private final BooleanSupplier active;
+  private AndroidMedia(BooleanSupplier active){this.active=active;}
+
+  private static final class Failure extends IOException {
+    Failure(String reason){super(reason);}
+  }
+  private static void check(boolean ok,String reason) throws Failure {
+    if(!ok)throw new Failure(reason);
+  }
+  private void poll() throws Failure {
+    check(active.getAsBoolean() && !Thread.currentThread().isInterrupted(),"cancelled");
+    check(SystemClock.elapsedRealtime()<deadline,"timeout");
+  }
+  static JSONObject run(String op,JSONObject args,File cwd,File imports,File media,BooleanSupplier active) throws JSONException {
+    if(!decoder.tryAcquire())return new JSONObject().put("status","busy");
+    try {
+      return new AndroidMedia(active).process(op,args,cwd,imports,media);
+    }catch(Exception e){
+      String reason=e instanceof Failure?e.getMessage():e instanceof JSONException?"invalid_input":"unsupported_or_damaged";
+      return new JSONObject().put("status","cancelled".equals(reason)?"cancelled":"error").put("reason",reason);
+    }finally{decoder.release();}
+  }
+
+  private JSONObject process(String op,JSONObject a,File cwd,File imports,File media) throws Exception {
+    poll();
+    String raw=a.getString("path");
+    check(!raw.isBlank() && raw.length()<4096 && !raw.contains("://"),"invalid_path");
+    File f=new File(raw);
+    if(!f.isAbsolute()){
+      check(cwd!=null,"no_checkout");
+      f=new File(cwd,raw);
+    }
+    f=f.getCanonicalFile();
+    File output=new File(media,"video");
+    check(output.equals(output.getCanonicalFile()),"invalid_workspace");
+    boolean attached=imports.equals(f.getParentFile()) && f.getName().matches("[a-f0-9]{64}");
+    boolean local=cwd!=null && f.toPath().startsWith(cwd.getCanonicalFile().toPath())
+        && !Arrays.asList(f.getPath().split("/")).contains(".git");
+    check(attached || local || output.equals(f.getParentFile()),"outside_workspace");
+    check(f.isFile() && f.length()>0,"missing_file");
+    check(f.length()<=1024*MIB,"input_too_large");
+    MediaExtractor ex=new MediaExtractor();
+    try(FileInputStream stream=new FileInputStream(f)){
+      ex.setDataSource(stream.getFD());
+      int video=-1,audio=-1;
+      long duration=0;
+      int w=0,h=0,rotation=0;
+      JSONObject r=new JSONObject().put("status","ok").put("sourceBytes",f.length());
+      for(int i=0;i<ex.getTrackCount();i++){
+        MediaFormat m=ex.getTrackFormat(i);
+        String type=m.getString(MediaFormat.KEY_MIME);
+        if(type==null)continue;
+        if(type.startsWith("video/") && video<0){
+          video=i;
+          w=m.getInteger(MediaFormat.KEY_WIDTH);
+          h=m.getInteger(MediaFormat.KEY_HEIGHT);
+          if(m.containsKey(MediaFormat.KEY_ROTATION))rotation=m.getInteger(MediaFormat.KEY_ROTATION);
+          r.put("video",type).put("width",w).put("height",h).put("rotation",rotation);
+        }else if(type.startsWith("audio/") && audio<0){
+          audio=i;
+          r.put("audio",type);
+        }else continue;
+        if(m.containsKey(MediaFormat.KEY_DURATION))duration=Math.max(duration,m.getLong(MediaFormat.KEY_DURATION));
+      }
+      check(video>=0 || audio>=0,"no_media_tracks");
+      check(duration>0 && duration<=86400000000L,"unsupported_duration");
+      long ms=(duration+999)/1000;
+      r.put("durationMs",ms);
+      if(op.equals("probe"))return r;
+      boolean sound=op.equals("audio"),mux=sound || op.equals("clip");
+      check(sound?audio>=0:video>=0,sound?"no_audio":"no_video");
+      if(!mux)check(w>0 && h>0 && (long)w*h<=16777216,"unsupported_resolution");
+      long start=a.has("startMs")?a.getLong("startMs"):0;
+      long end=a.has("endMs")?a.getLong("endMs"):ms;
+      check(start>=0 && start<end && end<=ms,"invalid_range");
+      check(output.isDirectory() || output.mkdirs(),"storage");
+      check(output.getUsableSpace()>(mux?130:74)*MIB,"low_storage");
+      String ext=mux?(sound?".m4a":".mp4"):".jpg";
+      File temp=File.createTempFile("render-",".part",output);
+      File dest=new File(output,UUID.randomUUID()+ext);
+      try{
+        if(mux) remux(ex,sound?-1:video,audio,rotation,start,end,temp,r);
+        else render(stream.getFD(),op,a,start,end,w,h,rotation,temp,r);
+        poll();
+        check(temp.length()>0 && temp.length()<=64*MIB,"output_size");
+        check(temp.renameTo(dest),"storage");
+        return r.put("path",dest.getPath()).put("bytes",dest.length());
+      }finally{temp.delete();}
+    }finally{ex.release();}
+  }
+
+  private void render(FileDescriptor fd,String op,JSONObject a,long start,long end,int w,int h,
+                      int rotation,File dest,JSONObject result) throws Exception {
+    boolean single=op.equals("frame");
+    check(single || op.equals("sheet"),"unknown_operation");
+    JSONArray events=a.has("timesMs")?a.getJSONArray("timesMs"):null;
+    int n=single?1:events!=null?events.length():a.has("count")?a.getInt("count"):8;
+    check(n>0 && n<=24 && (single || events!=null || n>=2),"sample_count");
+    double threshold=a.has("minChange")?a.getDouble("minChange"):0;
+    check(threshold>=0 && threshold<=1,"change_threshold");
+    int width=single?(a.has("width")?a.getInt("width"):960):320;
+    check(width>=64 && width<=1280,"width");
+    int cols=single?1:Math.min(4,(int)Math.ceil(Math.sqrt(n)));
+    boolean portrait=rotation==90 || rotation==270;
+    double scale=Math.min(1,Math.min((double)width/(portrait?h:w),(single?1440.0:360)/(portrait?w:h)));
+    int fw=Math.max(1,(int)Math.round((portrait?h:w)*scale));
+    int fh=Math.max(1,(int)Math.round((portrait?w:h)*scale));
+    int tileW=single?fw:width,tileH=fh+(single?0:30);
+    Bitmap sheet=Bitmap.createBitmap(cols*tileW,((n+cols-1)/cols)*tileH,Bitmap.Config.ARGB_8888);
+    MediaMetadataRetriever reader=new MediaMetadataRetriever();
+    try{
+      reader.setDataSource(fd);
+      Canvas canvas=new Canvas(sheet);
+      canvas.drawColor(Color.BLACK);
+      Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+      paint.setColor(Color.WHITE);paint.setTextSize(18);
+      JSONArray samples=new JSONArray();
+      int[] previous=null;
+      for(int i=0;i<n;i++){
+        poll();
+        long at=single?(a.has("atMs")?a.getLong("atMs"):start):
+            events==null?start+(end-start)*i/n:events.getLong(i);
+        check(at>=start && at<end,"invalid_time");
+        Bitmap frame=reader.getScaledFrameAtTime(at*1000,MediaMetadataRetriever.OPTION_CLOSEST,fw,fh);
+        check(frame!=null,"frame_unavailable");
+        try{
+          int[] signature=new int[16*12];
+          long change=0;
+          for(int j=0;j<signature.length;j++){
+            int color=frame.getPixel((2*(j%16)+1)*frame.getWidth()/32,(2*(j/16)+1)*frame.getHeight()/24);
+            signature[j]=color;
+            if(previous!=null)for(int shift=0;shift<24;shift+=8)
+              change+=Math.abs(((color>>shift)&255)-((previous[j]>>shift)&255));
+          }
+          double delta=change/(255.0*3*signature.length);
+          if(previous!=null && delta<threshold)continue;
+          int slot=samples.length(),x=tileW*(slot%cols),y=tileH*(slot/cols);
+          int left=x+(tileW-fw)/2;
+          canvas.drawBitmap(frame,null,new Rect(left,y,left+fw,y+fh),paint);
+          if(!single)canvas.drawText(at+" ms",x+8,y+fh+21,paint);
+          samples.put(new JSONObject().put("requestedMs",at).put("change",Math.round(delta*10000)/10000.0));
+          previous=signature;
+        }finally{frame.recycle();}
+      }
+      int rows=(samples.length()+cols-1)/cols;
+      Bitmap cropped=Bitmap.createBitmap(sheet,0,0,Math.min(cols,samples.length())*tileW,rows*tileH);
+      try(FileOutputStream out=new FileOutputStream(dest)){
+        check(cropped.compress(Bitmap.CompressFormat.JPEG,91,out),"encode_failed");
+        result.put("samples",samples).put("examined",n).put("columns",Math.min(cols,samples.length()))
+          .put("outputWidth",cropped.getWidth()).put("outputHeight",cropped.getHeight());
+      }finally{if(cropped!=sheet)cropped.recycle();}
+    }finally{sheet.recycle();reader.release();}
+  }
+
+  private void remux(MediaExtractor ex,int video,int audio,int rotation,long start,long end,File dest,JSONObject result) throws Exception {
+    check(end-start<=120000,"range_too_long");
+    MediaMuxer mux=new MediaMuxer(dest.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+    try{
+      int primary=video>=0?video:audio;
+      ex.selectTrack(primary);
+      ex.seekTo(start*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+      if(video<0)while(ex.getSampleTime()>=0 && ex.getSampleTime()<start*1000){poll();ex.advance();}
+      long base=ex.getSampleTime();
+      check(base>=0 && base<end*1000,"no_samples");
+      check(end*1000-base<=120000000,"keyframe_too_far");
+      int v=-1,s=-1;
+      if(video>=0){
+        check((ex.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0,"sync_required");
+        v=mux.addTrack(ex.getTrackFormat(video));
+        mux.setOrientationHint(rotation);
+      }
+      if(audio>=0){
+        s=mux.addTrack(ex.getTrackFormat(audio));
+        if(video>=0)ex.selectTrack(audio);
+      }
+      mux.start();
+      ByteBuffer buf=ByteBuffer.allocateDirect(4*1024*1024);
+      MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+      long total=0,last=base;
+      int count=0,videoSamples=0,audioSamples=0;
+      while(ex.getSampleTrackIndex()>=0){
+        poll();
+        long pts=ex.getSampleTime();
+        if(pts>=end*1000)break;
+        int track=ex.getSampleTrackIndex();
+        if(pts>=base){
+          check((ex.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_ENCRYPTED)==0,"protected_media");
+          check(ex.getSampleSize()>0 && ex.getSampleSize()<=buf.capacity(),"sample_size");
+          buf.clear();
+          int size=ex.readSampleData(buf,0);
+          check(size>0 && (total+=size)<64*MIB && ++count<=50000,"output_size");
+          info.set(0,size,pts-base,(ex.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0);
+          mux.writeSampleData(track==video?v:s,buf,info);
+          if(track==video)videoSamples++;else audioSamples++;
+          last=Math.max(last,pts);
+        }
+        if(!ex.advance())break;
+      }
+      check(video>=0?videoSamples>0:audioSamples>0,"no_samples");
+      mux.stop();
+      result.put("firstSampleUs",base).put("lastSampleUs",last)
+          .put("videoSamples",videoSamples).put("audioSamples",audioSamples);
+    }finally{mux.release();}
+  }
+}

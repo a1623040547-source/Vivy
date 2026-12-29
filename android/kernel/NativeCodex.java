@@ -215,6 +215,10 @@ final class NativeCodex {
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
   private File root;
+  File workingDirectory() {
+    if(closed || !tools.checkout || root==null)return null;
+    return tools.directory.isEmpty() ? root : new File(root,tools.directory);
+  }
   private static final ExecutorService cleanup = Executors.newSingleThreadExecutor();
   private volatile ModelFailure providerFailure;
   private volatile java.util.function.Consumer<String> updates, preview;

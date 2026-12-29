@@ -20,6 +20,11 @@ final class ChatRequests {
 
   private final Map<String,NativeCodex> engines = new HashMap<>();
 
+  java.io.File workingDirectory(String thread,String job) {
+    NativeCodex core=engines.get(thread);
+    return core!=null && core.task.equals(job) ? core.workingDirectory() : null;
+  }
+
   boolean canSteer() {
     NativeCodex core=engines.get(a.thread);
     Call c=calls.get(a.thread);
