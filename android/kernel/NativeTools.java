@@ -431,7 +431,10 @@ final class NativeTools {
   // A provider can emit unadvertised commands. Only forward parsed, allowed
   // output items to Core on scoped threads, never unchecked incremental calls.
   byte[] checked(byte[] stream) throws Exception {
-    if(checkout && !planning && !noteOnly)return stream;
+    return checked(stream,"");
+  }
+  byte[] checked(byte[] stream,String receiptJob) throws Exception {
+    if(receiptJob.isEmpty() && checkout && !planning && !noteOnly)return stream;
     JSONArray output=new JSONArray();
     for(String line:new String(stream,"UTF-8").split("\n")) {
       if(!line.startsWith("data:"))continue;
@@ -445,6 +448,9 @@ final class NativeTools {
         String type=item.getString("type");
         if(type.matches("message|reasoning"))continue;
         if(!"function_call".equals(type) || !item.isNull("namespace") || !permits(item.getString("name")))
+          throw new ModelFailure("unsupported_tool");
+        if(!receiptJob.isEmpty() && (!"task_status".equals(item.optString("name")) ||
+            !receiptJob.equals(new JSONObject(item.getString("arguments")).optString("job"))))
           throw new ModelFailure("unsupported_tool");
         if(planning && "skill_call".equals(item.optString("name")))
           requireResearch(new JSONObject(item.getString("arguments")));

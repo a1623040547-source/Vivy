@@ -609,7 +609,7 @@ final class NativeCodex {
             samples.add(sample);
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
-          }));
+          }),receiptJob);
           synchronized(this){
             if(!endRequest(span))return;
             log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
