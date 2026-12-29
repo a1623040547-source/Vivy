@@ -18,7 +18,8 @@ final class CoreHandshake {
       throw stalled;
     } catch (InterruptedException cancelled) {
       pending.cancel(true);
-      Thread.currentThread().interrupt();
+      try { child.destroyForcibly(); }
+      finally { Thread.currentThread().interrupt(); }
       throw cancelled;
     }
   }

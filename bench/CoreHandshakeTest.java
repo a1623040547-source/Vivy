@@ -23,6 +23,22 @@ public class CoreHandshakeTest {
         if(!child.waitFor(2,TimeUnit.SECONDS) || io.submit(()->1).get(2,TimeUnit.SECONDS)!=1)
           throw new AssertionError();
       }
+      Process blocked=new ProcessBuilder("cat").start();
+      try {
+        CountDownLatch reading=new CountDownLatch(1);
+        FutureTask<Boolean> owner=new FutureTask<>(()->{
+          try {
+            CoreHandshake.await(io,blocked,()->{reading.countDown();return blocked.getInputStream().read();},30000);
+            return false;
+          } catch(InterruptedException expected){return Thread.currentThread().isInterrupted();}
+        });
+        Thread caller=new Thread(owner);
+        caller.start();
+        if(!reading.await(2,TimeUnit.SECONDS))throw new AssertionError();
+        caller.interrupt();
+        if(!owner.get(2,TimeUnit.SECONDS) || !blocked.waitFor(2,TimeUnit.SECONDS))throw new AssertionError();
+      } finally {blocked.destroyForcibly();}
+      System.out.println("PASS interrupted owner releases captured process");
       System.out.println("PASS local handshake, typed error, no late kill, stalled pipe and executor reuse");
     } finally {
       child.destroyForcibly();

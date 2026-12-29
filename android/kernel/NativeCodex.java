@@ -49,6 +49,7 @@ final class NativeCodex {
   private final long installedCode, waitBuild, waitBase;
   private String threadId;
   private volatile String turnId;
+  private volatile boolean turnSubmitted;
   private String baseHash;
   private volatile String recovery, requestProof;
   private volatile boolean exportSent;
@@ -373,6 +374,9 @@ final class NativeCodex {
     cleanup.execute(() -> {
       try {
         if(p!=null) {
+          // Before turn submission there is no user work to interrupt. A blocked
+          // handshake writer must not monopolize the shared cleanup executor.
+          if(!turnSubmitted) p.destroyForcibly();
           if(turnId!=null && writer!=null) {
             JSONObject ids=new JSONObject().put("threadId",threadId).put("turnId",turnId);
             send(new JSONObject().put("id",4).put("method","turn/interrupt").put("params",ids));
@@ -1123,10 +1127,17 @@ final class NativeCodex {
     }
     pb.environment().put("SHELL","/system/bin/sh");
     pb.redirectError(new File(home,"stderr"));
-    child=pb.start();
+    Process launched=pb.start();
+    synchronized(this) {
+      if(closed) {
+        launched.destroyForcibly();
+        throw new EOFException();
+      }
+      child=launched;
+      writer=new PrintWriter(launched.getOutputStream(),true);
+      reader=new BufferedReader(new InputStreamReader(launched.getInputStream(),"UTF-8"));
+    }
     launchStage("room_spawn",started);
-    writer=new PrintWriter(child.getOutputStream(),true);
-    reader=new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
     handshake(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
     send(new JSONObject().put("method","initialized"));
     launchStage("room_initialized",started);
@@ -1184,6 +1195,7 @@ final class NativeCodex {
     JSONObject paramsForTurn=new JSONObject().put("threadId",thread.getString("id"));
     if(tools.researchOnly || !receiptJob.isEmpty())paramsForTurn.put("sandboxPolicy",new JSONObject().put("type","readOnly").put("networkAccess",false));
     launchStage("room_thread",started);
+    synchronized(this) { check(!closed); turnSubmitted=true; }
     turnId=request(3,"turn/start",paramsForTurn
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
