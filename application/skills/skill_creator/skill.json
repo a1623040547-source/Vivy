@@ -50,7 +50,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "save_routine": {
-      "description": "Edit the workflow file only, without updating the Skill or APK. Write shared owner root or skill/<id>. Lowercase name. Supply document {description,prompt} with optional android shell command OR java source (public class Program, no package, public static String run(String input)). Use digest from routine or new for creation. For app projects edit .routine/<name>.json via project_edit instead.",
+      "description": "Edit root or skill/<id> without updating Skill or APK. Lowercase name, digest from routine or new, document {description,prompt} optionally with android shell command or java source (public class Program, no package, public static String run(String input)). For apps use project_edit on .routine/<name>.json.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","document"],
       "required": ["owner","name","digest","document"],
@@ -58,7 +58,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "run_routine": {
-      "description": "Run without updating the Skill or APK. Use the reviewed owner, name and digest. Optional input {stdin:string}. Java runs in isolation after user approval of this version in Skill Creator. Use only the current app for project programs. Shell and Java have no host access. The proof binds revision and stdin. Check output separately.",
+      "description": "Run without updating Skill or APK. Pass reviewed owner, name, digest and optional input {stdin:string}. Java needs version approval in Skill Creator > Routines. Use current app for project programs. Isolated execution. Proof binds revision and stdin. Verify output separately.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","input"],
       "format": {"input":"json"},

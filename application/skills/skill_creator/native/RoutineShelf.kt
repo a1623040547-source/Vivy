@@ -133,7 +133,7 @@ import org.json.JSONObject
                                 else t("Allow the agent to run this exact Java version in isolation with the input it supplies.","允许 Agent 提供输入并隔离运行此版本的 Java 代码。"))
                             Text(shown.optString("prompt"))
                             if(shown.has("java") || shown.has("android"))
-                                Text(shown.optString("java",shown.optString("android")),fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.bodySmall)
+                                Text(shown.optString("java",shown.optString("android")).replace(Regex("[\\p{Cf}\\p{Cc}&&[^\\n\\r\\t]]")) { "\\u%04x".format(it.value.first().code) },fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
