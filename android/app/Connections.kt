@@ -3,6 +3,7 @@ package app.vivy.android
 import org.json.JSONObject
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -246,6 +247,74 @@ internal class Connections(private val host: Main) {
             fontSize=14.sp,lineHeight=21.sp)
     }
 
+    @Composable private fun Routing(expected:String,enabled:Boolean) {
+        val scope=rememberCoroutineScope()
+        var pending by remember { mutableStateOf(false) }
+        var review by remember { mutableStateOf<RoutingReview?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        val muted=MaterialTheme.colorScheme.onSurfaceVariant
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            Text(t("Smart routing","智能路由"),Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
+            // No verified policy can be installed from local declarations alone.
+            Switch(checked=false,onCheckedChange=null,enabled=false,modifier=Modifier.semantics {
+                contentDescription=t("Smart routing off","智能路由已关闭")
+            })
+        }
+        Text(t("Manual selection takes priority. Check saved models and cached capabilities without contacting providers.",
+            "手动选择优先。仅检查已保存的模型和本地能力记录，不向服务商发起请求。"),color=muted,fontSize=14.sp)
+        TextButton(enabled=enabled && !pending,onClick={
+            failed=false
+            pending=true
+            review=null
+            scope.launch {
+                try {
+                    val report=withContext(Dispatchers.IO) {
+                        val models=ConnectionFolder.routingDefaults(host.gateway,expected)
+                        RoutingReview(models,host.providers.routingCatalog(expected))
+                    }
+                    check(host.gateway.defaultRevision()==expected)
+                    review=report
+                } catch(cancel:CancellationException){ throw cancel }
+                catch(_:Exception){ failed=true }
+                finally { pending=false }
+            }
+        }) { Text(when {
+            pending -> t("Checking…","检查中…")
+            review!=null -> t("Recheck models","重新检查模型")
+            else -> t("Initialize locally","本地初始化")
+        }) }
+        if(failed) Text(t("Couldn’t check connections. Reopen settings and try again.","无法检查连接，请重新打开设置后再试。"),
+            color=MaterialTheme.colorScheme.error)
+        review?.let { report ->
+            val gap=when(report.gap){
+                RoutingReview.Gap.CURRENT_DEFAULT -> t("Choose a default model for the current connection first.","请先为当前连接选择默认模型。")
+                RoutingReview.Gap.ALTERNATIVE -> t("No second model found for comparison.","本地未找到可供比较的第二个模型。")
+                RoutingReview.Gap.TEXT_INPUT -> t("Text support is unconfirmed for a model pair.","本地尚未确认两个模型均支持文本输入。")
+                else -> t("No paired results for the same tasks.","缺少同一任务的成对实测结果。")
+            }
+            Text(t("Routing stays off. ","路由保持关闭。")+gap,Modifier.semantics { liveRegion=LiveRegionMode.Polite },
+                fontSize=15.sp,fontWeight=FontWeight.Medium)
+            Text(t("Switching requires verified task outcomes, latency and cost.","开启前还需核对任务结果、耗时与费用。"),
+                color=muted,fontSize=14.sp)
+            report.rows.forEach { row ->
+                Text(row.label().ifBlank { t("Unnamed connection","未命名连接") },
+                    Modifier.padding(top=10.dp),fontSize=15.sp,fontWeight=FontWeight.Medium)
+                val input=when(row.input()){
+                    RoutingReview.Input.TEXT -> t("Text input declared","已声明支持文本")
+                    RoutingReview.Input.NON_TEXT -> t("Text input not listed","未列出文本输入")
+                    RoutingReview.Input.NO_DEFAULT -> t("No usable default","无可用默认模型")
+                    else -> t("Input support unknown","输入能力待确认")
+                }
+                Text((if(row.current())t("Current · ","当前 · ") else "")+input,color=muted,fontSize=14.sp)
+            }
+            if(report.additional.isNotEmpty()){
+                Text(t("Other text models on this connection","此连接的其他文本模型"),Modifier.padding(top=10.dp),fontSize=14.sp)
+                Text(report.additional.take(4).joinToString(" · ")+
+                    (if(report.additional.size>4)" +${report.additional.size-4}" else ""),color=muted,fontSize=14.sp)
+            }
+        }
+    }
+
     private fun projectRoutines():String {
         val target=host.space.target()
         check(!target.optBoolean("unavailable"))
@@ -439,7 +508,7 @@ internal class Connections(private val host: Main) {
                         Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
                         Column(Modifier.weight(1f).padding(vertical=10.dp)) {
                             Text(t("Models and routing","模型与路由"),fontSize=16.sp,fontWeight=FontWeight.Medium)
-                            Text(t("Image, video, audio, 3D","图像、视频、音频、3D"),
+                            Text(t("Smart routing · Image, video, audio, 3D","智能路由 · 图像、视频、音频、3D"),
                                 fontSize=13.sp,color=muted)
                         }
                         Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(models))
@@ -452,16 +521,7 @@ internal class Connections(private val host: Main) {
                                 }
                             }
                             if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
-                            Text(t("Smart routing · Off","智能路由 · 已关闭"),fontSize=15.sp,fontWeight=FontWeight.Medium)
-                            Text(t("Chat stays on your selected model. No automatic switching or model evaluation.",
-                                "对话沿用所选模型。暂不支持自动切换或模型评测。"),fontSize=14.sp,color=muted)
-                            LocalCheck(t("Review saved models","查看已保存的模型"),!switching) {
-                                val models=ConnectionFolder.savedModels(host.gateway,expected)
-                                models.values.mapIndexed { i,value ->
-                                    (if(i==0)t("Current · ","当前 · ") else "") +
-                                        value.ifBlank { t("Unnamed connection","未命名连接") }
-                                }.joinToString("\n")
-                            }
+                            Routing(expected,!switching)
                             HorizontalDivider(Modifier.padding(vertical=14.dp))
                             Text(if (services.isEmpty()) t("Image, video, audio and 3D","图像、视频、音频和 3D")
                                 else t("Video, audio and 3D","视频、音频和 3D"),fontSize=15.sp,fontWeight=FontWeight.Medium)

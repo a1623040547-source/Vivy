@@ -77,6 +77,22 @@ final class ConnectionBook {
     return names;
   }
 
+  // Project the same saved defaults for the settings review and the offline comparator.
+  // A configured default is not proof of availability or permission to send a request.
+  record DefaultModel(String label,String model,boolean current) {}
+  Map<String,DefaultModel> defaults() throws Exception {
+    Map<String,DefaultModel> result=new LinkedHashMap<>();
+    if(selected()==null)return result;
+    for(var row:savedModels().entrySet()){
+      String id=row.getKey();
+      JSONObject cfg=entries.getJSONObject(id);
+      String model=safe(cfg,"model");
+      if(!model.matches("[a-zA-Z0-9._:/-]{1,120}") || cfg.optString("token").isEmpty())model="";
+      result.put(id,new DefaultModel(row.getValue(),model,id.equals(active())));
+    }
+    return result;
+  }
+
   // Missing means the original same-provider behavior. Empty means explicitly disabled.
   private static String route(JSONObject cfg) {
     return cfg.has("imageProvider") ? cfg.optString("imageProvider","") : "self";

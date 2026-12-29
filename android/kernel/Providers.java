@@ -44,6 +44,11 @@ final class Providers {
     return expected.equals(revision) && fresh() && ConnectionCapabilities.excludesImage(id,catalog);
   }
 
+  // Only public model metadata from an already fetched, matching catalogue.
+  synchronized JSONArray routingCatalog(String expected) {
+    return expected.equals(revision) && fresh() ? catalog : null;
+  }
+
   private synchronized void syncRevision() {
     String now = a.gateway.modelRevision();
     if (!revision.equals(now)) {

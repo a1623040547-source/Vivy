@@ -7,7 +7,7 @@ import org.json.*;
 final class ConnectionCapabilities {
   private ConnectionCapabilities() {}
 
-  private static JSONArray declaredInputs(String model, JSONArray catalog) {
+  static JSONArray declaredInputs(String model, JSONArray catalog) {
     JSONArray modes = new JSONArray();
     if (catalog != null && !model.isEmpty()) {
       for (int i = 0; i < catalog.length(); i++) {
@@ -66,7 +66,8 @@ final class ConnectionCapabilities {
         .put("state","no_registered_adapter").put("canGenerateUnbound",false)
         .put("assetFields",new JSONArray().put("id").put("mime").put("bytes").put("sha256"))
         .put("next","inspect_project_routines"))
-        .put("smartRouting",new JSONObject().put("enabled",false).put("initialization","unavailable"));
+        .put("smartRouting",new JSONObject().put("enabled",false).put("initialization",cfg==null?"connection_required":"local_review")
+            .put("providerEvaluation",false));
     if (cfg == null) return result;
     JSONObject selection = new JSONObject().put("selected", !model.isEmpty())
         .put("effort", ChatWire.MANUAL_EFFORTS.contains(effort) ? effort : "default");

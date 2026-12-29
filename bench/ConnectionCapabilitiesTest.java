@@ -10,6 +10,8 @@ public final class ConnectionCapabilitiesTest {
     check(media.getJSONArray("unbound").length()==3 && !media.getBoolean("canGenerateUnbound"));
     check("no_registered_adapter".equals(media.getString("state")));
     check(!out.getJSONObject("smartRouting").getBoolean("enabled"));
+    check("local_review".equals(out.getJSONObject("smartRouting").getString("initialization")));
+    check(!out.getJSONObject("smartRouting").getBoolean("providerEvaluation"));
     check(out.getString("imageGeneration").equals(route));
     check(out.getJSONObject("model").getString("effort").equals("high"));
     for (String secret : new String[]{"private","@","https","chatgpt","token","pin","url","account","credential","secret"})
@@ -18,6 +20,7 @@ public final class ConnectionCapabilitiesTest {
   }
   public static void main(String[] args) throws Exception {
     JSONObject absent = ConnectionCapabilities.describe(null, "", "", null, false, null, false);
+    check("connection_required".equals(absent.getJSONObject("smartRouting").getString("initialization")));
     check(!absent.getBoolean("configured") && !absent.has("model") && !absent.has("imageGeneration"));
     JSONObject cfg = new JSONObject().put("url","https://private.invalid/v1/responses")
         .put("token","secret").put("email","person@private.invalid").put("pin","private-pin")

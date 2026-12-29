@@ -361,8 +361,8 @@ final class ConnectionFolder {
     return book;
   }
 
-  static synchronized Map<String,String> savedModels(Gateway g,String expected) throws Exception {
-    return checkedBook(g,expected).savedModels();
+  static synchronized List<ConnectionBook.DefaultModel> routingDefaults(Gateway g,String expected) throws Exception {
+    return new ArrayList<>(checkedBook(g,expected).defaults().values());
   }
 
   static synchronized JSONObject imageRoutes(Gateway g,String expected) throws Exception {

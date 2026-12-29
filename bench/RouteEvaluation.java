@@ -18,17 +18,13 @@ final class RouteEvaluation {
   // Internal keys are book IDs, never display labels. Only use caller-supplied local catalogues.
   static Map<String,Candidate> inventory(ConnectionBook book,Map<String,JSONArray> catalogs) throws Exception {
     Map<String,Candidate> out=new TreeMap<>();
-    Iterator<String> ids=book.entries.keys();
-    while(ids.hasNext()){
-      String id=ids.next();
-      JSONObject cfg=book.entries.getJSONObject(id);
-      String model=ConnectionBook.safe(cfg,"model");
-      if(model.isEmpty() || cfg.optString("token").isEmpty())continue;
-      JSONObject summary=ConnectionCapabilities.describe(cfg,model,"",catalogs.get(id),false,null,false);
-      JSONArray declared=summary.getJSONObject("model").optJSONArray("declaredInputs");
+    for(var row:book.defaults().entrySet()){
+      var saved=row.getValue();
+      if(saved.model().isEmpty())continue;
+      JSONArray declared=ConnectionCapabilities.declaredInputs(saved.model(),catalogs.get(row.getKey()));
       Set<String> modes=new HashSet<>();
-      if(declared!=null)for(int i=0;i<declared.length();i++)modes.add(declared.getString(i));
-      out.put(id,new Candidate(id.equals(book.active()),modes));
+      for(int i=0;i<declared.length();i++)modes.add(declared.getString(i));
+      out.put(row.getKey(),new Candidate(saved.current(),modes));
     }
     return Collections.unmodifiableMap(out);
   }
