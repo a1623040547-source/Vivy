@@ -88,6 +88,7 @@ internal class SkillSpace(private val host: Main) {
             .put("http",error?.optInt("http")).put("code",error?.optString("code"))
     }
 
+    fun preferenceSources() = modules.values.filterIsInstance<TaskPreferenceSource>()
     fun module(id: String): SkillModule? = modules[id]
     fun onResult(code: Int, result: Int) = modules.values.any { it.onResult(host,code,result) }
     private inline fun <reified T> service(): T? = library.installed().asSequence()

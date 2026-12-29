@@ -116,6 +116,7 @@ final class ChatRequests {
     final boolean migrated = a.task.has("waitBuild");
     final String receipt;
     final String goal;
+    final String roomOwner=a.task.optBoolean("roomForeground") ? "" : a.task.optString("roomOwner");
     final long base = a.versions.id;
     final JSONObject draft = a.versions.draft; // Versions replaces the snapshot on commit.
     final long started = SystemClock.elapsedRealtime();
@@ -211,6 +212,7 @@ final class ChatRequests {
     if(a.task.has("roomOwner") && a.task.optBoolean("readOnly")) c.tools.restrictResearch();
     if(a.task.has("roomOwner")) c.tools.detachedWorkspace(a.task.optBoolean("roomForeground"));
     if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
+    if(a.task.optBoolean("roomForeground"))TaskPreferences.describe(a,a.task.optString("roomOwner"),c.tools.definitions);
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();
@@ -246,7 +248,7 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
-            Gateway.Reply reply = core.turn(goal,c.receipt,c.draft,c.media,c.transport,c.revision,
+            Gateway.Reply reply = core.turn(TaskPreferences.augment(a,c.thread,c.taskId,c.roomOwner,goal),c.receipt,c.draft,c.media,c.transport,c.revision,
                 text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);
                 }), text -> a.runOnUiThread(() -> {

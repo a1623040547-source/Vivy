@@ -38,6 +38,7 @@ final class BackgroundWork {
     String origin=source+"/"+slot;
     JSONObject identity=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).put("installExcluded",research || InstallScope.held(t));
     if(research)identity.put("mode","research");
+    if(room && args.has("preference"))identity.put("preference",args.getString("preference"));
     String binding=identity.toString();
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
