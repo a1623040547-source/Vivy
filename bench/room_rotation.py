@@ -90,8 +90,10 @@ CREATE TABLE room_turns(scope,thread,seq,job);
 UPDATE room_orders SET goal='ask';
 UPDATE turn_runs SET status='Running';
 """)
+room_source=(kernel/'RoomThreads.kt').read_text()
+due_sql=''.join(re.findall('"([^"]+)"',room_source.split('fun scheduled(',1)[1].split(',arrayOf(',1)[0]))
 def blocked():
-    return db.execute(clear,('room','room','room','room/concurrent')).fetchone() is not None
+    return db.execute(clear,('room','room','room','room/concurrent')).fetchone() is not None or bool(db.execute(due_sql,('room','room/concurrent')).fetchall())
 assert blocked()
 db.execute("UPDATE turn_runs SET status='Completed'")
 assert not blocked()
@@ -143,8 +145,15 @@ db.executescript('''
 UPDATE room_orders SET state='cancelled';
 UPDATE turn_runs SET status='Answered';
 ''')
-assert blocked()  # unacknowledged j1
+assert not blocked()  # no answer to deliver
+db.execute("INSERT INTO turns VALUES ('private',2,'assistant','done')")
+assert blocked()  # unread
+db.execute("UPDATE turn_runs SET status='Cancelled' WHERE job='j1'")
+assert not blocked()
+db.execute("UPDATE turn_runs SET status='Running' WHERE job='j1'")
+assert blocked()
 db.execute("DELETE FROM room_due WHERE job='j1'")
+db.execute("UPDATE turn_runs SET status='Cancelled' WHERE job='j1'")
 assert not blocked()  # j3 is a different room
 for lane in ('private','other'):
     for state in ('armed','waiting','paused'):
