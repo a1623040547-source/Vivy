@@ -188,7 +188,10 @@ internal class AppPages(private val host: Main) {
 internal class AppPage(private val pages: AppPages, val view: ComposeView) {
     var active by mutableStateOf(true)
     var onEntered: (() -> Unit)? = null
+    var interceptsBack by mutableStateOf(false)
+        private set
     var onBack: (() -> Unit)? = null
+        set(value) { field = value; interceptsBack = value != null }
     val isShowing get() = pages.current(this)
     fun back() { if (isShowing) (onBack ?: ::dismiss).invoke() }
     fun dismiss() = pages.dismiss(this)

@@ -85,6 +85,8 @@ Import originals in the background into the chat’s `imports` directory by dige
 
 ## Skills for people and agents
 
+Workspace, Skills and Applications precede up to three optional shortcuts. The default order contains no shortcuts. Long press a catalog entry to pin it or start or resume work in its source workspace. Hold and drag a shortcut to reorder it, or release without dragging for the menu. Pinning never grants access. Store catalog IDs independently of labels, paths and versions. External application shortcuts additionally require the same component, signer and first installation time. Recheck availability before launching and never treat a failed scan as an uninstall.
+
 People can ask for an outcome directly in chat, or open a Skill’s space to use its features, configure services, or manage access. A first visit can explain its value. Return visits should lead straight to work. Opening or leaving a page preserves drafts, directories, and tool eligibility. Only an explicit development request should move into the Skill’s source.
 
 Applications and Skills share a catalog. Top-level native Skills with pages can declare `"placement": "applications"`. Other entries remain in Skills. Show roots by default and allow search to find visible members. `ui.home` and `ui.pages` define entry and navigation. Composites describe members and open their own pages. Tool-only packages can set `ui: false` to stay out of the grid and search. Empty catalogs and Creator point to chat for a goal, link, or file without overwriting drafts. Installed Skills retains manual source review.

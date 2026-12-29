@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 
 
 
-internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
+internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directId:String?=null) {
     val host = s.host
     val library = host.skills.library
     val zh = host.resources.configuration.locales[0].language == "zh"
@@ -35,19 +35,25 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members && it.application==applications }.sortedBy { it.id != CoreCatalog.ID }
 
-    fun visit(root: AppPage, item: InstalledSkill, route: String = item.home) {
+    fun visit(root: AppPage?, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
         val provider = host.skills.module(item.id) as? SkillPages
-        if (!s.trial && item.application && route==item.home && provider is SideRoom) {
-            val port=RoomPort(s,item.id)
-            host.pages.open(item.name,scroll=false,action={page->
-                SkillOptions(host,item,zh){
-                    if(s.current() && page.isShowing){
-                        root.dismiss()
+        val options: @Composable (AppPage) -> Unit = { page ->
+            if (!page.interceptsBack || provider is AccountService) {
+                SkillOptions(host, item, zh, canDevelop = !page.interceptsBack) {
+                    if (s.current() && page.isShowing && page.onBack == null) {
+                        (root ?: page).dismiss()
                         host.sessions.develop(item.workspace)
                     }
                 }
-            }) { page -> port.attach(page);provider.Content(host,port,zh) }
+            }
+        }
+        if (!s.trial && item.application && route == item.home && provider is SideRoom) {
+            val port = RoomPort(s,item.id)
+            host.pages.open(item.name, scroll = false, action = options) { page ->
+                port.attach(page)
+                provider.Content(host,port,zh)
+            }
             return
         }
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
@@ -60,16 +66,9 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                 return
             }
         }
-        host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true), action = { page ->
-            SkillOptions(host, item, zh) {
-                if (s.current() && page.isShowing) {
-                    root.dismiss()
-                    host.sessions.develop(item.workspace)
-                }
-            }
-        }) { page ->
+        host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true), action = options) { page ->
             val open: (String) -> Unit = { key ->
-                if (page.isShowing && key != route && supported(key)) visit(root, item, key)
+                if (page.isShowing && key != route && supported(key)) visit(root ?: page, item, key)
             }
             if (supported(route)) provider?.Page(host, route, zh, open)
             else {
@@ -84,7 +83,9 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                                 color=MaterialTheme.colorScheme.onSurfaceVariant)
                             members.forEachIndexed { index, child ->
                                 if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
-                                SkillRow(child, ink, false) { if (page.isShowing) visit(root, child) }
+                                LibraryActions(s,page,zh).Entry(child.id,{ if (page.isShowing) visit(root ?: page, child) }) {
+                                    SkillRow(child, ink, false, it)
+                                }
                             }
                         }
                     }
@@ -93,7 +94,13 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
         }
     }
 
+    if (directId != null) {
+        if (!s.trial) all.find { it.id == directId }?.let { visit(null, it) }
+        return
+    }
     host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
+        val actions = LibraryActions(s,root,zh)
+        if (!s.trial) LaunchedEffect(host) { host.skills.sidebar.load(host) }
         var restore by remember { mutableStateOf<InstalledChanges?>(null) }
         var issue by remember { mutableStateOf(false) }
         var draftBlocked by remember { mutableStateOf(false) }
@@ -185,13 +192,15 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                 host.dialog(title, details + "\n\n" + note, action, { operate(true) }, {})
             }
             Row(Modifier.fillMaxWidth().padding(start=20.dp,end=8.dp), verticalAlignment=Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(enabled=entry.available,role=Role.Button) { operate(false) }
-                    .padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Glyph("layers", ink, Modifier.size(24.dp))
-                    Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
-                        Text(if (entry.available) entry.label else host.getString(R.string.vi_device_stale, entry.id),
-                            fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
-                        Text(entry.component.packageName, fontSize=12.sp,color=ink.copy(alpha=.65f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                actions.Entry(entry.sidebarId, { if(entry.available) operate(false) }, Modifier.weight(1f), enabled=entry.available) { click ->
+                    Row(Modifier.fillMaxWidth().then(click)
+                        .padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Glyph("layers", ink, Modifier.size(24.dp))
+                        Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
+                            Text(if (entry.available) entry.label else host.getString(R.string.vi_device_stale, entry.id),
+                                fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            Text(entry.component.packageName, fontSize=12.sp,color=ink.copy(alpha=.65f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 if (!entry.available) {
@@ -219,14 +228,14 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false) {
                         }
                     },modifier=Modifier.heightIn(min=48.dp)){Text(t("Go to chat","去会话"))}
                 }
-            } else SkillGrid(items, needle.isEmpty(), ink, zh) { if (root.isShowing) visit(root, it) }
+            } else SkillGrid(items, needle.isEmpty(), ink, actions) { if (root.isShowing) visit(root, it) }
         }
     }
 }
 
 @Composable
-private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, click: Modifier) {
+    Row(Modifier.fillMaxWidth().then(click)
         .heightIn(min = if (featured) 95.dp else 76.dp)
         .padding(horizontal = if (featured) 10.dp else 0.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -241,7 +250,7 @@ private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, open: 
 }
 
 @Composable
-private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color, zh: Boolean,
+private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color, actions: LibraryActions,
                       open: (InstalledSkill) -> Unit) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val core = items.firstOrNull { featured && it.id == CoreCatalog.ID }
@@ -252,22 +261,22 @@ private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color
         LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize()) {
             if (core != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(bottom = 22.dp)) {
-                    SkillRow(core, ink, true) { open(core) }
+                    actions.Entry(core.id,{ open(core) }) { SkillRow(core, ink, true, it) }
                     HorizontalDivider()
                 }
             }
             items(tiles.size, key = { tiles[it].id }) { index ->
-                SkillTile(tiles[index], ink) { open(tiles[index]) }
+                actions.Entry(tiles[index].id,{ open(tiles[index]) }) { SkillTile(tiles[index], ink, it) }
             }
         }
     }
 }
 
 @Composable
-private fun SkillTile(item: InstalledSkill, ink: Color, open: () -> Unit) {
+private fun SkillTile(item: InstalledSkill, ink: Color, click: Modifier) {
     val name = item.name
     Column(Modifier.fillMaxWidth().heightIn(min=100.dp).clip(RoundedCornerShape(20.dp))
-        .clickable(role = Role.Button, onClick = open).padding(horizontal = 4.dp, vertical = 12.dp),
+        .then(click).padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         SkillIcon(item.icon, name, Modifier.size(34.dp))
         Spacer(Modifier.height(12.dp))
@@ -287,7 +296,7 @@ private fun SkillTile(item: InstalledSkill, ink: Color, open: () -> Unit) {
 }
 
 @Composable
-private fun deviceEntries(host:Main, refresh:Int):List<DeviceEntry>? {
+internal fun deviceEntries(host:Main, refresh:Int, strict:Boolean=false):List<DeviceEntry>? {
     var generation by remember { mutableIntStateOf(0) }
     DisposableEffect(host) {
         val lifecycle=host.lifecycle
@@ -319,7 +328,7 @@ private fun deviceEntries(host:Main, refresh:Int):List<DeviceEntry>? {
     }
     return produceState<List<DeviceEntry>?>(null,generation,refresh,host.versions.live,host.skills.library.shelf.snapshot()) {
         value=withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { DeviceEntries.list(host) }.getOrDefault(emptyList())
+            runCatching { DeviceEntries.list(host) }.getOrElse { if(strict) null else emptyList() }
         }
     }.value
 }
