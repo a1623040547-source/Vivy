@@ -1,0 +1,6 @@
+<resources>
+    <!-- A warm launch may otherwise show an empty system surface before Activity creation. -->
+    <style name="ViStart" parent="ViSplash">
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+</resources>
