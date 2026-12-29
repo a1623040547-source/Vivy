@@ -7,13 +7,13 @@ import org.json.*;
 /** A former installed tree is evidence. A branch, import or draft alone is not.
  * Prepare a single reviewed rebuild; never put native manifests into live. */
 final class InstalledChanges {
-  final boolean historical;
+  final boolean historical,overBudget;
   final String names;
   final SkillImport candidate;
   final JSONObject live;
   final RuntimePackages packages;
-  private InstalledChanges(boolean historical,String names,SkillImport candidate,JSONObject live,RuntimePackages packages) {
-    this.historical=historical;this.names=names;this.candidate=candidate;this.live=live;this.packages=packages;
+  private InstalledChanges(boolean historical,boolean overBudget,String names,SkillImport candidate,JSONObject live,RuntimePackages packages) {
+    this.historical=historical;this.overBudget=overBudget;this.names=names;this.candidate=candidate;this.live=live;this.packages=packages;
   }
 
   private static Set<String> paths(JSONObject tree) {
@@ -100,9 +100,9 @@ final class InstalledChanges {
           }
           next.put(SkillScope.FILE,pins.toString()+"\n");
           for(SkillImport item:modules)shelf.plan(item,next,null);
-          return new InstalledChanges(historical,title,new SkillImport(now,next,title,rev),now,shelf);
+          return new InstalledChanges(historical,false,title,new SkillImport(now,next,title,rev),now,shelf);
         } catch(Exception conflict) {
-          return new InstalledChanges(historical,title,null,now,shelf);
+          return new InstalledChanges(historical,conflict instanceof SkillImport.Capacity,title,null,now,shelf);
         }
       }
     }

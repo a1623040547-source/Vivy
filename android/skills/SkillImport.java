@@ -123,6 +123,10 @@ public final class SkillImport {
     return s.toString();
   }
 
+  static final class Capacity extends IOException {
+    Capacity(){super("Combined workspace exceeds the source budget");}
+  }
+
   static final class Conflict extends IOException {
     final String related;
     Conflict(String message){this(message,"");}
@@ -142,7 +146,8 @@ public final class SkillImport {
         changes.put(path,next.getString(path));
       }
     }
-    check(!changes.isEmpty() && next.length()<=512 && next.toString().getBytes(StandardCharsets.UTF_8).length<=LIMIT);
+    check(!changes.isEmpty());
+    if(!SourceTree.fits(next))throw new Capacity();
     files=Collections.unmodifiableMap(changes);
   }
 
@@ -220,10 +225,10 @@ public final class SkillImport {
       check(refs.length()<128 && !refs.has(id));
       changes.put(SkillScope.FILE,refs.put(id,version).toString()+"\n");
     }
-    check(changes.size()<=64 && live.length()+changes.keySet().stream().filter(k->!live.has(k)).count()<=512);
+    check(changes.size()<=64);
     JSONObject next=new JSONObject(live.toString());
     for(Map.Entry<String,String> f:changes.entrySet())next.put(f.getKey(),f.getValue());
-    check(next.toString().getBytes(StandardCharsets.UTF_8).length<=LIMIT);
+    if(!SourceTree.fits(next))throw new Capacity();
     files=Collections.unmodifiableMap(changes);
   }
 

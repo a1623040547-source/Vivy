@@ -27,7 +27,7 @@ final class Versions {
   }
   private String liveRevision;
   // Individual transport frames and edits remain bounded independently.
-  static final int MAX_FILES = 512, MAX_BYTES = 4 * 1024 * 1024;
+  static final int MAX_FILES = SourceTree.MAX_FILES, MAX_BYTES = SourceTree.MAX_BYTES;
 
   private final String session;
   Versions(Context c) throws Exception { this(c,null); }
@@ -141,8 +141,7 @@ final class Versions {
       if (selected.has(path)) merged.put(path, selected.getString(path));
       else merged.remove(path);
     }
-    if (merged == null || merged.length() > MAX_FILES
-        || merged.toString().getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) return null;
+    if (merged == null || !SourceTree.fits(merged)) return null;
     return merged;
   }
 

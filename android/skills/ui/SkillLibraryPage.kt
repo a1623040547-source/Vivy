@@ -119,7 +119,8 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             restore?.let { prior ->
                 Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp)) {
                     Text(prior.names,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-                    Text(if(prior.candidate==null) t("Previous version saved. Changes need review.","旧版本已保留，部分改动需要合并。")
+                    Text(if(prior.overBudget) t("The combined source exceeds the workspace limit. Your saved version is intact.","合并后的源码超过工作空间上限。原版本已保留。")
+                        else if(prior.candidate==null) t("Previous version saved. Changes need review.","旧版本已保留，部分改动需要合并。")
                         else if(prior.historical)t("From an older installation. Restore only if you still want these items.","来自较早的安装记录。仅在仍需要这些项目时恢复。")
                         else t("Rebuild with your saved apps and skills.","将已保存的应用和技能合并到当前版本。"),fontSize=14.sp)
                     if(prior.candidate!=null) Button(onClick={

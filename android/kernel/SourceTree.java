@@ -9,6 +9,12 @@ import org.json.*;
 // The checkout also contains tests, scratch files and tool output. Only the
 // product source set crosses into Versions. Git still sees the entire checkout.
 final class SourceTree {
+  // Includes the bundled host. Keep headroom for restoring locally installed extensions.
+  static final int MAX_FILES = 576, MAX_BYTES = 5 * 1024 * 1024;
+  static boolean fits(JSONObject tree) {
+    return tree.length() <= MAX_FILES && tree.toString().getBytes(StandardCharsets.UTF_8).length <= MAX_BYTES;
+  }
+
   static boolean image(String key) {
     return key.startsWith("application/skills/") && key.endsWith(".png") || key.matches("android/app/res/[^/]+/[^/]+[.](png|webp|jpg)");
   }

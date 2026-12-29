@@ -460,11 +460,12 @@ final class Engine {
       long version = request.getLong("code");
       boolean update = !request.has("project");
       String target = update ? AppIdentity.VIVY : request.getString("project");
+      if (!update && bytes.size() > 4 * 1024 * 1024 + 65536) throw new IOException("Project request too large");
       if (!update && !ProjectBuild.validId(target)) throw new IOException("Invalid project package");
       if (version < 1
           || (update && version != LocalBuild.nextCode(context))
           || version > 2100000000
-          || source.length() > 512
+          || source.length() > (update ? Versions.MAX_FILES : 512)
           || source.length() == 0) throw new IOException("Unexpected project size or version");
       File assets = directory(new File(job, "assets"));
       if (update) {
