@@ -20,6 +20,12 @@ public final class SkillImport {
   final Set<String> removals;
   final String replaces;
 
+  // Both chat staging and the review screen record the same immutable release identity.
+  JSONObject provenance() throws JSONException {
+    return new JSONObject().put("id",id).put("version",version)
+        .put("source",source).put("sha256",digest);
+  }
+
   JSONObject edits() throws JSONException {
     JSONObject edits=new JSONObject(files);
     for(String path:removals)edits.put(path,JSONObject.NULL);

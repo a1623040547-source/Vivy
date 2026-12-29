@@ -270,7 +270,7 @@ internal class SkillReview(private val host: Main) {
                         host.space.checkEdits(edits)
                         host.versions.apply(edits) { writable() }
                         val written=host.versions.draft
-                        val provenance=JSONObject().put("source",repo.origin).put("sha256",item.digest)
+                        val provenance=item.provenance()
                         val indexed=runCatching {
                             LocalEditions.capture(host,written,provenance)
                         }.getOrDefault(false)

@@ -82,10 +82,9 @@ final class Distribution {
           || !WorkspacePath.HOST.equals(a.space.target().getString("path"))) throw new SecurityException();
       JSONObject reviewedEdits=reviewed.edits();
       a.versions.apply(reviewedEdits);
-      a.task.put("skillImport", new JSONObject().put("id", reviewed.id)
+      a.task.put("skillImport", reviewed.provenance()
           .put("draftRef", a.versions.get("draft", ""))
-          .put("version", reviewed.version).put("source", reviewed.source)
-          .put("sha256", reviewed.digest).put("files", reviewedEdits.names()));
+          .put("files", reviewedEdits.names()));
     }
     String goal = export ? (zh ? "编译并导出 Vivy" : "Build and export Vivy")
         : (zh ? "编译并更新 Vivy" : "Build and update Vivy");

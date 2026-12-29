@@ -31,7 +31,14 @@ public final class SkillReleaseTest {
         .put("schema",2).put("hostApi",1).put("version",version).toString());
     input.put(nativePath,"class Read");
     if(first)input.put(image,"base64:AQID");
-    return new SkillImport(src,first?origin:next,"c".repeat(64),input);
+    SkillImport item=new SkillImport(src,first?origin:next,"c".repeat(64),input);
+    JSONObject identity=item.provenance();
+    check(identity.getString("id").equals("reader") && identity.getString("version").equals(version));
+    check(identity.getString("source").equals(first?origin:next) &&
+        identity.getString("sha256").equals("c".repeat(64)));
+    identity.put("draftRef","draft");
+    check(!item.provenance().has("draftRef"));
+    return item;
   }
   public static void main(String[] args)throws Exception {
     Path tmp=Path.of(args[1]);
