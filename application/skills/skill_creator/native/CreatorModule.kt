@@ -27,10 +27,14 @@ internal class CreatorModule : SkillModule, SkillPages {
             else -> guide.repositorySkill(request,route)
         }
     }
-    override val routes = setOf("workshop","import_skill")
+    override val routes = setOf("workshop","import_skill","routines")
     override fun ownsScroll(route: String) = route == "import_skill"
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
+        if (route == "routines") {
+            RoutineShelf(host,zh)
+            return
+        }
         if (route == "import_skill") {
             ImportPage(host, zh)
             return
@@ -52,6 +56,8 @@ internal class CreatorModule : SkillModule, SkillPages {
             Text(t("Describe your goal in chat", "在会话中描述需求"))
         }
         HorizontalDivider()
+        SourceLink(t("Routines","工作流程"), t("Review code and manage access","查看源码与管理授权"),
+            icon = "file-text", onClick = { open("routines") })
         SourceLink(t("Installed skills and sources", "已安装技能与来源"),
             icon = "skills", onClick = { open("import_skill") })
     }
