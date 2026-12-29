@@ -148,6 +148,16 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private ShellActivity failureOwner;
   private volatile String launchPhase="new";
   private long launchStart;
+  private final String launchSpan=SessionLog.span();
+  void startupEvent(String phase,String status) {
+    if(recoveryThread!=null || launchStart==0)return;
+    SessionLog.startup(getPackageName(),versions==null?0:versions.code,launchSpan,phase,status,screen!=null,
+        SystemClock.elapsedRealtime()-launchStart);
+  }
+  private void loading(String phase){
+    launchPhase=phase;
+    startupEvent(phase,"start");
+  }
   private void traceLaunch(String event) {
     android.util.Log.i("VivyLaunch",event+" phase="+launchPhase+" elapsedMs="+
         (SystemClock.elapsedRealtime()-launchStart)+" window="+(screen!=null));
@@ -237,7 +247,8 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(gateway!=null) sessions.restoreVisit();
   }
   private void mountJobFrame(){
-    SessionLog.start(getNoBackupFilesDir(),getPackageName());
+    SessionLog.start(getNoBackupFilesDir(),getPackageName(),
+        () -> app.getPackageManager().getPackageInfo(app.getPackageName(),0).getLongVersionCode());
     display=new PreviewDisplay();
     android.content.res.Configuration config=new android.content.res.Configuration(getResources().getConfiguration());
     config.screenWidthDp=360; config.screenHeightDp=720;
@@ -426,8 +437,9 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     releaseFrame();
     screen=owner;
     setBaseContext(owner);
-    getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.WHITE));
-    SessionLog.start(getNoBackupFilesDir(),getPackageName());
+    getWindow().setBackgroundDrawableResource(R.drawable.vi_window);
+    SessionLog.start(getNoBackupFilesDir(),getPackageName(),
+        () -> app.getPackageManager().getPackageInfo(app.getPackageName(),0).getLongVersionCode());
     if(state!=null && logTicket==null && state.getString("diagnostic")!=null){
       logTicket=state.getString("diagnostic");
       awaitingLogDestination=true;
@@ -459,7 +471,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       owner.getSplashScreen().setOnExitAnimationListener(view -> view.remove());
     }
     if(frame==null)frame = new FrameLayout(this);
-    frame.setBackgroundColor(Color.WHITE);
+    frame.setBackgroundResource(R.drawable.vi_window);
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     if (live==null && opening==null) {
       opening = (FrameLayout) owner.getLayoutInflater().inflate(R.layout.vi_pending, frame, false);
@@ -516,25 +528,25 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(launch!=Launch.NEW){bindLaunch();return;}
     launchStart=SystemClock.elapsedRealtime();
     launch=Launch.LOADING;
-    launchPhase="versions";
+    loading("versions");
     traceLaunch(state==null?"open":"recreate");
     if (state != null) tasks.recreation = state.getString("modelWait");
     workspace.execute(() -> {
       try {
         versions = new Versions(this,recoveryThread);
-        launchPhase="scheduler";
+        loading("scheduler");
         scheduler.open();
         Schedules.INSTANCE.open(versions.db);
         if(recoveryThread==null)Schedules.INSTANCE.restore(this);
-        launchPhase="attachments";
+        loading("attachments");
         attachments.open();
-        launchPhase="session";
+        loading("session");
         sessions.restore();
         if(recoveryThread==null)Schedules.INSTANCE.resumePeers(this);
-        launchPhase="workspace";
+        loading("workspace");
         space.open();
         space.currentProject();
-        launchPhase="builder";
+        loading("builder");
         builder.refresh();
         runOnUiThread(() -> {
           if(destroyed)return;
@@ -545,6 +557,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         runOnUiThread(() -> {
           if(destroyed)return;
           launch=Launch.FAILED;
+          startupEvent(launchPhase,"error");
           traceLaunch("failed "+error.getClass().getSimpleName());
           bindLaunch();
         });
@@ -556,7 +569,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private void bindLaunch(){
     if(destroyed || isFinishing())return;
     if(launch==Launch.READY) {
-      launchPhase="mount";
+      loading("mount");
       traceLaunch("ready");
       startSession();
     } else if(launch==Launch.FAILED){
@@ -576,20 +589,30 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
   }
 
+  // The worker can be ready while the Activity has no render target. Record the
+  // actual chat draw separately from the root pre-draw and the worker self-check.
+  void chatDrawn(ChatScreen view) {
+    if (destroyed || live!=view || screen==null || display!=null || !foreground) return;
+    startupEvent("presented","ok");
+    traceLaunch("chatDrawn");
+    frame.setBackgroundColor(Color.WHITE);
+  }
+
   private FrameLayout opening;
 
   private android.animation.ValueAnimator openingExit;
   private androidx.core.view.OneShotPreDrawListener openingDraw;
   private void revealSession() {
     final FrameLayout stage = opening;
-    if (stage == null || openingDraw != null || openingExit != null) return;
+    if (stage == null || openingDraw != null || openingExit != null || live==null) return;
     // Pre-draw observes layout without cancelling the draw or delaying input.
-    openingDraw = androidx.core.view.OneShotPreDrawListener.add(frame, () -> {
+    openingDraw = androidx.core.view.OneShotPreDrawListener.add(live.view, () -> {
       openingDraw = null;
       if (opening != stage) return;
       traceLaunch("firstLayout");
-      if (!foreground || isFinishing() || isDestroyed() ||
-          !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      startupEvent("layout","ok");
+      if (!foreground || isFinishing() || isDestroyed()) return;
+      if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
         dismissOpening();
         return;
       }
@@ -645,6 +668,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     } catch (Exception e) {
       if(launch==Launch.MOUNTED){traceLaunch("postMount "+e.getClass().getSimpleName());return;}
       launch=Launch.FAILED;
+      startupEvent("mount","error");
       traceLaunch("mountFailure "+e.getClass().getSimpleName());
       if(screen==null){shutdown();return;}
       failureOwner=screen;
@@ -758,6 +782,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     boolean ok = checked && fault.isEmpty();
     if (!trial) {
       if (!ok) {
+        startupEvent(live!=null && !live.fault.isEmpty()?"screen":"worker","error");
         android.util.Log.w("VivyRecovery","Startup check failed: "+
             (live!=null && !live.fault.isEmpty()?"screen":"worker")+
             " foreground="+foreground+" private="+(display!=null));
@@ -767,6 +792,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           restore(safe, getString(R.string.vi_last_working));
         } else recover();
       } else if (live.checked && agent.checked() && live.fault.isEmpty() && agent.fault().isEmpty()) {
+        startupEvent("worker","ok");
         if (activation.ready()) return;
         long healthy = versions.id;
         workspace.execute(() -> {
@@ -924,6 +950,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     foreground = true;
     bindLaunch();
     restoreWindow();
+    if(launch==Launch.MOUNTED)revealSession();
     openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
@@ -933,7 +960,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     standby.exit();
     foreground = false;
     foregroundEpoch++;
-    if (openingDraw != null || openingExit != null) dismissOpening();
+    if (openingExit != null) dismissOpening();
     Updates.unwatch(this);
 
   }

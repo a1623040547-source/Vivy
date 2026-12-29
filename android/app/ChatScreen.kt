@@ -297,7 +297,10 @@ internal class ChatScreen private constructor(
     fun created() = behavior.submit("new")
     private var remounted = false
     private val startupTimeout = Runnable {
-        if(current() && !checked && !retryStoppedLayout()) failed("Startup timed out")
+        if(current() && !checked && !retryStoppedLayout()) {
+            if (trial) failed("Startup timed out")
+            else host.startupEvent("screen","waiting")
+        }
     }
     private fun retryStoppedLayout(): Boolean {
         if (!loaded || trial || visit != null || remounted || !host.mountStoppedCheck(this)) return false
@@ -331,6 +334,20 @@ internal class ChatScreen private constructor(
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         host.frame.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
+        if (!trial) {
+            val observer=view.viewTreeObserver
+            observer.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+                var posted = false
+                override fun onDraw() {
+                    if (posted || !view.isShown || view.width<=0 || view.height<=0) return
+                    posted=true
+                    view.post {
+                        if(observer.isAlive) observer.removeOnDrawListener(this)
+                        host.chatDrawn(this@ChatScreen)
+                    }
+                }
+            })
+        }
         view.setContent { ConversationUI(this) }
     }
 

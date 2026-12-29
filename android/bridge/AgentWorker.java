@@ -15,6 +15,7 @@ final class AgentWorker extends WebView {
 
   String fault = "";
   boolean checked;
+  private boolean checking;
   private final StringBuilder incoming = new StringBuilder();
 
   @SuppressWarnings("SetJavaScriptEnabled")
@@ -77,7 +78,8 @@ final class AgentWorker extends WebView {
           }
 
           public void onPageFinished(WebView w, String url) {
-            if (!url.equals(origin + entry)) return;
+            if (!url.equals(origin + entry) || checking || checked || !current()) return;
+            checking=true;
             host.frame.postDelayed(
                 () -> {
                   if (!current()) return;
@@ -87,7 +89,7 @@ final class AgentWorker extends WebView {
                           + " contract failed';return true}catch(e){return"
                           + " String(e.message).slice(0,180)}})()",
                       v -> {
-                        if (!current()) return;
+                        if (!current() || checked) return;
                         checked = true;
                         if (!"true".equals(v) && fault.isEmpty())
                           fault = "Agent startup or self-test failed. " + v;
@@ -97,8 +99,16 @@ final class AgentWorker extends WebView {
                 450);
           }
 
+          @Override public void onReceivedError(WebView w, WebResourceRequest r, WebResourceError error) {
+            if (!r.isForMainFrame() || !current() || checked) return;
+            checked=true;
+            fault="Worker entry failed";
+            host.frame.post(() -> host.health(AgentWorker.this));
+          }
+
           public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) {
             if (current()) {
+              checked=true;
               fault = "Renderer stopped";
               host.frame.post(() -> host.health(AgentWorker.this));
             }
@@ -227,7 +237,15 @@ final class AgentWorker extends WebView {
     loadUrl(origin + entry);
     host.frame.postDelayed(
         () -> {
-          if (current() && !checked) {
+          if (current() && !checked && fault.isEmpty()) {
+            // A slow WebView is not evidence of a broken installed revision.
+            // A bounded candidate check still needs a terminal result.
+            if (!trial) {
+              host.startupEvent("worker","waiting");
+              android.util.Log.i("VivyLaunch","Worker self-check pending");
+              return;
+            }
+            checked=true;
             fault = "Startup timeout";
             host.health(this);
           }
