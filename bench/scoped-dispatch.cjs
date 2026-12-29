@@ -9,6 +9,16 @@ const limited=observe(creator.id,'search_public',{ok:false,code:'rate_limited',d
 assert.equal(limited.code,'rate_limit');
 assert.equal(limited.data.retryAtUnixSeconds,123);
 assert.match(limited.instruction,/requested Skill/);
+const missing={ok:false,code:'shared_workspace_required',data:{private:'excluded'}};
+for(const action of ['routine','save_routine','run_routine']){
+  const blocked=observe(creator.id,action,missing);
+  assert.equal(blocked.code,missing.code);
+  assert.equal(blocked.ok,false);
+  assert.match(blocked.instruction,/original shared workspace/);
+  assert.ok(!JSON.stringify(blocked).includes('excluded'));
+}
+assert.equal(observe(creator.id,'search_public',missing).code,'unavailable');
+assert.equal(observe(creator.id,'save_routine',{ok:false,code:'unconfirmed'}).code,'unconfirmed');
 const base='application/skills/formatter/';
 const assets={
   [base+'skill.json']:JSON.stringify({schema:2,hostApi:1,runtime:'runtime',id:'formatter',version:'1.0.0',
