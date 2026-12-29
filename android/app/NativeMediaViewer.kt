@@ -2,14 +2,7 @@ package app.vivy.android
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.content.ClipData
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
-import android.os.Handler
-import android.os.Looper
-import android.webkit.MimeTypeMap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -32,14 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
-import java.io.File
-import java.io.IOException
-import java.util.UUID
 
 // Only internal resolvers can supply a source. No links or paths from assistant prose.
-internal class MediaRequest(val label: String, val kind: String, val resolve: (() -> File)?,
+internal class MediaRequest(val label: String, val kind: String, val resolve: (() -> LocalMediaSource)?,
                             val preview: Bitmap? = null)
 
 internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> { {} }
@@ -78,14 +67,13 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
     var mime by remember(retry) { mutableStateOf<String?>(null) }
     var saveStatus by remember { mutableStateOf("") }
     var paused by remember { mutableIntStateOf(0) }
-    var file by remember(retry) { mutableStateOf<File?>(null) }
+    var file by remember(retry) { mutableStateOf<LocalMediaSource?>(null) }
     LaunchedEffect(retry) {
         val resolve = media.resolve ?: return@LaunchedEffect
         try {
             val (source, picture, type) = withContext(Dispatchers.IO) {
                 val source = resolve()
-                check(source.isFile && source.length() > 0 && source.canonicalFile == source)
-                Triple(source, if (media.kind == "IMAGE") AttachmentFiles(host).decode(source, 2560) else null, MediaShare.type(source,media.kind))
+                Triple(source, if (media.kind == "IMAGE") source.picture(host) else null, source.type(media.kind))
             }
             mime = type
             file = source
@@ -100,11 +88,7 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        val source = requireNotNull(media.resolve).invoke()
-                        check(source == file && uri.scheme == "content" && uri.authority != host.packageName + ".diagnostics")
-                        requireNotNull(host.contentResolver.openOutputStream(uri,"wt")).use { out ->
-                            MediaShare.copy(source, out)
-                        }
+                        requireNotNull(file).save(host, uri)
                     }
                     saveStatus = t("Saved", "已保存")
                 } catch (e: CancellationException) { throw e }
@@ -142,9 +126,7 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
                             scope.launch {
                                 try {
                                     val chooser = withContext(Dispatchers.IO) {
-                                        val verified = media.resolve.invoke()
-                                        check(verified == file)
-                                        MediaShare.chooser(host, verified, requireNotNull(mime))
+                                        requireNotNull(file).chooser(host, requireNotNull(mime))
                                     }
                                     if (screen.current() && thread == host.thread && host.visible()) host.startActivity(chooser)
                                     else shareError = true
@@ -205,82 +187,5 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
             }
             .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = offset.x; translationY = offset.y },
             contentScale = ContentScale.Fit)
-    }
-}
-
-/** Only a one-off read-only copy enters FileProvider. Purge again on cold start after process death. */
-internal object MediaShare {
-    private const val lifetime = 15 * 60 * 1000L
-    private fun directory(cache: File): File {
-        val dir = File(cache.canonicalFile, "media-share")
-        check(dir == dir.canonicalFile)
-        return dir
-    }
-    fun prune(cache: File) {
-        val now = System.currentTimeMillis()
-        directory(cache).listFiles()?.forEach { file ->
-            if (file == file.canonicalFile && file.isFile && now - file.lastModified() !in 0L..lifetime) file.delete()
-        }
-    }
-    fun type(file: File, kind: String): String {
-        val mime = if (kind != "IMAGE") {
-            val reader = MediaMetadataRetriever()
-            try {
-                file.inputStream().use { reader.setDataSource(it.fd) }
-                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-            } finally { reader.release() }
-        } else {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            bounds.outMimeType
-        } ?: throw IOException("Unknown media format")
-        require(mime.startsWith(kind.lowercase(java.util.Locale.ROOT) + "/"))
-        return mime
-    }
-    fun extension(mime: String) = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-        ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) } ?: throw IOException("Unknown media type")
-
-    suspend fun copy(file: File, output: java.io.OutputStream) {
-        val bytes = file.length()
-        check(file == file.canonicalFile && file.isFile && bytes > 0)
-        file.inputStream().use { input ->
-            val buffer = ByteArray(65536)
-            var count = 0L
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                count += n
-                check(count <= bytes)
-                output.write(buffer, 0, n)
-            }
-            check(count == bytes)
-        }
-    }
-    suspend fun chooser(host: Main, file: File, mime: String): Intent {
-        val extension = extension(mime)
-        prune(host.cacheDir)
-        val dir = directory(host.cacheDir)
-        check(dir.isDirectory || dir.mkdirs())
-        val bytes = file.length()
-        check(bytes in 1L..(dir.usableSpace - 64L * 1024 * 1024))
-        val copy = File(dir, "${UUID.randomUUID()}.$extension")
-        check(copy.createNewFile())
-        try {
-            copy.outputStream().use { MediaShare.copy(file, it) }
-            check(copy.setReadOnly())
-            val uri = FileProvider.getUriForFile(host, host.packageName + ".diagnostics", copy)
-            val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }
-            val app = host.applicationContext
-            Handler(Looper.getMainLooper()).postDelayed({
-                runCatching { app.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                CoroutineScope(Dispatchers.IO).launch { copy.delete() }
-            }, lifetime)
-            return Intent.createChooser(send, null)
-        } catch (e: Exception) {
-            copy.delete()
-            throw e
-        }
     }
 }

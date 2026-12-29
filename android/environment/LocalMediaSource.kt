@@ -1,0 +1,123 @@
+package app.vivy.android
+
+import android.content.ClipData
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.os.Handler
+import android.os.Looper
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import android.media.MediaPlayer
+import android.net.Uri
+import kotlinx.coroutines.*
+
+/** Origin checked at open and again for each export or playback. Never accepts message paths. */
+internal class LocalMediaSource private constructor(private val locate: () -> File) {
+    private val original = locate()
+    private fun verified(): File {
+        val file = locate()
+        check(file == original && file.isFile && file.length() > 0 && file == file.canonicalFile)
+        return file
+    }
+    fun picture(host: Main) = AttachmentFiles(host).decode(verified(), 2560)
+    fun type(kind: String) = MediaShare.type(verified(), kind)
+    fun prepare(player: MediaPlayer) = verified().inputStream().use { player.setDataSource(it.fd) }
+    suspend fun chooser(host: Main, mime: String) = MediaShare.chooser(host, verified(), mime)
+    suspend fun save(host: Main, uri: Uri) {
+        val source = verified()
+        check(uri.scheme == "content" && uri.authority != host.packageName + ".diagnostics")
+        requireNotNull(host.contentResolver.openOutputStream(uri, "wt")).use { MediaShare.copy(source, it) }
+    }
+    companion object {
+        fun draft(host: Main, thread: String, item: AttachmentFiles.Item) = LocalMediaSource {
+            val file = File(AttachmentFiles(host).root(thread), item.sha)
+            check(host.thread == thread && file == item.file && file == file.canonicalFile)
+            file
+        }
+        fun card(host: Main, thread: String, seq: Int, ref: Attachments.Ref) = LocalMediaSource {
+            AttachmentFiles(host).resolve(thread, seq, ref)
+        }
+        fun render(host: Main, token: String) = LocalMediaSource { renderFile(host, token) }
+    }
+}
+
+/** Only a one-off read-only copy enters FileProvider. Purge again on cold start after process death. */
+internal object MediaShare {
+    private const val lifetime = 15 * 60 * 1000L
+    private fun directory(cache: File): File {
+        val dir = File(cache.canonicalFile, "media-share")
+        check(dir == dir.canonicalFile)
+        return dir
+    }
+    fun prune(cache: File) {
+        val now = System.currentTimeMillis()
+        directory(cache).listFiles()?.forEach { file ->
+            if (file == file.canonicalFile && file.isFile && now - file.lastModified() !in 0L..lifetime) file.delete()
+        }
+    }
+    fun type(file: File, kind: String): String {
+        val mime = if (kind != "IMAGE") {
+            val reader = MediaMetadataRetriever()
+            try {
+                file.inputStream().use { reader.setDataSource(it.fd) }
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+            } finally { reader.release() }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            bounds.outMimeType
+        } ?: throw IOException("Unknown media format")
+        require(mime.startsWith(kind.lowercase(java.util.Locale.ROOT) + "/"))
+        return mime
+    }
+    fun extension(mime: String) = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+        ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) } ?: throw IOException("Unknown media type")
+
+    suspend fun copy(file: File, output: java.io.OutputStream) {
+        val bytes = file.length()
+        check(file == file.canonicalFile && file.isFile && bytes > 0)
+        file.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            var count = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val n = input.read(buffer)
+                if (n < 0) break
+                count += n
+                check(count <= bytes)
+                output.write(buffer, 0, n)
+            }
+            check(count == bytes)
+        }
+    }
+    suspend fun chooser(host: Main, file: File, mime: String): Intent {
+        val extension = extension(mime)
+        prune(host.cacheDir)
+        val dir = directory(host.cacheDir)
+        check(dir.isDirectory || dir.mkdirs())
+        val bytes = file.length()
+        check(bytes in 1L..(dir.usableSpace - 64L * 1024 * 1024))
+        val copy = File(dir, "${UUID.randomUUID()}.$extension")
+        check(copy.createNewFile())
+        try {
+            copy.outputStream().use { MediaShare.copy(file, it) }
+            check(copy.setReadOnly())
+            val uri = FileProvider.getUriForFile(host, host.packageName + ".diagnostics", copy)
+            val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }
+            val app = host.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                runCatching { app.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                CoroutineScope(Dispatchers.IO).launch { copy.delete() }
+            }, lifetime)
+            return Intent.createChooser(send, null)
+        } catch (e: Exception) {
+            copy.delete()
+            throw e
+        }
+    }
+}
