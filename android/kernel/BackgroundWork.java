@@ -20,16 +20,7 @@ final class BackgroundWork {
     if(tool.equals("task_status")){
       String id=args.optString("job");
       if(!id.isBlank()){
-        RoomOrders.Order o=orders.byJob(id);
-        if(o==null || !owner.equals(o.room))return error("unknown_job");
-        JSONObject result=receipt(orders,o);
-        if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
-          try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000 FROM turns "
-              +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
-            if(c.moveToFirst())result.put("reply",c.getString(0)).put("truncated",c.getInt(1)!=0);
-          }
-        }
-        return result;
+        return status(a,orders,owner,id);
       }
       JSONArray rows=new JSONArray();
       try(Cursor c=a.versions.db.rawQuery("SELECT job FROM room_orders WHERE room=? AND job IS NOT NULL ORDER BY rowid DESC LIMIT 10",new String[]{owner})){
@@ -85,6 +76,20 @@ final class BackgroundWork {
       catch(Exception failure){return receipt(orders,o).put("error","schedule_unconfirmed");}
     }
     return receipt(orders,orders.byJob(o.job));
+  }
+
+  // The caller must revalidate the active lease before attaching a result.
+  static JSONObject status(Main a,RoomOrders orders,String owner,String id) throws Exception {
+    RoomOrders.Order o=orders.byJob(id);
+    if(o==null || !owner.equals(o.room))return error("unknown_job");
+    JSONObject result=receipt(orders,o);
+    if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
+      try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000 FROM turns "
+          +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
+        if(c.moveToFirst())result.put("reply",c.getString(0)).put("truncated",c.getInt(1)!=0);
+      }
+    }
+    return result;
   }
 
   private static JSONObject receipt(RoomOrders orders, RoomOrders.Order o) throws Exception {

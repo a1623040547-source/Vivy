@@ -126,10 +126,20 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             if(resumeJob.isEmpty())return old
             check(old.getString("job")==resumeJob && old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
         } else check(resumeJob.isEmpty())
-        if(event!=null){
-            check(host.access.full() && withContext(Dispatchers.IO){
-                RoomThreads(host.versions.db).notification(owner,event,w)
-            })
+        val evidence=if(event==null)"" else {
+            check(host.access.full())
+            withContext(Dispatchers.IO){
+                val db=host.versions.db
+                check(RoomThreads(db).notification(owner,event,w))
+                val receipt=BackgroundWork.status(host,RoomOrders(db),owner,event.getString("job"))
+                val text=receipt.optString("reply")
+                if(receipt.optString("mode")=="research" && receipt.optString("status")==event.getString("status")
+                    && text.isNotBlank() && text.length<=1200 && !receipt.optBoolean("truncated",true)){
+                    val data=JSONObject().put("job",receipt.getString("job")).put("status",receipt.getString("status"))
+                        .put("reply",text)
+                    "\nBound result data: $data"
+                }else ""
+            }
         }
         val files=if(shareId.isEmpty())emptyList() else withContext(Dispatchers.IO){
             check(old==null && event==null)
@@ -146,7 +156,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         w.agentReceipt=event?.getString("job")
         try {
             if(files.isNotEmpty())w.attachments.share(files){w.tasks.begin(goal,goal+"\n\n"+guidance,false)}
-            else if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance,false)
+            else if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance+evidence,false)
             else w.tasks.resumeTurn(resumeJob)
         } catch(e:Exception){
             android.util.Log.w("VivyShare","submit "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
