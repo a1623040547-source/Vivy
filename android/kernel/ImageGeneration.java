@@ -80,7 +80,23 @@ final class ImageGeneration {
         int tag=image[i++]&255, len=b.getShort(i)&65535;
         valid(len>=2 && len<=n-i-2);
         if(tag>=0xc0 && tag<=0xc2 && len>=11)frame=true;
-        if(tag==0xda){valid(frame && len>=8 && i+len<n-2);return Format.JPEG;}
+        if(tag==0xda){
+          valid(frame && len>=8 && i+len<n-2);
+          // Walk entropy-coded data, respecting escapes and restart markers. A progressive
+          // file can have another table or scan, but no second image after its first EOI.
+          i+=len;
+          while(i<n-1){
+            if((image[i++]&255)!=255)continue;
+            while(i<n-1 && (image[i]&255)==255)i++;
+            int marker=image[i]&255;
+            if(marker==0 || marker>=0xd0 && marker<=0xd7){i++;continue;}
+            if(marker==0xd9){valid(i==n-1);return Format.JPEG;}
+            valid(marker!=0xd8);
+            i--;
+            break;
+          }
+          continue;
+        }
         i+=len;
       }
     }
@@ -169,6 +185,7 @@ final class ImageGeneration {
         JSONArray data=result.getJSONArray("data");
         if(data.length()!=1)throw new Unconfirmed("response",status);
         JSONObject item=data.getJSONObject(0);
+        if(!item.isNull("error"))throw new Unconfirmed("item_error",status);
         Object encoded=item.opt("b64_json");
         if(!(encoded instanceof String value) || value.isEmpty())
           throw new Unconfirmed(!item.isNull("url")?"url_unsupported":"missing_image",status);
@@ -179,7 +196,14 @@ final class ImageGeneration {
         String alternate=mime(item.optString("mime",""));
         if(!declared.isEmpty() && !alternate.isEmpty() && !declared.equals(alternate))
           throw new Unconfirmed("mime_mismatch",status);
-        return verified(image,declared.isEmpty()?alternate:declared);
+        verified(image,declared.isEmpty()?alternate:declared);
+        for(JSONObject row:new JSONObject[]{result,item}) {
+          String output=mime(row.optString("output_format",""));
+          if("jpg".equals(output))output="jpeg";
+          if(!output.isEmpty() && !identify(image).format.equals(output))
+            throw new Unconfirmed("format_mismatch",status);
+        }
+        return image;
       }
     }catch(ModelFailure | Unconfirmed known){throw known;}
     catch(SocketTimeoutException timeout){check(stopped);throw new Unconfirmed("timeout",status);}

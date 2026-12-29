@@ -106,6 +106,17 @@ public final class ImageGenerationTest {
       require(Arrays.equals(new Provider(200,image(encoded)).send(),bytes));checks++;
       String wrong=expected.mime.equals("image/jpeg")?"image/png":"image/jpeg";
       uncertain(new Provider(200,"").binary(bytes,wrong),"mime_mismatch",200);
+      JSONObject error=new JSONObject(image(encoded));
+      error.getJSONArray("data").getJSONObject(0).put("error",new JSONObject().put("code","fixture"));
+      uncertain(new Provider(200,error.toString()),"item_error",200);
+      JSONObject mismatch=new JSONObject(image(encoded));
+      mismatch.getJSONArray("data").getJSONObject(0).put("output_format",wrong.substring(6));
+      uncertain(new Provider(200,mismatch.toString()),"format_mismatch",200);
+      if(expected==ImageGeneration.Format.JPEG) {
+        byte[] twice=Arrays.copyOf(bytes,bytes.length*2);
+        System.arraycopy(bytes,0,twice,bytes.length,bytes.length);
+        uncertain(new Provider(200,"").binary(twice,expected.mime),"invalid_image",200);
+      }
       JSONObject badMime=new JSONObject(image(encoded));
       badMime.getJSONArray("data").getJSONObject(0).put("mime_type",wrong);
       uncertain(new Provider(200,badMime.toString()),"mime_mismatch",200);

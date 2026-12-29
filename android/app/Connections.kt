@@ -400,27 +400,27 @@ internal class Connections(private val host: Main) {
                         Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
                         Column(Modifier.weight(1f).padding(vertical=10.dp)) {
                             Text(t("Models and routing","模型与路由"),fontSize=16.sp,fontWeight=FontWeight.Medium)
-                            Text(t("Image, video, audio, 3D · Smart routing off","图像、视频、音频、3D · 智能路由关闭"),
+                            Text(t("Image, video, audio, 3D","图像、视频、音频、3D"),
                                 fontSize=13.sp,color=muted)
                         }
                         Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(models))
                     }
                     CollapseBody(models) {
                         Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
+                            services.forEach { option ->
+                                option.Options(zh,!switching,{host.gateway.imageRoutes(expected)}) { route,name ->
+                                    update { host.gateway.setImageRoute(expected,route,name) }
+                                }
+                            }
+                            if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
                             Text(t("Smart routing · Off","智能路由 · 已关闭"),fontSize=15.sp,fontWeight=FontWeight.Medium)
                             Text(t("Your selected model handles chat. Manual evaluation isn’t available yet.",
                                 "对话使用你选择的模型。手动评估尚未开放。"),fontSize=14.sp,color=muted)
                             HorizontalDivider(Modifier.padding(vertical=14.dp))
                             Text(if (services.isEmpty()) t("Image, video, audio and 3D","图像、视频、音频和 3D")
                                 else t("Video, audio and 3D","视频、音频和 3D"),fontSize=15.sp,fontWeight=FontWeight.Medium)
-                            Text(t("No generator connected here. Ask Vivy to look for a compatible Routine in your project.",
-                                "这里尚未接入生成服务。可以让 Vivy 在工程中查找可用的 Routine。"),fontSize=14.sp,color=muted)
-                            if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
-                            services.forEach { option ->
-                                option.Options(zh,!switching,{host.gateway.imageRoutes(expected)}) { route,name ->
-                                    update { host.gateway.setImageRoute(expected,route,name) }
-                                }
-                            }
+                            Text(t("No generator connected. Vivy can check your project for one.",
+                                "尚未接入。可以让 Vivy 在工程中查找可用的生成服务。"),fontSize=14.sp,color=muted)
                         }
                     }
                 }
