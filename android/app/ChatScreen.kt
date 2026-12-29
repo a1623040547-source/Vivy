@@ -296,8 +296,23 @@ internal class ChatScreen private constructor(
     }
     fun created() = behavior.submit("new")
     private var remounted = false
+    private var installLayoutPending = false
+    // A stopped Activity cannot lay out the installation probe. Resume the same
+    // probe on its next render target. UpgradeJournal still owns the deadline.
+    private fun deferInstallLayout(): Boolean {
+        if (visit != null || !trial || !loaded || !host.stoppedInstallProbe(this)) return false
+        installLayoutPending = true
+        view.removeCallbacks(startupTimeout)
+        return true
+    }
+    fun resumeInstallLayout() {
+        if (!installLayoutPending || !current() || checked) return
+        installLayoutPending = false
+        view.postDelayed(startupTimeout, 10000)
+        view.postOnAnimation { checkLayout(12) }
+    }
     private val startupTimeout = Runnable {
-        if(current() && !checked && !retryStoppedLayout()) {
+        if(current() && !checked && !deferInstallLayout() && !retryStoppedLayout()) {
             if (trial) failed("Startup timed out")
             else host.startupEvent("screen","waiting")
         }
@@ -361,6 +376,7 @@ internal class ChatScreen private constructor(
             ?: List(expected.length()) { expected.getString(it).removePrefix("#") }
                 .firstOrNull { !visibleNow(it) }
         if (missing!=null) {
+            if (deferInstallLayout()) return
             if (remaining>0) view.postOnAnimation { checkLayout(remaining-1) }
             else if (!retryStoppedLayout()) {
                 android.util.Log.w("VivyRecovery","Missing startup control; mounted="+rendered.size)

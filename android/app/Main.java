@@ -209,6 +209,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(screen!=null || display!=null)return;
     mountJobFrame();
   }
+  boolean stoppedInstallProbe(ChatScreen owner) {
+    return owner == preview && running && busy && UpgradeJournal.checking(this)
+        && !foreground && display == null && screen != null && !isDestroyed() && !isFinishing();
+  }
+
   // A replacement can reach the first layout after the Activity has stopped.
   // Keep the same session and checks, but give Compose a resumed render target.
   boolean mountStoppedCheck(ChatScreen owner) {
@@ -258,6 +263,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       setBaseContext(box.getContext());
       if(frame==null)frame=new SessionFrame();
       box.addView(frame);
+      if (preview != null) preview.resumeInstallLayout();
       start(null);
     } catch(RuntimeException failure) {display.close();display=null;setBaseContext(app);throw failure;}
   }
@@ -965,6 +971,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     foreground = true;
     bindLaunch();
     restoreWindow();
+    if (preview != null) preview.resumeInstallLayout();
     if(frame!=null && opening!=null)frame.invalidate();
     openOutcome();
     if (requests != null) requests.protectTransfer();
