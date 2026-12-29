@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,9 +47,7 @@ internal fun AttachmentPreview(s: ChatScreen) {
                 verticalAlignment=Alignment.CenterVertically) {
                 val thread = s.host.thread
                 CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh) {
-                    val file = File(AttachmentFiles(s.host).root(thread), item.sha)
-                    check(file == item.file && file == file.canonicalFile)
-                    file
+                    LocalMediaSource.draft(s.host, thread, item)
                 }
                 val label = if (zh) "移除附件 ${item.name}" else "Remove attachment ${item.name}"
                 IconButton({ if (s.current()) attachments.remove(item) },
@@ -102,6 +99,7 @@ private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Atta
             }
             val name=when (ref.source) {
                 "generated" -> if(zh)"生成的图像" else "Generated image"
+                "render" -> if(zh)"本次界面预览" else "Rendered preview"
                 "frame" -> if(zh)"视频帧" else "Video frame"
                 "sheet" -> if(zh)"画面采样" else "Contact sheet"
                 "audio" -> if(zh)"音轨" else "Audio track"
@@ -109,7 +107,7 @@ private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Atta
                 else -> ref.name
             }
             CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded) {
-                AttachmentFiles(s.host).resolve(thread,seq,ref)
+                LocalMediaSource.card(s.host,thread,seq,ref)
             }
         }
     }
@@ -117,7 +115,7 @@ private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Atta
 
 @Composable
 private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true,
-                        original:()->File) {
+                        original:()->LocalMediaSource) {
     val shape = RoundedCornerShape(14.dp)
     val bitmap = card.thumbnail
     val video = card.kind == "VIDEO"
@@ -197,7 +195,7 @@ internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
         val frame=image
         val ink=Color(s.spec.ink)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha=.045f))
-            .clickable(role=Role.Button) { show(MediaRequest(caption,"IMAGE",{renderFile(s.host,token)})) }
+            .clickable(role=Role.Button) { show(MediaRequest(caption,"IMAGE",{LocalMediaSource.render(s.host,token)})) }
             .padding(12.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(82.dp,114.dp).clip(RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center) {

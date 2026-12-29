@@ -20,11 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import java.io.File
 import java.util.Locale
 
 /** All player calls, focus callbacks and decoder teardown share a single looper. */
-private class Playback(private val audio: AudioManager, private val file: File,
+private class Playback(private val audio: AudioManager, private val file: LocalMediaSource,
                        private val update: (Int, Int, Float, Boolean, Boolean) -> Unit,
                        private val fail: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -78,7 +77,7 @@ private class Playback(private val audio: AudioManager, private val file: File,
             audio.abandonAudioFocusRequest(request)
             deliver()
         }
-        file.inputStream().use { p.setDataSource(it.fd) }
+        file.prepare(p)
         p.prepareAsync()
     }
     fun play() = work {
@@ -106,7 +105,7 @@ private class Playback(private val audio: AudioManager, private val file: File,
     }
 }
 
-@Composable internal fun LocalPlayback(host: Main, file: File, video: Boolean, zh: Boolean,
+@Composable internal fun LocalPlayback(host: Main, file: LocalMediaSource, video: Boolean, zh: Boolean,
                                      pauseSignal: Int, prepared: () -> Unit, failure: () -> Unit) {
     fun time(ms: Int) = String.format(Locale.ROOT, "%d:%02d", ms / 60000, ms / 1000 % 60)
     var surface by remember { mutableStateOf<Surface?>(null) }
