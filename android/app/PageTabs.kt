@@ -31,11 +31,8 @@ import kotlinx.coroutines.launch
     val pager=rememberPagerState { labels.size }
     val scope=rememberCoroutineScope()
     LaunchedEffect(pager.currentPage){onChange?.invoke(pager.currentPage)}
-    // Precompose a pane when the gesture reaches it. Keep visited forms and scroll state alive.
-    val visited=remember(labels.size){ mutableStateListOf(pager.currentPage) }
-    LaunchedEffect(pager.targetPage) {
-        if(pager.targetPage !in visited) visited.add(pager.targetPage)
-    }
+    // These two- and three-tab groups already retain every page. Compose their
+    // bodies in that initial pass, before even a drag that never changes target.
     val ink=MaterialTheme.colorScheme.onSurface
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
@@ -60,7 +57,7 @@ import kotlinx.coroutines.launch
         }
         HorizontalPager(state=pager,userScrollEnabled=enabled,modifier=Modifier.weight(1f).fillMaxWidth(),
             verticalAlignment=Alignment.Top,beyondViewportPageCount=labels.size-1) { index ->
-            if(index in visited || index==pager.currentPage || index==pager.targetPage) Column(Modifier.fillMaxSize().then(if(scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal=PageGutter,vertical=16.dp),
+            Column(Modifier.fillMaxSize().then(if(scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal=PageGutter,vertical=16.dp),
                 verticalArrangement=Arrangement.spacedBy(16.dp)) { pane(index) }
         }
     }
