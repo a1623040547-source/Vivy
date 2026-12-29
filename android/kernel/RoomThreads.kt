@@ -34,6 +34,17 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         @JvmStatic fun changed(){ ticks.update { it+1 } }
     }
 
+    fun canClear(owner:String):Boolean {
+        RoomOrders(db)
+        return db.rawQuery("""SELECT 1 FROM room_orders o
+            LEFT JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
+            WHERE o.room=? AND (o.state='pending' OR
+                (o.state='accepted' AND (r.status IS NULL OR r.status='Running')))
+            UNION ALL SELECT 1 FROM room_turns b JOIN turn_runs r
+                ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
+                WHERE b.scope=? AND r.status='Running' LIMIT 1""",arrayOf(owner,owner)).use { !it.moveToFirst() }
+    }
+
     fun events(owner:String):Flow<JSONObject> = flow {
         RoomOrders(db)
         val delivered=mutableMapOf<String,String>()
