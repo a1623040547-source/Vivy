@@ -99,8 +99,27 @@ final class ConnectionFolder {
     }
   }
 
-  static Protection protection(Gateway g, Uri uri) throws Exception {
-    ConnectionFolder folder=new ConnectionFolder(g,uri);
+  static final class Selection {
+    final Protection mode;
+    private final String source, destination;
+    final boolean migrating;
+
+    Selection(ConnectionFolder target, Protection mode) throws Exception {
+      this.mode=mode;
+      source=target.prefs.getString("tree","");
+      destination=target.record==null?"":Gateway.hash(target.record);
+      migrating=mode==Protection.NEW && !source.isEmpty();
+    }
+  }
+
+  static synchronized Selection inspect(Gateway g, Uri uri) throws Exception {
+    ConnectionFolder target=new ConnectionFolder(g,uri);
+    Selection selected=new Selection(target,protection(target));
+    if(selected.migrating) current(g).decode(); // Never offer to copy an inaccessible folder.
+    return selected;
+  }
+
+  private static Protection protection(ConnectionFolder folder) {
     if(folder.file==null)return Protection.NEW;
     if(folder.format.portable)return Protection.PASSPHRASE;
     try {
@@ -110,8 +129,12 @@ final class ConnectionFolder {
     } catch(Exception invalid) { return Protection.LOCKED; }
   }
 
-  static synchronized boolean bind(Gateway g, Uri uri, char[] password, Protection expected) throws Exception {
+  static synchronized boolean bind(Gateway g, Uri uri, char[] password, Selection selection) throws Exception {
     ConnectionFolder folder = new ConnectionFolder(g,uri);
+    Protection expected=selection.mode;
+    String previous=folder.prefs.getString("tree","");
+    if(!selection.source.equals(previous) ||
+        !selection.destination.equals(folder.record==null?"":Gateway.hash(folder.record)))throw new IOException();
     boolean create=expected==Protection.NEW;
     if(expected==Protection.LOCKED || create!=(folder.file==null))throw new IOException();
     if(!create && folder.format.portable!=(expected==Protection.PASSPHRASE))throw new IOException();
@@ -119,10 +142,10 @@ final class ConnectionFolder {
     if((create||addRecovery) && password!=null && password.length<12)throw new IOException();
     if(create)folder.format=new ConnectionRecord(password!=null);
     folder.key=folder.format.portable?folder.format.derive(password):Gateway.folderKey(create);
-    String previous=folder.prefs.getString("tree","");
     String revision=folder.prefs.getString("model","");
-    if(create && !previous.isEmpty()) throw new IOException();
-    ConnectionBook book=new ConnectionBook(create?null:folder.decode());
+    // Read the entire authoritative book, never the active connection cache.
+    ConnectionBook book=selection.migrating ? new ConnectionBook(current(g).decode())
+        : new ConnectionBook(create?null:folder.decode());
     if(addRecovery){
       folder.format=new ConnectionRecord(true);
       folder.key=folder.format.derive(password);

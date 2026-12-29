@@ -103,7 +103,7 @@ internal class Connections(private val host: Main) {
 
     private fun unlock(uri: Uri, origin: AppPage, next: Runnable?, title: String) {
         host.pages.open(title, privateInput = true) { page ->
-            var protection by remember { mutableStateOf<ConnectionFolder.Protection?>(null) }
+            var selection by remember { mutableStateOf<ConnectionFolder.Selection?>(null) }
             var recoverable by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
@@ -111,21 +111,22 @@ internal class Connections(private val host: Main) {
             var confirm by remember { mutableStateOf("") }
             val scope = rememberCoroutineScope()
             LaunchedEffect(uri) {
-                try { protection = withContext(Dispatchers.IO) { ConnectionFolder.protection(host.gateway, uri) } }
+                try { selection = withContext(Dispatchers.IO) { ConnectionFolder.inspect(host.gateway, uri) } }
                 catch (_: Exception) { error = unavailable }
             }
-            val mode = protection
+            val target = selection
+            val mode = target?.mode
             val create = mode == ConnectionFolder.Protection.NEW
             val unlock = mode == ConnectionFolder.Protection.PASSPHRASE
-            if (create && host.gateway.folderEnabled()) {
-                Text(t("No connection file here. Select your original folder.", "这里没有连接文件，请选择原目录。"))
-            } else if (mode == ConnectionFolder.Protection.LOCKED) {
+            if (mode == ConnectionFolder.Protection.LOCKED) {
                 Text(t("This installation can’t unlock the folder. The key may be missing or the file damaged. The original file is unchanged.",
                     "本次安装无法解锁该目录。密钥可能已丢失，或文件已损坏。原文件未改动。"))
-            } else if (mode != null) {
+            } else if (target != null) {
                 Text(if(unlock)t("Unlock connections","解锁已保存的连接") else t("Encrypted folder","加密文件夹"),
                     fontSize=22.sp,fontWeight=FontWeight.SemiBold)
-                Text(if (create) t("Connections and API keys will be saved here. Edits and deletions update this folder.",
+                Text(if (target.migrating) t("Copy all connections and keys here. Only this folder will receive future changes. The old encrypted copy will remain in place.",
+                    "将全部连接和密钥复制到这里。之后只更新此目录，原目录的加密副本仍会保留。")
+                    else if (create) t("Connections and API keys will be saved here. Edits and deletions update this folder.",
                     "连接和 API 密钥将加密保存在这里。修改和删除也会写入此目录。")
                     else if(!host.gateway.folderEnabled() && host.gateway.defaultRevision().isNotEmpty())
                         t("Merge local connections into this folder and use its active connection.",
@@ -164,7 +165,7 @@ internal class Connections(private val host: Main) {
                     error = ""
                     scope.launch {
                         try {
-                            val ready = commit(stopRequests=true) { ConnectionFolder.bind(host.gateway, uri, secret, mode) }
+                            val ready = commit(stopRequests=true) { ConnectionFolder.bind(host.gateway, uri, secret, target) }
                             if (page.isShowing) {
                                 password = ""; confirm = ""
                                 origin.dismiss()
@@ -175,7 +176,7 @@ internal class Connections(private val host: Main) {
                                 "无法打开，请检查口令、连接文件及目录读写权限。")
                         } finally { secret?.fill('\u0000'); busy = false }
                     }
-                }) { Text(if (busy) t("Working…","处理中…") else if (!unlock) t("Use folder","使用此目录") else t("Unlock","解锁")) }
+                }) { Text(if (busy) t("Working…","处理中…") else if (target.migrating) t("Copy and switch","复制并切换") else if (!unlock) t("Use folder","使用此目录") else t("Unlock","解锁")) }
             } else if (error.isEmpty()) LinearProgressIndicator()
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
