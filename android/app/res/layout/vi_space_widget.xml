@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/vi_space_surface" android:gravity="center_vertical"
+    android:paddingStart="16dp" android:paddingEnd="6dp">
+    <LinearLayout android:id="@+id/vi_space_open" android:layout_width="0dp"
+        android:layout_weight="1" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center_vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/vi_name" android:textColor="#CACACC" android:textSize="13sp"/>
+        <TextView android:id="@+id/vi_space_value" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/vi_space_label"
+            android:textColor="@color/vi_paper" android:textSize="18sp" android:fontFamily="sans-serif-medium"
+            android:maxLines="2" android:ellipsize="end"/>
+    </LinearLayout>
+    <ImageButton android:id="@+id/vi_space_refresh" android:layout_width="48dp"
+        android:layout_height="48dp" android:src="@drawable/vi_space_refresh"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/vi_space_refresh"/>
+</LinearLayout>
