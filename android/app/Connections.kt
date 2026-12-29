@@ -282,27 +282,100 @@ internal class Connections(private val host: Main) {
                     finally{switching=false}
                 }
             }
-            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(t("Current connection","当前连接"),color=colors.onSurfaceVariant,fontSize=14.sp,fontWeight=FontWeight.Medium)
-                if(plan) Account(service,suffix(service))
-                else Text(service,fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.SemiBold)
-                if(model.isNotBlank() && model!=service)Text(model,color=colors.onSurfaceVariant,fontSize=16.sp)
-                if(host.running)Text(t("Changes apply to new requests.","更改将在新请求中生效。"),color=colors.onSurfaceVariant,fontSize=14.sp)
+            var details by remember { mutableStateOf(false) }
+            var checking by remember { mutableStateOf(false) }
+            var checkResult by remember { mutableStateOf("") }
+            val muted=colors.onSurfaceVariant
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text(t("Agent","助手"),Modifier.weight(1f),fontWeight=FontWeight.Medium,color=muted,fontSize=14.sp)
+                Text(if(folder)t("Encrypted folder","加密文件夹") else t("Device only","仅本机"),color=muted,fontSize=13.sp)
             }
-            val change=t("Edit connection","编辑当前连接")
-            Action(change,"connection",enabled=!switching){
-                confirming=false
-                edit(change,cfg,page,next,expected)
-            }
-            if(!plan && cfg.optBoolean("manualAllowed") && model.isNotBlank()){
-                val saved=cfg.getJSONArray("efforts")
-                EffortFallback(model,List(saved.length()){saved.getString(it)},!switching){levels->
-                    update { host.gateway.saveEfforts(expected,levels) }
+            Column {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled=!switching,role=Role.Button){details=!details;confirming=false}
+                    .heightIn(min=60.dp).padding(vertical=8.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Glyph("check",colors.onSurface,Modifier.size(20.dp))
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text(if(plan)"ChatGPT"+suffix(service) else service,fontWeight=FontWeight.SemiBold,fontSize=18.sp,lineHeight=23.sp)
+                        if(model.isNotBlank() && model!=service)Text(model,color=muted,fontSize=14.sp,lineHeight=19.sp)
+                        if(checkResult.isNotEmpty())Text(checkResult,color=muted,fontSize=14.sp,lineHeight=19.sp)
+                    }
+                    Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(details))
                 }
-            }
-            if(!plan) host.skills.library.installed().forEach { item ->
-                (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh,cfg.optString("imageModel"),!switching){value->
-                    update { host.gateway.setImageModel(expected,value) }
+                if(host.running)Text(t("Changes apply to new requests.","更改将在新请求中生效。"),color=muted,fontSize=14.sp)
+                CollapseBody(details){
+                    Column {
+                        if(plan) Account(service,suffix(service))
+                        Action(if(checking)t("Checking models…","正在检查模型…") else t("Check model access","检查模型访问"),"connection",enabled=!checking&&!switching){
+                            checking=true
+                            scope.launch {
+                                try {
+                                    val count=withContext(Dispatchers.IO) {
+                                        val gateway=host.gateway.transport()
+                                        val selected=gateway.open(expected)
+                                        ConnectionFolder.verify(gateway,selected)
+                                        val catalog=gateway.models(selected)
+                                        (catalog.optJSONArray("data") ?: catalog.getJSONArray("models")).length()
+                                    }
+                                    checkResult=if(count>0)t("Model list accessible","可读取模型列表") else t("No models listed","模型列表为空")
+                                } catch(e:Exception){
+                                    checkResult=when((e as? ModelFailure)?.code){
+                                        "auth","permission"->t("Access denied","访问被拒绝")
+                                        "folder"->unavailable
+                                        else->t("Couldn’t verify model access","无法确认模型访问")
+                                    }
+                                } finally {checking=false}
+                            }
+                        }
+                        val change=t("Edit connection","编辑当前连接")
+                        Action(change,"connection",enabled=!switching){
+                            confirming=false
+                            edit(change,cfg,page,next,expected)
+                        }
+                        if(!plan && cfg.optBoolean("manualAllowed") && model.isNotBlank()){
+                            val saved=cfg.getJSONArray("efforts")
+                            EffortFallback(model,List(saved.length()){saved.getString(it)},!switching){levels->
+                                update { host.gateway.saveEfforts(expected,levels) }
+                            }
+                        }
+                        if(!plan && !cfg.optBoolean("preset")) host.skills.library.installed().forEach { item ->
+                            (host.skills.module(item.id) as? ConnectionOptions)?.Options(host,zh,cfg.optString("imageModel"),!switching){value->
+                                update { host.gateway.setImageModel(expected,value) }
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            val disconnect = if(plan)t("Sign out and remove connection","退出并移除连接") else t("Delete current connection", "删除当前连接")
+                            Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
+                            if(confirming) {
+                                val account=if(plan)planLabel.matchEntire(service)?.groupValues?.get(1).orEmpty().ifBlank{"ChatGPT"}+suffix(service) else service
+                                ConfirmAction(disconnect,
+                                    if(plan)t("Sign out of $account and stop active requests?","退出 $account 并停止正在进行的请求？")
+                                    else if(folder)t("Delete $service from the encrypted folder and stop active requests?",
+                                        "从加密目录删除“$service”并停止正在进行的模型请求？")
+                                    else t("Delete $service from this device and stop active requests?",
+                                        "从本机删除“$service”并停止正在进行的模型请求？"),
+                                    if(plan)t("Sign out","退出登录") else t("Delete","删除"),t("Cancel","取消"),
+                                    {confirming=false}) {
+                                    if(page.isShowing && confirming && !switching){
+                                        switching=true
+                                        confirming = false
+                                        scope.launch {
+                                            try {
+                                                val revoked=commit(stopRequests=true) { host.gateway.disconnect(expected) }
+                                                if(plan && !revoked)host.message(t("Signed out locally. Confirm disconnection in ChatGPT settings.",
+                                                    "已在本机退出，远端撤销未确认。请在 ChatGPT 设置中断开 Vivy。"))
+                                            }
+                                            catch (_: Exception) { switching=false; host.message(unavailable); return@launch }
+                                            if(!page.isShowing)return@launch
+                                            page.dismiss()
+                                            show(next)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             HorizontalDivider()
@@ -320,40 +393,13 @@ internal class Connections(private val host: Main) {
                 Action(add,"add",enabled=!switching){edit(add,null,page,next,expected)}
                 if(switching)LinearProgressIndicator(Modifier.fillMaxWidth())
             }
+
             HorizontalDivider()
-            Folder(page,next,!switching)
-            HorizontalDivider()
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val disconnect = if(plan)t("Sign out and remove connection","退出并移除连接") else t("Delete current connection", "删除当前连接")
-                Action(disconnect,"delete",destructive=true,enabled=!switching){confirming=true}
-                if(confirming) {
-                    val account=if(plan)planLabel.matchEntire(service)?.groupValues?.get(1).orEmpty().ifBlank{"ChatGPT"}+suffix(service) else service
-                    ConfirmAction(disconnect,
-                        if(plan)t("Sign out of $account and stop active requests?","退出 $account 并停止正在进行的请求？")
-                        else if(folder)t("Delete $service from the encrypted folder and stop active requests?",
-                            "从加密目录删除“$service”并停止正在进行的模型请求？")
-                        else t("Delete $service from this device and stop active requests?",
-                            "从本机删除“$service”并停止正在进行的模型请求？"),
-                        if(plan)t("Sign out","退出登录") else t("Delete","删除"),t("Cancel","取消"),
-                        {confirming=false}) {
-                        if(page.isShowing && confirming && !switching){
-                            switching=true
-                            confirming = false
-                            scope.launch {
-                                try {
-                                    val revoked=commit(stopRequests=true) { host.gateway.disconnect(expected) }
-                                    if(plan && !revoked)host.message(t("Signed out locally. Confirm disconnection in ChatGPT settings.",
-                                        "已在本机退出，远端撤销未确认。请在 ChatGPT 设置中断开 Vivy。"))
-                                }
-                                catch (_: Exception) { switching=false; host.message(unavailable); return@launch }
-                                if(!page.isShowing)return@launch
-                                page.dismiss()
-                                show(next)
-                            }
-                        }
-                    }
-                }
+            Column {
+                Text(t("Settings","设置"),fontSize=14.sp,color=muted,fontWeight=FontWeight.Medium)
+                Folder(page,next,!switching)
             }
+
         }
     }
 
@@ -395,6 +441,7 @@ internal class Connections(private val host: Main) {
             var name by remember(custom) { mutableStateOf(if(cfg!=null&&custom!=cfg.optBoolean("preset"))cfg.optString("model") else "") }
             var pin by remember { mutableStateOf("") }
             var advanced by remember { mutableStateOf(false) }
+            var options by remember { mutableStateOf(cfg!=null) }
             val address = remember { FocusRequester() }
             val model = remember { FocusRequester() }
             val credential = remember { FocusRequester() }
@@ -402,6 +449,7 @@ internal class Connections(private val host: Main) {
             var error by remember(custom) { mutableStateOf<String?>(null) }
             var failed by remember(custom) { mutableStateOf<FocusRequester?>(null) }
             fun invalid(field: FocusRequester?, message: String) {
+                if(field===label)options=true
                 error = message
                 failed = field
                 if(field==null)focus.clearFocus()
@@ -448,7 +496,8 @@ internal class Connections(private val host: Main) {
                 }
             }
 
-            Field(t("Connection name (optional)","连接名称（可选）"),displayName,label,KeyboardType.Text,
+            if(custom){
+                Field(t("Connection name (optional)","连接名称（可选）"),displayName,label,KeyboardType.Text,
                 error.takeIf{failed===label},if(custom)address else model){displayName=it;error=null}
             if (custom) {
                 Field(t("HTTPS endpoint", "HTTPS 接口地址"), url, address, KeyboardType.Uri,
@@ -456,10 +505,28 @@ internal class Connections(private val host: Main) {
             }
             Field(if(custom)t("Model name","模型名称") else t("Model (default deepseek-flash)","模型（默认 deepseek-flash）"),
                 name,model,KeyboardType.Ascii,null,credential){name=it;error=null}
+            }
             val keyLabel=if(cfg!=null)t("Key (blank to keep)","密钥（留空沿用）")
                 else if(custom)t("Provider token","模型服务密钥") else t("DeepSeek API key","DeepSeek API 密钥")
             Field(keyLabel, token, credential, KeyboardType.Password, error.takeIf { failed === credential },
                 if (custom && advanced) certificate else null, ::save) { token = it; error = null }
+            if(!custom) {
+                Row(Modifier.fillMaxWidth().clickable(enabled=!saving,role=Role.Button){
+                    focus.clearFocus()
+                    options=!options
+                }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(t("Name and model","名称与模型"),Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(options))
+                }
+                CollapseBody(options){
+                    Column {
+                        Field(t("Connection name (optional)","连接名称（可选）"),displayName,label,KeyboardType.Text,
+                            error.takeIf{failed===label},model){displayName=it;error=null}
+                        Field(t("Model (default deepseek-flash)","模型（默认 deepseek-flash）"),
+                            name,model,KeyboardType.Ascii,null,null,::save){name=it;error=null}
+                    }
+                }
+            }
             if (custom) {
                 val colors = MaterialTheme.colorScheme
                 Column {
