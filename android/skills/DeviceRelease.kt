@@ -113,6 +113,8 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
     }
 
     data class Prepared(val intent:Intent,val file:File?=null)
+    class DownloadFailure(val reason:String, val status:Int=0):java.io.IOException()
+
     fun prepare(host:Main, current:()->Boolean):Prepared {
         if(!host.packageManager.canRequestPackageInstalls())
             return Prepared(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+host.packageName)))
@@ -131,11 +133,12 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
                     http.connectTimeout=10000
                     http.readTimeout=20000
                     http.setRequestProperty("Accept-Encoding","identity")
-                    if(http.responseCode in setOf(301,302,303,307,308)) {
+                    val status=http.responseCode
+                    if(status in setOf(301,302,303,307,308)) {
                         location=URL(location,requireNotNull(http.getHeaderField("Location")))
                         continue
                     }
-                    check(http.responseCode==200)
+                    if(status!=200) throw DownloadFailure("release_http",status)
                     val hash=MessageDigest.getInstance("SHA-256")
                     http.inputStream.use { input -> file.outputStream().use { out ->
                         val bytes=ByteArray(65536)
@@ -180,12 +183,12 @@ internal class DeviceInstallRoute {
         val host=guide.host
         // Keep the inspected baseline while the final package read refreshes current state.
         result.put("previousVersionCode",result.get("installedVersionCode"))
-        fun failure(reason:String) {
+        fun failure(reason:String, fallback:String="stale") {
             val code=when(reason) {
                 "incompatible_sdk","debug_signer" -> "incompatible"
                 "permission_denied" -> "denied"
                 "cancelled_or_failed" -> "not_installed"
-                else -> "stale"
+                else -> fallback
             }
             host.runOnUiThread { guide.finish(SkillSpace.failure(code).put("data",result.put("reason",reason))) }
         }
@@ -205,9 +208,20 @@ internal class DeviceInstallRoute {
                 return
             }
             catch(_:IllegalArgumentException) { host.runOnUiThread { guide.fail("conflict") }; return }
-            catch(_:Exception) {
-                host.runOnUiThread { guide.fail("unavailable") }
-                return
+            catch(e:Exception) {
+                // Do not expose a redirect URL, private file path or exception text.
+                val reason=when(e) {
+                    is DeviceRelease.DownloadFailure -> {
+                        result.put("http",e.status)
+                        e.reason
+                    }
+                    is java.net.SocketTimeoutException -> "release_timeout"
+                    is java.net.UnknownHostException -> "release_dns"
+                    is javax.net.ssl.SSLException -> "release_tls"
+                    is java.io.IOException -> "release_io"
+                    else -> "prepare_failed"
+                }
+                return failure(reason,"unavailable")
             }
             val file=prepared.file
             host.runOnUiThread {
