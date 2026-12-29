@@ -84,12 +84,14 @@ print('PASS private thread exclusion and room-bound terminal event replay')
 # chat must not block the owning room. Missing status on a live chat is uncertain.
 clear = (kernel/"RoomThreads.kt").read_text().split("fun canClear(",1)[1].split('db.rawQuery("""')[1].split('"""')[0]
 db.executescript("""
+CREATE TABLE room_due(job TEXT PRIMARY KEY,thread TEXT NOT NULL,rule INTEGER NOT NULL);
+CREATE TABLE agent_schedule(thread,state);
 CREATE TABLE room_turns(scope,thread,seq,job);
 UPDATE room_orders SET goal='ask';
 UPDATE turn_runs SET status='Running';
 """)
 def blocked():
-    return db.execute(clear,('room','room')).fetchone() is not None
+    return db.execute(clear,('room','room','room','room/concurrent')).fetchone() is not None
 assert blocked()
 db.execute("UPDATE turn_runs SET status='Completed'")
 assert not blocked()
@@ -126,7 +128,7 @@ room_source=(kernel/'RoomThreads.kt').read_text()
 due_sql=''.join(re.findall('"([^"]+)"',room_source.split('fun scheduled(',1)[1].split(',arrayOf(',1)[0]))
 ack_sql=room_source.split('db.delete("room_due","',1)[1].split('"',1)[0]
 db.executescript("""
-CREATE TABLE room_due(job TEXT PRIMARY KEY,thread TEXT NOT NULL,rule INTEGER NOT NULL);
+
 INSERT INTO room_due VALUES ('j1','private',5), ('j2','other',6), ('j3','alien',7);
 """)
 keys=('room','room/concurrent')
@@ -136,3 +138,18 @@ assert db.execute('DELETE FROM room_due WHERE '+ack_sql, ('j2',*keys)).rowcount=
 assert not db.execute(due_sql,keys).fetchall()
 assert db.execute('SELECT count(*) FROM turns WHERE thread="other"').fetchone()[0]==2
 print("PASS room-scoped unread replies, pending exclusion, cross-room ack refusal and turn retention")
+
+db.executescript('''
+UPDATE room_orders SET state='cancelled';
+UPDATE turn_runs SET status='Answered';
+''')
+assert blocked()  # unacknowledged j1
+db.execute("DELETE FROM room_due WHERE job='j1'")
+assert not blocked()  # j3 is a different room
+for lane in ('private','other'):
+    for state in ('armed','waiting','paused'):
+        db.execute('INSERT INTO agent_schedule VALUES (?,?)',(lane,state))
+        assert blocked()
+        db.execute("UPDATE agent_schedule SET state='retired'")
+        assert not blocked()
+print("PASS active, paused and unread reminder ownership across both lanes")

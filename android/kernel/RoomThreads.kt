@@ -76,7 +76,11 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                  OR EXISTS(SELECT 1 FROM turns WHERE thread=o.thread))))))
             UNION ALL SELECT 1 FROM room_turns b JOIN turn_runs r
                 ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
-                WHERE b.scope=? AND r.status='Running' LIMIT 1""",arrayOf(owner,owner)).use { !it.moveToFirst() }
+                WHERE b.scope=? AND r.status='Running'
+            UNION ALL SELECT 1 FROM room_agents a WHERE a.scope IN (?,?) AND (
+                EXISTS(SELECT 1 FROM agent_schedule s WHERE s.thread=a.thread AND s.state IN ('armed','waiting','paused'))
+                OR EXISTS(SELECT 1 FROM room_due d WHERE d.thread=a.thread))
+            LIMIT 1""",arrayOf(owner,owner,owner,"$owner/concurrent")).use { !it.moveToFirst() }
     }
 
     fun events(owner:String):Flow<JSONObject> = flow {
