@@ -308,6 +308,7 @@ final class Sessions {
           new Object[] {task.toString(), thread});
       db.setTransactionSuccessful();
       TaskActivity.terminal(scope,status,null,task.optInt("steps"));
+      TaskNotifications.afterSave(a,thread,task,status);
       return true;
     } catch (Exception error) {
       return false;
@@ -799,6 +800,7 @@ final class Sessions {
       }
       a.requests.drop(id);
       NativeCodex.forget(a,id);
+      TaskNotifications.forget(a,id);
       changed();
     } catch (Exception e) {
       a.message("Could not delete the conversation.");

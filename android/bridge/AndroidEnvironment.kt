@@ -10,6 +10,8 @@ internal object AndroidEnvironment {
         "location.request" to "Request Android location permission for a foreground user request. Recheck status afterwards.",
         "location.status" to "Check foreground location permission and service.",
         "location.current" to "Single foreground location with age and accuracy. Optional timeoutMs.",
+        "notifications.status" to "Check permission and channel for private background task outcomes.",
+        "notifications.request" to "Request permission only when the user asks for task notifications. Recheck status after the system prompt.",
         "sensors.list" to "Default sensors and units.",
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
         "calendar.status" to "Read permission only.",
@@ -60,6 +62,15 @@ internal object AndroidEnvironment {
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
         val name="android.$key"
         val input=args.optJSONObject("inputs") ?: JSONObject()
+        if(key=="notifications.status" || key=="notifications.request"){
+            val state=TaskNotifications.status(host)
+            if(key=="notifications.status" || state.optString("status")!="permission_required")return state
+            return onMain {
+                val target=scope.current() ?:return@onMain reject("foreground_required")
+                target.askNotifications()
+                JSONObject().put("status","requested")
+            }
+        }
         if(key=="location.request")return onMain {
             val target=scope.current() ?:return@onMain reject("foreground_required")
             target.askLocation()

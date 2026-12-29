@@ -12,10 +12,14 @@ public final class ShellActivity extends ComponentActivity {
     super.onCreate(state);
     host=Main.acquire(this);
     host.attach(this,state);
-    if(state==null)RoomShares.INSTANCE.receive(this,getIntent());
+    if(state==null){
+      host.outcomeIntent(getIntent());
+      RoomShares.INSTANCE.receive(this,getIntent());
+    }
   }
   @Override protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
+    host.outcomeIntent(intent);
     RoomShares.INSTANCE.receive(this,intent);
   }
   protected void onActivityResult(int code,int result,Intent intent) {

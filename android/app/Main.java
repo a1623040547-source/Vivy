@@ -160,6 +160,27 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     RoomPort port=roomWindow==null?null:roomWindow.get();
     return instance!=null && instance.foregroundAgent==this && port!=null && port.attachedHere() ? instance : null;
   }
+  static boolean reading(String id){
+    Main main=instance;
+    return main!=null && main.visible() && id.equals(main.thread);
+  }
+  private String noticeThread;
+  void outcomeIntent(Intent intent){
+    String destination=TaskNotifications.consume(this,intent);
+    if(destination!=null){noticeThread=destination;openOutcome();}
+  }
+  private void openOutcome(){
+    if(noticeThread==null || !foreground || !readyForQueue || live==null || !live.checked)return;
+    String destination=noticeThread;
+    noticeThread=null;
+    if(!sessions.exists(destination))return;
+    pages.clear();
+    sessions.open(destination);
+  }
+  void askNotifications(){
+    if(screen!=null && visible() && Build.VERSION.SDK_INT>=33)
+      screen.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},30988);
+  }
   void askLocation(){
     if(screen!=null && visible())screen.requestPermissions(new String[]{
         android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},30987);
@@ -755,7 +776,8 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           catch (Exception unavailable) { /* Keep the original lease for the next mount. */ }
         }
         if(recoveryThread!=null)sessions.changed();
-        if(foreground && !running && !busy) sessions.restoreVisit();
+        if(noticeThread!=null) openOutcome();
+        else if(foreground && !running && !busy) sessions.restoreVisit();
         if(idleAfterMount)ui.post(this::releaseIdle);
       }
       return;
@@ -899,6 +921,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     foreground = true;
     bindLaunch();
     restoreWindow();
+    openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
   }

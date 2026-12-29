@@ -50,6 +50,7 @@ final class Tasks {
         a.live.loadActivities(seq,seq);
       a.sessions.changed();
       TaskHistory.record(a.versions.db, a.thread, a.task);
+      TaskNotifications.afterSave(a,a.thread,a.task,result);
       queue.afterTurn();
       // Bounded process history, independent of prompts and document contents.
       JSONArray journal = new JSONArray(a.versions.get("journal", "[]"));
