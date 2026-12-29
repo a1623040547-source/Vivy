@@ -21,12 +21,12 @@ public final class NativeProbeService extends Service {
       @Override
       protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
           throws RemoteException {
-        if (code != NativeProbe.RUN && code != NativeProbe.SHELL) return super.onTransact(code, in, out, flags);
+        if (code != NativeProbe.RUN && code != NativeProbe.SHELL && code != NativeProbe.PROGRAM) return super.onTransact(code, in, out, flags);
         String name = in.readString(), input = in.readString();
         String stdin = code == NativeProbe.SHELL ? in.readString() : "";
         if (stdin == null || stdin.length() > 96000) return false;
         IBinder sink = in.readStrongBinder();
-        if (sink == null || !NativeProbe.valid(name, input) || !used.compareAndSet(false, true))
+        if (in.dataAvail()!=0 || sink == null || !NativeProbe.valid(name, input) || !used.compareAndSet(false, true))
           return false;
         execute(code, name, input, stdin, sink);
         return true;
@@ -78,6 +78,24 @@ public final class NativeProbeService extends Service {
     }
   }
 
+  // Not a public run(String) target. Only the dedicated, unexported Binder path
+  // can reach the loader. The program has no host class loader as a parent.
+  private String program(String payload) throws Exception {
+    if (!Process.isIsolated()) throw new SecurityException();
+    org.json.JSONObject data=new org.json.JSONObject(payload);
+    byte[] dex=android.util.Base64.decode(data.getString("dex"),android.util.Base64.NO_WRAP);
+    if (dex.length==0 || dex.length>5120 || !Gateway.hash(dex).equals(data.getString("hash")))
+      throw new SecurityException();
+    ClassLoader loader=new dalvik.system.InMemoryDexClassLoader(java.nio.ByteBuffer.wrap(dex),
+        ClassLoader.getSystemClassLoader().getParent());
+    Class<?> type=loader.loadClass("Program");
+    if (type.getClassLoader()!=loader) throw new SecurityException();
+    Method entry=type.getDeclaredMethod("run",String.class);
+    if (!Modifier.isPublic(entry.getModifiers()) || !Modifier.isStatic(entry.getModifiers())
+        || entry.getReturnType()!=String.class) throw new NoSuchMethodException();
+    return (String)entry.invoke(null,data.getString("stdin"));
+  }
+
   private String call(String name, String input) throws Exception {
     Class<?> target = Class.forName("app.vivy.android." + name, false, getClassLoader());
     Method method = target.getDeclaredMethod("run", String.class);
@@ -88,7 +106,12 @@ public final class NativeProbeService extends Service {
   }
 
   private void execute(int operation, String name, String input, String stdin, IBinder sink) throws RemoteException {
-    FutureTask<String> task = new FutureTask<>(() -> operation == NativeProbe.SHELL ? shell(input, stdin) : call(name, input));
+    FutureTask<String> task = new FutureTask<>(() -> switch (operation) {
+      case NativeProbe.SHELL -> shell(input, stdin);
+      case NativeProbe.PROGRAM -> program(input);
+      case NativeProbe.RUN -> call(name, input);
+      default -> throw new IllegalArgumentException();
+    });
     new Thread(task, "VivyProbe").start();
     String value = null;
     int status;

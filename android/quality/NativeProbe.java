@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 final class NativeProbe extends Binder implements ServiceConnection {
   static final int LIMIT = 8192;
   static final int RUN = FIRST_CALL_TRANSACTION;
-  static final int RESULT = RUN + 1, SHELL = RUN + 2;
+  static final int RESULT = RUN + 1, SHELL = RUN + 2, PROGRAM = RUN + 3;
   static final int OK = 0, BAD_METHOD = 1, FAILED = 2, TIMED_OUT = 3, BAD_RESULT = 4;
 
   static final class Unavailable extends Exception {
@@ -36,14 +36,19 @@ final class NativeProbe extends Binder implements ServiceConnection {
   }
 
   static String run(Context context, String name, String input) throws Exception {
-    return isolated(context, RUN, name, input, "");
+    return isolated(context, RUN, name, input, "", null);
   }
 
   static String shell(Context context, String cmd, String stdin) throws Exception {
-    return isolated(context, SHELL, "shell", cmd, stdin);
+    return isolated(context, SHELL, "shell", cmd, stdin, null);
   }
 
-  private static String isolated(Context context, int operation, String name, String input, String stdin) throws Exception {
+  static String program(Context context, RoutineProgram.Dispatch dispatch) throws Exception {
+    return isolated(context, PROGRAM, "Program", "", "", dispatch);
+  }
+
+  private static String isolated(Context context, int operation, String name, String input, String stdin,
+                                 RoutineProgram.Dispatch dispatch) throws Exception {
     if (Looper.myLooper() == Looper.getMainLooper())
       throw new IllegalStateException("Run probes off the main thread.");
     if (!valid(name, input)) throw new IllegalArgumentException("Invalid native probe fixture.");
@@ -65,7 +70,7 @@ final class NativeProbe extends Binder implements ServiceConnection {
         throw new Unavailable();
       }
       if (!bound) throw new Unavailable();
-      return call.invoke(operation, name, input, stdin);
+      return call.invoke(operation, name, input, stdin, dispatch);
     } finally {
       try {
         app.unbindService(call);
@@ -75,7 +80,7 @@ final class NativeProbe extends Binder implements ServiceConnection {
     }
   }
 
-  private String invoke(int operation, String name, String input, String stdin) throws Exception {
+  private String invoke(int operation, String name, String input, String stdin, RoutineProgram.Dispatch dispatch) throws Exception {
     IBinder endpoint;
     try {
       endpoint = service.get(3, TimeUnit.SECONDS);
@@ -86,7 +91,7 @@ final class NativeProbe extends Binder implements ServiceConnection {
     Parcel request = Parcel.obtain();
     try {
       request.writeString(name);
-      request.writeString(input);
+      request.writeString(operation == PROGRAM ? dispatch.checkedPayload() : input);
       if (operation == SHELL) request.writeString(stdin);
       request.writeStrongBinder(this);
       if (!endpoint.transact(operation, request, null, FLAG_ONEWAY)) throw new Unavailable();

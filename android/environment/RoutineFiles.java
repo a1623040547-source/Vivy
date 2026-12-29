@@ -66,6 +66,8 @@ final class RoutineFiles {
       this.stdin=stdin;
     }
 
+    boolean hasCommand() { return script!=null; }
+
     String command() {
       if (script==null) throw new IllegalArgumentException("No Android command");
       return script;
