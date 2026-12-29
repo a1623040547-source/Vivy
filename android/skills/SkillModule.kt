@@ -52,6 +52,15 @@ internal class SkillSnapshot(
 }
 
 internal class SkillWorkspace(private val host: Main) {
+    fun routineOwners(): List<String> {
+        val path=WorkspacePath.resolve(host.space.target().getString("path"))
+        val skills=host.skills.library.forProject().map { "skill/"+it.id }.sorted()
+        return (listOfNotNull(path.takeUnless { it.host() }?.mount,"root")+skills).distinct()
+    }
+
+    fun inspectRoutine(owner:String,request:JSONObject):JSONObject =
+        host.space.routines(owner).inspect(request)
+
     private val publicObjects = SkillRepository.PublicObjects(SkillRepository.PUBLIC)
     // The provider is optional. Resolving it again at each read also checks
     // scoped skill references, active-turn pins and revocation.

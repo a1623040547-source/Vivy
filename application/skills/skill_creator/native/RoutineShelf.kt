@@ -27,9 +27,7 @@ import org.json.JSONObject
     val retry=t("The file or workspace changed, or access failed. Refresh and review the current version.",
         "文件或工作空间已改变，或访问失败。请刷新并核对当前版本。")
     LaunchedEffect(generation) {
-        val skills=host.skills.library.forTurn().map { "skill/"+it.id }.sorted()
-        val path=runCatching { WorkspacePath.resolve(host.space.target().getString("path")) }.getOrNull()
-        owners=(listOfNotNull(path?.takeUnless{it.host()}?.mount,"root")+skills).distinct()
+        owners=runCatching { host.skills.workspace.routineOwners() }.getOrDefault(listOf("root"))
         if(owner !in owners) owner=owners.first()
         any=withContext(Dispatchers.IO){ RoutineApprovals.hasAny(host) }
     }
@@ -40,7 +38,7 @@ import org.json.JSONObject
     val page by produceState<Result<JSONObject>?>(null,owner,offset,generation) {
         value=null
         if(owner.isNotEmpty()) value=withContext(Dispatchers.IO) {
-            runCatching { host.space.routines(owner).inspect(JSONObject().put("offset",offset)) }
+            runCatching { host.skills.workspace.inspectRoutine(owner,JSONObject().put("offset",offset)) }
         }
     }
     SkillTitle(t("Routines","工作流程"))
@@ -95,7 +93,7 @@ import org.json.JSONObject
         LaunchedEffect(Unit) {
             if(!all) withContext(Dispatchers.IO) {
                 runCatching {
-                    val d=host.space.routines(owner).inspect(JSONObject().put("name",selected))
+                    val d=host.skills.workspace.inspectRoutine(owner,JSONObject().put("name",selected))
                     approved=d.has("java") && RoutineApprovals.permits(host,owner,selected,d.getString("digest"),d.getString("sourceDigest"))
                     doc=d
                 }.onFailure { failed=true }
