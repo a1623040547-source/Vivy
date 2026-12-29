@@ -554,6 +554,9 @@ final class Tasks {
         if (dialogue != null && !dialogue.optString("taskId").isEmpty())
           a.task.put("originTaskId", dialogue.getString("taskId"));
       }
+      boolean roomRetry=resume && a.task.has("roomOrigin") && !a.task.optBoolean("roomForeground");
+      JSONObject original=a.task;
+      if(roomRetry)a.task=new JSONObject(original.toString());
       boolean afterInstall=resume && a.task.has("installedReceipt") && a.task.optBoolean("reviewInstalled");
       // The stored claim remains pending until the first model dispatch is ready.
       if(!afterInstall)a.task.remove("reviewInstalled");
@@ -588,17 +591,26 @@ final class Tasks {
               "lastRecovery"
             }) a.task.remove(k);
       }
-      if(resume && a.task.has("roomOrigin") && !a.task.optBoolean("roomForeground") &&
-          !new RoomOrders(a.versions.db).claimRetry(a.thread,a.task.getString("taskId"))){
-        a.gateway.endTurn();
-        return;
-      }
+      a.task.put("status", "Running").put("manual", manual);
+      if (manual) a.task.put("checkpoint", new JSONObject().put("goal", "Local edit"));
+      if(roomRetry){
+        boolean claimed=false;
+        try {
+          String snapshot=a.task.toString();
+          claimed=new RoomOrders(a.versions.db).claimRetry(a.thread,a.task.getString("taskId"),
+              () -> a.versions.put("task",snapshot));
+        } finally {
+          if(!claimed){
+            a.task=original;
+            a.authorized=false;
+            a.gateway.endTurn();
+          }
+        }
+        if(!claimed)return;
+      } else if (resume || (manual && !delivery)) a.versions.put("task", a.task.toString());
       a.generation++;
       a.running = true;
       a.evidence = "Unchecked";
-      a.task.put("status", "Running").put("manual", manual);
-      if (manual) a.task.put("checkpoint", new JSONObject().put("goal", "Local edit"));
-      if (resume || (manual && !delivery)) a.versions.put("task", a.task.toString());
       if (retryUpdate) {
         a.live.event("resumed", true);
         try {

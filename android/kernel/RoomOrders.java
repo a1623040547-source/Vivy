@@ -90,7 +90,17 @@ final class RoomOrders {
 
   // Serialize an edit retry with link(). A link that wins prevents this retry,
   // and a retry that wins makes the previous edit active before a link can commit.
-  boolean claimRetry(String thread,String job) {
+  boolean claimRetry(String thread,String job,Runnable save) {
+    db.beginTransactionNonExclusive();
+    try {
+      if(!markRunning(thread,job))return false;
+      save.run();
+      db.setTransactionSuccessful();
+      return true;
+    } finally { db.endTransaction(); }
+  }
+
+  private boolean markRunning(String thread,String job) {
     try (android.database.sqlite.SQLiteStatement s=db.compileStatement(
         "UPDATE turn_runs SET status='Running' WHERE thread=? AND seq=1 AND job=? "
         +"AND NOT EXISTS(SELECT 1 FROM room_revisions WHERE previous=?)")) {

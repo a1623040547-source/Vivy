@@ -104,13 +104,22 @@ public class RoomLeaseTest {
     }finally{d.endTransaction();}
     ok(r.accept(edit,edit.thread,project,()->true,()->bind(d,edit)));
     d.execSQL("UPDATE turn_runs SET status='Failed' WHERE job=?",new Object[]{edit.job});
-    ok(r.claimRetry(edit.thread,edit.job));
+    try{
+      r.claimRetry(edit.thread,edit.job,()->{
+        d.execSQL("UPDATE turns SET body='rollback' WHERE thread=?",new String[]{edit.thread});
+        throw new IllegalStateException("snapshot interrupted");
+      });
+      throw new AssertionError();
+    }catch(IllegalStateException failure){ok("snapshot interrupted".equals(failure.getMessage()));}
+    ok("Failed".equals(r.result(r.byJob(edit.job))));
+    System.out.println("PASS interrupted retry rolls back both status and snapshot");
+    ok(r.claimRetry(edit.thread,edit.job,()->{}));
     d.beginTransaction();
     try{
       ok("edit_still_active".equals(r.link(edit2,edit.job)));
       d.execSQL("UPDATE turn_runs SET status='Failed' WHERE job=?",new Object[]{edit.job});
       ok(r.link(edit2,edit.job)==null);
-      ok(!r.claimRetry(edit.thread,edit.job));
+      ok(!r.claimRetry(edit.thread,edit.job,()->{throw new AssertionError();}));
       ok(r.cancel(room,"edit2",edit2.job));
       RoomOrders.Order edit3=r.reserve(room,"edit3","{}",project,goal,()->true);
       ok(r.link(edit3,edit2.job)==null && r.version(edit3.job,new org.json.JSONObject()).getInt("taskVersion")==3);
