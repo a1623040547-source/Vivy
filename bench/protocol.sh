@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
   sed -n '/^  static String hash(byte\[\] bytes)/,/^  }/p' android/kernel/Gateway.java
   echo '}'
 } > "$out/Gateway.java"
+javac -cp "$1" -d "$out" android/kernel/ViewObservations.java bench/ViewObservationsTest.java
+java -cp "$1:$out" app.vivy.android.ViewObservationsTest
 preview=$(find application/skills -path '*/ui_preview/skill.json' -type f)
 test -f "$preview"
 javac -cp "$1" -d "$out" "$out/Gateway.java" android/skills/VerificationRuns.java "${preview%/*}/native/PreviewCase.java" bench/VerificationRunsTest.java

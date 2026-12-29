@@ -137,7 +137,20 @@ internal class Attachments(private val host: Main) {
     }
 
     // Display metadata travels with the transcript page, pixels only with visible cards.
-    class Ref(val position:Int, val name:String, val kind:String)
+    class Ref(val position:Int, internal val stored:String, rawKind:String) {
+        val kind = if(position>=6) rawKind else when(rawKind.substringBefore(" · ")) {
+            "MP4","MOV","WEBM","MKV","M4V","3GP","VIDEO" -> "VIDEO"
+            "M4A","MP3","WAV","OGG","FLAC","AAC","OPUS","AUDIO" -> "AUDIO"
+            else -> rawKind
+        }
+        val source = when {
+            position<6 -> "upload"
+            ChatArtifacts.eventName.matches(stored) -> stored.substringBefore('.')
+            else -> "generated"
+        }
+        val observation = source !in setOf("upload","generated","delivery")
+        val name = if(position<6 || source=="generated") stored else source+"."+stored.substringAfterLast('.')
+    }
     fun generated(thread:String,seq:Int,name:String,jpeg:ByteArray):Ref {
         // Leave the user-selected slots untouched.
         db.beginTransactionNonExclusive()

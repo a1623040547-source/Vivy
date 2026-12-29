@@ -35,6 +35,7 @@ final class NativeCodex {
   private final String installedReceipt;
   private boolean pendingReview;
   private final CoreCatalog catalog;
+  private final ViewObservations observedImages=new ViewObservations();
   private final Set<String> observedReads=new HashSet<>();
   private String previous,pendingSpan,pendingTool;
   private SessionLog pendingLog;
@@ -581,6 +582,12 @@ final class NativeCodex {
       media=null;
       cached=undelivered;
       undelivered=null;
+      }
+      if(!closed && tools.checkout && receiptJob.isEmpty() && !tools.noteOnly && !tools.researchOnly) {
+        observedImages.collect(source.optJSONArray("input"),(path,url)->{
+          if(!closed && host.access.full() && tools.workspace!=null)
+            new ChatArtifacts(host,chat,userSeq,task).view(path,url,workingDirectory(),tools.workspace.getString("path"));
+        });
       }
       // Core must not wait for HTTP headers for the entire duration of a model turn.
       // EventSource skips comments before stream.next(), so a comment cannot reset
@@ -1412,7 +1419,7 @@ final class NativeCodex {
           if(tool.equals("attachment_read")) {
             JSONObject page;
             try {
-              page=new AttachmentFiles(host).access(chat,p.getJSONObject("arguments"),picture->{
+              page=new AttachmentFiles(host).access(chat,p.getJSONObject("arguments"),userSeq,task,picture->{
                 if(media!=null)throw new IllegalStateException();
                 media=picture;
                 return kotlin.Unit.INSTANCE;

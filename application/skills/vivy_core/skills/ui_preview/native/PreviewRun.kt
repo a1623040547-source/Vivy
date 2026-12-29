@@ -38,6 +38,7 @@ internal class PreviewRun {
         val start=elapsedRealtime()
         val owner=host.thread
         val task=guide.taskKey
+        val seq=guide.messageSeq
         val build=host.skills.installedBuild
         if(!current())return
         val style=DialogStyle.current(host)
@@ -155,6 +156,8 @@ internal class PreviewRun {
                                         data.remove("steps")
                                     }
                                 }
+                                val saved = frame && current() &&
+                                    ChatArtifacts(host,owner,seq,task).render(token,current)
                                 host.runOnUiThread receipt@{
                                     busy=false
                                     if (!current()) {
@@ -163,7 +166,7 @@ internal class PreviewRun {
                                         return@receipt
                                     }
                                     // Only the latest observed render belongs to the turn. Never log full paths or pixels.
-                                    if (image!=null && q.optString("observe")=="true") {
+                                    if (!saved && image!=null && q.optString("observe")=="true") {
                                         guide.presentRender(token)
                                     }
                                     done(answer)
