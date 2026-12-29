@@ -13,6 +13,28 @@ import org.json.*;
 public class Main extends MutableContextWrapper implements androidx.lifecycle.LifecycleOwner {
   private static Main instance;
   private Main peer, peerOwner;
+  // A side application owns a persistent Core conversation distinct from both
+  // the selected chat and any detached execution lease.
+  private Main foregroundAgent;
+  String agentScope, agentOrigin;
+  Main agentSession(String scope,String id,boolean create) {
+    if (destroyed || recoveryThread!=null || id.equals(thread)) return null;
+    Main w=foregroundAgent;
+    if(w!=null && !w.destroyed) {
+      if(scope.equals(w.agentScope) && id.equals(w.recoveryThread))return w;
+      if(!create || w.running || w.busy || w.requests.hasWork())return null;
+      w.shutdown();
+    }
+    if(!create)return null;
+    w=new Main(app);
+    w.recoveryThread=id;
+    w.agentScope=scope;
+    foregroundAgent=w;
+    try {w.runDetached();return w;}
+    catch(RuntimeException failure){w.shutdown();foregroundAgent=null;throw failure;}
+  }
+  boolean agentReady(){return !destroyed && readyForQueue && agentScope!=null && recoveryThread.equals(thread);}
+
   String recoveryThread;
   boolean recovering(String id){return peer!=null && !peer.destroyed && peer.recoveryThread.equals(id);}
   boolean ownsRecovery(Main owner,String id){return peer==owner && recovering(id);}
@@ -193,7 +215,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     releaseFrame();
     setBaseContext(app);
     if(destroyed)return;
-    if(peer!=null || running || busy || requests.hasWork() || !started || gateway==null){
+    if(peer!=null || (foregroundAgent!=null && foregroundAgent.running) || running || busy || requests.hasWork() || !started || gateway==null){
       try { runDetached(); }
       catch(RuntimeException failure){ shutdown(); }
     }
@@ -202,7 +224,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private boolean idleAfterMount;
   void releaseIdle(){
     idleAfterMount=false;
-    if(peer!=null || running || busy || requests.hasWork() || gateway==null)return;
+    if(agentScope!=null || (foregroundAgent!=null && foregroundAgent.running) || peer!=null || running || busy || requests.hasWork() || gateway==null)return;
     if(screen==null)shutdown();
     else if(display!=null){
       // Restoring the original chat starts a new composition. A stopped Activity
@@ -825,6 +847,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     peerOwner=null;
     if(owner!=null && owner.peer==this && !owner.destroyed)
       ui.post(()->{if(owner.peer==this && !owner.destroyed)owner.peerActive();});
+    if(foregroundAgent!=null){foregroundAgent.shutdown();foregroundAgent=null;}
     if(instance==this)instance=null;
     releaseFrame();
     dismissOpening();

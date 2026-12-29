@@ -93,6 +93,8 @@ final class Sessions {
   void restore() throws Exception {
     Versions v = a.versions;
     db = v.db;
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_agents(scope TEXT PRIMARY KEY,thread TEXT UNIQUE NOT NULL)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_turns(scope TEXT,origin TEXT,thread TEXT,job TEXT UNIQUE,seq INTEGER,PRIMARY KEY(scope,origin))");
     db.execSQL(
         "CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,title TEXT NOT NULL,updated INTEGER"
             + " NOT NULL,n INTEGER NOT NULL)");
@@ -338,6 +340,12 @@ final class Sessions {
           if(size==0)claimTransfer(text);
           TraceLinks.start(db,a.thread,size+1,a.task);
           TurnStore.start(a);
+          if(a.task.optBoolean("roomForeground")) {
+            if(!a.thread.equals(a.recoveryThread) || !a.agentScope.equals(a.task.optString("roomOwner")))
+              throw new IllegalStateException("Unbound agent");
+            db.execSQL("INSERT INTO room_turns VALUES(?,?,?,?,?)",new Object[]{
+                a.agentScope,a.task.optString("roomOrigin"),a.thread,a.task.optString("taskId"),size+1});
+          }
           if (a.task.has("executionPlanSeq")) a.versions.put("plan.mode","false");
           a.versions.put("task",a.task.toString());
         }

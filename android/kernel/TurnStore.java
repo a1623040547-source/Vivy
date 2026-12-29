@@ -136,6 +136,7 @@ final class TurnStore {
           "requirement",
           "modelAssignment",
           "localReviewJob",
+          "roomForeground",
           "roomOwner",
           "roomOrigin",
           "roomEpoch",

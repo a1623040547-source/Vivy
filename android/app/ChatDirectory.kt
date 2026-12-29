@@ -186,9 +186,9 @@ private val WHITESPACE=Regex("""\s+""")
 private const val CHAT_HEADERS="""
 WITH pins AS (SELECT thread FROM chat_state WHERE k='pin' AND thread IS NOT NULL),
 page AS (
- SELECT * FROM (SELECT id,title,updated,n,1 pinned,rowid AS pos FROM chats WHERE id IN pins ORDER BY updated DESC,rowid DESC LIMIT -1)
+ SELECT * FROM (SELECT id,title,updated,n,1 pinned,rowid AS pos FROM chats WHERE id NOT IN (SELECT thread FROM room_agents) AND id IN pins ORDER BY updated DESC,rowid DESC LIMIT -1)
  UNION ALL
- SELECT * FROM (SELECT id,title,updated,n,0 pinned,rowid AS pos FROM chats WHERE id NOT IN pins ORDER BY updated DESC,rowid DESC LIMIT -1)
+ SELECT * FROM (SELECT id,title,updated,n,0 pinned,rowid AS pos FROM chats WHERE id NOT IN (SELECT thread FROM room_agents) AND id NOT IN pins ORDER BY updated DESC,rowid DESC LIMIT -1)
  LIMIT ? OFFSET ?
 )
 SELECT p.id,p.title,p.updated,p.n,cs.v,sc.project,p.pinned FROM page p

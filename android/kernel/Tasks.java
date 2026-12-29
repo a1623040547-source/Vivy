@@ -508,6 +508,10 @@ final class Tasks {
                 .put("replying", dialogue != null)
                 .put("pending", dialogue == null ? "" : dialogue.optString("goal"))
                 .put("actions", new JSONArray());
+        if (a.agentScope!=null && a.agentOrigin!=null && order==null)
+          a.task.put("roomForeground",true).put("roomOwner",a.agentScope)
+              .put("roomOrigin",a.agentOrigin).put("roomEpoch",a.access.epoch())
+              .put("roomProfile",a.gateway.profileKey());
         if (order!=null) a.task.put("roomOwner",order.room)
             .put("roomOrigin",order.origin);
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);

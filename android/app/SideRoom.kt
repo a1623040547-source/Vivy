@@ -19,6 +19,81 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         require(java.util.UUID.fromString(roomId).toString()==roomId)
         return "$room/$roomId"
     }
+    // The owning extension supplies a stable room id and immutable source id.
+    // Only Core can allocate the thread and publish a task/assistant receipt.
+    private fun agentId(owner:String,create:Boolean):String? {
+        val db=host.versions.db
+        if(create)db.execSQL("INSERT OR IGNORE INTO room_agents VALUES(?,?)",
+            arrayOf(owner,java.util.UUID.randomUUID().toString()))
+        return db.rawQuery("SELECT thread FROM room_agents WHERE scope=?",arrayOf(owner)).use{
+            if(it.moveToFirst())it.getString(0) else null
+        }
+    }
+    suspend fun agentTurn(roomId:String,sourceUid:String):JSONObject? {
+        check(current() && visible())
+        val owner=scope(roomId)
+        val db=host.versions.db
+        val receipt=withContext(Dispatchers.IO) {
+            db.rawQuery("""SELECT b.thread,b.job,b.seq,u.body,r.status,f.body,
+                (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job
+                     AND p.item LIKE 'comment:%' ORDER BY rowid DESC LIMIT 1)
+                FROM room_turns b JOIN room_agents a ON a.scope=b.scope AND a.thread=b.thread
+                JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user'
+                JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
+                LEFT JOIN turns f ON f.thread=b.thread AND f.seq=b.seq+1 AND f.role='assistant'
+                WHERE b.scope=? AND b.origin=?""",arrayOf(owner,sourceUid)).use { row ->
+                if(!row.moveToFirst())null else JSONObject().put("sourceUid",sourceUid)
+                    .put("thread",row.getString(0)).put("job",row.getString(1)).put("seq",row.getInt(2))
+                    .put("goal",row.getString(3)).put("status",row.getString(4))
+                    .put("text",row.getString(5).orEmpty()).put("comment",row.getString(6).orEmpty())
+            }
+        } ?:return null
+        check(current() && visible())
+        val agent=host.agentSession(owner,receipt.getString("thread"),false)
+        if(agent?.running==true && agent.task.optString("taskId")==receipt.getString("job") &&
+            agent.live?.streamingSeq==receipt.getInt("seq"))receipt.put("stream",agent.live.streamingText)
+        else if(receipt.optString("status")=="Running" && agent==null)receipt.put("status","Interrupted")
+        return receipt
+    }
+
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String=""):JSONObject? {
+        check(current() && visible() && host.gateway.ready())
+        require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200)
+        require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
+        val owner=scope(roomId)
+        val epoch=host.access.epoch()
+        val model=host.gateway.profileKey()
+        val id=checkNotNull(agentId(owner,true))
+        val w=host.agentSession(owner,id,true) ?:return null
+        repeat(160){
+            if(!w.agentReady() && !w.isDestroyed) kotlinx.coroutines.delay(100)
+        }
+        check(w.agentReady() && w.gateway.ready() && model==w.gateway.profileKey())
+        val old=agentTurn(roomId,sourceUid)
+        if(old!=null){
+            check(old.getString("goal")==goal && old.getString("thread")==id)
+            if(resumeJob.isEmpty())return old
+            check(old.getString("job")==resumeJob && old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
+        } else check(resumeJob.isEmpty())
+        if(w.tasks.busyForMessage() || w.requests.hasWork())return null
+        check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
+            w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
+        w.agentOrigin=sourceUid
+        try {
+            if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance,false)
+            else w.tasks.resumeTurn(resumeJob)
+        } finally {w.agentOrigin=null}
+        return agentTurn(roomId,sourceUid) ?:error("Core did not accept this turn")
+    }
+    fun stopAgent(roomId:String,sourceUid:String,job:String):Boolean {
+        if(!current() || !visible())return false
+        val owner=scope(roomId)
+        val w=host.agentSession(owner,agentId(owner,false)?:return false,false)?:return false
+        if(!w.running || w.task.optString("roomOwner")!=owner || w.task.optString("roomOrigin")!=sourceUid ||
+            w.task.optString("taskId")!=job)return false
+        w.tasks.cancel()
+        return true
+    }
     private fun view(order:RoomOrders.Order):JSONObject = JSONObject()
         .put("sourceUid",order.origin).put("goal",order.goal)
         .put("target",order.target?.let { JSONObject(it) })
