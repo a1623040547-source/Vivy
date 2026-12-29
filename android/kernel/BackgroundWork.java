@@ -51,10 +51,27 @@ final class BackgroundWork {
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
-    // Explicit current-project edits need the same snapshot checks as research.
-    // A replay must keep its accepted identity even after that work changed the project.
-    boolean current=(research && path.isEmpty()) ||
-        (room && old==null && workspace!=null && !path.isEmpty() && path.equals(workspace.optString("path")));
+    // The foreground room can be mounted elsewhere than its private agent.
+    // Retry an accepted slot exactly. A new revision retains the original
+    // project identity, but must resolve its live revision like an explicit path.
+    boolean implicitRoom=room && research && path.isEmpty();
+    JSONObject expected=null;
+    if(implicitRoom){
+      if(old!=null)path=new JSONObject(old.target).getString("path");
+      else {
+        if(args.has("revises")){
+          RoomOrders.Order previous=orders.byJob(args.getString("revises"));
+          if(previous==null || !owner.equals(previous.room) || "forgotten".equals(previous.state))
+            return error("unknown_job");
+          if(!RoomOrders.research(previous))return error("task_target_changed");
+          expected=new JSONObject(previous.target);
+        }else expected=t.optJSONObject("roomTarget");
+        if(expected==null || expected.optBoolean("unavailable"))return error("inactive_workspace");
+        path=expected.getString("path");
+      }
+    }
+    boolean current=(!room && research && path.isEmpty()) ||
+        (room && !implicitRoom && old==null && workspace!=null && !path.isEmpty() && path.equals(workspace.optString("path")));
     if(current){
       if(workspace==null || workspace.optBoolean("unavailable") || !thread.equals(workspace.optString("session"))
           || !t.getString("targetId").equals(workspace.getString("id")))return error("inactive_workspace");
@@ -66,6 +83,9 @@ final class BackgroundWork {
     }
     JSONObject target=old==null?a.space.resolveRoomTarget(path):new JSONObject(old.target);
     if(target==null || !path.equals(target.getString("path")))return error("invalid_or_rebound_target");
+    if(expected!=null && (!expected.getString("id").equals(target.getString("id"))
+        || (!args.has("revises") && !expected.getString("revision").equals(target.getString("revision")))))
+      return error("workspace_changed");
     if(current && (!target.getString("id").equals(workspace.getString("id"))
         || !target.getString("revision").equals(workspace.getString("revision"))))return error("workspace_changed");
     // An accepted tool call is itself consent to dispatch. Persist identity and lease together.

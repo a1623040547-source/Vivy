@@ -12,6 +12,8 @@ The room entry projection keeps authorized `task_delegate` and `task_status` dir
 
 For a private room directory, `SkillGuide.roomMessageId(roomId)` checks the live foreground lease and its persisted room, origin, thread, job and sequence. The module can then select the project recorded on that unique message. This does not grant access to its files or change the execution mount.
 
+Foreground research with no path uses the sending room’s workspace snapshot, persisted with the turn. A retry reuses its accepted order. An implicit correction resolves the original project and path at its current revision. Missing snapshots never fall back to a detached worker. Explicit paths and ordinary chat mounts retain their existing checks.
+
 A reservation identifies a room, source message, exact goal, canonical project revision and a fresh chat/job pair. Only explicit dispatch requests a persisted Android job. The job waits for an idle background host, mounts that new chat with the ordinary scheduled return path, and checks access, connection, target and revision again before committing its first turn and receipt together. Cancellation before claim fences the source. Read the exact first run status after interruption. Never recreate work from a reply or reuse an open conversation. The foreground room follows the order by source ID. Only the owning job can cancel a running order.
 
 ## From a message to an action

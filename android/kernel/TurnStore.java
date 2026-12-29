@@ -140,6 +140,7 @@ final class TurnStore {
           "roomReceipt",
           "roomOwner",
           "roomOrigin",
+          "roomTarget",
           "roomEpoch",
           "roomProfile",
           "objective",

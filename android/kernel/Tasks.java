@@ -519,6 +519,7 @@ final class Tasks {
                 .put("actions", new JSONArray());
         if (a.agentScope!=null && a.agentOrigin!=null && order==null)
           a.task.put("roomForeground",true).put("roomOwner",a.agentScope)
+              .put("roomTarget",a.agentTarget)
               .put("roomPersona",a.agentPersona).put("roomOrigin",a.agentOrigin).put("roomEpoch",a.access.epoch())
               .put("roomProfile",a.gateway.profileKey());
         if(a.agentReceipt!=null && a.task.optBoolean("roomForeground"))

@@ -1,0 +1,65 @@
+package app.vivy.android;
+
+import org.json.*;
+import java.util.*;
+
+// Execute the reservation preflight from BackgroundWork against two independent mounts.
+final class RoomTargetTest {
+  static class RoomOrders {
+    static final class Order { final String room,state,target; final boolean read; Order(String r,String s,String t,boolean b){room=r;state=s;target=t;read=b;} }
+    static boolean research(Order o){return o.read;}
+    Order prior;
+    Order byJob(String id){return "original".equals(id)?prior:null;}
+  }
+  static final RoomOrders orders=new RoomOrders();
+  static JSONObject saved(String path,String id,String rev) throws Exception {
+    return new JSONObject().put("id",id).put("path",path).put("revision",rev);
+  }
+  static class Space {
+    Map<String,JSONObject> mounts=new HashMap<>();
+    JSONObject target(){return mounts.get("/vivy");}
+    JSONObject resolveRoomTarget(String path){return mounts.get(path);}
+  }
+  static final RoomTargetTest a=new RoomTargetTest();
+  final Space space=new Space();
+  static JSONObject error(String code)throws Exception{return new JSONObject().put("error",code);}
+  static JSONObject select(JSONObject t,boolean room,JSONObject args,String path,RoomOrders.Order old)throws Exception {
+    boolean research=true;
+    String owner="chat",thread="agent";
+    JSONObject workspace=saved("/vivy","/vivy","1").put("session",thread);
+    // INSERT_PREFLIGHT
+    return target;
+  }
+  static void check(boolean condition){if(!condition)throw new AssertionError();}
+  public static void main(String[] unused)throws Exception {
+    JSONObject source=saved("/local/amber","A","5"), worker=saved("/vivy","/vivy","1");
+    JSONObject task=new JSONObject().put("targetId","/vivy").put("roomTarget",source);
+    JSONObject restored=new JSONObject(task.toString()), empty=new JSONObject();
+    JSONObject change=new JSONObject().put("revises","original");
+    a.space.mounts.put("/vivy",worker);
+    a.space.mounts.put("/local/amber",source);
+    check(select(restored,true,empty,"",null)==source);
+    check(select(restored,false,empty,"",null)==worker);
+    check(select(restored,true,empty,"/vivy",null)==worker);
+    task.remove("roomTarget");
+    check(select(task,true,empty,"",null).has("error"));
+    var previous=new RoomOrders.Order("chat","accepted",source.toString(),true);
+    orders.prior=previous;
+    task.put("roomTarget",worker);
+    check(select(task,true,change,"",null)==source);
+    check(select(task,true,change,"/vivy",null)==worker); // link independently rejects retargeting
+    JSONObject later=saved("/local/amber","A","6");
+    a.space.mounts.put("/local/amber",later);
+    check(select(restored,true,empty,"",null).has("error"));
+    check(select(task,true,change,"",null)==later);
+    check(select(task,true,empty,"",previous).getString("revision").equals("5"));
+    a.space.mounts.put("/local/amber",saved("/local/amber","B","5"));
+    check(select(restored,true,empty,"",null).has("error"));
+    check(select(task,true,change,"",null).has("error"));
+    orders.prior=new RoomOrders.Order("foreign","accepted",worker.toString(),true);
+    check(select(task,true,change,"",null).has("error"));
+    orders.prior=new RoomOrders.Order("chat","forgotten",worker.toString(),true);
+    check(select(task,true,change,"",null).has("error"));
+    System.out.println("PASS detached mount, restored source, missing snapshot, explicit path, ordinary chat, revision, retry, foreign and replaced targets");
+  }
+}

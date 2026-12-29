@@ -220,6 +220,14 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                                  resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
+        // Snapshot the sending page before any suspension. Detached agents keep
+        // their own checkout. Neither a retry nor a receipt inherits a new page.
+        val sendingTarget=if(event==null && resumeJob.isEmpty())runCatching {
+            val mount=host.space.target()
+            check(!mount.optBoolean("unavailable"))
+            JSONObject().put("id",mount.getString("id")).put("path",mount.getString("path"))
+                .put("revision",mount.getString("revision"))
+        }.getOrNull() else null
         val bound=agentTurn(roomId,sourceUid)
         if(bound!=null && resumeJob.isEmpty()){
             check(bound.getString("goal")==goal)
@@ -276,6 +284,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         // Only compiled application code supplies the role. Never promote conversation data.
         val message=if(guidance.isBlank())goal else goal+"\n\n"+guidance
         w.agentPersona=persona.takeIf { event==null && it.isNotBlank() }
+        w.agentTarget=sendingTarget
         w.agentOrigin=sourceUid
         w.agentReceipt=event?.getString("job")
         try {
@@ -285,7 +294,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         } catch(e:Exception){
             android.util.Log.w("VivyShare","submit "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
             throw e
-        } finally {w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
+        } finally {w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
         if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)
         return receipt ?:error("Core did not accept this turn")
