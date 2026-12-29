@@ -26,6 +26,12 @@
                 <action android:name="android.intent.action.TIME_SET"/>
             </intent-filter>
         </receiver>
+        <receiver android:name=".SpaceWidget" android:exported="false" android:label="@string/vi_space_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/vi_space_widget"/>
+        </receiver>
         <receiver android:name=".Updates" android:exported="false"/>
         <activity android:name=".ShellActivity" android:launchMode="singleTask" android:theme="@style/ViStart" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <!-- Navigation only. OAuth results are accepted exclusively on loopback. -->
