@@ -2,7 +2,10 @@ package app.vivy.android
 
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,6 +87,7 @@ internal class LibraryActions(val s: ChatScreen, val root: AppPage, val zh: Bool
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
                               visit: (() -> Unit) -> Unit, dismiss: (() -> Unit) -> Unit) {
@@ -105,64 +109,79 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
     var held by remember(rows) { mutableIntStateOf(-1) }
     var offset by remember(rows) { mutableFloatStateOf(0f) }
     val target = if (held < 0) -1 else (held + (offset / step).roundToInt()).coerceIn(rows.indices)
-    for ((index,id) in rows.withIndex()) key(id) {
-        val item = skills[id]
-        val device = devices[id]
-        val name = item?.name ?: requireNotNull(device).label
-        var menu by remember { mutableStateOf(false) }
-        fun open() {
-            if (!s.current() || held >= 0 || menu) return
-            if (device == null) visit { openSkillLibrary(s,directId=id) }
-            else dismiss { host.lifecycleScope.launch {
-                try {
-                    withContext(Dispatchers.IO) { check(device in DeviceEntries.list(host)) }
-                    if (s.current() && host.visible() && host.pages.top == null) {
-                        host.startActivity(android.content.Intent(DeviceEntries.OPEN).setComponent(device.component))
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { host.message(host.getString(R.string.vi_device_unavailable)) }
-            } }
-        }
-        val dy = when {
-            index == held -> offset
-            held < 0 -> 0f
-            index > held && index <= target -> -step
-            index < held && index >= target -> step
-            else -> 0f
-        }
-        Box(Modifier.zIndex(if (held == index) 1f else 0f).graphicsLayer { translationY = dy }) {
-            Row(Modifier.fillMaxWidth().height(height)
-                .clickable(role = Role.Button, onClick = ::open)
-                .semantics { onLongClick(if (zh) "快捷操作" else "Shortcut options") { menu=true; true } }
-                .pointerInput(rows, step) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = {
+    // One stable layout child for the LazyColumn destination item. Keep slots in
+    // physical order and update their contents even for equal-height swaps.
+    Column(Modifier.fillMaxWidth()) {
+        for ((index,id) in rows.withIndex()) {
+            val item = skills[id]
+            val device = devices[id]
+            val name = item?.name ?: requireNotNull(device).label
+            var menu by remember(id) { mutableStateOf(false) }
+            fun open() {
+                if (!s.current() || held >= 0 || menu) return
+                if (device == null) visit { openSkillLibrary(s,directId=id) }
+                else dismiss { host.lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { check(device in DeviceEntries.list(host)) }
+                        if (s.current() && host.visible() && host.pages.top == null) {
+                            host.startActivity(android.content.Intent(DeviceEntries.OPEN).setComponent(device.component))
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { host.message(host.getString(R.string.vi_device_unavailable)) }
+                } }
+            }
+            val dy = when {
+                index == held -> offset
+                held < 0 -> 0f
+                index > held && index <= target -> -step
+                index < held && index >= target -> step
+                else -> 0f
+            }
+            Box(Modifier.zIndex(if (held == index) 1f else 0f)) {
+                Row(Modifier.fillMaxWidth().height(height)
+                    .clickable(role = Role.Button, onClick = ::open)
+                    .semantics { onLongClick(if (zh) "快捷操作" else "Shortcut options") { menu=true; true } }
+                    // Measure from a stationary hit target. Moving the pointer receiver
+                    // with its artwork makes the next delta depend on the previous frame.
+                    .pointerInput(rows, index, step) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                             held = index
                             offset = 0f
-                            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDragCancel = { held = -1 },
-                        onDragEnd = {
-                            if (s.current() && held == index && pins.ids == rows) {
-                                if (kotlin.math.abs(offset) < viewConfiguration.touchSlop) menu=true
-                                else pins.save(SidebarOrder.move(rows,id,index+(offset/step).roundToInt()))
+                            try {
+                                feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.singleOrNull() ?: break
+                                    if (change.id != press.id || change.isConsumed) break
+                                    val distance = change.position.y - press.position.y
+                                    offset = distance.coerceIn(-index * step, (rows.lastIndex-index) * step)
+                                    val released = change.changedToUp()
+                                    change.consume()
+                                    if (released) {
+                                        if (s.current() && pins.ids == rows) {
+                                            if (kotlin.math.abs(distance) < viewConfiguration.touchSlop) menu = true
+                                            else pins.save(SidebarOrder.move(rows,id,index+(offset/step).roundToInt()))
+                                        }
+                                        break
+                                    }
+                                }
+                            } finally {
+                                held = -1
+                                offset = 0f
                             }
-                            held = -1
-                        },
-                        onDrag = { change, delta ->
-                            change.consume()
-                            offset = (offset+delta.y).coerceIn(-index*step,(rows.lastIndex-index)*step)
                         }
-                    )
-                }.padding(horizontal=12.dp),
-                verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-                if (item == null) Glyph("layers",ink,Modifier.size(22.dp))
-                else SkillIcon(item.icon,name,Modifier.size(22.dp))
-                Text(name,color=ink,fontSize=16.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium,
-                    maxLines=1,overflow=TextOverflow.Ellipsis)
-            }
-            if (menu) AnchoredMenu(true,{menu=false}) {
-                SidebarActions(s,id,zh,dismiss,{menu=false},reorder=true)
+                    }.graphicsLayer { translationY = dy }.padding(horizontal=12.dp),
+                    verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                    if (item == null) Glyph("layers",ink,Modifier.size(22.dp))
+                    else SkillIcon(item.icon,name,Modifier.size(22.dp))
+                    Text(name,color=ink,fontSize=16.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium,
+                        maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                if (menu) AnchoredMenu(true,{menu=false}) {
+                    SidebarActions(s,id,zh,dismiss,{menu=false},reorder=true)
+                }
             }
         }
     }
