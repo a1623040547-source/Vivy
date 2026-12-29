@@ -248,7 +248,7 @@ public final class SkillRepository {
       String hash=entry.getString("sha");
       SkillImport.check(hash.matches("[a-f0-9]{40}") && blobs.put(path,hash)==null);
       String id=SkillAssembly.appId(path);
-      if(id!=null)ids.add(id);
+      if(id!=null){SkillImport.check(!ids.contains(id));ids.add(id);}
       if(SkillDocument.supports(path))ids.add(path);
       SkillImport.check(ids.size()<=256);
     }
@@ -283,10 +283,11 @@ public final class SkillRepository {
     if(SkillDocument.supports(id))
       return SkillDocument.prepare(live,origin+" · "+id,blob(blobs.get(id)));
     Map<String,String> files=new TreeMap<>();
+    String root=SkillAssembly.roots(blobs.keySet().iterator()).get(id);
     int total=0;
     for(Map.Entry<String,String> entry:blobs.entrySet()){
       String path=entry.getKey();
-      if(!path.startsWith(SkillImport.ROOT+id+"/"))continue;
+      if(!SkillAssembly.owns(root,path))continue;
       SkillImport.check(files.size()<63 && SourceTree.editable(path));
       byte[] bytes=blob(entry.getValue());
       total+=bytes.length;

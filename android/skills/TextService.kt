@@ -11,7 +11,7 @@ internal data class TextAction(
     companion object {
         private val local = Regex("(?:[A-Za-z0-9_-]{1,48}/){0,3}[A-Za-z0-9_-]{1,48}[.]json")
         private val identifier = Regex("[a-z][a-z0-9_]{0,30}")
-        fun parse(app: JSONObject, source: JSONObject, zh: Boolean, binding: String): List<TextAction> {
+        fun parse(app: JSONObject, source: JSONObject, zh: Boolean, binding: String, root: String): List<TextAction> {
             val extensions = app.optJSONArray("extensions") ?: return emptyList()
             val id = app.getString("id")
             require(app.getInt("schema") == 2 && identifier.matches(id) && extensions.length() <= 16)
@@ -29,8 +29,8 @@ internal data class TextAction(
                 require(targets.isNotEmpty() && targets.size == on.length() &&
                     targets.all { it in setOf("message", "draft", "selection") })
                 val path = item.getString("prompt")
-                require(local.matches(path))
-                val prompt = JSONObject(source.getString("application/skills/$id/$path"))
+                require(local.matches(path) && !path.startsWith("skills/"))
+                val prompt = JSONObject(source.getString(root + path))
                 fun read(data: JSONObject, field: String, limit: Int): String {
                     val base = data.getString(field)
                     val text = if (zh) data.optString(field + "Zh", base) else base

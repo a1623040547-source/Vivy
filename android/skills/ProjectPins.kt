@@ -35,8 +35,9 @@ internal fun Main.checkProjectPins(changes: Map<String, String?>, release: Skill
             val saved = v.store.read(ref)
             // A resumable host snapshot can inherit the installed root binding
             // verbatim. Only that exact pin is implicit. Keep all folder pins.
-            if (release != null && saved.has(SkillScope.FILE) &&
-                saved.optString(RuntimePackages.path(release.id)) == v.live.optString(RuntimePackages.path(release.id))) {
+            val manifest = release?.let { SkillAssembly.path(v.live.keys(),it.id) }
+            if (release != null && manifest != null && saved.has(SkillScope.FILE) &&
+                saved.optString(manifest) == v.live.getString(manifest)) {
                 val refs = JSONObject(saved.getString(SkillScope.FILE))
                 if (refs.optString(release.id) == release.replaces) {
                     refs.remove(release.id)

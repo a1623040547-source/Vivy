@@ -115,7 +115,7 @@ final class ProjectVerifier {
       String id = SkillAssembly.appId(path);
       if (id == null) continue;
       JSONObject app = new JSONObject(src.getString(path));
-      if (!id.equals(app.optString("id"))) throw new IOException("Skill identity mismatch " + path);
+      if (graph.containsKey(id) || !id.equals(app.optString("id"))) throw new IOException("Skill identity mismatch " + path);
       java.util.List<String> members=new java.util.ArrayList<>();
       if(app.has("members")){
         if(app.optInt("schema")!=2||app.optInt("hostApi")!=1)throw new IOException("Invalid member schema "+id);

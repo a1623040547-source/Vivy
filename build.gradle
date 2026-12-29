@@ -132,9 +132,9 @@ def sources = fileTree('.') {
     include 'services/mobile-builder/arm64.lock.json', 'services/mobile-builder/*.py', 'services/mobile-builder/*.sh',
         'services/mobile-builder/*.gradle', 'services/mobile-builder/*.c'
     include 'build.gradle', 'settings.gradle', 'gradle.properties'
-    include 'application/skills/*/native/*.kt', 'application/skills/*/native/*.java',
-            'application/skills/*/native/AndroidManifest.xml'
-    include 'application/skills/*/*.svg', 'application/skills/*/*.png', 'application/**/*.js', 'application/**/*.json', 'application/presentation/*.compose'
+    include 'application/skills/**/native/*.kt', 'application/skills/**/native/*.java',
+            'application/skills/**/native/AndroidManifest.xml'
+    include 'application/skills/**/*.svg', 'application/skills/**/*.png', 'application/**/*.js', 'application/**/*.json', 'application/presentation/*.compose'
     include 'android/**/*.java', 'android/**/*.kt', 'android/app/AndroidManifest.xml'
     include 'android/app/res/**/*.xml', 'android/app/res/**/*.png',
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
@@ -232,7 +232,7 @@ def assembleSkills = tasks.register('assembleSkills') {
                 def id = type.appId(path)
                 if (id != null) {
                     def app = json.parseText(text)
-                    if (app.id != id || (app.containsKey('members') && (!(app.members instanceof List) || app.schema != 2 || app.hostApi != 1)))
+                    if (graph.containsKey(id) || app.id != id || (app.containsKey('members') && (!(app.members instanceof List) || app.schema != 2 || app.hostApi != 1)))
                         throw new GradleException("Invalid skill manifest " + id)
                     graph[id] = app.members ?: []
                     if (app.runtime == 'compiled') {

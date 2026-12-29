@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
   sed -n '/^  static String hash(byte\[\] bytes)/,/^  }/p' android/kernel/Gateway.java
   echo '}'
 } > "$out/Gateway.java"
-javac -cp "$1" -d "$out" "$out/Gateway.java" android/skills/VerificationRuns.java application/skills/ui_preview/native/PreviewCase.java bench/VerificationRunsTest.java
+preview=$(find application/skills -path '*/ui_preview/skill.json' -type f)
+test -f "$preview"
+javac -cp "$1" -d "$out" "$out/Gateway.java" android/skills/VerificationRuns.java "${preview%/*}/native/PreviewCase.java" bench/VerificationRunsTest.java
 java -cp "$1:$out" app.vivy.android.VerificationRunsTest "$out"
 {
   echo 'package app.vivy.android; import org.json.*; final class PlatformExecutor {'
@@ -45,6 +47,8 @@ javac -cp "$1" -d "$out" android/kernel/ConnectionBook.java bench/ConnectionBook
 java -cp "$1:$out" app.vivy.android.ConnectionBookTest
 javac -cp "$1:$out" -d "$out" android/environment/SourceReference.java android/skills/RuntimePackages.java android/skills/icons/SkillPng.java android/skills/SkillImport.java android/skills/SkillRepository.java android/skills/SkillDocument.java android/recovery/InstalledModules.java bench/SkillImportTest.java
 java -cp "$1:$out" app.vivy.android.SkillImportTest
+javac -cp "$1:$out" -d "$out" android/quality/ArchitectureContract.java bench/SkillTreeTest.java
+java -cp "$1:$out" app.vivy.android.SkillTreeTest
 # LocalHistory's desktop constructor uses real Git, without an Android runtime.
 printf '%s\n' 'package android.content; public abstract class Context { public abstract java.io.File getNoBackupFilesDir(); public abstract Info getApplicationInfo(); public static class Info { public String nativeLibraryDir; } }' > "$out/Context.java"
 javac -cp "$1:$out" -d "$out" "$out/Context.java" android/environment/ThreeWay.java android/environment/LocalHistory.java bench/SkillReleaseTest.java

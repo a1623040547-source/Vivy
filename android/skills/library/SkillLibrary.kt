@@ -13,9 +13,9 @@ internal data class InstalledSkill(
     val hostTools:List<String> = emptyList(),val requires:List<String> = emptyList(), val home:String="overview",
     val visible:Boolean=true, val rootOnly:Boolean=false, val minApi:Int=1,
     val entrySpecs:JSONObject=JSONObject(), val portable:Boolean=false,
-    val dependencies:Map<String,String> = emptyMap(), val application:Boolean=false
+    val dependencies:Map<String,String> = emptyMap(), val application:Boolean=false, val root:String
 ) {
-    val workspace get() = WorkspacePath.HOST + "/application/skills/" + id
+    val workspace get() = WorkspacePath.HOST + "/" + root.removeSuffix("/")
     fun manifest(): JSONObject = JSONObject().put("id", id).put("version", version)
         .put("name", name).put("description", description).put("workspace",if (portable) null else workspace)
         .put("members",JSONArray(members)).put("hostTools",JSONArray(hostTools)).put("requires",JSONArray(requires))
@@ -35,7 +35,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
 
     private fun digest(source: JSONObject, base: String): String {
         val hash = MessageDigest.getInstance("SHA-256")
-        for (path in source.keys().asSequence().filter { it.startsWith(base) }.sorted()) {
+        for (path in source.keys().asSequence().filter { SkillAssembly.owns(base,it) }.sorted()) {
             for (text in listOf(path, source.getString(path))) {
                 val bytes = text.toByteArray()
                 hash.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
@@ -50,10 +50,12 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
         val packages = host.skills.library.shelf.snapshot()
         val zh = host.resources.configuration.locales[0].language == "zh"
         if (revision === live && installedData === packages && chinese == zh) return cached
-        val next = (live.keys().asSequence() + packages.active.keys().asSequence()).distinct().sorted().mapNotNull { path ->
-            val id = SkillAssembly.appId(path) ?: return@mapNotNull null
-            val root = "application/skills/$id/"
-            val source = if (live.has(path)) live else packages.active
+        val installedRoots = SkillAssembly.roots(live.keys())
+        // An older portable copy cannot shadow a newly shipped host identity.
+        val roots = SkillAssembly.roots(packages.active.keys()) + installedRoots
+        val next = roots.toSortedMap().mapNotNull { (id,root) ->
+            val path = root + "skill.json"
+            val source = if (id in installedRoots) live else packages.active
             runCatching {
                 val entry = JSONObject(source.getString(path))
                 val schema = entry.getInt("schema")
@@ -78,7 +80,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                 val refs = entry.optJSONObject("resources") ?: JSONObject()
                 val docs = refs.keys().asSequence().associateWith { key ->
                     val file = refs.getString(key)
-                    require(file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
+                    require(!file.startsWith("skills/") && file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
                     JSONObject(source.getString(root + file)).getString("description")
                 }
                 val entries = JSONObject()
@@ -86,7 +88,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     val definitions = entry.optJSONObject(kind) ?: continue
                     for (name in definitions.keys()) {
                         val file = definitions.getString(name)
-                        require(file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
+                        require(!file.startsWith("skills/") && file.matches(Regex("""(?:[\w-]{1,48}/){0,3}[\w-]{1,48}[.]json""")))
                         val data = JSONObject(source.getString(root + file))
                         entries.put(name,JSONObject().put("description",data.getString("description"))
                             .put("inputs",data.getJSONObject("inputs")))
@@ -98,19 +100,19 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                 val dependencies = RuntimePackages.pins(entry).associate { pin ->
                     val provider = packages.records.optJSONObject(pin.id)
                     val matches = pin.url.isEmpty() || (provider != null &&
-                        !live.has(RuntimePackages.path(pin.id)) && pin.matches(provider))
+                        pin.id !in installedRoots && pin.matches(provider))
                     pin.id to if (matches) pin.version else ""
                 }
                 InstalledSkill(id, entry.getString("version"), name, label("description"),
                     entry.optString("scope") == "host", icon, active,
                     entry.optJSONObject("tools")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
                     entry.optJSONObject("scripts")?.keys()?.asSequence()?.sorted()?.toList().orEmpty(),
-                    label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding),
+                    label("agentGuide"), docs, specs, binding, TextAction.parse(entry,source,zh,binding,root),
                     namesOf(entry.optJSONArray("members")),namesOf(entry.optJSONObject("ui")?.optJSONArray("pages")),
                     namesOf(entry.optJSONArray("hostTools")),namesOf(entry.optJSONArray("requires")),
                     entry.optJSONObject("ui")?.optString("home","overview") ?: "overview", entry.opt("ui") != false,
                     entry.optBoolean("projectRootOnly"),entry.optInt("minApi",1),entries,source !== live,dependencies,
-                    entry.optString("placement") == "applications")
+                    entry.optString("placement") == "applications",root)
             }.getOrNull()
         }.toList()
         cached = next

@@ -10,7 +10,8 @@ final class WorkspacePath {
   final String mount, project, root, path;
 
   private WorkspacePath(String mount, String project, String relative) throws IOException {
-    if (!relative.isEmpty() && !ProjectFiles.safe(relative)) throw new IOException("Invalid directory");
+    if (!relative.isEmpty() && !ProjectFiles.safe(relative)
+        && !(project.isEmpty() && SkillAssembly.appId(relative+"/skill.json")!=null)) throw new IOException("Invalid directory");
     this.mount = mount;
     this.project = project;
     this.root = relative.isEmpty() ? "" : relative + "/";
