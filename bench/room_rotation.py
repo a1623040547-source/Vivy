@@ -58,14 +58,19 @@ events = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[-1].spli
 db.executescript("""
 CREATE TABLE room_orders(room,source,thread,goal,job,state);
 CREATE TABLE room_seen(job PRIMARY KEY,status);
-INSERT INTO room_orders VALUES ('room','{}','chat','ask','job','accepted');
+INSERT INTO room_orders VALUES ('room','{"sourceUid":"source","slot":"research"}','chat','ask','job','accepted');
 UPDATE turns SET body='ask' WHERE thread='chat' AND seq=1;
 UPDATE turn_runs SET status='Completed' WHERE job='job';
 """)
 def deliveries(owner="room"):
     return db.execute(events,(owner,)).fetchall()
 assert not deliveries("foreign")
-assert deliveries() == [('job','chat','{}','Completed')]
+assert deliveries() == [('job','chat','{"sourceUid":"source","slot":"research"}','Completed')]
+db.execute("UPDATE turn_runs SET status='Provider failed'")
+assert deliveries()[0][-1]=='Provider failed'
+db.execute("UPDATE turn_runs SET status='Running'")
+assert not deliveries()
+db.execute("UPDATE turn_runs SET status='Completed'")
 db.execute("INSERT INTO room_seen VALUES('job','Failed')")
 assert deliveries()
 db.execute("UPDATE room_seen SET status='Completed'")

@@ -36,7 +36,6 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
 
     fun events(owner:String):Flow<JSONObject> = flow {
         RoomOrders(db)
-        val delivered=mutableMapOf<String,String>()
         ticks.collect {
             val batch=mutableListOf<JSONObject>()
             db.rawQuery("""SELECT o.job,o.thread,o.source,r.status FROM room_orders o
@@ -44,18 +43,16 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
                 LEFT JOIN room_seen s ON s.job=o.job
                 WHERE o.room=? AND o.state='accepted' AND r.status IN
-                ('Completed','Answered','Activated','Draft saved','Exported','Failed','Cancelled','Declined')
+                ('Completed','Answered','Activated','Draft saved','Exported','Failed','Provider failed','Cancelled','Declined')
                 AND coalesce(s.status,'')<>r.status ORDER BY o.rowid""",arrayOf(owner)).use { c ->
                 while(c.moveToNext()){
                     val job=c.getString(0)
                     val status=c.getString(3)
-                    if(delivered[job]==status)continue
                     val source=JSONObject(c.getString(2))
                     if(!source.has("slot") || !source.has("sourceUid"))continue
                     batch.add(JSONObject().put("job",job).put("thread",c.getString(1))
                         .put("sourceUid",source.getString("sourceUid")).put("slot",source.getString("slot"))
                         .put("status",status))
-                    delivered[job]=status
                 }
             }
             for(event in batch) emit(event)
