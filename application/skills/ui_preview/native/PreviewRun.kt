@@ -12,6 +12,25 @@ import kotlin.concurrent.thread
 internal class PreviewRun {
     private var busy=false
     var image:android.graphics.Bitmap?=null
+    fun list(guide:SkillGuide, request:JSONObject) {
+        val host=guide.host
+        val owner=host.thread
+        host.workspace.execute {
+            val receipt=try {
+                val target=host.skills.target()
+                val result=VerificationRuns.read(host.cacheDir,target,request.optString("run_id"),
+                    if(request.has("offset"))request.getString("offset").toInt() else 0)
+                val now=host.skills.target()
+                when {
+                    owner!=host.thread || now.optBoolean("unavailable") || now.optString("id")!=target.optString("id") ||
+                        now.optString("path")!=target.optString("path") -> SkillSpace.failure("stale")
+                    result==null -> SkillSpace.failure("not_found")
+                    else -> JSONObject().put("ok",true).put("data",result)
+                }
+            } catch(_:Exception){ SkillSpace.failure("invalid") }
+            host.runOnUiThread { guide.finish(receipt) }
+        }
+    }
     fun start(guide:SkillGuide,request:JSONObject,current:()->Boolean,done:(JSONObject)->Unit){
         val host=guide.host
         if(busy){done(SkillSpace.failure("busy"));return}
@@ -19,7 +38,7 @@ internal class PreviewRun {
         val start=elapsedRealtime()
         val owner=host.thread
         val task=guide.taskKey
-        val build=host.versions.code
+        val build=host.skills.installedBuild
         if(!current())return
         val style=DialogStyle.current(host)
         val token=UUID.randomUUID().toString()

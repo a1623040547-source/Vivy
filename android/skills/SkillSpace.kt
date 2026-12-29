@@ -48,6 +48,7 @@ internal class SkillSpace(private val host: Main) {
             }
             target
         }.getOrElse { JSONObject().put("unavailable",true) }
+    val installedBuild get() = host.versions.code
     fun buildInfo() = Delivery.describe(host,host.builder.capabilities(),null)
         .put("standalone",LocalBuild.available(host))
     data class Palette(val ink:Int,val paper:Int,val bubble:Int,val accent:Int,val radius:Int,val body:Int)
