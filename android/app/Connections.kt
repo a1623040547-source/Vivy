@@ -124,6 +124,8 @@ internal class Connections(private val host: Main) {
             } else if (target != null) {
                 Text(if(unlock)t("Unlock connections","解锁已保存的连接") else t("Encrypted folder","加密文件夹"),
                     fontSize=22.sp,fontWeight=FontWeight.SemiBold)
+                if (target.replacing) Text(t("Confirming cancels the unfinished switch. The other folder’s encrypted copy will remain unchanged.",
+                    "确认后将取消上次未完成的切换，另一目录的加密副本会保留。"))
                 Text(if (target.migrating) t("Copy all connections and keys here. Only this folder will receive future changes. The old encrypted copy will remain in place.",
                     "将全部连接和密钥复制到这里。之后只更新此目录，原目录的加密副本仍会保留。")
                     else if (create) t("Connections and API keys will be saved here. Edits and deletions update this folder.",

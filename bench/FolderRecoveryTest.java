@@ -118,6 +118,50 @@ public final class FolderRecoveryTest {
     check(Arrays.equals(copy,c.resolver.files.get("b/VivyConnection-1.vcy")));
     try{ConnectionFolder.bind(g,A,null,selection);throw new AssertionError();}catch(IOException expected){}
   }
+  static void first(boolean cancel,boolean damaged)throws Exception {
+    Context c=new Context();
+    Gateway g=new Gateway(c);
+    String cfg=g.seal(new JSONObject().put("url","https://test.invalid/v1/responses")
+        .put("model","fixture").put("token","synthetic"));
+    ConnectionFolder.store(g,"",cfg,true,null);
+    ConnectionFolder.store(g,g.defaultRevision(),g.seal(g.open(cfg).put("model","second")),true,null);
+    String old=g.defaultRevision();
+    var vault=c.getSharedPreferences("vault",0);
+    c.resolver.flags.put(B,1);
+    vault.failCache=true;
+    try{bind(g,B);throw new AssertionError();}catch(IOException expected){}
+    c.restart();
+    c.resolver.deniedTree=B;
+    ConnectionFolder.restore(c);
+    var selection=ConnectionFolder.inspect(g,A);
+    check(selection.replacing && vault.contains("pendingConnection") && !g.folderEnabled());
+    check(old.equals(g.defaultRevision()) && ConnectionFolder.alternatives(g).size()==1);
+    ConnectionFolder.verify(g,g.open(old));
+    try{ConnectionFolder.verify(g,g.open(cfg));throw new AssertionError();}catch(ModelFailure expected){}
+    try{ConnectionFolder.store(g,old,cfg);throw new AssertionError();}catch(ModelFailure expected){}
+    if(damaged) {
+      vault.edit().putString("localBook","unreadable").commit();
+      try{ConnectionFolder.verify(g,g.open(old));throw new AssertionError();}catch(ModelFailure expected){}
+      try{ConnectionFolder.bind(g,A,null,selection);throw new AssertionError();}catch(IOException expected){}
+      check(vault.contains("pendingConnection") && c.resolver.flags.get(B)==3);
+      return;
+    }
+    byte[] saved=c.resolver.files.get("b/VivyConnection-1.vcy").clone();
+    if(cancel){
+      try{ConnectionFolder.bind(g,new Uri("other"),null,selection);throw new AssertionError();}catch(IOException expected){}
+      check(vault.contains("pendingConnection"));
+      ConnectionFolder.bind(g,A,null,selection);
+      check(c.resolver.flags.get(B)==1);
+    }
+    c.resolver.deniedTree=null;
+    c.restart();
+    ConnectionFolder.restore(c);
+    check(!vault.contains("pendingConnection") && vault.getString("tree","").equals(cancel?"a":"b"));
+    check(Arrays.equals(saved,c.resolver.files.get("b/VivyConnection-1.vcy")));
+    check(ConnectionFolder.alternatives(g).size()==1);
+    ConnectionFolder.verify(g,g.open(old));
+    try{ConnectionFolder.bind(g,A,null,selection);throw new AssertionError();}catch(IOException expected){}
+  }
   static void migrate()throws Exception {
     Context c=new Context();
     Gateway g=new Gateway(c);
@@ -143,6 +187,7 @@ public final class FolderRecoveryTest {
   }
   public static void main(String[] args)throws Exception{
     for(int prior=0;prior<=3;prior++){grants(true,prior);grants(false,prior);}
+    first(false,false);first(true,false);first(true,true);
     overlap();crash(true,false);crash(false,false);crash(false,true);migrate();abandon(false);abandon(true);
     System.out.println("Folder recovery passed: both owners, partial grants, rename, cache loss, substitution, migration and repeated startup");
   }

@@ -115,6 +115,7 @@ final class ConnectionFolder {
   private JSONObject receipt(String cache,String active,String unlock,int owned,int added,long epoch)
       throws Exception {
     return new JSONObject().put("tree",tree.toString()).put("model",cache).put("active",active)
+        .put("localSource",prefs.contains("tree")?null:localSource(prefs))
         .put("previous",prefs.getString("tree","")).put("priorFlags",prefs.getInt("connectionGrantFlags",0))
         .put("unlock",unlock).put("owned",owned).put("added",added).put("epoch",epoch);
   }
@@ -164,17 +165,48 @@ final class ConnectionFolder {
     }
   }
 
+  private static String localSource(SharedPreferences prefs) throws Exception {
+    return Gateway.hash((prefs.getString("model","")+"|"+prefs.getString("localBook","")).getBytes("UTF-8"));
+  }
+
+  // A first-time export has not transferred authority until the vault is committed.
+  // Never fall back from an already bound folder or from a damaged local collection.
+  private static ConnectionBook originalLocal(Gateway g, JSONObject receipt) throws Exception {
+    SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+    if(g.folderEnabled() || !receipt.getString("previous").isEmpty()
+        || !receipt.getString("tree").equals(prefs.getString("pendingTree",""))
+        || (receipt.has("localSource") && !localSource(prefs).equals(receipt.getString("localSource"))))
+      throw new IOException();
+    ConnectionBook book=local(g);
+    if(book.selected()==null || !ConnectionBook.sameTransport(book.selected(),g.open(g.defaultRevision()))
+        || (prefs.contains("activeProfile") && !book.active().equals(prefs.getString("activeProfile",""))))
+      throw new IOException();
+    return book;
+  }
+
+  private static ConnectionBook readableLocal(Gateway g) throws Exception {
+    try { settle(g); return null; }
+    catch(SecurityException | FileNotFoundException denied) {
+      SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+      if(g.folderEnabled() || !prefs.contains("pendingConnection"))throw denied;
+      return originalLocal(g,g.open(prefs.getString("pendingConnection","")));
+    }
+  }
+
   static final class Selection {
     final Protection mode;
     private final String source, destination, pending;
-    final boolean migrating;
+    private final Uri uri;
+    final boolean migrating, replacing;
 
     Selection(ConnectionFolder target, Protection mode) throws Exception {
       this.mode=mode;
+      uri=target.tree;
       source=target.prefs.getString("tree","");
       pending=target.prefs.getString("pendingConnection","");
       destination=target.record==null?"":Gateway.hash(target.record);
       migrating=mode==Protection.NEW && !source.isEmpty();
+      replacing=!pending.isEmpty();
     }
   }
 
@@ -188,7 +220,7 @@ final class ConnectionFolder {
       original.decode();
       return new Selection(original,protection(original));
     }
-    settle(g);
+    if(readableLocal(g)!=null && uri.toString().equals(prefs.getString("pendingTree","")))throw new IOException();
     ConnectionFolder target=new ConnectionFolder(g,uri);
     Selection selected=new Selection(target,protection(target));
     if(selected.migrating) current(g).decode(); // Never offer to copy an inaccessible folder.
@@ -207,13 +239,14 @@ final class ConnectionFolder {
 
   static synchronized boolean bind(Gateway g, Uri uri, char[] password, Selection selection) throws Exception {
     SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
-    if(!selection.pending.equals(prefs.getString("pendingConnection","")))throw new IOException();
+    if(!uri.equals(selection.uri) || !selection.pending.equals(prefs.getString("pendingConnection","")))throw new IOException();
     JSONObject cancel=null;
     if(!selection.pending.isEmpty()) {
       cancel=g.open(selection.pending);
       String source=uri.toString();
-      if(!source.equals(cancel.getString("previous")) || source.equals(cancel.getString("tree"))
-          || !source.equals(prefs.getString("tree",""))
+      if(source.equals(cancel.getString("tree")))throw new IOException();
+      if(selection.source.isEmpty())originalLocal(g,cancel);
+      else if(!source.equals(cancel.getString("previous")) || !source.equals(prefs.getString("tree",""))
           || !selection.destination.equals(prefs.getString("verified","")))throw new IOException();
     }
     ConnectionFolder folder = new ConnectionFolder(g,uri);
@@ -278,7 +311,11 @@ final class ConnectionFolder {
 
   static synchronized void verify(Gateway g,JSONObject config) throws ModelFailure {
     try {
-      settle(g);
+      ConnectionBook original=readableLocal(g);
+      if(original!=null) {
+        if(!ConnectionBook.sameTransport(original.selected(),config))throw new IOException();
+        return;
+      }
       // Upgrade pre-scheduler installations during the existing background
       // connection check, never by reading a document provider on the UI thread.
       SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
@@ -309,13 +346,15 @@ final class ConnectionFolder {
   }
 
   static synchronized Map<String,String> alternatives(Gateway g) throws Exception {
-    settle(g);
+    ConnectionBook original=readableLocal(g);
+    if(original!=null)return original.alternatives();
     return (g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g)).alternatives();
   }
 
   private static ConnectionBook imageBook(Gateway g,String expected) throws Exception {
-    settle(g);
+    ConnectionBook original=readableLocal(g);
     if(expected.isEmpty() || !expected.equals(g.defaultRevision()))throw new ModelFailure("changed");
+    if(original!=null)return original;
     ConnectionBook book=g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g);
     if(book.selected()==null || !ConnectionBook.sameTransport(book.selected(),g.open(expected)))
       throw new ModelFailure("changed");
