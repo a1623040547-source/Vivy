@@ -56,14 +56,21 @@ final class Gateway {
     pinned=null;
   }
 
-  private Key key() throws Exception {
+  private Key key() throws Exception { return platformKey("vivy",true); }
+
+  static Key folderKey(boolean create) throws Exception {
+    return platformKey("vivy.connections.folder",create);
+  }
+
+  private static synchronized Key platformKey(String alias,boolean create) throws Exception {
     KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
     ks.load(null);
-    if (ks.containsAlias("vivy")) return ks.getKey("vivy", null);
+    if (ks.containsAlias(alias)) return ks.getKey(alias, null);
+    if (!create) throw new IOException("Installation key unavailable");
     KeyGenerator g = KeyGenerator.getInstance("AES", "AndroidKeyStore");
     g.init(
         new KeyGenParameterSpec.Builder(
-                "vivy", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .build());

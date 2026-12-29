@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.*;
 import org.json.JSONObject;
 
-/** Same document for a Keystore-sealed local book and a passphrase-protected folder. */
+/** Same document for a Keystore-sealed local book and an encrypted folder. */
 final class ConnectionBook {
   final JSONObject data, entries;
   ConnectionBook(JSONObject existing) throws Exception {

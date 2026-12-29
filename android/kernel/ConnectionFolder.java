@@ -6,16 +6,14 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.util.Base64;
 import java.io.*;
-import java.nio.ByteBuffer;
-import java.security.SecureRandom;
+import java.security.Key;
 import java.util.*;
-import javax.crypto.*;
 import javax.crypto.spec.*;
 import org.json.JSONObject;
 
 /** An authenticated collection with one selected connection in a user-selected tree. */
 final class ConnectionFolder {
-  private static final int MAGIC = 0x56435901, MAX = 131072;
+  private static final int MAX = 131072;
   private static final String PREFIX = "VivyConnection-";
   private final Gateway gateway;
   private final SharedPreferences prefs;
@@ -24,7 +22,10 @@ final class ConnectionFolder {
   private final Uri root;
   private Uri file;
   private long generation;
-  private byte[] record, salt, key;
+  private byte[] record;
+  private Key key;
+  private ConnectionRecord format;
+  enum Protection { NEW, DEVICE, PASSPHRASE, LOCKED }
 
   private ConnectionFolder(Gateway g, Uri uri) throws Exception {
     gateway = g;
@@ -49,9 +50,7 @@ final class ConnectionFolder {
     }
     if (file != null) {
       record = read(file);
-      ByteBuffer header = ByteBuffer.wrap(record);
-      if (header.getInt()!=MAGIC || header.getLong()!=generation) throw new IOException();
-      header.get(salt = new byte[16]);
+      format = new ConnectionRecord(record,generation);
     }
   }
 
@@ -67,28 +66,12 @@ final class ConnectionFolder {
     }
   }
 
-  private static byte[] random(int size) {
-    byte[] bytes = new byte[size];
-    new SecureRandom().nextBytes(bytes);
-    return bytes;
-  }
-
-  private JSONObject decode() throws Exception {
-    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-    cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,record,28,12));
-    cipher.updateAAD(record,0,28);
-    return new JSONObject(new String(cipher.doFinal(record,40,record.length-40),"UTF-8"));
-  }
+  private JSONObject decode() throws Exception { return format.open(key,record); }
 
   // Write a sibling, verify its bytes, then publish. Never truncate the last readable record.
   private void publish(JSONObject value) throws Exception {
     long next = Math.addExact(generation,1);
-    byte[] header = ByteBuffer.allocate(28).putInt(MAGIC).putLong(next).put(salt).array();
-    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-    cipher.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(key,"AES"));
-    cipher.updateAAD(header);
-    byte[] encrypted = cipher.doFinal(value.toString().getBytes("UTF-8"));
-    byte[] bytes = ByteBuffer.allocate(40+encrypted.length).put(header).put(cipher.getIV()).put(encrypted).array();
+    byte[] bytes = format.seal(key,next,value);
     if (bytes.length>MAX) throw new IOException();
     Uri temp = DocumentsContract.createDocument(resolver,root,"application/octet-stream",
         PREFIX+UUID.randomUUID()+".tmp");
@@ -103,47 +86,61 @@ final class ConnectionFolder {
       temp=null;
       if(!Arrays.equals(bytes,new ConnectionFolder(gateway,tree).record)) throw new IOException();
       record=bytes;
-      // The read-back revision already won. Some providers retain older encrypted
-      // versions or reject deletion. A cleanup failure must not revert the cache.
-      if (file != null) {
-        try { DocumentsContract.deleteDocument(resolver,file); }
-        catch (Exception ignored) {}
-      }
     } finally {
       if(temp!=null) DocumentsContract.deleteDocument(resolver,temp);
     }
   }
 
-  static boolean exists(Gateway g, Uri uri) throws Exception {
-    return new ConnectionFolder(g,uri).file!=null;
+  // Keep the preceding encrypted revision until both the read-back and cache commit succeed.
+  private void retirePrevious() {
+    if (file != null) {
+      try { DocumentsContract.deleteDocument(resolver,file); }
+      catch (Exception ignored) {}
+    }
   }
 
-  static synchronized boolean bind(Gateway g, Uri uri, char[] password, boolean create) throws Exception {
-    ConnectionFolder folder = new ConnectionFolder(g,uri);
-    if(folder.file==null && !create) throw new FileNotFoundException();
-    if(folder.file!=null && create) throw new IOException();
-    if(folder.file==null) folder.salt=random(16);
-    PBEKeySpec spec = new PBEKeySpec(password,folder.salt,600000,256);
+  static Protection protection(Gateway g, Uri uri) throws Exception {
+    ConnectionFolder folder=new ConnectionFolder(g,uri);
+    if(folder.file==null)return Protection.NEW;
+    if(folder.format.portable)return Protection.PASSPHRASE;
     try {
-      folder.key=SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-    } finally { spec.clearPassword(); }
+      folder.key=Gateway.folderKey(false);
+      folder.decode();
+      return Protection.DEVICE;
+    } catch(Exception invalid) { return Protection.LOCKED; }
+  }
+
+  static synchronized boolean bind(Gateway g, Uri uri, char[] password, Protection expected) throws Exception {
+    ConnectionFolder folder = new ConnectionFolder(g,uri);
+    boolean create=expected==Protection.NEW;
+    if(expected==Protection.LOCKED || create!=(folder.file==null))throw new IOException();
+    if(!create && folder.format.portable!=(expected==Protection.PASSPHRASE))throw new IOException();
+    boolean addRecovery=expected==Protection.DEVICE && password!=null;
+    if((create||addRecovery) && password!=null && password.length<12)throw new IOException();
+    if(create)folder.format=new ConnectionRecord(password!=null);
+    folder.key=folder.format.portable?folder.format.derive(password):Gateway.folderKey(create);
     String previous=folder.prefs.getString("tree","");
     String revision=folder.prefs.getString("model","");
     if(create && !previous.isEmpty()) throw new IOException();
     ConnectionBook book=new ConnectionBook(create?null:folder.decode());
+    if(addRecovery){
+      folder.format=new ConnectionRecord(true);
+      folder.key=folder.format.derive(password);
+    }
     boolean merge=previous.isEmpty()&&!revision.isEmpty();
     if(merge)book.importLocal(local(g));
     if(merge)book.inheritImage(legacyImage(g));
     JSONObject selected=book.selected();
     int flags=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     folder.resolver.takePersistableUriPermission(uri,flags);
-    if(create||merge) folder.publish(book.data);
     String cache=selected==null?"":g.seal(selected);
-    String wrapped=g.seal(new JSONObject().put("key",Gateway.encode(folder.key)));
+    String wrapped=folder.format.portable?g.seal(new JSONObject().put("key",Gateway.encode(folder.key.getEncoded()))):null;
+    if(create||merge||addRecovery) folder.publish(book.data);
     if(!folder.prefs.edit().remove("localBook").putString("tree",uri.toString()).putString("unlock",wrapped)
         .putString("verified",Gateway.hash(folder.record)).putString("model",cache)
         .putString("activeProfile",book.active())
         .putLong("disconnectEpoch",g.epoch()+1).commit()) throw new IOException();
+    if(merge||addRecovery)folder.retirePrevious();
     if(!previous.isEmpty()&&!previous.equals(uri.toString())) {
       try {folder.resolver.releasePersistableUriPermission(Uri.parse(previous),flags);}
       catch(SecurityException ignored) {}
@@ -156,7 +153,9 @@ final class ConnectionFolder {
     ConnectionFolder folder=new ConnectionFolder(g,Uri.parse(prefs.getString("tree","")));
     if(folder.record==null || !Gateway.hash(folder.record).equals(prefs.getString("verified","")))
       throw new IOException();
-    folder.key=Base64.decode(g.open(prefs.getString("unlock","")).getString("key"),0);
+    folder.key=folder.format.portable
+        ? new SecretKeySpec(Base64.decode(g.open(prefs.getString("unlock","")).getString("key"),0),"AES")
+        : Gateway.folderKey(false);
     return folder;
   }
 
@@ -206,8 +205,9 @@ final class ConnectionFolder {
     SharedPreferences.Editor edit=prefs.edit();
     boolean deleting = prepared.isEmpty() && choose==null;
     boolean external=g.folderEnabled();
+    ConnectionFolder folder;
     try {
-      ConnectionFolder folder=external?current(g):null;
+      folder=external?current(g):null;
       ConnectionBook book=external?new ConnectionBook(folder.decode()):local(g);
       book.update(prepared.isEmpty()?null:g.open(prepared),add,choose);
       if(add || choose!=null || deleting)book.inheritImage(legacyImage(g));
@@ -223,5 +223,6 @@ final class ConnectionFolder {
     } catch(Exception e) { throw new ModelFailure(external?"folder":"storage"); }
     if(deleting) edit.putLong("disconnectEpoch",g.epoch()+1);
     if(!edit.putString("model",prepared).commit()) throw new IOException("Could not persist selection");
+    if(folder!=null)folder.retirePrevious();
   }
 }

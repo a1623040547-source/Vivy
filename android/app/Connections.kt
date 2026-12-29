@@ -47,8 +47,8 @@ internal class Connections(private val host: Main) {
     private fun t(en: String, cn: String) = if (zh) cn else en
 
     private var picked: ((Uri) -> Unit)? = null
-    private val unavailable get() = t("Check folder access and unlock the current connection again.",
-        "请检查目录授权并重新解锁当前连接文件。")
+    private val unavailable get() = t("Check access and select the connection folder again.",
+        "请检查目录授权并重新选择连接目录。")
 
     // Navigation may cancel the surface. Complete the committed host change on main.
     private suspend fun <T> commit(stopRequests:Boolean=false, change:()->T):T =
@@ -103,57 +103,79 @@ internal class Connections(private val host: Main) {
 
     private fun unlock(uri: Uri, origin: AppPage, next: Runnable?, title: String) {
         host.pages.open(title, privateInput = true) { page ->
-            var exists by remember { mutableStateOf<Boolean?>(null) }
+            var protection by remember { mutableStateOf<ConnectionFolder.Protection?>(null) }
+            var recoverable by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var confirm by remember { mutableStateOf("") }
             val scope = rememberCoroutineScope()
             LaunchedEffect(uri) {
-                try { exists = withContext(Dispatchers.IO) { ConnectionFolder.exists(host.gateway, uri) } }
+                try { protection = withContext(Dispatchers.IO) { ConnectionFolder.protection(host.gateway, uri) } }
                 catch (_: Exception) { error = unavailable }
             }
-            val create = exists == false
+            val mode = protection
+            val create = mode == ConnectionFolder.Protection.NEW
+            val unlock = mode == ConnectionFolder.Protection.PASSPHRASE
             if (create && host.gateway.folderEnabled()) {
                 Text(t("No connection file here. Select your original folder.", "这里没有连接文件，请选择原目录。"))
-            } else if (exists != null) {
-                Text(if(create)t("Set a recovery passphrase","设置恢复口令") else t("Unlock connections","解锁已保存的连接"),
-                    fontSize=24.sp,fontWeight=FontWeight.SemiBold)
-                Text(if (create) t("Save all connections and keys here. Changes and deletions will update this folder. Keep the passphrase for reinstalling. It cannot be reset.",
-                    "所有连接和密钥将加密存入此目录，修改和删除也会同步写入。重装后可凭口令恢复，口令无法重置。")
+            } else if (mode == ConnectionFolder.Protection.LOCKED) {
+                Text(t("This installation can’t unlock the folder. The key may be missing or the file damaged. The original file is unchanged.",
+                    "本次安装无法解锁该目录。密钥可能已丢失，或文件已损坏。原文件未改动。"))
+            } else if (mode != null) {
+                Text(if(unlock)t("Unlock connections","解锁已保存的连接") else t("Encrypted folder","加密文件夹"),
+                    fontSize=22.sp,fontWeight=FontWeight.SemiBold)
+                Text(if (create) t("Connections and API keys will be saved here. Edits and deletions update this folder.",
+                    "连接和 API 密钥将加密保存在这里。修改和删除也会写入此目录。")
                     else if(!host.gateway.folderEnabled() && host.gateway.defaultRevision().isNotEmpty())
-                        t("Unlock and merge local connections and keys into this folder. Its active connection takes priority.",
-                          "解锁后，本机连接和密钥将合并到此加密目录，优先使用目录中的当前连接。")
-                    else t("Use connections and keys from this folder. Changes and deletions will update it.",
-                        "使用此加密目录中的连接和密钥，后续修改和删除将同步写入。"))
-                val first = remember { FocusRequester() }
-                val second = remember { FocusRequester() }
-                Field(t("Passphrase", "恢复口令"), password, first, KeyboardType.Password, null,
-                    if (create) second else null) { password = it; error = "" }
-                if (create) Field(t("Confirm passphrase", "确认口令"), confirm, second, KeyboardType.Password,
-                    null, null) { confirm = it; error = "" }
-                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                    if (password.isBlank() || (create && (password.length < 12 || password != confirm))) {
-                        error = if(!create)t("Enter the passphrase.","请输入恢复口令。") else t("Enter matching passphrases of at least 12 characters.", "请输入两次一致且至少 12 字符的口令。")
+                        t("Merge local connections into this folder and use its active connection.",
+                          "本机连接将合并到此目录，优先使用目录中的当前连接。")
+                    else t("Use connections from this folder. Edits and deletions update it.",
+                        "使用此目录中的连接，修改和删除也会写入此目录。"))
+                if (!unlock) {
+                    Row(Modifier.fillMaxWidth().toggleable(recoverable, enabled = !busy, role = Role.Switch) {
+                        recoverable = it
+                        password = ""; confirm = ""; error = ""
+                    }.padding(vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Text(t("Recover after reinstall", "卸载重装后恢复"), Modifier.weight(1f), fontWeight=FontWeight.Medium)
+                        Switch(checked=recoverable, onCheckedChange=null, enabled=!busy)
+                    }
+                    Text(if (recoverable) t("Choose at least 12 characters. Keep this passphrase to restore your API keys. It can’t be reset.",
+                            "口令至少 12 个字符，请保留以便重装后恢复 API 密钥。口令无法重置。")
+                        else t("Android protects the key for this installation. Uninstalling Vivy or clearing app data removes the key.",
+                            "密钥由 Android 保护。卸载 Vivy 或清除应用数据后，密钥将丢失。"),
+                        color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp)
+                }
+                if (unlock || recoverable) {
+                    val first = remember { FocusRequester() }
+                    val second = remember { FocusRequester() }
+                    Field(t("Passphrase", "恢复口令"), password, first, KeyboardType.Password, null,
+                        if (recoverable) second else null) { password = it; error = "" }
+                    if (recoverable) Field(t("Confirm passphrase", "确认口令"), confirm, second, KeyboardType.Password,
+                        null, null) { confirm = it; error = "" }
+                }
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top=16.dp), onClick = {
+                    if ((unlock || recoverable) && (password.isBlank() || (recoverable && (password.length < 12 || password != confirm)))) {
+                        error = if(unlock)t("Enter the passphrase.","请输入恢复口令。") else t("Enter matching passphrases of at least 12 characters.", "请输入两次一致且至少 12 字符的口令。")
                         return@Button
                     }
-                    val secret = password.toCharArray()
+                    val secret = if (unlock || recoverable) password.toCharArray() else null
                     busy = true
                     error = ""
                     scope.launch {
                         try {
-                            val ready = commit(stopRequests=true) { ConnectionFolder.bind(host.gateway, uri, secret, create) }
+                            val ready = commit(stopRequests=true) { ConnectionFolder.bind(host.gateway, uri, secret, mode) }
                             if (page.isShowing) {
                                 password = ""; confirm = ""
                                 origin.dismiss()
                                 if (ready && next != null) next.run() else show(next)
                             }
                         } catch (_: Exception) {
-                            error = t("Cannot open folder. Check the passphrase, file and write access.",
+                            error = if (!unlock) unavailable else t("Cannot open folder. Check the passphrase, file and write access.",
                                 "无法打开，请检查口令、连接文件及目录读写权限。")
-                        } finally { secret.fill('\u0000'); busy = false }
+                        } finally { secret?.fill('\u0000'); busy = false }
                     }
-                }) { Text(if (busy) t("Working…","处理中…") else if (create) t("Use folder","使用此目录") else t("Unlock","解锁")) }
+                }) { Text(if (busy) t("Working…","处理中…") else if (!unlock) t("Use folder","使用此目录") else t("Unlock","解锁")) }
             } else if (error.isEmpty()) LinearProgressIndicator()
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }

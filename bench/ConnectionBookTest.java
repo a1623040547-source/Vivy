@@ -1,6 +1,11 @@
 package app.vivy.android;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.security.Key;
+import java.security.GeneralSecurityException;
+import javax.crypto.*;
+import javax.crypto.spec.*;
 import org.json.JSONObject;
 
 public final class ConnectionBookTest {
@@ -12,6 +17,49 @@ public final class ConnectionBookTest {
   static void rejects(JSONObject cfg,String url,String pin)throws Exception{
     try{ConnectionBook.credential(cfg,url,pin,"");throw new AssertionError();}
     catch(IOException expected){}
+  }
+  static void denied(ConnectionRecord format,Key key,byte[] data)throws Exception{
+    try{format.open(key,data);throw new AssertionError();}
+    catch(GeneralSecurityException expected){}
+  }
+  static void records(ConnectionBook book)throws Exception{
+    KeyGenerator generator=KeyGenerator.getInstance("AES");
+    Key local=generator.generateKey();
+    ConnectionRecord device=new ConnectionRecord(false);
+    byte[] saved=device.seal(local,1,book.data);
+    check(!new String(saved,"ISO-8859-1").contains("test-only"));
+    ConnectionRecord reopened=new ConnectionRecord(saved,1);
+    check(!reopened.portable);
+    denied(reopened,generator.generateKey(),saved);
+    byte[] changed=saved.clone();
+    changed[12]^=1;
+    denied(new ConnectionRecord(changed,1),local,changed);
+    try{new ConnectionRecord(saved,2);throw new AssertionError();}catch(IOException expected){}
+    JSONObject restored=reopened.open(local,saved);
+    check(new ConnectionBook(restored).active().equals(book.active()));
+
+    char[] phrase="test-only recovery".toCharArray();
+    ConnectionRecord portable=new ConnectionRecord(true);
+    byte[] converted=portable.seal(portable.derive(phrase),2,restored);
+    ConnectionRecord reinstall=new ConnectionRecord(converted,2);
+    check(reinstall.portable);
+    denied(reinstall,reinstall.derive("wrong phrase".toCharArray()),converted);
+    check(reinstall.open(reinstall.derive(phrase),converted).toString().equals(restored.toString()));
+    check(reopened.open(local,saved).toString().equals(restored.toString()));
+
+    // Independent fixture matching the original v1 writer.
+    byte[] salt=new byte[16]; new java.security.SecureRandom().nextBytes(salt);
+    byte[] header=ByteBuffer.allocate(28).putInt(0x56435901).putLong(9).put(salt).array();
+    Key key=new SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(new PBEKeySpec(phrase,salt,600000,256)).getEncoded(),"AES");
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(Cipher.ENCRYPT_MODE,key);
+    cipher.updateAAD(header);
+    byte[] body=cipher.doFinal(book.data.toString().getBytes("UTF-8"));
+    byte[] old=ByteBuffer.allocate(40+body.length).put(header).put(cipher.getIV()).put(body).array();
+    ConnectionRecord original=new ConnectionRecord(old,9);
+    check(original.portable && original.open(original.derive(phrase),old).toString().equals(restored.toString()));
+    System.out.println("Folder records: device binding, recovery conversion, old v1 and rejected reads passed");
   }
   public static void main(String[] args)throws Exception{
     ConnectionBook book=new ConnectionBook(null);
@@ -44,6 +92,7 @@ public final class ConnectionBookTest {
     folder.importLocal(book);
     check(folder.active().equals(first)&&folder.entries.length()==2);
     folder=new ConnectionBook(new JSONObject(folder.data.toString()));
+    records(folder);
     folder.update(null,false,second);
     folder.update(fixture("unique","existing"),false,null);
     folder.importLocal(book);
