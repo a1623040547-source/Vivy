@@ -312,11 +312,7 @@ internal class Connections(private val host: Main) {
                             scope.launch {
                                 try {
                                     val count=withContext(Dispatchers.IO) {
-                                        val gateway=host.gateway.transport()
-                                        val selected=gateway.open(expected)
-                                        ConnectionFolder.verify(gateway,selected)
-                                        val catalog=gateway.models(selected)
-                                        (catalog.optJSONArray("data") ?: catalog.getJSONArray("models")).length()
+                                        host.gateway.catalogSize(expected)
                                     }
                                     checkResult=if(count>0)t("Model list accessible","可读取模型列表") else t("No models listed","模型列表为空")
                                 } catch(e:Exception){

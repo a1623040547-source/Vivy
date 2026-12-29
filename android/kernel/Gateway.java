@@ -344,6 +344,16 @@ final class Gateway {
     }
   }
 
+  int catalogSize(String expected) throws Exception {
+    if (!expected.equals(defaultRevision())) throw new ModelFailure("changed");
+    Gateway probe = transport();
+    JSONObject cfg = probe.open(expected);
+    ConnectionFolder.verify(probe, cfg);
+    JSONObject catalog = probe.models(cfg);
+    JSONArray rows = catalog.optJSONArray("data");
+    return (rows != null ? rows : catalog.getJSONArray("models")).length();
+  }
+
   JSONObject models(JSONObject cfg) throws Exception {
     return models(cfg,false);
   }
