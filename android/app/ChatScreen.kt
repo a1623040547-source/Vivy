@@ -338,6 +338,8 @@ internal class ChatScreen private constructor(
     }
 
     fun dispose() {
+        draftCheckpoint?.let { view.removeCallbacks(it) }
+        draftCheckpoint=null
         disposed = true
         reads.cancel()
         view.removeCallbacks(startupTimeout)
@@ -459,9 +461,23 @@ internal class ChatScreen private constructor(
             else template(spec.custom[id.substringBefore('[')]?.label ?: id,rowFor(id))
     }
 
+    // Package replacement can terminate the process without an Activity stop.
+    // Use the existing thread-bound writer. Avoid saving a stale pre-send value.
+    private var draftCheckpoint: Runnable? = null
     fun input(id:String,text:String) {
         require(text.length<=4000)
-        if (id=="requirement") draft=text else {
+        if (id=="requirement") {
+            draft=text
+            if (trial || !current() || host.recoveryThread!=null) return
+            draftCheckpoint?.let { view.removeCallbacks(it) }
+            val owner=host.thread
+            val checkpoint=Runnable {
+                draftCheckpoint=null
+                if (current() && owner==host.thread && draft==text) host.sessions.queueInput()
+            }
+            draftCheckpoint=checkpoint
+            view.postDelayed(checkpoint,300L)
+        } else {
             val node = id.substringBefore('[')
             require(spec.custom[node]?.definition?.interaction == ComponentLibrary.Interaction.Input)
             bindings=JSONObject(bindings.toString()).put(id,text)
