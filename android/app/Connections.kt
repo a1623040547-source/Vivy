@@ -244,7 +244,7 @@ internal class Connections(private val host: Main) {
             var confirming by remember { mutableStateOf(false) }
             var switching by remember { mutableStateOf(false) }
             val folder = host.gateway.folderEnabled()
-            fun update(work:()->Unit) {
+            fun update(selecting:Boolean=false,work:()->Unit) {
                 if(switching || !page.isShowing)return
                 switching=true
                 confirming=false
@@ -253,7 +253,7 @@ internal class Connections(private val host: Main) {
                         commit { work() }
                         if(page.isShowing){
                             page.dismiss()
-                            show(next)
+                            if(selecting && next!=null && host.gateway.ready())next.run() else show(next)
                         }
                     }catch(_:Exception){host.message(if(folder)unavailable else t("Could not update. Reopen connections.","未能更新，请重新打开连接设置。"))}
                     finally{switching=false}
@@ -290,7 +290,7 @@ internal class Connections(private val host: Main) {
                     val identity=planLabel.matchEntire(name)?.groupValues
                     Action(if(identity==null)name else "ChatGPT"+suffix(name),"connection",
                         hint=identity?.get(1).orEmpty(),enabled=!switching,singleHint=true){
-                        update { ConnectionFolder.store(host.gateway,expected,"",false,id) }
+                        update(selecting=true) { ConnectionFolder.store(host.gateway,expected,"",false,id) }
                     }
                 }
                 val add=t("Add connection","新增连接")
