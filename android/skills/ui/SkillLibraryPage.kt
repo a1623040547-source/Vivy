@@ -162,7 +162,10 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                     it.description.contains(needle, true)
             }
         }
-        val matches = outside.orEmpty().filter { it.label.contains(needle,true) || it.id.contains(needle,true) }
+        val matches = outside.orEmpty().filter {
+            it.label.contains(needle,true) || it.id.contains(needle,true) ||
+                it.component.packageName.contains(needle,true)
+        }
         val deviceRow: @Composable (DeviceEntry) -> Unit = { entry ->
             fun operate(bind: Boolean) {
                 if (!root.isShowing || !s.current()) return
@@ -319,8 +322,8 @@ private fun SkillTile(item: InstalledSkill, ink: Color, click: Modifier) {
 }
 
 @Composable
-private fun DeviceIcon(host: Main, entry: DeviceEntry, ink: Color) {
-    val size = with(LocalDensity.current) { 36.dp.roundToPx().coerceIn(1, 256) }
+internal fun DeviceIcon(host: Main, entry: DeviceEntry, ink: Color, side: androidx.compose.ui.unit.Dp = 36.dp) {
+    val size = with(LocalDensity.current) { side.roundToPx().coerceIn(1, 256) }
     key(entry, size) {
         val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
             if (entry.available) value = withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -334,7 +337,7 @@ private fun DeviceIcon(host: Main, entry: DeviceEntry, ink: Color) {
                 catch (_: android.content.res.Resources.NotFoundException) { null }
             }
         }
-        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(side), contentAlignment = Alignment.Center) {
             bitmap?.let { Image(it, null, Modifier.fillMaxSize()) }
                 ?: Glyph("layers", ink, Modifier.size(24.dp))
         }

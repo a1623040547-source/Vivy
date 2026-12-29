@@ -174,7 +174,7 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
                         }
                     }.graphicsLayer { translationY = dy }.padding(horizontal=12.dp),
                     verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-                    if (item == null) Glyph("layers",ink,Modifier.size(22.dp))
+                    if (item == null) DeviceIcon(host, requireNotNull(device), ink, 22.dp)
                     else SkillIcon(item.icon,name,Modifier.size(22.dp))
                     Text(name,color=ink,fontSize=16.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium,
                         maxLines=1,overflow=TextOverflow.Ellipsis)

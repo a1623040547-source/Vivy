@@ -313,7 +313,9 @@ final class Commands {
                     .put("revision",item.getRevision()).put("projects",DeviceProject.endpoint(a,item)!=null).put("jni",RoutineDevice.capabilities(a,item)).put("canAuthorize",DeviceAuthorization.supported(a,item)));
               }
               answer.put("applications",items);
-            }else if(entry==null) answer.put("error","not_bound_or_unavailable");
+              if(items.length()==0) answer.put("hint","Only bound apps appear here. Check Applications > App identity before installing again.");
+            }else if(entry==null) answer.put("error","not_bound_or_unavailable")
+                .put("hint","Check the ID in device.list and the binding in Applications > App identity. Installation alone does not grant access.");
             else if(name.equals("device.status"))
               answer.put("availability",DeviceStatus.query(a,entry));
             return () -> {
