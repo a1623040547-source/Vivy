@@ -25,6 +25,7 @@ final class NativeCodex {
   private PrintWriter writer;
   private BufferedReader reader;
   private final Main host;
+  private final String receiptJob;
   final NativeTools tools;
   private final SessionLog log;
   private final int userSeq;
@@ -249,6 +250,7 @@ final class NativeCodex {
   NativeCodex(Main a, String id, String token, NativeTools tools) {
     waitToken=token;
     host = a;
+    receiptJob=a.task.optString("roomReceipt");
     task = id;
     // Queue entries capture their own effort. Later chat preferences apply to new work.
     effort=a.gateway.profileKey().equals(a.task.optString("effortProfile"))
@@ -480,7 +482,16 @@ final class NativeCodex {
         providerFailure=new ModelFailure("unsupported_tool");
         throw providerFailure;
       }
-      tools.scope(source);
+      if(receiptJob.isEmpty())tools.scope(source);
+      else {
+        JSONArray offered=source.getJSONArray("tools"), limited=new JSONArray();
+        for(int i=0;i<offered.length();i++){
+          JSONObject spec=offered.getJSONObject(i);
+          if("task_status".equals(spec.optString("name")) && "function".equals(spec.optString("type")))limited.put(spec);
+        }
+        check(limited.length()==1);
+        source.put("tools",limited);
+      }
       JSONObject reasoning=source.optJSONObject("reasoning");
       android.util.Log.i("VivyCore","effort requested="+(!effort.isEmpty())+" matched="+
           (reasoning!=null && effort.equals(reasoning.optString("effort"))));
@@ -1030,7 +1041,9 @@ final class NativeCodex {
     JSONObject settings=new JSONObject().put("model","gpt-5.5")
         .put("reasoning_effort",effort.isEmpty()?JSONObject.NULL:effort).put("developer_instructions",JSONObject.NULL);
     JSONObject mode=new JSONObject().put("mode",tools.planning?"plan":"default").put("settings",settings);
-    turnId=request(3,"turn/start",new JSONObject().put("threadId",thread.getString("id"))
+    JSONObject paramsForTurn=new JSONObject().put("threadId",thread.getString("id"));
+    if(!receiptJob.isEmpty())paramsForTurn.put("sandboxPolicy",new JSONObject().put("type","readOnly").put("networkAccess",false));
+    turnId=request(3,"turn/start",paramsForTurn
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
     TraceLinks.bind(host.versions.db,chat,userSeq,task,log.project,threadId,turnId);
@@ -1252,21 +1265,21 @@ final class NativeCodex {
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));
         } else if (op.equals("item/fileChange/requestApproval") || op.equals("item/commandExecution/requestApproval")) {
-          boolean accepted=!tools.planning && op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
+          boolean accepted=receiptJob.isEmpty() && !tools.planning && op.equals("item/fileChange/requestApproval") && tools.checkout && host.access.full()
               && checkedPatches.remove(origin+"/"+p.getString("itemId")) && p.isNull("grantRoot");
           android.util.Log.i("VivyCore","approval worker="+worker+" accepted="+accepted);
           send(new JSONObject().put("id",m.get("id")).put("result",
               new JSONObject().put("decision",accepted?"accept":"decline")));
         } else if ("item/tool/requestUserInput".equals(op)) {
           check(threadId.equals(p.optString("threadId")) && turnId.equals(p.optString("turnId")));
-          send(new JSONObject().put("id",m.get("id")).put("result",questions(p.getJSONArray("questions"))));
+          send(new JSONObject().put("id",m.get("id")).put("result",receiptJob.isEmpty()?questions(p.getJSONArray("questions")):new JSONObject().put("answers",new JSONObject())));
         } else if ("item/tool/call".equals(op)) {
           check(tools.permits(p.getString("tool")));
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
           // An unsolicited completion turn may only read its own receipt.
-          if(host.task.has("roomReceipt") && (!tool.equals("task_status") ||
-              !host.task.getString("roomReceipt").equals(p.getJSONObject("arguments").optString("job")))){
+          if(!receiptJob.isEmpty() && (!tool.equals("task_status") ||
+              !receiptJob.equals(p.getJSONObject("arguments").optString("job")))){
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text","Only task_status of the triggering job is available for a completion notice.")))));
