@@ -296,10 +296,16 @@ internal fun RoomAttachmentStrip(screen:ChatScreen,port:RoomPort,roomId:String,o
 internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) {
     if(!screen.current() || screen.trial || uid.isBlank())return
     val host=screen.host
-    val rows by produceState(emptyList<RoomShares.Sent>(),owner,uid) {
-        value=withContext(Dispatchers.IO) { runCatching{RoomShares.sent(host,owner,uid)}.getOrDefault(emptyList()) }
+    val lookup by produceState<Result<List<RoomShares.Sent>>?>(null,owner,uid) {
+        value=withContext(Dispatchers.IO) { runCatching{RoomShares.sent(host,owner,uid)} }
     }
-    if(rows.isEmpty()){ pending?.invoke();return }
+    val result=lookup
+    if(result==null){ pending?.invoke();return }
+    val rows=result.getOrElse {
+        Text(if(zh)"无法读取附件" else "Attachments unavailable", color=MaterialTheme.colorScheme.error)
+        return
+    }
+    if(rows.isEmpty())return
     MediaViewerHost(screen) {
         LazyRow(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             items(rows,key={it.position}) { entry ->
