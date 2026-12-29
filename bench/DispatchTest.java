@@ -42,13 +42,22 @@ final class DispatchTest {
     for(boolean external:new boolean[]{false,true}) {
       NativeTools plan=new NativeTools(true,external,false,true,worker(external,publicTools,null));
       reject(plan,"{namespace:web,action:fill,args:{}}");
-      String runRoutine="{namespace:skill_creator,action:run_routine,args:{owner:root,name:count,digest:abc,input:{stdin:\"one\\ntwo\\n\"}}}";
+      String digest="a".repeat(64);
+      String runRoutine="{namespace:skill_creator,action:run_routine,args:{owner:root,name:count,digest:'"+digest+"',input:{stdin:\"one\\ntwo\\n\"}}}";
       reject(plan,runRoutine);
       NativeTools execute=new NativeTools(true,external,false,false,worker(external,publicTools,null));
       for(String request:new String[]{
           "{namespace:skill_creator,action:routine,args:{owner:root,name:count}}",
           "{namespace:skill_creator,action:save_routine,args:{owner:root,name:count,digest:new,document:{description:Count,prompt:Review}}}",
-          runRoutine})worker(external,publicTools,new JSONArray().put(execute.action("skill_call",new JSONObject(request))));
+          runRoutine}){
+        JSONObject action=execute.action("skill_call",new JSONObject(request));
+        String op=action.getString("action");
+        JSONObject data=new JSONObject().put("owner","root").put("name","count").put("digest",digest);
+        if(op.equals("run_routine"))data.put("status","ok").put("output","2\n");
+        else data.put("description","Count").put("prompt","Review");
+        action.put("testReply",RoutineFiles.receipt(op,data,"one\ntwo\n"));
+        worker(external,publicTools,new JSONArray().put(action));
+      }
       reject(plan,"{namespace:skill_creator,action:stage_skill,args:{}}");
       for(JSONObject action:new JSONObject[]{
           plan.action("skill_search",new JSONObject("{query:'本地化'}")),

@@ -49,7 +49,8 @@ receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Check t
 assert.ok(latest);
 const extensions=latest.extensions;
 for(const action of input.actions||[]){
-  receive('decision',action);
+  const {testReply,...decision}=action;
+  receive('decision',decision);
   if(action.action==='run')assert.match(latest.observation,/"length":6/);
   else if(['routine','save_routine','run_routine'].includes(action.action)){
     assert.equal(sent.namespace,'skill_creator');
@@ -57,6 +58,22 @@ for(const action of input.actions||[]){
     assert.equal(sent.owner,'root'); assert.equal(sent.name,'count');
     if(action.action==='run_routine')assert.equal(sent.input.stdin,'one\ntwo\n');
     if(action.action==='save_routine')assert.equal(sent.document.prompt,'Review');
+    receive('skill',{namespace:sent.namespace,action:sent.action,...testReply});
+    const observation=JSON.parse(latest.observation);
+    assert.equal(observation.ok,true);
+    assert.equal(observation.revision,'a'.repeat(64));
+    assert.deepEqual(observation.data,testReply.data);
+    if(sent.action!=='routine'){
+      const receipt=Object.values(latest.checkpoint.turn.skillReceipts)[0];
+      assert.equal(receipt.revision,observation.revision);
+      assert.ok(!('data' in receipt));
+      if(sent.action==='run_routine'){
+        assert.equal(receipt.status,'executed');
+        assert.equal(receipt.proof,testReply.proof);
+        assert.match(receipt.proof,/^[0-9a-f]{64}$/);
+        assert.equal(observe(creator.id,sent.action,{...testReply,proof:undefined}).code,'uncertain');
+      }
+    }
   } else if(['search_public','search','fetch'].includes(action.action)){
     assert.equal(sent.namespace,action.action==='search_public'?'skill_creator':'web');
     assert.equal(sent.action,action.action);

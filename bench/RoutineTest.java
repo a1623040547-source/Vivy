@@ -22,6 +22,16 @@ final class RoutineTest {
     JSONObject page=root.inspect(new JSONObject());
     check(page.getJSONArray("routines").length()==1 && !page.toString().contains("wc -l"));
     String digest=root.inspect(request).getString("digest");
+    JSONObject response=new JSONObject().put("digest",digest).put("output","2\n").put("status","ok");
+    String proof=RoutineFiles.receipt("run_routine",response,"a\nb\n").getString("proof");
+    check(proof.equals(RoutineFiles.receipt("run_routine",response.put("output","3"),"a\nb\n").getString("proof")));
+    check(!proof.equals(RoutineFiles.receipt("run_routine",response,"a\nc\n").getString("proof")));
+    check(!proof.equals(RoutineFiles.receipt("run_routine",response.put("digest",app.inspect(request).getString("digest")),"a\nb\n").getString("proof")));
+    for (String status : new String[]{"timeout","quota","exit_2"}) {
+      JSONObject failed=RoutineFiles.receipt("run_routine",response.put("status",status),"");
+      check(!failed.getBoolean("ok") && !failed.has("proof") && !failed.has("verified"));
+      check(failed.getString("code").equals(status.equals("quota")?"too_large":status.equals("timeout")?"timeout":"check_failed"));
+    }
     root.expect("count",digest);
     reject(()->root.expect("count","new"));
     reject(()->app.inspect(request.put("digest",digest)));

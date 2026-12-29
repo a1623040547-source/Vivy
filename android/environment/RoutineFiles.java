@@ -53,6 +53,25 @@ final class RoutineFiles {
         (scope+"\n"+owner+"\n"+name+"\n"+raw).getBytes(StandardCharsets.UTF_8)));
   }
 
+  // Same revision and input count as one check, even when the command prints a timestamp.
+  // An execution receipt confirms exit status only. Assess the output against the task separately.
+  static JSONObject receipt(String action, JSONObject data, String stdin) throws Exception {
+    JSONObject reply=new JSONObject().put("data",data);
+    if (action.equals("run_routine")) {
+      String status=data.getString("status");
+      if (!status.equals("ok")) {
+        String code=status.equals("timeout") ? "timeout" : status.equals("quota") ? "too_large" : "check_failed";
+        return reply.put("ok",false).put("code",code);
+      }
+      if (!(data.opt("output") instanceof String)) throw new JSONException("Missing command output");
+      String version=data.getString("digest");
+      reply.put("status","executed").put("verified",true).put("proof",
+          Gateway.hash((version+"\n"+stdin).getBytes(StandardCharsets.UTF_8)));
+    }
+    if (data.has("digest")) reply.put("revision",data.getString("digest"));
+    return reply.put("ok",true);
+  }
+
   // Publishing a change never also runs its script.
   static String candidate(JSONObject request) throws Exception {
     String name=request.getString("name");

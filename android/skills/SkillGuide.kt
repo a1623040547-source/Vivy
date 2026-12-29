@@ -103,6 +103,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         host.io.execute {
             val result=try {
                 if(!allowed())throw SecurityException()
+                val stdin=request.optJSONObject("input")?.optString("stdin").orEmpty()
                 val data=when(action){
                     "routine" -> host.space.routines(owner).inspect(request)
                     "save_routine" -> host.space.routineTree().saveRoutine(owner,request,::allowed)
@@ -113,13 +114,12 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                         if(!allowed())throw SecurityException()
                         val input=request.optJSONObject("input")
                         require(!request.has("input") || (input!=null && input.length()==1 && input.opt("stdin") is String))
-                        JSONObject(NativeProbe.shell(host,command,input?.getString("stdin") ?: ""))
+                        JSONObject(NativeProbe.shell(host,command,stdin))
                             .put("owner",owner).put("name",doc.getString("name")).put("digest",doc.getString("digest"))
                     }
                     else -> throw IllegalArgumentException()
                 }
-                val ok=action!="run_routine" || data.optString("status")=="ok"
-                (if(ok)JSONObject().put("ok",true) else SkillSpace.failure("operation_failed")).put("data",data)
+                RoutineFiles.receipt(action,data,stdin)
             }catch(e:Exception){
                 SkillSpace.failure(when(e){
                     is SecurityException -> "denied"
