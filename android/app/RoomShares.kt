@@ -17,7 +17,7 @@ import org.json.JSONObject
  * The target room claims a draft, never a command. Only a subsequent send binds imports. */
 internal object RoomShares {
     private val changes=MutableStateFlow(0L)
-    private fun root(h:Main)=File(h.noBackupFilesDir,"room-inbox")
+    private fun root(h:Main)=File(h.noBackupFilesDir.canonicalFile,"room-inbox")
     private fun folder(h:Main,id:String):File{
         require(UUID.fromString(id).toString()==id)
         return File(root(h),id).also{check(it.canonicalFile==it.absoluteFile)}
@@ -27,20 +27,25 @@ internal object RoomShares {
         screen.intent=Intent()
         val host=screen.host
         screen.lifecycleScope.launch {
+            var phase="ready"
             try {
                 withTimeout(20000){while(host.live?.checked!=true || !host.visible())delay(50)}
+                phase="destination"
                 val entry=host.skills.library.installed().singleOrNull {
                     it.visible && it.application && !it.portable && (host.skills.module(it.id) as? SideRoom)?.acceptsShares==true
                 } ?: error("destination")
                 val target=host.skills.module(entry.id) as SideRoom
                 val live=host.live
                 val project=host.space.currentProject()
+                phase="identity"
                 val id=UUID.randomUUID().toString()
                 val dir=folder(host,id)
                 val signal=CancellationSignal()
+                phase="stage"
                 val copy=async(Dispatchers.IO) { runCatching{stage(host,intent,dir,id,entry.id,signal)} }
                 try {
                     withTimeout(60000){copy.await().getOrThrow()}
+                    phase="attach"
                     check(live.current() && host.visible() && project==host.space.currentProject())
                     val port=RoomPort(live,entry.id)
                     port.incoming=id
@@ -51,6 +56,7 @@ internal object RoomShares {
                     throw t
                 }
             }catch(e:Exception){
+                android.util.Log.w("VivyShare",phase+" "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
                 if(!screen.isDestroyed)host.message(if(host.outcomes.chinese())"无法接收分享，请检查文件授权和目标应用。" else "Could not import this share. Check file access and the destination.")
             }
         }
