@@ -660,7 +660,7 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun create(local: Boolean) {
-        host.pages.open(t("New Android project", "新建 Android 项目")) { screen ->
+        host.pages.open(t("New Android project", "新建 Android 项目"), scroll = false) { screen ->
             WatchChat(screen)
             val focus = LocalFocusManager.current
             val nameField = remember { FocusRequester() }
@@ -695,25 +695,28 @@ internal class WorkspacePanel(private val host: Main) {
                 runAction { host.sessions.fresh((if (local) "/local/" else "/shared/") + id) }
             }
 
-            Note(if (local) t("Saved on this device. A new chat opens in the project folder.",
-                "项目保存在本机，创建后会在项目目录新建会话。")
-                else t("A new chat opens in this project. Changes sync to the shared folder.",
-                    "创建后会在此项目新建会话，修改将同步到共享目录。"))
-            OutlinedTextField(title, { if (it.length <= 48) title = it; nameError = false },
-                label = { Text(t("App name", "应用名称")) }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().focusRequester(nameField).testTag("projectName"),
-                shape = RoundedCornerShape(16.dp), isError = nameError,
-                supportingText = if (nameError) { { Text(t("Enter an app name.", "请填写应用名称。")) } } else null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { idField.requestFocus() }))
-            OutlinedTextField(id, { id = it.trim(); idError = null },
-                label = { Text(t("Package ID", "应用包名")) }, placeholder = { Text("com.example.app") },
-                modifier = Modifier.fillMaxWidth().focusRequester(idField).testTag("projectPackage"),
-                singleLine = true, shape = RoundedCornerShape(16.dp), isError = idError != null,
-                supportingText = { Text(idError ?: t("The package ID is permanent.","创建后包名固定。")) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
-                    autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { createProject() }))
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Note(if (local) t("Saved on this device. A new chat opens in the project folder.",
+                    "项目保存在本机，创建后会在项目目录新建会话。")
+                    else t("A new chat opens in this project. Changes sync to the shared folder.",
+                        "创建后会在此项目新建会话，修改将同步到共享目录。"))
+                OutlinedTextField(title, { if (it.length <= 48) title = it; nameError = false },
+                    label = { Text(t("App name", "应用名称")) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(nameField).testTag("projectName"),
+                    shape = RoundedCornerShape(16.dp), isError = nameError,
+                    supportingText = if (nameError) { { Text(t("Enter an app name.", "请填写应用名称。")) } } else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { idField.requestFocus() }))
+                OutlinedTextField(id, { id = it.trim(); idError = null },
+                    label = { Text(t("Package ID", "应用包名")) }, placeholder = { Text("com.example.app") },
+                    modifier = Modifier.fillMaxWidth().focusRequester(idField).testTag("projectPackage"),
+                    singleLine = true, shape = RoundedCornerShape(16.dp), isError = idError != null,
+                    supportingText = { Text(idError ?: t("The package ID is permanent.","创建后包名固定。")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
+                        autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { createProject() }))
+            }
             Button(onClick = ::createProject,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("createProject")) {
                 Text(t("Create project", "创建项目"))
