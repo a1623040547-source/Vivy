@@ -15,6 +15,23 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             task.optString("roomOwner").substringBefore('/')!=source.id)return null
         return task.optString("roomOrigin").takeIf{it.isNotBlank()}
     }
+    // A detached agent can run on a different mount than the originating UI.
+    // Bind the private index to the room's actual user turn, never a requested UID.
+    fun roomMessageId(roomId:String):String? {
+        val origin=roomMessageId() ?: return null
+        val owner=(source?.id ?: return null)+"/"+roomId
+        val task=host.task
+        if(roomId.isBlank() || '/' in roomId || host.agentScope!=owner || task.optString("roomOwner")!=owner ||
+            !host.authorized || task.optBoolean("userStopped") || task.optBoolean("manual") ||
+            thread!=task.optString("thread") || thread!=host.recoveryThread ||
+            task.optLong("roomEpoch",-1)!=host.access.epoch())return null
+        return origin.takeIf {
+            host.versions.db.rawQuery(
+                "SELECT 1 FROM room_turns WHERE scope=? AND origin=? AND thread=? AND job=? AND seq=?",
+                arrayOf(owner,origin,thread,job,messageSeq.toString())
+            ).use { row -> row.moveToFirst() }
+        }
+    }
     fun comparison(snapshot:JSONObject?) {
         val owner=host.task.optString("roomOwner")
         val origin=host.task.optString("roomOrigin")

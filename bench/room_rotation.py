@@ -58,6 +58,7 @@ events = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[-1].spli
 db.executescript("""
 CREATE TABLE room_orders(room,source,thread,goal,job,state);
 CREATE TABLE room_seen(job PRIMARY KEY,status);
+CREATE TABLE room_revisions(previous PRIMARY KEY,job UNIQUE,root,version);
 INSERT INTO room_orders VALUES ('room','{"sourceUid":"source","slot":"research"}','chat','ask','job','accepted');
 UPDATE turns SET body='ask' WHERE thread='chat' AND seq=1;
 UPDATE turn_runs SET status='Completed' WHERE job='job';
@@ -65,9 +66,9 @@ UPDATE turn_runs SET status='Completed' WHERE job='job';
 def deliveries(owner="room"):
     return db.execute(events,(owner,)).fetchall()
 assert not deliveries("foreign")
-assert deliveries() == [('job','chat','{"sourceUid":"source","slot":"research"}','Completed')]
+assert deliveries() == [('job','chat','{"sourceUid":"source","slot":"research"}','Completed',None,None,None)]
 db.execute("UPDATE turn_runs SET status='Provider failed'")
-assert deliveries()[0][-1]=='Provider failed'
+assert deliveries()[0][3]=='Provider failed'
 db.execute("UPDATE turn_runs SET status='Running'")
 assert not deliveries()
 db.execute("UPDATE turn_runs SET status='Completed'")
@@ -277,3 +278,20 @@ assert recalled()==('source','job','q','a')
 db.execute("INSERT INTO room_turns VALUES ('room','agent',3,'new','other')")
 assert recalled()==('source','job','q','a')
 print('PASS writing evidence requires matching project, job and final reply')
+
+# A private room reference must belong to this foreground turn, not a peer
+# worker, another room of the same Skill, or a stale retry.
+android = Path(__file__).resolve().parents[1]/"android"
+guide = (android/"skills/SkillGuide.kt").read_text()
+sessions = (android/"kernel/Sessions.java").read_text()
+binding = re.search(r'"(SELECT 1 FROM room_turns WHERE scope=[^"]+)"', guide).group(1)
+with sqlite3.connect(":memory:") as turns:
+    turns.execute(re.search(r'"(CREATE TABLE IF NOT EXISTS room_turns[^"]+)"',sessions).group(1))
+    args = ["module/room","origin","thread","job","7"]
+    turns.execute("INSERT INTO room_turns VALUES(?,?,?,?,?)",args)
+    assert turns.execute(binding,args).fetchone()==(1,)
+    for i in range(len(args)):
+        changed = args.copy()
+        changed[i] += "2"
+        assert turns.execute(binding,changed).fetchone() is None
+print("PASS exact room, origin, thread, job and sequence binding")
