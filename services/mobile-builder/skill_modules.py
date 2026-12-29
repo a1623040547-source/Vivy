@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PACKAGE = re.compile(r'application/skills/([a-z][a-z0-9_]{0,30})/(?:[\w-]{1,48}\.(?:json|png|svg)|AGENTS\.md|native/(?:[a-zA-Z_]\w{0,63}\.(?:kt|java)|AndroidManifest\.xml))', re.ASCII)
+PACKAGE = re.compile(r'application/skills/(?:[a-z][a-z0-9_]{0,30}/skills/){0,7}([a-z][a-z0-9_]{0,30})/(?:[\w-]{1,48}\.(?:json|png|svg)|AGENTS\.md|native/(?:[a-zA-Z_]\w{0,63}\.(?:kt|java)|AndroidManifest\.xml))', re.ASCII)
 
 
 def git(root, *args):
@@ -28,7 +28,7 @@ def read_modules(root, names):
                 or git(module, 'rev-parse', 'HEAD').decode().strip() != rev
                 or git(module, 'status', '--porcelain', '--untracked-files=no', '--', 'application/skills', 'integration/android')):
             raise ValueError('Checkout must match the pinned module: ' + rel)
-        ids = set()
+        ids = {}
         for row in git(module, 'ls-tree', '-rz', rev, '--', 'application/skills').split(b'\0'):
             if not row:
                 continue
@@ -37,7 +37,10 @@ def read_modules(root, names):
             match = PACKAGE.fullmatch(path)
             if not match or not meta.startswith(b'100644 blob ') or path in files:
                 raise ValueError('Unsupported or duplicate Skill file: ' + path)
-            ids.add(match[1])
+            key_id = match[1]
+            directory = path[:match.end(1)+1]
+            if ids.setdefault(key_id, directory) != directory:
+                raise ValueError('Duplicate Skill id: ' + key_id)
             raw = git(module, 'cat-file', 'blob', meta.split()[2].decode())
             files[path] = 'base64:' + base64.b64encode(raw).decode() if path.endswith('.png') else raw.decode()
         if not ids:
@@ -48,21 +51,22 @@ def read_modules(root, names):
                 continue
             meta, filename = row.split(b'\t', 1)
             source = filename.decode().removeprefix('integration/android/')
-            target = f'application/skills/{name}/native/{source}'
+            target = ids.get(name, '') + 'native/' + source
             if (name not in ids or not re.fullmatch(r'[A-Za-z_]\w{0,63}\.kt', source, re.ASCII)
                     or not meta.startswith(b'100644 blob ') or target in files):
                 raise ValueError('Invalid native room source')
             files[target] = git(module, 'cat-file', 'blob', meta.split()[2].decode()).decode()
-        for key in ids:
-            entry = json.loads(files[f'application/skills/{key}/skill.json'])
+        for key, directory in ids.items():
+            manifest = directory + 'skill.json'
+            entry = json.loads(files[manifest])
             if key in pins or entry['id'] != key or entry.get('scope','project') != 'project':
                 raise ValueError('Invalid module identity or scope: ' + key)
             if overlay and key == name:
                 entry['nativeEntry'] = ''.join(x.capitalize() for x in name.split('_')) + 'RoomModule'
-                if f"application/skills/{key}/native/{entry['nativeEntry']}.kt" not in files:
+                if f"{directory}native/{entry['nativeEntry']}.kt" not in files:
                     raise ValueError('Missing native room entry')
             entry['sourceModule'] = name
-            files[f'application/skills/{key}/skill.json'] = json.dumps(entry, ensure_ascii=False, indent=2) + '\n'
+            files[manifest] = json.dumps(entry, ensure_ascii=False, indent=2) + '\n'
             pins[key] = entry['version']
     return files, pins
 

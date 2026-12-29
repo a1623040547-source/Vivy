@@ -63,7 +63,8 @@ internal class SkillSpace(private val host: Main) {
     fun artwork(id:String, name:String):String? {
         if (name == "icon") return library.installed().firstOrNull { it.id == id }?.icon
         if (id !in modules || !name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return null
-        return host.versions.live.optString("application/skills/$id/$name.svg").ifEmpty { null }
+        val root = library.installed().firstOrNull { it.id == id }?.root ?: return null
+        return host.versions.live.optString(root + "$name.svg").ifEmpty { null }
     }
     suspend fun requestTitle(thread: String, seq: Int): String {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -161,23 +162,25 @@ internal class SkillSpace(private val host: Main) {
             val name = request.optString("name")
             if (request.optString("scope") != "active" || name !in active.resources) return reply(failure("invalid"))
             val live = library.assets(active)
-            val root = "application/skills/$namespace/"
+            val root = active.root
             val file = JSONObject(live.getString(root+"skill.json")).getJSONObject("resources").getString(name)
             return reply(JSONObject().put("ok",true).put("resource",JSONObject(live.getString(root+file))))
         }
         if (action == "assets") {
             if (request.optString("scope") != "active") return reply(failure("invalid"))
             val live = library.assets(active)
-            val root = "application/skills/$namespace/"
+            val root = active.root
             val assets = JSONObject()
             for (path in live.keys()) {
-                if (path.startsWith(root) && !path.startsWith(root + "native/"))
+                if (SkillAssembly.owns(root,path) && !path.startsWith(root + "native/"))
                     assets.put(path, live.getString(path))
             }
             val snapshot = host.space.snapshot()
             val source = JSONObject()
+            val mount = WorkspacePath.resolve(target().getString("path"))
             for (path in snapshot.keys()) {
-                if (!path.startsWith("application/skills/") || path.startsWith(root))
+                val full = mount.root + path
+                if (!mount.host() || !full.startsWith("application/skills/") || SkillAssembly.owns(root,full))
                     source.put(path, snapshot.get(path))
             }
             return reply(JSONObject().put("ok", true).put("scope", "active")

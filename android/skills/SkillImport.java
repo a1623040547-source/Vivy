@@ -67,7 +67,9 @@ public final class SkillImport {
     for(int i=0;i<3 && order==0;i++)
       order=new java.math.BigInteger(to[i]).compareTo(new java.math.BigInteger(from[i]));
     if(order<=0)throw new Conflict("existing");
-    JSONObject spec=new JSONObject(current.getString(ROOT+id+"/skill.json"));
+    String dir=SkillAssembly.roots(current.keys()).get(id);
+    if(dir==null)throw new Conflict("binding");
+    JSONObject spec=new JSONObject(current.getString(dir+"skill.json"));
     if(!id.equals(spec.getString("id")) || !historyName(name).equals(historyName(spec.getString("name"))) ||
         !previous.equals(spec.getString("version")))throw new Conflict("existing");
     Set<String> paths=new TreeSet<>(candidate.files.keySet()), deleted=new TreeSet<>();
@@ -80,13 +82,13 @@ public final class SkillImport {
           withdrawn.has(path)?withdrawn.getString(path):null;
       if(Objects.equals(current.opt(path),next))continue;
       check(SourceTree.editable(path));
-      if(!path.startsWith(ROOT+id+"/") && !path.equals(SkillScope.FILE)){
+      if(!SkillAssembly.owns(dir,path) && !path.equals(SkillScope.FILE)){
         if(!visual(path))throw new Conflict("patch",path);
         overlay=true;
       }
       if(next==null)deleted.add(path); else writes.put(path,next);
     }
-    check(writes.containsKey(SkillScope.FILE) && writes.containsKey(ROOT+id+"/skill.json")
+    check(writes.containsKey(SkillScope.FILE) && writes.containsKey(dir+"skill.json")
         && writes.size()+deleted.size()<=64);
     files=Collections.unmodifiableMap(writes);
     removals=Collections.unmodifiableSet(deleted);
@@ -157,7 +159,8 @@ public final class SkillImport {
     }
     check(manifest!=null);
     id=SkillAssembly.appId(manifest);
-    String dir=ROOT+id+"/";
+    String dir=manifest.substring(0,manifest.length()-"skill.json".length());
+    if(SkillAssembly.path(live.keys(),id)!=null)throw new Conflict("existing");
     JSONObject spec=new JSONObject(incoming.get(manifest));
     name=spec.getString("name");
     version=spec.getString("version");
@@ -175,7 +178,7 @@ public final class SkillImport {
     if(spec.has("iconSampling") && (!icon.endsWith(".png") || !Arrays.asList("nearest","smooth").contains(spec.optString("iconSampling"))))
       throw new Conflict("icon_sampling");
     for(Iterator<String> keys=live.keys();keys.hasNext();){
-      if(keys.next().startsWith(dir))throw new Conflict("existing");
+      if(SkillAssembly.owns(dir,keys.next()))throw new Conflict("existing");
     }
     Map<String,String> changes=new TreeMap<>();
     boolean overlay=false;
@@ -192,7 +195,7 @@ public final class SkillImport {
         check(declared.length()==1 && version.equals(declared.get(id)));
         continue;
       }
-      if(!path.startsWith(dir)){
+      if(!SkillAssembly.owns(dir,path)){
         check(visual(path));
         overlay=true;
       }

@@ -61,8 +61,8 @@ internal class RuntimeShelf(private val host: Main) {
         }
         for (item in plan.additions) {
             if (!current()) throw SkillImport.Conflict("stale")
-            val root = SkillImport.ROOT + item.id + "/"
-            require(live.keys().asSequence().none { it.startsWith(root) })
+            val root = SkillAssembly.roots(item.files.keys.iterator()).getValue(item.id)
+            require(SkillAssembly.path(live.keys(),item.id)==null && live.keys().asSequence().none { SkillAssembly.owns(root,it) })
             val input = JSONObject.quote(JSONObject(item.files).toString())
             val program = "(()=>{const environment={register(){},catalog(){return []}};\n$script\n;skillPackage(JSON.parse($input),'${item.id}').validate();return 'ok'})()"
             require(host.local.evaluate(program) == "ok")

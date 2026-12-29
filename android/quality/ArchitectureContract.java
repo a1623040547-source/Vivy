@@ -55,7 +55,7 @@ public final class ArchitectureContract {
       if (!(path.endsWith(".kt") || path.endsWith(".java"))) continue;
       if (path.startsWith(APPS)) {
         paths.add(path);
-        new Unit(path, source.get(path)).collect(layers, APPS + folder(path, APPS.length()));
+        new Unit(path, source.get(path)).collect(layers, APPS + skillOwner(path));
         continue;
       }
       if (!path.startsWith("android/")) continue;
@@ -72,6 +72,16 @@ public final class ArchitectureContract {
       errors.addAll(unit.errors.values());
     }
     return errors;
+  }
+
+  // Each nested native directory retains its own access rules and type boundary.
+  private static String skillOwner(String path) {
+    int start=APPS.length();
+    while (true) {
+      int end=path.indexOf('/',start);
+      if(end<0 || !path.startsWith("/skills/",end))return folder(path,start);
+      start=end+"/skills/".length();
+    }
   }
 
   private static String folder(String path, int start) {
@@ -185,7 +195,7 @@ public final class ArchitectureContract {
     }
 
     void nativeCode(Map<String, String> layers, Map<String,List<String>> access) {
-      String app = path.startsWith(APPS) ? folder(path, APPS.length()) : "";
+      String app = path.startsWith(APPS) ? skillOwner(path) : "";
       String file = path.substring(path.lastIndexOf('/') + 1);
       String module = folder(path, "android/".length());
       boolean skill = module.equals("skills");

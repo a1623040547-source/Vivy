@@ -192,8 +192,8 @@ final class LocalEditions {
   // Only an exact, previously reviewed repository commit in both trees is current.
   // The same Skill ID or display version alone does not prove source identity.
   static synchronized JSONObject installedRelease(Main host,JSONObject draft,String id,String origin) throws Exception {
-    String path=SkillImport.ROOT+id+"/skill.json";
-    if(!draft.has(path)||!host.versions.live.has(path))return null;
+    String path=SkillAssembly.path(draft.keys(),id);
+    if(path==null||!host.versions.live.has(path))return null;
     LocalEditions e=new LocalEditions(host,draft);
     if(!e.self)return null;
     JSONObject spec=new JSONObject(draft.getString(path));
@@ -223,8 +223,8 @@ final class LocalEditions {
   // Isolate exactly one tracked release, using the same inverse as remove_change.
   // No branch, working tree or selected versions are written during inspection.
   static synchronized JSONObject withoutRelease(Main host,JSONObject draft,String id,String origin) throws Exception {
-    String path=SkillImport.ROOT+id+"/skill.json";
-    if(!draft.has(path) || !host.versions.live.has(path))return draft;
+    String path=SkillAssembly.path(draft.keys(),id);
+    if(path==null || !host.versions.live.has(path))return draft;
     LocalEditions e=new LocalEditions(host,draft);
     if(!e.self)return draft;
     JSONObject spec=new JSONObject(draft.getString(path));
@@ -287,7 +287,7 @@ final class LocalEditions {
       }
     }
     if(found.isEmpty())return false;
-    JSONObject spec=new JSONObject(src.getString("application/skills/"+found+"/skill.json"));
+    JSONObject spec=new JSONObject(src.getString(SkillAssembly.path(src.keys(),found)));
     if(!found.equals(spec.getString("id"))||!refs.getString(found).equals(spec.getString("version")))return false;
     String name=SkillImport.historyName(spec.getString("name"));
     String origin=review!=null?review.optString("source")+" · "+review.optString("sha256"):e.digest;

@@ -345,7 +345,7 @@ final class Engine {
         graph=MavenGraph.load(store,body);
       }
       File engine=null;
-      if (update && AppIdentity.VIVY.equals(target) && source.has("application/skills/godot/skill.json")) {
+      if (update && AppIdentity.VIVY.equals(target) && SkillAssembly.path(source.keys(),"godot") != null) {
         progress.show(2,"Verifying Godot ARM64 runtime","正在校验 Godot ARM64 引擎");
         engine=MavenGraph.godot(context.getNoBackupFilesDir());
       }

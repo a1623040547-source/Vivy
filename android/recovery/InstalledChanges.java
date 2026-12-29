@@ -48,9 +48,10 @@ final class InstalledChanges {
         Map<String,String> versions=InstalledModules.missing(limits,now,pinsAtRow,row);
         if(versions.isEmpty()){historical=true;continue;}
         if(old==null)old=v.store.read(rev);
+        Map<String,String> roots=SkillAssembly.roots(old.keys());
         List<String> names=new ArrayList<>();
         for(String id:versions.keySet())
-          names.add(new JSONObject(old.getString(RuntimePackages.path(id))).getString("name"));
+          names.add(new JSONObject(old.getString(roots.get(id)+"skill.json")).getString("name"));
         String title=String.join(", ",names);
         try {
           JSONObject next=EnvironmentStore.copy(now);
@@ -59,22 +60,22 @@ final class InstalledChanges {
           JSONObject lines=head.isEmpty()?new JSONObject():new JSONObject(v.store.history.read(head).getString("editions.json")).getJSONObject("lines");
           List<SkillImport> modules=new ArrayList<>();
           for(Map.Entry<String,String> member:versions.entrySet()) {
-            String id=member.getKey(), version=member.getValue(), dir=SkillImport.ROOT+id+"/";
+            String id=member.getKey(), version=member.getValue(), dir=roots.get(id);
             if(shelf.records.has(id)||pins.has(id))throw new SkillImport.Conflict("binding");
-            JSONObject spec=new JSONObject(old.getString(RuntimePackages.path(id)));
+            JSONObject spec=new JSONObject(old.getString(roots.get(id)+"skill.json"));
             String name=SkillImport.historyName(spec.getString("name"));
             JSONObject list=lines.optJSONObject(name);
             JSONObject pair=list==null?null:list.optJSONObject(version);
             if(pair!=null) {
               JSONObject before=v.store.history.read(pair.getString("before"));
               JSONObject after=v.store.history.read(pair.getString("after"));
-              if(!old.getString(RuntimePackages.path(id)).equals(after.optString(RuntimePackages.path(id))))
+              if(!old.getString(roots.get(id)+"skill.json").equals(after.optString(roots.get(id)+"skill.json")))
                 throw new SkillImport.Conflict("binding");
               // The installed module is authoritative, including its deletions.
               // Only replay outside changes still present in that installation.
               for(JSONObject tree:Arrays.asList(before,after)){
                 tree.remove(SkillScope.FILE);
-                for(String key:paths(tree))if(key.startsWith(dir))tree.remove(key);
+                for(String key:paths(tree))if(SkillAssembly.owns(dir,key))tree.remove(key);
               }
               Set<String> paths=paths(before);
               paths.addAll(paths(after));
@@ -90,9 +91,9 @@ final class InstalledChanges {
             Map<String,String> module=new TreeMap<>();
             for(Iterator<String> files=old.keys();files.hasNext();) {
               String path=files.next();
-              if(path.startsWith(dir))module.put(path,old.getString(path));
+              if(SkillAssembly.owns(dir,path))module.put(path,old.getString(path));
             }
-            for(String key:paths(now))if(key.startsWith(dir))throw new SkillImport.Conflict("existing");
+            for(String key:paths(now))if(SkillAssembly.owns(dir,key))throw new SkillImport.Conflict("existing");
             modules.add(new SkillImport(now,"local",rev,module));
             for(Map.Entry<String,String> file:module.entrySet())next.put(file.getKey(),file.getValue());
             pins.put(id,version);

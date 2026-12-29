@@ -5,6 +5,12 @@ import java.nio.charset.StandardCharsets;
 import org.json.*;
 
 final class DispatchTest {
+  static JSONObject installed(String id)throws Exception {
+    try(var files=Files.walk(Path.of("application/skills"))){
+      String path=SkillAssembly.path(files.map(Path::toString).iterator(),id);
+      return new JSONObject(Files.readString(Path.of(path)));
+    }
+  }
   static JSONArray worker(boolean external,JSONArray entries,JSONArray actions)throws Exception {
     Process p=new ProcessBuilder("node","bench/scoped-dispatch.cjs").redirectError(ProcessBuilder.Redirect.INHERIT).start();
     try(var stream=p.getOutputStream()){
@@ -38,7 +44,7 @@ final class DispatchTest {
     if(legacy.getJSONObject("skillBindings").length()!=0)throw new AssertionError("legacy scope");
     JSONArray publicTools=new JSONArray();
     for(String name:new String[]{"web","skill_creator"})
-      publicTools.put(new JSONObject(Files.readString(Path.of("application/skills/"+name+"/skill.json"))));
+      publicTools.put(installed(name));
     for(boolean external:new boolean[]{false,true}) {
       NativeTools plan=new NativeTools(true,external,false,true,worker(external,publicTools,null));
       reject(plan,"{namespace:web,action:fill,args:{}}");
@@ -66,14 +72,14 @@ final class DispatchTest {
         worker(external,publicTools,new JSONArray().put(action));
     }
     System.out.println("Plan research: packaged Creator and Web reached the read-only bridge for host and standalone projects.");
-    JSONArray connection=new JSONArray().put(new JSONObject(Files.readString(Path.of("application/skills/connection/skill.json"))));
+    JSONArray connection=new JSONArray().put(installed("connection"));
     for(boolean external:new boolean[]{false,true}) {
       NativeTools tools=new NativeTools(true,external,false,worker(external,connection,null));
       worker(external,connection,new JSONArray().put(tools.action("skill_call",
           new JSONObject("{namespace:connection,action:capabilities,args:{}}"))));
       reject(tools,"{namespace:connection,action:configure,args:{}}");
     }
-    JSONObject preview=new JSONObject(Files.readString(Path.of("application/skills/ui_preview/skill.json")));
+    JSONObject preview=installed("ui_preview");
     JSONObject script=new JSONObject("{id:formatter,version:'1.0.0',scripts:[report],tools:[count]}");
     String render="{namespace:ui_preview,action:render,args:{component:'test.Header',files:['android/app/Header.kt']}}";
     String run="{namespace:formatter,action:run,args:{name:report,args:{text:'pinned'}}}";

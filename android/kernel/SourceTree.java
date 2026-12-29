@@ -93,7 +93,7 @@ final class SourceTree {
         || k.equals("android/app/AndroidManifest.xml")
         || k.matches(
             "android/app/res/[a-z][a-zA-Z0-9_-]{0,63}/[a-z][a-z0-9_]{0,63}[.](xml|png|webp|jpg)")
-        || k.matches("application/skills/[a-z][a-z0-9_]{0,30}/[a-zA-Z0-9_-]{1,48}[.](svg|png)")
+        || SkillAssembly.assetPath(k)
         || k.matches("application/presentation/[a-zA-Z0-9_-]{1,48}\\.compose")
         || k.matches("application/(?:[A-Za-z0-9_-]{1,48}/){0,5}[A-Za-z0-9_-]{1,48}\\.(js|json)");
   }

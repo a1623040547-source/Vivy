@@ -43,13 +43,14 @@ internal class SkillReview(private val host: Main) {
         val clean=if(id.matches(Regex(SkillImport.ID)) && host.space.target().getString("path")==WorkspacePath.HOST)
             LocalEditions.withoutRelease(host,draft,id,repo.origin) else draft
         if(clean!==draft) {
-            val residual=clean.keys().asSequence().filter { it.startsWith(SkillImport.ROOT+id+"/") }.take(12).toList()
+            val dir=SkillAssembly.roots(draft.keys()).getValue(id)
+            val residual=clean.keys().asSequence().filter { SkillAssembly.owns(dir,it) }.take(12).toList()
             if(residual.isNotEmpty())throw SkillImport.Conflict("patch",residual.joinToString("\n"))
         }
         val incoming=repo.prepare(id,clean,cache,git)
         LocalEditions.checkRelease(host,draft,incoming)
         if(clean===draft)return incoming
-        val old=JSONObject(draft.getString(SkillImport.ROOT+id+"/skill.json"))
+        val old=JSONObject(draft.getString(SkillAssembly.path(draft.keys(),id)))
         return SkillImport(incoming,draft,clean,old.getString("version"))
     }
 
@@ -148,7 +149,7 @@ internal class SkillReview(private val host: Main) {
         if(op in setOf("install_data","stage_skill") && !writable()) { fail("denied"); return }
         kotlin.concurrent.thread(name="SkillRepository") {
             try {
-                val manifest=JSONObject(base.getString("application/skills/skill_creator/skill.json"))
+                val manifest=JSONObject(base.getString(SkillAssembly.path(base.keys(),"skill_creator")))
                 val contract=manifest.getJSONObject("importContract")
                 // Continuations come from the installed capability, never the downloaded source.
                 fun hint(data:JSONObject, action:String):JSONObject {

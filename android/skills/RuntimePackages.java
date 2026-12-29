@@ -16,14 +16,15 @@ public final class RuntimePackages {
     for(Iterator<String> it=records.keys();it.hasNext();){
       String id=it.next();
       JSONObject record=records.getJSONObject(id), files=record.getJSONObject("files");
-      String dir=SkillImport.ROOT+id+"/";
+      String dir=SkillAssembly.roots(files.keys()).get(id);
+      SkillImport.check(dir!=null);
       JSONObject spec=new JSONObject(files.getString(dir+"skill.json"));
       SkillImport.check(id.matches(SkillImport.ID) && id.equals(spec.getString("id")) &&
           spec.getString("runtime").equals("runtime") && !spec.has("nativeEntry"));
       boolean enabled=record.getBoolean("enabled");
       for(Iterator<String> names=files.keys();names.hasNext();){
         String path=names.next();
-        SkillImport.check(path.startsWith(dir) && !path.startsWith(dir+"native/") &&
+        SkillImport.check(SkillAssembly.owns(dir,path) && !path.startsWith(dir+"native/") &&
             (path.endsWith(".json") || path.endsWith(".svg") || (path.endsWith(".png") && path.equals(dir+spec.optString("icon")) && SourceTree.editable(path)) || path.endsWith("/AGENTS.md")));
         if(enabled)active.put(path,files.getString(path));
       }
@@ -74,7 +75,8 @@ public final class RuntimePackages {
   }
 
   private static JSONObject manifest(JSONObject record,String id)throws Exception {
-    return new JSONObject(record.getJSONObject("files").getString(path(id)));
+    JSONObject files=record.getJSONObject("files");
+    return new JSONObject(files.getString(SkillAssembly.path(files.keys(),id)));
   }
 
   // A disabled consumer can be restored later. Keep its pins until it is explicitly removed.
@@ -130,7 +132,7 @@ public final class RuntimePackages {
       this.loader=root.dataOnly?loader:null;
       pending=new JSONObject(records.toString());
       if(root.dataOnly)stage(root);
-      visit(root.id,new JSONObject(root.files.get(path(root.id))));
+      visit(root.id,new JSONObject(root.files.get(SkillAssembly.path(root.files.keySet().iterator(),root.id))));
       if(root.dataOnly){
         Map<String,JSONObject> changes=new HashMap<>();
         for(SkillImport item:additions)changes.put(item.id,pending.getJSONObject(item.id));
@@ -143,7 +145,7 @@ public final class RuntimePackages {
 
     private void stage(SkillImport item)throws Exception{
       if(!item.dataOnly)throw new SkillImport.Conflict("native_dependency");
-      if(live.has(path(item.id)))throw new SkillImport.Conflict("existing");
+      if(SkillAssembly.path(live.keys(),item.id)!=null)throw new SkillImport.Conflict("existing");
       JSONObject prior=records.optJSONObject(item.id);
       JSONObject record=new JSONObject().put("name",item.name).put("version",item.version)
           .put("source",item.source).put("digest",item.digest).put("files",new JSONObject(item.files))
@@ -175,8 +177,9 @@ public final class RuntimePackages {
         String reason=scope.reason(child,pin.version,false);
         if(!reason.isEmpty() && !reason.equals("outside_project"))throw new SkillImport.Conflict("binding");
         JSONObject record=pending.optJSONObject(child);
-        if(live.has(path(child))){
-          JSONObject built=new JSONObject(live.getString(path(child)));
+        String manifest=SkillAssembly.path(live.keys(),child);
+        if(manifest!=null){
+          JSONObject built=new JSONObject(live.getString(manifest));
           if(record!=null || !pin.url.isEmpty() || !child.equals(built.optString("id"))
               || built.optInt("schema")!=2 || built.optInt("hostApi")!=1
               || !pin.version.equals(built.optString("version")))

@@ -18,13 +18,14 @@ public final class CompositionTest {
     check(!SkillScope.affected(source,Collections.singletonMap("unrelated",null)));
     Map<String,List<String>> graph=new HashMap<>();
     JSONArray apps=new JSONArray();
-    try(var dirs=Files.list(Path.of("application/skills"))){
-      for(Path dir:dirs.filter(Files::isDirectory).sorted().toList()){
-        JSONObject src=new JSONObject(Files.readString(dir.resolve("skill.json")));
+    try(var dirs=Files.walk(Path.of("application/skills"))){
+      for(Path dir:dirs.filter(p -> SkillAssembly.appId(p.toString())!=null).sorted().toList()){
+        JSONObject src=new JSONObject(Files.readString(dir));
         JSONArray children=src.optJSONArray("members");
         List<String> ids=new ArrayList<>();
         if(children!=null)for(int i=0;i<children.length();i++)ids.add(children.getString(i));
-        graph.put(src.getString("id"),ids);apps.put(src);
+        check(src.getString("id").equals(SkillAssembly.appId(dir.toString())));
+        check(graph.put(src.getString("id"),ids)==null);apps.put(src);
       }
     }
     SkillAssembly.checkMembers(graph);

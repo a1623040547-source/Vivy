@@ -3,7 +3,7 @@ from pathlib import Path
 import json, os, re, sys, subprocess as sp, time, tempfile
 MODEL="gpt-5.6-sol"
 out=Path(sys.argv[1]).resolve()
-docs={d["id"]:d for d in (json.loads(p.read_text()) for p in Path("application/skills").glob("*/skill.json"))}
+docs={d["id"]:d for d in (json.loads(p.read_text()) for p in Path("application/skills").rglob("skill.json"))}
 tasks=["你好，能简短解释一下什么是像素吗？","为什么刚才更新后没有接着跑？","这次工作区改了哪些界面入口，这些改动通过构建检查了吗？"]
 events=json.loads((out/'facts.json').read_text())
 actions={k:{'description':v['description'],'guide':v.get('agentGuide',''),'capabilities':v.get('hostTools',v.get('actions',[])),'evidence':events.get(k,[])} for k,v in docs.items()}

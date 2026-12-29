@@ -11,10 +11,37 @@ import org.xml.sax.helpers.DefaultHandler;
 public final class SkillAssembly {
   private static final String ROOT = "application/skills/";
   private static final String ANDROID = "http://schemas.android.com/apk/res/android";
-  private static final Pattern MANIFEST =
-      Pattern.compile("application/skills/([a-z][a-z0-9_]{0,30})/skill[.]json");
-  private static final Pattern NATIVE =
-      Pattern.compile("application/skills/([a-z][a-z0-9_]{0,30})/native/([A-Za-z_][A-Za-z0-9_]{0,63}[.](?:kt|java)|AndroidManifest[.]xml)");
+  private static final String ID = "[a-z][a-z0-9_]{0,30}";
+  private static final String PACKAGE = ROOT + "(?:" + ID + "/skills/){0,7}(" + ID + ")/";
+  private static final Pattern MANIFEST = Pattern.compile(PACKAGE + "skill[.]json");
+  private static final Pattern NATIVE = Pattern.compile(PACKAGE +
+      "native/([A-Za-z_][A-Za-z0-9_]{0,63}[.](?:kt|java)|AndroidManifest[.]xml)");
+  private static final Pattern ASSET = Pattern.compile(PACKAGE +
+      "(?!skills/)(?:[a-zA-Z0-9_-]{1,48}[.](svg|png)|(?:[a-zA-Z0-9_-]{1,48}/){0,3}[a-zA-Z0-9_-]{1,48}[.](json|js)|AGENTS[.]md|[.]skill/skills[.]json)");
+
+  public static boolean assetPath(String path) { return ASSET.matcher(path).matches(); }
+
+  public static boolean owns(String dir, String path) {
+    return path.startsWith(dir) && !path.startsWith(dir + "skills/");
+  }
+
+  /** Map a snapshot once. A directory name is a candidate identity until its manifest agrees. */
+  public static Map<String,String> roots(Iterator<String> paths) {
+    Map<String,String> result=new TreeMap<>();
+    while(paths.hasNext()){
+      String path=paths.next(), id=appId(path);
+      if(id==null)continue;
+      String dir=path.substring(0,path.length()-"skill.json".length());
+      if(result.put(id,dir)!=null)throw new IllegalArgumentException("Duplicate Skill id: "+id);
+    }
+    return result;
+  }
+
+  /** A non-existent ID has no root. Callers creating a package choose the destination explicitly. */
+  public static String path(Iterator<String> paths,String id) {
+    String dir=roots(paths).get(id);
+    return dir==null ? null : dir+"skill.json";
+  }
 
   public final Map<String,String> sources;
   public final String manifest;
@@ -44,14 +71,16 @@ public final class SkillAssembly {
   }
 
   public SkillAssembly(Map<String,String> files, Map<String,String> entries) throws Exception {
+    Map<String,String> roots=roots(files.keySet().iterator());
     Map<String,String> compiled = new TreeMap<>();
     StringBuilder modules = new StringBuilder();
     StringBuilder components = new StringBuilder();
     Set<String> registered = new HashSet<>(), classes = new HashSet<>();
     for (String path : new TreeSet<>(files.keySet())) {
-      if (!path.startsWith(ROOT) || !path.substring(ROOT.length()).matches("[^/]+/native/.*")) continue;
+      if (!path.startsWith(ROOT) || !path.contains("/native/")) continue;
       Matcher match = NATIVE.matcher(path);
-      if (!match.matches() || !entries.containsKey(match.group(1)))
+      if (!match.matches() || !entries.containsKey(match.group(1))
+          || !path.equals(roots.get(match.group(1))+"native/"+match.group(2)))
         throw new IOException("Unowned native source " + path);
       String filename = match.group(2);
       if (!filename.endsWith(".xml"))
@@ -59,9 +88,9 @@ public final class SkillAssembly {
     }
     for (String id : new TreeSet<>(entries.keySet())) {
       String entry = entries.get(id);
-      String base = ROOT + id + "/native/";
+      String base = roots.get(id) + "native/";
       if (!id.matches("[a-z][a-z0-9_]{0,30}") || !entry.matches("[a-zA-Z_][a-zA-Z0-9_]{0,63}")
-          || !files.containsKey(ROOT + id + "/skill.json")
+          || !roots.containsKey(id)
           || !(files.containsKey(base + entry + ".kt") || files.containsKey(base + entry + ".java"))
           || !classes.add(entry))
         throw new IOException("Missing or duplicate native entry for skill " + id);
