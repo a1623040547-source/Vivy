@@ -588,6 +588,11 @@ final class Tasks {
               "lastRecovery"
             }) a.task.remove(k);
       }
+      if(resume && a.task.has("roomOrigin") && !a.task.optBoolean("roomForeground") &&
+          !new RoomOrders(a.versions.db).claimRetry(a.thread,a.task.getString("taskId"))){
+        a.gateway.endTurn();
+        return;
+      }
       a.generation++;
       a.running = true;
       a.evidence = "Unchecked";

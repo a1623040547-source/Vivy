@@ -155,11 +155,12 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         RoomOrders(db)
         ticks.collect {
             val batch=mutableListOf<JSONObject>()
-            db.rawQuery("""SELECT o.job,o.thread,o.source,r.status FROM room_orders o
+            db.rawQuery("""SELECT o.job,o.thread,o.source,r.status,v.previous,v.root,v.version FROM room_orders o
+                LEFT JOIN room_revisions v ON v.job=o.job
                 JOIN turns t ON t.thread=o.thread AND t.seq=1 AND t.role='user' AND t.body=o.goal
                 JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
                 LEFT JOIN room_seen s ON s.job=o.job
-                WHERE o.room=? AND o.state='accepted' AND NOT EXISTS(SELECT 1 FROM room_revisions v WHERE v.previous=o.job) AND r.status IN
+                WHERE o.room=? AND o.state='accepted' AND NOT EXISTS(SELECT 1 FROM room_revisions child WHERE child.previous=o.job) AND r.status IN
                 ('Completed','Answered','Activated','Draft saved','Exported','Failed','Provider failed','Cancelled','Declined')
                 AND coalesce(s.status,'')<>r.status ORDER BY o.rowid""",arrayOf(owner)).use { c ->
                 while(c.moveToNext()){
@@ -169,7 +170,10 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                     if(!source.has("slot") || !source.has("sourceUid"))continue
                     batch.add(JSONObject().put("job",job).put("thread",c.getString(1))
                         .put("sourceUid",source.getString("sourceUid")).put("slot",source.getString("slot"))
-                        .put("status",status))
+                        .put("status",status).apply {
+                            if(!c.isNull(4)) put("revises",c.getString(4))
+                                .put("taskRoot",c.getString(5)).put("taskVersion",c.getInt(6))
+                        })
                 }
             }
             for(event in batch) emit(event)

@@ -73,18 +73,30 @@ final class RoomOrders {
     if(!db.inTransaction())throw new IllegalStateException();
     Order before=byJob(previous);
     if(before==null || !next.room.equals(before.room) || before.job.equals(next.job)
-        || before.state.matches("cancelled|forgotten"))return "unknown_job";
+        || before.state.equals("forgotten"))return "unknown_job";
     String later=successor(previous);
     if(later!=null)return later.equals(next.job)?null:"stale_task_version";
     org.json.JSONObject old=new org.json.JSONObject(before.target), target=new org.json.JSONObject(next.target);
     if(research(before)!=research(next) || !old.getString("id").equals(target.getString("id"))
         || !old.getString("path").equals(target.getString("path")))return "task_target_changed";
-    if(!research(before) && !result(before).matches("Completed|Answered|Draft saved|Activated|Exported|Failed|Provider failed|Cancelled|Declined"))
+    if(!research(before) && !"cancelled".equals(before.state) && !result(before).matches("Completed|Answered|Draft saved|Activated|Exported|Failed|Provider failed|Cancelled|Declined"))
       return "edit_still_active";
+    if("pending".equals(before.state) && !transition(before,"cancelled"))return "stale_task_version";
     org.json.JSONObject parent=version(previous,new org.json.JSONObject());
     db.execSQL("INSERT INTO room_revisions(previous,job,root,version) VALUES(?,?,?,?)",
         new Object[]{previous,next.job,parent.getString("taskRoot"),parent.getInt("taskVersion")+1});
     return null;
+  }
+
+  // Serialize an edit retry with link(). A link that wins prevents this retry,
+  // and a retry that wins makes the previous edit active before a link can commit.
+  boolean claimRetry(String thread,String job) {
+    try (android.database.sqlite.SQLiteStatement s=db.compileStatement(
+        "UPDATE turn_runs SET status='Running' WHERE thread=? AND seq=1 AND job=? "
+        +"AND NOT EXISTS(SELECT 1 FROM room_revisions WHERE previous=?)")) {
+      s.bindAllArgsAsStrings(new String[]{thread,job,job});
+      return s.executeUpdateDelete()==1;
+    }
   }
 
   // Never read the latest turn of a chat. Subsequent work has a different receipt.

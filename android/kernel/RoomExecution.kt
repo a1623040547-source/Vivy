@@ -95,7 +95,9 @@ internal object RoomExecution {
             a.access.epoch()==t.getLong("roomEpoch") && a.gateway.profileKey()==t.getString("roomProfile") &&
             a.versions.db.rawQuery("SELECT 1 FROM room_turns WHERE scope=? AND origin=? AND thread=? AND job=?",
                 arrayOf(a.agentScope,t.getString("roomOrigin"),a.thread,job)).use{it.moveToFirst()}
-        val order=RoomOrders(a.versions.db).byJob(job) ?: return false
+        val orders=RoomOrders(a.versions.db)
+        if(orders.successor(job)!=null)return false
+        val order=orders.byJob(job) ?: return false
         RoomOrders.research(order)==t.optBoolean("readOnly") &&
             (!RoomOrders.research(order) || (!t.optBoolean("planMode") && a.space.resolveRoomTarget(JSONObject(order.target).getString("path"))?.toString()==order.target)) &&
             order.state=="accepted" && order.thread==t.getString("thread") &&

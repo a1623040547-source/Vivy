@@ -102,6 +102,21 @@ public class RoomLeaseTest {
     try{
       ok(r.link(r.reserve(room,"rollback",research,project,goal,()->true),last.job)==null);
     }finally{d.endTransaction();}
+    ok(r.accept(edit,edit.thread,project,()->true,()->bind(d,edit)));
+    d.execSQL("UPDATE turn_runs SET status='Failed' WHERE job=?",new Object[]{edit.job});
+    ok(r.claimRetry(edit.thread,edit.job));
+    d.beginTransaction();
+    try{
+      ok("edit_still_active".equals(r.link(edit2,edit.job)));
+      d.execSQL("UPDATE turn_runs SET status='Failed' WHERE job=?",new Object[]{edit.job});
+      ok(r.link(edit2,edit.job)==null);
+      ok(!r.claimRetry(edit.thread,edit.job));
+      ok(r.cancel(room,"edit2",edit2.job));
+      RoomOrders.Order edit3=r.reserve(room,"edit3","{}",project,goal,()->true);
+      ok(r.link(edit3,edit2.job)==null && r.version(edit3.job,new org.json.JSONObject()).getInt("taskVersion")==3);
+      d.setTransactionSuccessful();
+    }finally{d.endTransaction();}
+    System.out.println("PASS retry versus revision in both orders, cancelled successor recovery");
     System.out.println("PASS invented, foreign, changed target/mode, live edit, retry and stale correction");
     d.close();
   }
