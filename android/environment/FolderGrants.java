@@ -38,10 +38,20 @@ final class FolderGrants {
     }
     Integer held=deferred.remove(tree);
     if(held!=null)flags|=held;
+    // If the first owner leaves, transfer only the bits it acquired. The remaining
+    // owner may have acquired zero bits and can outlive this process.
+    SharedPreferences transfers=context.getSharedPreferences("folder.transfers",0);
+    String uri=tree.toString();
+    int transferred=transfers.getInt(uri,0);
+    flags=(flags|transferred)&BOTH;
     if(flags==0)return;
-    for(String key:new String[]{"shared.space","vault"})
-      if(tree.toString().equals(context.getSharedPreferences(key,0).getString("tree","")))return;
-    try { context.getContentResolver().releasePersistableUriPermission(tree,flags & BOTH); }
+    if(uri.equals(context.getSharedPreferences("shared.space",0).getString("tree",""))
+        || ConnectionFolder.usesTree(context,uri)) {
+      if(transferred!=flags)transfers.edit().putInt(uri,flags).apply();
+      return;
+    }
+    try { context.getContentResolver().releasePersistableUriPermission(tree,flags); }
     catch(SecurityException ignored) {}
+    if(transferred!=0)transfers.edit().remove(uri).apply();
   }
 }

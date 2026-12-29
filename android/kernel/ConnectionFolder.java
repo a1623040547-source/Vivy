@@ -69,7 +69,7 @@ final class ConnectionFolder {
   private JSONObject decode() throws Exception { return format.open(key,record); }
 
   // Write a sibling, verify its bytes, then publish. Never truncate the last readable record.
-  private void publish(JSONObject value) throws Exception {
+  private void publish(JSONObject value, JSONObject receipt) throws Exception {
     long next = Math.addExact(generation,1);
     byte[] bytes = format.seal(key,next,value);
     if (bytes.length>MAX) throw new IOException();
@@ -81,11 +81,24 @@ final class ConnectionFolder {
       if(!Arrays.equals(bytes,read(temp))) throw new IOException();
       ConnectionFolder current = new ConnectionFolder(gateway,tree);
       if(!Arrays.equals(record,current.record)) throw new IOException();
+      receipt.put("verified",Gateway.hash(bytes));
+      // Journal only a sealed candidate. A crash before rename cannot promote it.
+      if(!prefs.edit().putString("pendingTree",tree.toString())
+          .putString("pendingConnection",gateway.seal(receipt)).commit())throw new IOException();
       Uri written = DocumentsContract.renameDocument(resolver,temp,PREFIX+next+".vcy");
       if(written==null) throw new IOException();
       temp=null;
       if(!Arrays.equals(bytes,new ConnectionFolder(gateway,tree).record)) throw new IOException();
       record=bytes;
+    } catch(Exception failure) {
+      // A reported failure may still have renamed the document. Release the
+      // provisional grant only if the prior version is still authoritative.
+      if(temp!=null && prefs.contains("pendingConnection")) {
+        try {
+          if(Arrays.equals(record,new ConnectionFolder(gateway,tree).record))clearPending(prefs);
+        } catch(Exception unknown) { failure.addSuppressed(unknown); }
+      }
+      throw failure;
     } finally {
       if(temp!=null) DocumentsContract.deleteDocument(resolver,temp);
     }
@@ -96,6 +109,58 @@ final class ConnectionFolder {
     if (file != null) {
       try { DocumentsContract.deleteDocument(resolver,file); }
       catch (Exception ignored) {}
+    }
+  }
+
+  private JSONObject receipt(String cache,String active,String unlock,int owned,int added,long epoch)
+      throws Exception {
+    return new JSONObject().put("tree",tree.toString()).put("model",cache).put("active",active)
+        .put("previous",prefs.getString("tree","")).put("priorFlags",prefs.getInt("connectionGrantFlags",0))
+        .put("unlock",unlock).put("owned",owned).put("added",added).put("epoch",epoch);
+  }
+
+  private void complete(JSONObject r) throws Exception {
+    String previous=r.getString("previous");
+    if(!prefs.edit().remove("localBook").putString("tree",tree.toString())
+        .putString("unlock",r.has("unlock")?r.getString("unlock"):null)
+        .putInt("connectionGrantFlags",r.getInt("owned"))
+        .putString("verified",r.getString("verified")).putString("model",r.getString("model"))
+        .putString("activeProfile",r.getString("active"))
+        .putLong("disconnectEpoch",r.getLong("epoch")).commit())throw new IOException();
+    if(!previous.isEmpty() && !previous.equals(tree.toString()))
+      FolderGrants.release(gateway.context,Uri.parse(previous),r.getInt("priorFlags"));
+    clearPending(prefs);
+  }
+
+  static boolean usesTree(Context context,String uri) {
+    SharedPreferences prefs=context.getSharedPreferences("vault",0);
+    return uri.equals(prefs.getString("tree","")) || uri.equals(prefs.getString("pendingTree",""));
+  }
+
+  private static void clearPending(SharedPreferences prefs) throws IOException {
+    if(prefs.contains("pendingConnection") &&
+        !prefs.edit().remove("pendingConnection").remove("pendingTree").commit())throw new IOException();
+  }
+
+  // Invoked on the workspace executor, before schedules inspect the selected profile.
+  static synchronized void restore(Context context) {
+    if(!context.getSharedPreferences("vault",0).contains("pendingConnection"))return;
+    try { settle(new Gateway(context)); }
+    catch(Exception inaccessible) { /* Retry at the next explicit store access. */ }
+  }
+
+  private static void settle(Gateway g) throws Exception {
+    SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+    if(!prefs.contains("pendingConnection"))return;
+    JSONObject r=g.open(prefs.getString("pendingConnection",""));
+    Uri target=Uri.parse(r.getString("tree"));
+    ConnectionFolder folder=new ConnectionFolder(g,target);
+    if(folder.record!=null && Gateway.hash(folder.record).equals(r.getString("verified"))) {
+      folder.complete(r);
+    } else {
+      // Rename did not land, or a different revision won. Never trust that file automatically.
+      clearPending(prefs);
+      FolderGrants.release(g.context,target,r.getInt("added"));
     }
   }
 
@@ -113,6 +178,7 @@ final class ConnectionFolder {
   }
 
   static synchronized Selection inspect(Gateway g, Uri uri) throws Exception {
+    settle(g);
     ConnectionFolder target=new ConnectionFolder(g,uri);
     Selection selected=new Selection(target,protection(target));
     if(selected.migrating) current(g).decode(); // Never offer to copy an inaccessible folder.
@@ -130,6 +196,7 @@ final class ConnectionFolder {
   }
 
   static synchronized boolean bind(Gateway g, Uri uri, char[] password, Selection selection) throws Exception {
+    settle(g);
     ConnectionFolder folder = new ConnectionFolder(g,uri);
     Protection expected=selection.mode;
     String previous=folder.prefs.getString("tree","");
@@ -162,20 +229,15 @@ final class ConnectionFolder {
     int owned=previous.equals(uri.toString()) ? previousFlags|added : added;
     boolean committed=false;
     try {
-      if(create||merge||addRecovery) folder.publish(book.data);
-      committed=folder.prefs.edit().remove("localBook").putString("tree",uri.toString()).putString("unlock",wrapped)
-          .putInt("connectionGrantFlags",owned)
-          .putString("verified",Gateway.hash(folder.record)).putString("model",cache)
-          .putString("activeProfile",book.active())
-          .putLong("disconnectEpoch",g.epoch()+1).commit();
-      if(!committed) throw new IOException();
+      JSONObject receipt=folder.receipt(cache,book.active(),wrapped,owned,added,g.epoch()+1);
+      if(create||merge||addRecovery) folder.publish(book.data,receipt);
+      else receipt.put("verified",Gateway.hash(folder.record));
+      folder.complete(receipt);
+      committed=true;
     } finally {
       FolderGrants.finish(g.context,uri,committed?0:added);
     }
     if(merge||addRecovery)folder.retirePrevious();
-    if(previousFlags!=0&&!previous.isEmpty()&&!previous.equals(uri.toString())) {
-      FolderGrants.release(g.context,Uri.parse(previous),previousFlags);
-    }
     return !cache.isEmpty();
   }
 
@@ -192,6 +254,7 @@ final class ConnectionFolder {
 
   static synchronized void verify(Gateway g,JSONObject config) throws ModelFailure {
     try {
+      settle(g);
       // Upgrade pre-scheduler installations during the existing background
       // connection check, never by reading a document provider on the UI thread.
       SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
@@ -222,10 +285,12 @@ final class ConnectionFolder {
   }
 
   static synchronized Map<String,String> alternatives(Gateway g) throws Exception {
+    settle(g);
     return (g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g)).alternatives();
   }
 
   private static ConnectionBook imageBook(Gateway g,String expected) throws Exception {
+    settle(g);
     if(expected.isEmpty() || !expected.equals(g.defaultRevision()))throw new ModelFailure("changed");
     ConnectionBook book=g.folderEnabled()?new ConnectionBook(current(g).decode()):local(g);
     if(book.selected()==null || !ConnectionBook.sameTransport(book.selected(),g.open(expected)))
@@ -253,6 +318,7 @@ final class ConnectionFolder {
   static synchronized void store(Gateway g,String expected,String prepared,boolean add,String choose)
       throws IOException {
     SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
+    try { settle(g); } catch(Exception unavailable){throw new ModelFailure("folder");}
     if(!expected.equals(prefs.getString("model",""))) throw new IOException("Changed connection");
     SharedPreferences.Editor edit=prefs.edit();
     boolean deleting = prepared.isEmpty() && choose==null;
@@ -268,13 +334,16 @@ final class ConnectionFolder {
       if(selected==null)prepared="";
       else if(prepared.isEmpty()||!g.open(prepared).toString().equals(selected.toString()))prepared=g.seal(selected);
       if(external){
-        folder.publish(book.data);
-        edit.putString("verified",Gateway.hash(folder.record));
+        JSONObject receipt=folder.receipt(prepared,book.active(),prefs.getString("unlock",null),
+            prefs.getInt("connectionGrantFlags",0),0,g.epoch()+(deleting?1:0));
+        folder.publish(book.data,receipt);
+        folder.complete(receipt);
+        folder.retirePrevious();
+        return;
       }else if(selected==null)edit.remove("localBook");
       else edit.putString("localBook",g.seal(book.data));
     } catch(Exception e) { throw new ModelFailure(external?"folder":"storage"); }
     if(deleting) edit.putLong("disconnectEpoch",g.epoch()+1);
     if(!edit.putString("model",prepared).commit()) throw new IOException("Could not persist selection");
-    if(folder!=null)folder.retirePrevious();
   }
 }

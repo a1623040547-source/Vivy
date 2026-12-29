@@ -385,8 +385,9 @@ final class SharedSpace {
   void disconnect() {
     if (syncing || inUse("")) return;
     a.frame.removeCallbacks(publish);
+    int owned=prefs.getInt("workspaceGrantFlags",ACCESS);
     prefs.edit().clear().commit();
-    FolderGrants.release(a,uri,ACCESS);
+    FolderGrants.release(a,uri,owned);
     uri = null;
     history = null;
     name = "";
@@ -431,6 +432,7 @@ final class SharedSpace {
                   if (closed) { if(attach)FolderGrants.finish(a,next,added); return; }
                   if (attach) {
                     Uri previous=uri;
+                    int owned=prefs.getInt("workspaceGrantFlags",ACCESS);
                     uri = next;
                     history = log;
                     name = tree.name;
@@ -438,10 +440,11 @@ final class SharedSpace {
                         .edit()
                         .putString("id", tree.id)
                         .putString("name", name)
+                        .putInt("workspaceGrantFlags",next.equals(previous)?owned|added:added)
                         .putString("tree", next.toString())
                         .apply();
                     FolderGrants.finish(a,next,0);
-                    FolderGrants.release(a,previous,ACCESS);
+                    if(!next.equals(previous))FolderGrants.release(a,previous,owned);
                   }
                   status =
                       skipped == 0

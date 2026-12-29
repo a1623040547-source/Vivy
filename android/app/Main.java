@@ -534,6 +534,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     workspace.execute(() -> {
       try {
         versions = new Versions(this,recoveryThread);
+        ConnectionFolder.restore(this);
         loading("scheduler");
         scheduler.open();
         Schedules.INSTANCE.open(versions.db);
