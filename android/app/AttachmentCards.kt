@@ -22,8 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -47,8 +46,11 @@ internal fun AttachmentPreview(s: ChatScreen) {
         for (item in items) key(item) {
             Row(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(s.spec.bubble)),
                 verticalAlignment=Alignment.CenterVertically) {
-                CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh) { edge ->
-                    AttachmentFiles(s.host).decode(item.file,edge)
+                val thread = s.host.thread
+                CardContent(Attachments.Card(item.name, item.label, item.thumbnail), ink, true, zh) {
+                    val file = File(AttachmentFiles(s.host).root(thread), item.sha)
+                    check(file == item.file && file == file.canonicalFile)
+                    file
                 }
                 val label = if (zh) "移除附件 ${item.name}" else "Remove attachment ${item.name}"
                 IconButton({ if (s.current()) attachments.remove(item) },
@@ -68,36 +70,81 @@ internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false
     if (cards.isEmpty()) return
     val ink = Color(s.spec.ink)
     val zh = LocalConfiguration.current.locales[0].language == "zh"
-    if(generated)Text(if(zh)"生成的图像" else "Generated image",Modifier.fillMaxWidth(),style=MaterialTheme.typography.labelLarge)
-    LazyRow(Modifier.fillMaxWidth().height(if(cards.any { it.kind=="IMAGE" }) 130.dp else 56.dp),
+    val observations = cards.filter { it.observation }
+    val visible = cards.filterNot { it.observation }
+    if (visible.isNotEmpty()) MediaStrip(s, thread, seq, visible, generated, zh, ink)
+    if (observations.isNotEmpty()) {
+        var expanded by remember(thread, seq) { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+            .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (zh) "查看过的媒体 · ${observations.size}" else "Media inspected · ${observations.size}",
+                color = ink.copy(alpha = .72f), style = MaterialTheme.typography.labelLarge)
+            Glyph("arrow", ink, Modifier.padding(start = 6.dp).size(18.dp).disclosureRotation(expanded))
+        }
+        if (expanded) MediaStrip(s, thread, seq, observations, true, zh, ink)
+    }
+}
+
+@Composable
+private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Attachments.Ref>,
+                       generated: Boolean, zh: Boolean, ink: Color) {
+    LazyRow(Modifier.fillMaxWidth().height(if(cards.any { it.kind=="IMAGE" || it.kind=="VIDEO" }) 130.dp else 56.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, if(generated) Alignment.Start else Alignment.End),
         verticalAlignment = Alignment.CenterVertically) {
         items(cards,key={"$thread:$seq:${it.position}:${it.name}"}) { ref ->
-            val photo=ref.kind=="IMAGE"
-            val hasThumb=photo || ref.kind.startsWith("PDF · ")
-            var loaded by remember { mutableStateOf(!hasThumb) }
+            val hasThumb=ref.kind=="IMAGE" || ref.kind=="VIDEO" || ref.kind.startsWith("PDF · ")
+            var loaded by remember(ref) { mutableStateOf(!hasThumb) }
             val bitmap by produceState<Bitmap?>(null,s,ref) {
                 if (hasThumb) value=withContext(Dispatchers.IO) {
                     runCatching { s.host.attachments.thumbnail(thread,seq,ref) }.getOrNull()
                 }
                 loaded=true
             }
-            val name=if(generated) { if(zh)"生成的图像" else "Generated image" } else ref.name
-            CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded) { edge ->
-                AttachmentFiles(s.host).original(thread,seq,ref,edge)
+            val name=when (ref.source) {
+                "generated" -> if(zh)"生成的图像" else "Generated image"
+                "frame" -> if(zh)"视频帧" else "Video frame"
+                "sheet" -> if(zh)"画面采样" else "Contact sheet"
+                "audio" -> if(zh)"音轨" else "Audio track"
+                "clip" -> if(zh)"视频片段" else "Video clip"
+                else -> ref.name
+            }
+            CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded) {
+                AttachmentFiles(s.host).resolve(thread,seq,ref)
             }
         }
     }
 }
 
 @Composable
-private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true, original:(Int)->Bitmap) {
+private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true,
+                        original:()->File) {
     val shape = RoundedCornerShape(14.dp)
     val bitmap = card.thumbnail
-    val file = card.kind != "IMAGE"
+    val video = card.kind == "VIDEO"
+    val audio = card.kind == "AUDIO"
+    val file = card.kind != "IMAGE" && !video && !audio
     var expanded by remember(card.name) { mutableStateOf(false) }
-    val click = if (loaded) Modifier.clickable(role=Role.Button) { expanded = true } else Modifier
-    if (!file && bitmap == null) {
+    val show = LocalMediaOpen.current
+    val click = Modifier.clickable(role=Role.Button) {
+        if (!file) show(MediaRequest(card.name, card.kind, original))
+        else if (bitmap != null) show(MediaRequest(card.name, "IMAGE", null, bitmap))
+        else expanded = true
+    }
+    if (audio) {
+        Row(Modifier.width(if(draft) 184.dp else 232.dp).height(56.dp).clip(shape)
+            .background(ink.copy(alpha=.065f)).then(click).padding(horizontal=12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text(if(zh)"播放" else "Play",fontWeight=FontWeight.SemiBold,fontSize=14.sp,color=ink)
+            Text(card.name,Modifier.weight(1f),color=ink,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
+        }
+    } else if (video) {
+        Box(Modifier.size(if(draft) 56.dp else 130.dp).clip(shape).background(Color(0xff242429))
+            .then(click).semantics { contentDescription = card.name }, contentAlignment = Alignment.Center) {
+            if (bitmap != null) Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            Text(if(zh)"播放" else "Play",Modifier.background(Color.Black.copy(alpha=.68f),shape)
+                .padding(horizontal=8.dp,vertical=4.dp),fontSize=14.sp,color=Color.White)
+        }
+    } else if (!file && bitmap == null) {
         Box(Modifier.size(if(draft) 56.dp else 130.dp).clip(shape).background(ink.copy(alpha=.055f)).then(click),contentAlignment=Alignment.Center) {
             if(loaded) Text(if(zh) "预览不可用" else "Preview unavailable",color=ink,fontSize=13.sp)
         }
@@ -130,71 +177,36 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             }
         }
     }
-    if (expanded && (bitmap != null || !file)) ImageDetail(bitmap, card.name, if(file)null else original) { expanded = false }
-    else if (expanded) AlertDialog(onDismissRequest={expanded=false},title={Text(card.name)},
-        text={SelectionContainer {
-            Text(when {
-                !file -> if(zh) "图片预览不可用" else "Image preview unavailable"
-                draft -> card.kind
-                card.kind.endsWith(" B") -> card.kind
-                else -> card.kind
-            })
-        }},
+    if (expanded) AlertDialog(onDismissRequest={expanded=false},title={Text(card.name)},
+        text={SelectionContainer { Text(card.kind) }},
         confirmButton={ TextButton(onClick={expanded=false}) { Text(if(zh) "关闭" else "Close") } })
 }
 
-@Composable
-private fun ImageDetail(bitmap: Bitmap?, label: String, original:((Int)->Bitmap)?, dismiss: () -> Unit) {
-    val zh=LocalConfiguration.current.locales[0].language=="zh"
-    Dialog(onDismissRequest = dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                IconButton(dismiss,Modifier.semantics { contentDescription=if(zh)"关闭" else "Close" }){
-                    Glyph("close",MaterialTheme.colorScheme.onSurface)
-                }
-                Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,maxLines=1,
-                    overflow=TextOverflow.MiddleEllipsis)
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(12.dp),contentAlignment=Alignment.Center) {
-                val edge=maxOf(constraints.maxWidth,constraints.maxHeight).coerceIn(1,2560)
-                val result by produceState<Result<Bitmap>?>(null,edge) {
-                    if(original!=null) value=withContext(Dispatchers.IO) { runCatching { original(edge) } }
-                }
-                val image=result?.getOrNull() ?: bitmap
-                if(image!=null) Image(image.asImageBitmap(),label,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-                if(result?.isFailure==true) Surface(Modifier.align(Alignment.BottomCenter),RoundedCornerShape(12.dp)) {
-                    Text(if(zh)"原图不可用" else "Original unavailable",Modifier.padding(12.dp))
-                }
-            }
-        }
-    }
-}
-
-// Scoped cache receipt, never resolved as a user-selected attachment or resent in history.
+// Keep the message thumbnail fixed while a separate viewer resolves the full frame.
 @Composable
 internal fun RenderEvidence(s:ChatScreen, token:String, zh:Boolean) {
     if (!token.matches(Regex("[0-9a-f-]{36}"))) return
-    var expanded by remember(token) { mutableStateOf(false) }
     val caption=if(zh) "本次界面预览" else "Rendered preview"
-    var loaded by remember(token) { mutableStateOf(false) }
-    val image by produceState<Bitmap?>(null,token,expanded) {
-        value=withContext(Dispatchers.IO) { renderFrame(s.host,token,expanded) }
-        loaded=true
-    }
-    key(token) {
-        val frame=image
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(Color(s.spec.ink).copy(alpha=.045f))
-            .clickable(enabled=frame!=null) { expanded=true }.padding(12.dp),
-            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-            if(frame!=null) Image(frame.asImageBitmap(),null,Modifier.size(82.dp,114.dp)
-                .clip(RoundedCornerShape(8.dp)),contentScale=ContentScale.Fit)
-            if(!loaded) Spacer(Modifier.size(82.dp,114.dp))
-            Text(if(frame!=null || !loaded) caption else if(zh)"预览图暂不可用" else "Preview unavailable",
-                Modifier.weight(1f),fontWeight=FontWeight.Medium,color=Color(s.spec.ink))
-            if(frame==null && expanded) LaunchedEffect(frame) { expanded=false }
-            if(frame!=null) Glyph("arrow",Color(s.spec.ink), Modifier.size(20.dp).rotate(-90f))
+    val show=LocalMediaOpen.current
+    key(s,token) {
+        var loaded by remember { mutableStateOf(false) }
+        val image by produceState<Bitmap?>(null) {
+            value=withContext(Dispatchers.IO) { runCatching { renderFrame(s.host,token,false) }.getOrNull() }
+            loaded=true
         }
-        if (expanded && frame!=null) ImageDetail(frame,caption,null) { expanded=false }
+        val frame=image
+        val ink=Color(s.spec.ink)
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha=.045f))
+            .clickable(role=Role.Button) { show(MediaRequest(caption,"IMAGE",{renderFile(s.host,token)})) }
+            .padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(82.dp,114.dp).clip(RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center) {
+                if(frame!=null) Image(frame.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                else Glyph("photo",ink.copy(alpha=.5f),Modifier.size(24.dp))
+            }
+            Text(if(frame!=null || !loaded) caption else if(zh)"预览图暂不可用" else "Preview unavailable",
+                Modifier.weight(1f),fontWeight=FontWeight.Medium,color=ink)
+            Glyph("arrow",ink,Modifier.size(20.dp).rotate(-90f))
+        }
     }
 }

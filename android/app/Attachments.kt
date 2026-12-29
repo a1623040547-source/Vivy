@@ -45,7 +45,10 @@ internal class Attachments(private val host: Main) {
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_attachments(" +
             "thread TEXT,seq INTEGER,position INTEGER,name TEXT,kind TEXT,thumb BLOB," +
             "PRIMARY KEY(thread,seq,position))")
-        if(firstOpen.getAndSet(false))copies.execute{runCatching{AttachmentFiles(host).sweep()}}
+        if(firstOpen.getAndSet(false))copies.execute{
+            runCatching{MediaShare.prune(host.cacheDir)}
+            runCatching{AttachmentFiles(host).sweep()}
+        }
     }
 
     fun items() = pending[host.thread].orEmpty()
