@@ -157,6 +157,7 @@ final class NativeCodex {
   private final String chat, waitToken;
   private final boolean roomWindow;
   private final String roomPersona;
+  private final JSONObject submittedProject;
   private final AtomicReference<NativeTools.RoomTools> roomTools=new AtomicReference<>(NativeTools.RoomTools.ENTRY);
   private File previousCheckout;
 
@@ -272,6 +273,7 @@ final class NativeCodex {
     roomWindow=a.task.optBoolean("roomForeground") && receiptJob.isEmpty()
         && !a.task.has("scheduledBy") && !a.task.has("executionPlanSeq") && !tools.planning;
     roomPersona=roomWindow && !tools.researchOnly && !tools.noteOnly ? a.task.optString("roomPersona") : "";
+    submittedProject=roomPersona.isEmpty()?null:a.task.optJSONObject("roomTarget");
     replyLanguage=a.settings.inspect().optJSONObject("config").optString("agent.language","auto");
     task = id;
     // Queue entries capture their own effort. Later chat preferences apply to new work.
@@ -515,7 +517,7 @@ final class NativeCodex {
         throw providerFailure;
       }
       if(receiptJob.isEmpty()) {
-        tools.scope(source,!roomPersona.isEmpty());
+        tools.scope(source,!roomPersona.isEmpty(),submittedProject);
         if(!roomPersona.isEmpty()) {
           // Reconstruct disclosure from the current turn, including after process replacement.
           JSONArray input=source.getJSONArray("input");

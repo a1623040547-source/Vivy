@@ -108,21 +108,32 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         check(current() && visible())
         val owner=scope(roomId)
         val compare=(host.skills.module(room) as? SideRoom)?.supportsComparisons==true
-        val receipt=withContext(Dispatchers.IO) {
+        suspend fun stored():JSONObject?=withContext(Dispatchers.IO) {
             RoomThreads(host.versions.db).receipt(owner,sourceUid)?.also { row ->
                 if(compare && row.optString("status") in listOf("Answered","Completed","Activated","Draft saved","Exported")) {
                     val comparisons=RoomComparisons.list(host,owner,sourceUid)
                     if(comparisons.length()>0)row.put("comparisons",comparisons)
                 }
             }
-        } ?:return null
+        }
+        val receipt=stored() ?:return null
         check(current() && visible())
         val agent=host.agentSession(owner,receipt.getString("thread"),false)
         if(agent?.running==true && agent.task.optString("taskId")==receipt.getString("job") &&
             agent.live?.streamingSeq==receipt.getInt("seq"))receipt.put("stream",agent.live.streamingText)
         else if(receipt.optString("status")=="Running" &&
             (agent==null || (agent.agentReady() && (!agent.running ||
-                agent.task.optString("taskId")!=receipt.getString("job")))))receipt.put("status","Interrupted")
+                agent.task.optString("taskId")!=receipt.getString("job"))))){
+            // The worker may have committed its answer between the IO snapshot and this UI tick.
+            val latest=stored() ?:return null
+            check(current() && visible())
+            for(key in listOf("job","thread","seq","sourceUid"))check(latest.get(key)==receipt.get(key))
+            if(latest.optString("status")!="Running")return latest
+            val active=host.agentSession(owner,latest.getString("thread"),false)
+            if(active==null || (active.agentReady() && (!active.running ||
+                active.task.optString("taskId")!=latest.getString("job"))))latest.put("status","Interrupted")
+            return latest
+        }
         return receipt
     }
 
@@ -253,7 +264,9 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(old!=null){
             check(old.getString("goal")==goal && old.getString("thread")==id)
             if(resumeJob.isEmpty())return old
-            check(old.getString("job")==resumeJob && old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
+            check(old.getString("job")==resumeJob)
+            if(old.optString("status") in listOf("Answered","Completed","Activated","Draft saved","Exported","Cancelled","Running"))return old
+            check(old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
         } else check(resumeJob.isEmpty())
         val evidence=if(event==null)"" else {
             check(host.access.full())

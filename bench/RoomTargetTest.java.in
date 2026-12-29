@@ -51,10 +51,12 @@ final class RoomTargetTest {
     JSONObject later=saved("/local/amber","A","6");
     a.space.mounts.put("/local/amber",later);
     check(select(restored,true,empty,"",null).has("error"));
+    check(select(restored,true,empty,"/local/amber",null).optString("error").equals("workspace_changed"));
     check(select(task,true,change,"",null)==later);
     check(select(task,true,empty,"",previous).getString("revision").equals("5"));
     a.space.mounts.put("/local/amber",saved("/local/amber","B","5"));
     check(select(restored,true,empty,"",null).has("error"));
+    check(select(restored,true,empty,"/local/amber",null).optString("error").equals("workspace_changed"));
     check(select(task,true,change,"",null).has("error"));
     orders.prior=new RoomOrders.Order("foreign","accepted",worker.toString(),true);
     check(select(task,true,change,"",null).has("error"));

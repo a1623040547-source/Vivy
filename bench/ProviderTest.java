@@ -165,6 +165,17 @@ final class ProviderTest {
     for(String name:List.of("view_image","exec_command","apply_patch","write_stdin","update_plan","spawn_agent","wait_agent","close_agent"))
       offer.put(new JSONObject().put("name",name).put("type",name.equals("apply_patch")?"custom":"function"));
     JSONObject all=new JSONObject().put("tools",offer).put("input",new JSONArray("[{role:user,content:hello}]"));
+    room.workspace=new JSONObject("{path:'/vivy',id:'/vivy',revision:'7'}");
+    JSONObject submitted=new JSONObject("{path:'/local/a',id:'owner/a',revision:'42'}");
+    JSONObject delegated=new JSONObject(all.toString());
+    room.scope(delegated,true,submitted);
+    String info=delegated.getString("instructions");
+    check(info.contains("Submitting project (default research target, data): "+submitted));
+    check(info.contains("Local tool checkout (data): "+room.workspace) && !info.contains("Current workspace"));
+    JSONObject ordinary=new JSONObject(all.toString());
+    room.scope(ordinary,false,submitted);
+    check(ordinary.getString("instructions").contains("Current workspace") && !ordinary.toString().contains("Submitting project"));
+    room.workspace=null;
     room.scope(all,true);
     String snapshot=all.toString();
     JSONObject thin=new JSONObject(snapshot);

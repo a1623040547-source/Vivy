@@ -70,6 +70,10 @@ final class BackgroundWork {
         path=expected.getString("path");
       }
     }
+    // Naming the submitting project explicitly must not bypass its snapshot fence.
+    JSONObject submitted=t.optJSONObject("roomTarget");
+    if(room && !implicitRoom && old==null && submitted!=null && path.equals(submitted.optString("path")))
+      expected=submitted;
     boolean current=(!room && research && path.isEmpty()) ||
         (room && !implicitRoom && old==null && workspace!=null && !path.isEmpty() && path.equals(workspace.optString("path")));
     if(current){
