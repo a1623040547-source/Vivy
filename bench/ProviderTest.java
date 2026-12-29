@@ -147,7 +147,7 @@ final class ProviderTest {
   }
 
   static void roomDiscovery() throws Exception {
-    JSONArray ext=new JSONArray("[{skill:web,action:search},{skill:web,action:fetch},{skill:skill_creator,action:search_public},{skill:skill_creator,action:discover},{skill:ui_preview,action:render},{skill:matsumoto,action:learn}]");
+    JSONArray ext=new JSONArray("[{skill:web,action:search},{skill:web,action:fetch},{skill:skill_creator,action:search_public},{skill:skill_creator,action:discover},{skill:ui_preview,action:render},{skill:matsumoto,action:learn},{skill:matsumoto,action:work_refs}]");
     JSONObject ops=Operations.catalog();
     for(Iterator<String> keys=ops.keys();keys.hasNext();) {
       String key=keys.next();
@@ -177,6 +177,38 @@ final class ProviderTest {
     // A fresh room has no job identifier. Lookup must still work with no arguments.
     for(int i=0;i<entry.length();i++)if(entry.getJSONObject(i).getString("name").equals("task_status"))
       check(entry.getJSONObject(i).getJSONObject("parameters").getJSONObject("properties").length()==0);
+    // Rebuild the directory from Responses history. Old references can fall outside task_status {}.
+    for(String variant:List.of("text","parts","foreign","error","empty","invalid","newTurn","other","namespace")){
+      JSONObject probe=new JSONObject(snapshot);
+      JSONArray trace=probe.getJSONArray("input");
+      trace.put(new JSONObject("{type:function_call,name:core_info,arguments:{member:matsumoto}}"));
+      trace.put(new JSONObject("{type:function_call,name:skill_call,call_id:lookup,arguments:{namespace:matsumoto,action:work_refs,args:{before:17}}}"));
+      JSONObject row=new JSONObject("{ok:true,tool:skill,namespace:matsumoto,action:work_refs,data:{verifyWith:task_status,references:[]}}");
+      if(!variant.equals("empty"))row.getJSONObject("data").getJSONArray("references").put(new JSONObject()
+          .put("job",variant.equals("invalid")?"missing":"1853334b-e7aa-46a7-990c-cb80c5b64910"));
+      if(variant.equals("error"))row.put("ok",false);
+      if(variant.equals("namespace"))row.put("namespace","foreign");
+      if(variant.equals("parts")){
+        JSONObject call=trace.getJSONObject(trace.length()-1);
+        call.put("arguments",call.getJSONObject("arguments").toString());
+      }
+      if(variant.equals("other"))row.put("action","recall");
+      trace.put(new JSONObject().put("type","function_call_output").put("call_id",variant.equals("foreign")?"other":"lookup")
+          .put("output",variant.equals("parts")?new JSONArray().put(new JSONObject().put("type","input_text").put("text",row.toString())):row.toString()));
+      if(variant.equals("newTurn"))trace.put(new JSONObject("{role:user,content:next}"));
+      NativeTools.RoomTools.ENTRY.recover(trace).project(probe);
+      int checked=0;
+      for(int i=0;i<probe.getJSONArray("tools").length();i++){
+        JSONObject spec=probe.getJSONArray("tools").getJSONObject(i);
+        if(!spec.getString("name").matches("task_delegate|task_status"))continue;
+        JSONObject fields=spec.getJSONObject("parameters").getJSONObject("properties");
+        switch(spec.getString("name")){
+          case "task_status" -> { check(fields.has("job")==Set.of("text","parts").contains(variant)); checked++; }
+          case "task_delegate" -> { check(!fields.has("revises")); checked++; }
+        }
+      }
+      check(checked==2);
+    }
     for(String source:List.of("{type:function_call,name:task_delegate}","{type:function_call,name:task_status}",
         "{role:user,content:[{type:input_text,text:'job 1853334b-e7aa-46a7-990c-cb80c5b64910'}]}")){
       JSONObject known=new JSONObject(snapshot);

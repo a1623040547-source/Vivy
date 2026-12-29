@@ -409,10 +409,50 @@ final class NativeTools {
       return false;
     }
 
+    // A directory page can point beyond the ten recent assignments. Its handles
+    // permit discovery of the lookup parameter only. Core checks ownership.
+    private static boolean hasWorkReferences(JSONArray input) {
+      Map<String,String> replies=new HashMap<>();
+      for(int i=input==null?-1:input.length()-1;i>=0;i--){
+        JSONObject row=input.optJSONObject(i);
+        if(row==null)continue;
+        if("user".equals(row.optString("role")))break;
+        String id=row.optString("call_id");
+        if(id.isEmpty())continue;
+        try{
+          if("function_call_output".equals(row.optString("type"))){
+            Object value=row.opt("output");
+            if(value instanceof JSONArray parts && parts.length()==1)
+              value=parts.getJSONObject(0).opt("text");
+            if(!(value instanceof String text) || text.length()>10500 || !text.contains("verifyWith"))continue;
+            JSONObject receipt=new JSONObject(text);
+            if(!Boolean.TRUE.equals(receipt.opt("ok")) || receipt.has("error") ||
+                !"work_refs".equals(receipt.optString("action")))continue;
+            JSONObject data=receipt.getJSONObject("data");
+            if(!"task_status".equals(data.optString("verifyWith")))continue;
+            JSONArray refs=data.getJSONArray("references");
+            for(int j=0;j<refs.length();j++){
+              if(reference.matcher(refs.getJSONObject(j).optString("job")).matches()){
+                replies.put(id,receipt.getString("namespace"));break;
+              }
+            }
+          }else if("function_call".equals(row.optString("type")) && replies.containsKey(id) &&
+              "skill_call".equals(row.optString("name"))){
+            JSONObject args=row.optJSONObject("arguments");
+            if(args==null)args=new JSONObject(row.getString("arguments"));
+            if("work_refs".equals(args.optString("action")) && replies.remove(id).equals(args.getString("namespace")))return true;
+          }
+        }catch(JSONException invalid){ /* No reference from incomplete output. */ }
+      }
+      return false;
+    }
+
     void project(JSONObject request) throws JSONException {
       if(this==FULL)return;
       JSONArray offered=request.getJSONArray("tools"), visible=new JSONArray();
       boolean directory=false;
+      JSONArray input=request.optJSONArray("input");
+      boolean known=canReference(input);
       for(int i=0;i<offered.length();i++) {
         JSONObject tool=offered.getJSONObject(i);
         String name=tool.optString("name");
@@ -421,11 +461,11 @@ final class NativeTools {
           tool=new JSONObject(tool.toString()).put("description",
               "Find Skills, device actions or workspace paths. Use query to search or member for details. member=vivy_core opens shell, testing and installation tools.");
         }
-        if(name.equals("task_delegate") && !canReference(request.optJSONArray("input"))){
+        if(name.equals("task_delegate") && !known){
           tool=new JSONObject(tool.toString());
           tool.getJSONObject("parameters").getJSONObject("properties").remove("revises");
         }
-        if(name.equals("task_status") && !canReference(request.optJSONArray("input"))){
+        if(name.equals("task_status") && !known && !hasWorkReferences(input)){
           tool=new JSONObject(tool.toString()).put("description",
               "Find previous work before correcting or continuing it. Returns recent goals, progress and job IDs to use with task_delegate.revises.");
           tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
