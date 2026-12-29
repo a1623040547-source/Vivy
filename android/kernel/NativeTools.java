@@ -149,6 +149,12 @@ final class NativeTools {
     }
   }
 
+  void delegation() throws JSONException {
+    if (!checkout || planning || noteOnly) return;
+    add("task_delegate","Start independent asynchronous work on a saved workspace. Use an exact path from workspace_list and a concise goal. Use a stable slot per assignment, reused on retry. Returns a job receipt, not completion. Research can also run directly here.","{path:string,goal:string,slot:string}");
+    add("task_status","Read this conversation’s background assignment by job, or omit job to find recent receipts. Pending is not completion.","{job:string}");
+  }
+
   private void add(String name,String description,String fields) throws JSONException {
     if(!names.add(name))throw new JSONException("Duplicate tool");
     JSONObject properties=new JSONObject(fields);
@@ -160,7 +166,7 @@ final class NativeTools {
       if(name.equals("core_info") && key.equals("query"))spec.put("description","Search keyword. Omit for exact id lookup.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
       properties.put(key,spec);
-      if(name.equals("attachment_read") && key.equals("ref"))continue;
+      if(name.equals("task_status") || name.equals("attachment_read") && key.equals("ref"))continue;
       if(name.equals("schedule") ? key.equals("action") : !name.matches("session_log|session_history|core_info") && !key.matches("start|end|offset|stdin_path|additional"))required.put(key);
     }
     definitions.put(new JSONObject().put("name",name).put("type","function").put("description",description)

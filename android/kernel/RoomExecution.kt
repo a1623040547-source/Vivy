@@ -18,15 +18,18 @@ internal object RoomExecution {
         val db=a.versions.db
         db.execSQL("INSERT OR IGNORE INTO room_leases SELECT job,?,? FROM room_orders WHERE job=? AND state='pending'",
             arrayOf(a.access.epoch(),Schedules.sealedDestination(a.gateway),o.job))
-        restore(a)
+        restore(a,o.job)
     }
 
-    fun restore(a:Main) {
-        if(a.recoveryThread!=null || a.gateway==null)return
+    fun restore(a:Main) = restore(a,null)
+
+    private fun restore(a:Main,only:String?) {
+        if((only==null && a.recoveryThread!=null) || a.gateway==null)return
         val db=a.versions.db
         val orders=RoomOrders(db)
         db.rawQuery("SELECT l.job,l.epoch,l.profile FROM room_leases l JOIN room_orders o ON o.job=l.job WHERE o.state='pending'",null).use { rows ->
             while(rows.moveToNext()) {
+                if(only!=null && only!=rows.getString(0))continue
                 val order=orders.byJob(rows.getString(0)) ?: continue
                 val epoch=rows.getLong(1)
                 val profile=rows.getString(2)

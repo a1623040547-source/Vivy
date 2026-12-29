@@ -203,6 +203,7 @@ final class ChatRequests {
         a.task.optBoolean("planMode"),extensions);
     c.tools.noteOnly=c.tools.external && c.tools.checkout && !c.tools.planning &&
         !c.taskId.isEmpty() && c.taskId.equals(a.task.optString("localReviewJob"));
+    if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();

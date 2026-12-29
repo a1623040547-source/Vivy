@@ -1266,12 +1266,13 @@ final class NativeCodex {
           String tool=p.getString("tool");
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|skill_search|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|task_delegate|task_status|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|skill_search|app_operation")?tool:"dynamic";
           if(tool.equals("skill_search"))pendingLog=log.skill("skill_creator");
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
+          boolean delegation=tool.equals("task_delegate") || tool.equals("task_status");
           boolean creating=tool.equals("workspace_create_android");
-          if(creating||tool.equals("workspace_read")||tool.equals("workspace_list")||tool.equals("workspace_open")) {
+          if(delegation||creating||tool.equals("workspace_read")||tool.equals("workspace_list")||tool.equals("workspace_open")) {
             JSONObject result;
             boolean moving=creating||tool.equals("workspace_open");
             String problem="Check the workspace path and access.";
@@ -1279,7 +1280,10 @@ final class NativeCodex {
               JSONObject args=p.getJSONObject("arguments");
               tools.action(tool,new JSONObject(args.toString()));
               JSONObject here=tools.workspace;
-              if(creating){
+              if(delegation) {
+                problem="Cannot bind assignment. Verify full access, background connection and the exact workspace and receipt.";
+                result=BackgroundWork.call(host,chat,task,tool,args);
+              } else if(creating){
                 problem="Current checkout has uncommitted edits. Finish them before creating a project.";
                 if(tools.checkout && delta().length()>0)throw new IOException();
                 problem="Use a new valid Android packageId and name. Omit additional on the first creation.";
