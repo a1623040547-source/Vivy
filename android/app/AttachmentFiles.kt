@@ -52,7 +52,7 @@ internal class AttachmentFiles(private val host:Main) {
             if(count !in 1..MAX_ITEMS)throw Issue("一条消息最多添加 6 项。","Add up to 6 attachments per message.")
         }
     }
-    private fun root(thread:String):File {
+    fun root(thread:String):File {
         val session=NativeCodex.chatDirectory(host,thread)
         val folder=File(host.noBackupFilesDir.canonicalFile,"codex/"+session.name+"/imports")
         check(folder==folder.canonicalFile)
@@ -94,13 +94,13 @@ internal class AttachmentFiles(private val host:Main) {
             .replace(Regex("[\\p{C}]"), "").trim().takeLast(160).ifBlank { "Document" }
     }
 
-    fun read(thread:String,uri:Uri,photos:Boolean,signal:CancellationSignal,progress:(Long,Long)->Unit):Item {
+    fun read(thread:String,uri:Uri,photos:Boolean,signal:CancellationSignal,staging:File?=null,progress:(Long,Long)->Unit):Item {
         if(uri.scheme!="content" || uri.authority==null)throw IOException()
         val name=name(uri,signal)
         val mime=resolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
             .takeIf{it.matches(Regex("[a-z0-9.+_-]{1,64}/[a-z0-9.+_-]{1,80}"))}?:"application/octet-stream"
         val ext=name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        val folder=root(thread)
+        val folder=staging?:root(thread)
         check(folder.mkdirs()||folder.isDirectory)
         val tmp=File.createTempFile("copy",".part",folder)
         val hash=MessageDigest.getInstance("SHA-256")

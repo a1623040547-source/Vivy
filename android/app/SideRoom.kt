@@ -8,12 +8,21 @@ import org.json.JSONObject
 
 /** Optional destination implemented by an installed native application. */
 internal interface SideRoom {
+    val acceptsShares:Boolean get()=false
     @Composable fun Content(host: Main, port: RoomPort, zh: Boolean)
 }
 
 /** Dispatch through an isolated lease only. Never submit to the mounted conversation. */
 internal class RoomPort(private val screen: ChatScreen, private val room:String) {
     private val host = screen.host
+    var incoming:String?=null
+    fun sharedItems(roomId:String)=RoomShares.items(host,scope(roomId),incoming).filter{current()}
+    suspend fun ackShare(roomId:String,id:String)=endShare(roomId,id,false)
+    suspend fun discardShare(roomId:String,id:String)=endShare(roomId,id,true)
+    private suspend fun endShare(roomId:String,id:String,discard:Boolean):Boolean {
+        if(!current())return false
+        return withContext(Dispatchers.IO){runCatching{RoomShares.finish(host,scope(roomId),id,discard)}.getOrDefault(false)}
+    }
     val conversation by lazy { RoomConversation(host,this) }
     fun replyChannel()=RoomConversation(host,this)
     private fun scope(roomId:String):String {
@@ -51,7 +60,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return receipt
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null):JSONObject? {
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String=""):JSONObject? {
         check(current() && visible() && host.gateway.ready())
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
@@ -75,16 +84,23 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 RoomThreads(host.versions.db).notification(owner,event,w)
             })
         }
+        val files=if(shareId.isEmpty())emptyList() else withContext(Dispatchers.IO){
+            check(old==null && event==null)
+            RoomShares.bind(w,owner,shareId)
+        }
         if(w.tasks.busyForMessage() || w.requests.hasWork())return null
         check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
             w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
         w.agentOrigin=sourceUid
         w.agentReceipt=event?.getString("job")
         try {
-            if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance,false)
+            if(files.isNotEmpty())w.attachments.share(files){w.tasks.begin(goal,goal+"\n\n"+guidance,false)}
+            else if(old==null)w.tasks.begin(goal,goal+"\n\n"+guidance,false)
             else w.tasks.resumeTurn(resumeJob)
         } finally {w.agentOrigin=null;w.agentReceipt=null}
-        return agentTurn(roomId,sourceUid) ?:error("Core did not accept this turn")
+        val receipt=agentTurn(roomId,sourceUid)
+        if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)
+        return receipt ?:error("Core did not accept this turn")
     }
     fun stopAgent(roomId:String,sourceUid:String,job:String):Boolean {
         if(!current() || !visible())return false

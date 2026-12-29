@@ -119,6 +119,12 @@ internal class Attachments(private val host: Main) {
     private fun consent() = approved?.takeIf {
         it.generation==host.generation && it.thread==host.thread && host.running && host.task.optString("thread")==host.thread
     }
+    fun share(items:List<AttachmentFiles.Item>, launch:()->Unit){
+        check(approved==null && host.agentOrigin!=null && !host.running && !hasPending())
+        val grant=Approval(items,host.thread,host.generation+1,"")
+        approved=grant
+        try{launch()}finally{if(approved===grant && !host.running)approved=null}
+    }
     fun sending():List<Ref> = consent()?.items?.mapIndexed { i,item -> Ref(i,item.name,item.label) }.orEmpty()
 
     fun record(seq: Int) {
