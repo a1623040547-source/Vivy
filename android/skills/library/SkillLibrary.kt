@@ -123,7 +123,15 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
 
 internal class SkillLibrary(private val host: Main, private val source: SkillSource = LiveSkillSource(host)) {
     val shelf = RuntimeShelf(host)
-    fun installed() = source.installed()
+    // Retire only the exact, migrated code snapshot. Neither the local Git worktree
+    // nor a package's business data is rewritten by installing or removing an app.
+    fun installed() = source.installed().filterNot {
+        !it.portable && shelf.retired(it)
+    }
+    fun retire(entry:InstalledSkill) {
+        require(!entry.portable && source.installed().single { it.id==entry.id }.binding==entry.binding)
+        shelf.retire(entry)
+    }
     fun assets(item: InstalledSkill): JSONObject {
         val source = if (item.portable) shelf.snapshot().active else host.versions.live
         require(forTurn().any { it.id == item.id && it.binding == item.binding })

@@ -186,12 +186,12 @@ internal class SkillReview(private val host: Main) {
                 val device=repo.deviceManifest(key)
                 if(device!=null) {
                     if(account.isNotEmpty() || q.optString("path").isNotEmpty()) return@thread fail("invalid")
-                    val apk=DeviceRelease(key,repo.origin.substringBefore(" @ "),device)
+                    val apk=DeviceRelease(key,repo.origin,device)
                     try { apk.inspect(host,result) }
                     catch(_:IllegalArgumentException) { return@thread fail("conflict") }
-                    if(op=="inspect_skill")return@thread finish(if(result.getBoolean("installed")) result else hint(result,"install_device"))
+                    if(op=="inspect_skill")return@thread finish(if(result.getBoolean("installed") && !result.optBoolean("migrationRequired")) result else hint(result,"install_device"))
                     if(op!="install_device" || q.optString("digest")!=apk.digest)return@thread fail("stale")
-                    if(result.getBoolean("installed"))return@thread finish(result)
+                    if(result.getBoolean("installed"))return@thread finish(apk.inspect(host,result,::writable))
                     return@thread route.install(guide,apk,result,::writable)
                 }
                 if(op=="install_device")return@thread fail("invalid")

@@ -28,8 +28,13 @@ Inspect the pinned commit. For an explicitly requested installation, call
 `install_device` with the returned digest. Android handles confirmation. Check
 the installed bytes and entry again after return. An installed package does
 not imply a trusted binding or a grant. Keep package, signer, ID and activity
-stable across updates and increment versionCode. Never replace a host module
-of the same ID, retry a declined grant or substitute a source rebuild.
+stable across updates and increment versionCode. Never retry a declined grant or substitute a source rebuild.
+
+An existing source installation can migrate only from its recorded repository.
+The host checks the Git inverse and dependent projects before Android install.
+Only verified installed bytes retire the exact old source binding. Removing the
+app does not resurrect that binding. Local edits, source history and user data
+stay in place. No grant or trusted binding transfers to the device app.
 
 ## Project Routines
 

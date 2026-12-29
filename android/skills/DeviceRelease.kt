@@ -15,7 +15,7 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 
 /** A device release is a signed Android package, never source to apply to the host. */
-internal class DeviceRelease(val id:String, repository:String, manifest:JSONObject) {
+internal class DeviceRelease(val id:String, private val origin:String, manifest:JSONObject) {
     private val name = manifest.getString("package")
     private val revision = manifest.getLong("versionCode")
     private val signer = manifest.getString("signerSha256")
@@ -23,6 +23,7 @@ internal class DeviceRelease(val id:String, repository:String, manifest:JSONObje
     private val size = manifest.getLong("bytes")
     private val tag = manifest.getString("tag")
     private val asset = manifest.getString("asset")
+    private val repository = origin.substringBefore(" @ ")
     private val url = "https://github.com/$repository/releases/download/$tag/$asset"
     init {
         require(manifest.getString("id")==id && manifest.getInt("hostApi")==1 &&
@@ -55,12 +56,24 @@ internal class DeviceRelease(val id:String, repository:String, manifest:JSONObje
         return entry.name
     }
 
-    fun inspect(host:Main, result:JSONObject):JSONObject {
-        if(name==host.packageName || host.skills.library.installed().any { it.id==id })
-            throw SkillImport.Conflict("existing")
+    fun inspect(host:Main, result:JSONObject, commit:(()->Boolean)?=null):JSONObject {
+        if(name==host.packageName) throw SkillImport.Conflict("existing")
+        val legacy=host.skills.library.installed().singleOrNull { it.id==id }
+        if(legacy!=null) {
+            val draft=host.versions.draft
+            if(legacy.portable || draft==null || host.skills.library.installed().any {
+                id in it.members || id in it.dependencies || id in it.requires
+            }) throw SkillImport.Conflict("referenced")
+            // Require the same repository, an applicable inverse and no local changes.
+            val clean=LocalEditions.withoutRelease(host,draft,id,origin)
+            val root=SkillImport.ROOT+id+"/"
+            if(clean===draft || clean.keys().asSequence().any { it.startsWith(root) })
+                throw SkillImport.Conflict("existing")
+            host.checkProjectPins(id,null)
+        }
         val installed = try { host.packageManager.getPackageInfo(name,flags) }
             catch(_:PackageManager.NameNotFoundException) { null }
-        val entries=DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
+        val entries=if(legacy!=null) DeviceEntries.review(host,id) else DeviceEntries.list(host).filter { it.id==id || it.component.packageName==name }
         require(entries.size<=1 && entries.all { it.id==id && it.available && it.component.packageName==name && it.signer==signer })
         installed?.let {
             checkIdentity(it)
@@ -80,7 +93,12 @@ internal class DeviceRelease(val id:String, repository:String, manifest:JSONObje
                 require(sha.digest().hex()==digest)
             }
         }
-        return result.put("runtime","device").put("key",id).put("package",name)
+        val verified=installed?.longVersionCode==revision
+        if(legacy!=null && verified && commit!=null) {
+            if(!commit())throw SkillImport.Conflict("stale")
+            host.skills.library.retire(legacy)
+        }
+        return result.put("migrationRequired",legacy!=null && commit==null).put("runtime","device").put("key",id).put("package",name)
             .put("versionCode",revision).put("digest",digest).put("bytes",size)
             .put("installed",installed?.longVersionCode==revision)
             .put("bound",entries.singleOrNull()?.bound==true)
@@ -194,7 +212,7 @@ internal class DeviceInstallRoute {
                         file?.delete()
                         if(file==null) attempt(true)
                         else try {
-                            apk.inspect(host,result)
+                            apk.inspect(host,result,writable)
                             if(!result.getBoolean("installed"))failure("cancelled_or_failed")
                             else host.runOnUiThread { guide.finish(JSONObject().put("ok",true).put("data",result)) }
                         }catch(_:Exception) { host.runOnUiThread { guide.fail("conflict") } }
