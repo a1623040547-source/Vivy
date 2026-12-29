@@ -81,9 +81,29 @@ internal class PreviewModule: SkillModule, SkillPages {
     }
 
     override val id="ui_preview"
-    override val actions=setOf("render","check")
+    override val actions=setOf("render","check","runs")
     private val run=PreviewRun()
     override fun execute(guide:SkillGuide,request:JSONObject){
+        if(request.optString("action")=="runs"){
+            val host=guide.host
+            val owner=host.thread
+            host.workspace.execute {
+                val receipt=try {
+                    val target=host.skills.target()
+                    val result=VerificationRuns.read(host.cacheDir,target,request.optString("run_id"),
+                        if(request.has("offset"))request.getString("offset").toInt() else 0)
+                    val now=host.skills.target()
+                    when {
+                        owner!=host.thread || now.optBoolean("unavailable") || now.optString("id")!=target.optString("id") ||
+                            now.optString("path")!=target.optString("path") -> SkillSpace.failure("stale")
+                        result==null -> SkillSpace.failure("not_found")
+                        else -> JSONObject().put("ok",true).put("data",result)
+                    }
+                } catch(_:Exception){ SkillSpace.failure("invalid") }
+                host.runOnUiThread { guide.finish(receipt) }
+            }
+            return
+        }
         val logic=request.has("function")
         val observe=!logic && request.optString("observe")=="true"
         val hint=if(observe) guide.t(" The frame will go to the current model once."," 将向当前模型发送一次预览图。") else ""

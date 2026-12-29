@@ -12,12 +12,14 @@ import kotlin.concurrent.thread
 internal class PreviewRun {
     private var busy=false
     var image:android.graphics.Bitmap?=null
-    fun start(guide:SkillGuide,q:JSONObject,current:()->Boolean,done:(JSONObject)->Unit){
+    fun start(guide:SkillGuide,request:JSONObject,current:()->Boolean,done:(JSONObject)->Unit){
         val host=guide.host
         if(busy){done(SkillSpace.failure("busy"));return}
         if(android.os.Build.VERSION.SDK_INT<30){done(SkillSpace.failure("unsupported"));return}
         val start=elapsedRealtime()
         val owner=host.thread
+        val task=guide.taskKey
+        val build=host.versions.code
         if(!current())return
         val style=DialogStyle.current(host)
         val token=UUID.randomUUID().toString()
@@ -34,8 +36,10 @@ internal class PreviewRun {
                 val target=host.skills.target()
                 check(!target.optBoolean("unavailable") && host.thread==owner) { "Project changed" }
                 val path=WorkspacePath.resolve(target.getString("path"))
-                val logic=q.has("function")
+                val logic=request.has("function")
                 val snapshot=host.skills.workspace.workingSource()
+                val scenario=PreviewCase(request,snapshot,path.host())
+                val q=scenario.request
                 fun sameTarget():Boolean {
                     if(owner!=host.thread)return false
                     val now=host.skills.target()
@@ -63,7 +67,18 @@ internal class PreviewRun {
                 if(logic) input.put("component",q.getString("function"))
                 input.remove("hostPalette")
                 if(path.host()) input.put("hostPalette",JSONObject().put("surface",style.surface).put("accent",style.accent))
-                root.listFiles()?.filter { it.name.length==36 }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.deleteRecursively() }
+                val sourceHash=VerificationRuns.source(selected)
+                val env=JSONObject().put("api",Build.VERSION.SDK_INT).put("build",build)
+                    .put("density",host.resources.displayMetrics.density.toDouble())
+                    .put("inputSha256",VerificationRuns.hash(JSONObject(q.toString()).apply {
+                        remove("callId"); remove("effectId"); remove("observe")
+                    }.toString()))
+                if(scenario.path.isNotEmpty())env.put("scenario",q.getString("scenario"))
+                    .put("caseSha256",VerificationRuns.hash(scenario.raw))
+                root.listFiles()?.filter { it.name.length==36 }?.sortedByDescending { it.lastModified() }
+                    ?.forEachIndexed { i,file ->
+                        if(i>=3 || file.lastModified()<System.currentTimeMillis()-86400000L)file.deleteRecursively()
+                    }
                 check(dir.mkdirs())
                 File(dir,"input").writeText(input.toString())
                 host.runOnUiThread {
@@ -86,15 +101,18 @@ internal class PreviewRun {
                                 File(dir,"input").delete()
                                 val png=File(dir,"frame.png")
                                 val captured=!logic && answer.optString("code") in setOf("check_failed","inconclusive") &&
-                                    answer.optJSONObject("data")?.has("failedStep")==true
-                                if(answer.optBoolean("ok") || captured){
-                                    check(sameTarget()) { "Project changed" }
+                                    png.isFile
+                                val frame=!logic && (answer.optBoolean("ok") || captured)
+                                val data=answer.optJSONObject("data") ?: JSONObject().also { answer.put("data",it) }
+                                check(sameTarget()) { "Project changed" }
+                                if(result){
                                     val now=host.skills.workspace.workingSource()
                                     if(path.root.isEmpty())check(now.has(MavenGraph.PATH)==selected.has(MavenGraph.PATH)) { "Libraries changed" }
                                     check(now.keys().asSequence().none { (path.root+it).startsWith("android/app/res/") && !selected.has(path.root+it) }){"Resources changed"}
                                     for(name in selected.keys())check(now.getString(name.removePrefix(path.root))==selected.getString(name)){"Stale preview"}
-                                    val data=answer.getJSONObject("data").put("total_ms",elapsedRealtime()-start)
-                                    if(!logic){
+                                    if(scenario.path.isNotEmpty())check(now.getString(scenario.path)==scenario.raw){"Case changed"}
+                                    data.put("total_ms",elapsedRealtime()-start)
+                                    if(frame){
                                         check(png.length()>0) { "Missing preview frame" }
                                         if(q.optString("observe")=="true")
                                             image=checkNotNull(BitmapFactory.decodeFile(png.path))
@@ -105,7 +123,19 @@ internal class PreviewRun {
                                         }
                                     }
                                 }
-                                if(logic || (!answer.optBoolean("ok") && !captured)) dir.deleteRecursively()
+                                if(!frame) dir.deleteRecursively() else File(dir,"result").delete()
+                                scenario.assess(answer)
+                                if(current()){
+                                    try {
+                                        data.put("run",VerificationRuns.record(host.cacheDir,target,owner,task,token,
+                                            if(logic)"check" else "render",env,sourceHash,answer,elapsedRealtime()-start))
+                                    } catch(_:Exception) { data.put("indexed",false) }
+                                    if(scenario.path.isNotEmpty() && answer.optBoolean("ok")){
+                                        // Named cases return the measured outcome without echoing the UI tree.
+                                        data.remove("nodes")
+                                        data.remove("steps")
+                                    }
+                                }
                                 host.runOnUiThread receipt@{
                                     busy=false
                                     if (!current()) {
