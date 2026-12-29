@@ -71,7 +71,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             check(old.getString("job")==resumeJob && old.optString("status") in listOf("Interrupted","Paused","Provider failed","Failed"))
         } else check(resumeJob.isEmpty())
         if(event!=null){
-            check(host.access.automatic() && withContext(Dispatchers.IO){
+            check(host.access.full() && withContext(Dispatchers.IO){
                 RoomThreads(host.versions.db).notification(owner,event,w)
             })
         }
