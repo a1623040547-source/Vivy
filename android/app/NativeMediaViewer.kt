@@ -114,7 +114,7 @@ internal val LocalMediaOpen = staticCompositionLocalOf<(MediaRequest) -> Unit> {
                             paused++
                             saveStatus = ""
                             shareError = false
-                            try { destination.launch("Vivy-" + System.currentTimeMillis() + "." + MediaShare.extension(requireNotNull(mime))) }
+                            try { destination.launch(MediaShare.exportName(requireNotNull(mime))) }
                             catch (_: Exception) { saveStatus = t("Couldn’t open the file picker.", "无法打开文件选择器。") }
                         },modifier = Modifier.semantics { contentDescription = t("Save a copy", "保存副本") }) {
                             Glyph("save", Color.White, Modifier.size(22.dp))

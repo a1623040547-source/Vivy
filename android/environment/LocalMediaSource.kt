@@ -74,7 +74,11 @@ internal object MediaShare {
         require(mime.startsWith(kind.lowercase(java.util.Locale.ROOT) + "/"))
         return mime
     }
-    fun extension(mime: String) = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+    fun exportName(mime: String): String {
+        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT))
+        return "Vivy $stamp." + extension(mime)
+    }
+    private fun extension(mime: String) = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
         ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) } ?: throw IOException("Unknown media type")
 
     suspend fun copy(file: File, output: java.io.OutputStream) {
@@ -106,7 +110,7 @@ internal object MediaShare {
         try {
             copy.outputStream().use { MediaShare.copy(file, it) }
             check(copy.setReadOnly())
-            val uri = FileProvider.getUriForFile(host, host.packageName + ".diagnostics", copy)
+            val uri = FileProvider.getUriForFile(host, host.packageName + ".diagnostics", copy, exportName(mime))
             val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }
             val app = host.applicationContext
