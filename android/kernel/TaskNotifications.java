@@ -26,8 +26,9 @@ final class TaskNotifications {
         .put("channelBlocked", !allowed).put("scope", "background_task_outcomes");
   }
 
-  static String receipt(Context context, String thread, String job) {
-    String saved=context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE).getString("last:"+thread,"");
+  static String receipt(Context context, String thread, String job, int rule) {
+    SharedPreferences routes=context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
+    String saved=routes.getString("posted:"+thread+":"+rule,routes.getString("last:"+thread,""));
     return saved.startsWith(job+"/") ? "posted" : "unconfirmed";
   }
 
@@ -70,7 +71,8 @@ final class TaskNotifications {
   private static synchronized void post(Context c, String thread, String job, String kind, int rule, SessionLog trace) {
     SharedPreferences routes = c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
     String receipt = job + "/" + kind;
-    if (!TaskNotice.newReceipt(job, kind, routes.getString("last:" + thread, ""))) return;
+    String key="posted:"+thread+":"+rule;
+    if (!TaskNotice.newReceipt(job, kind, routes.getString(key, routes.getString("last:" + thread, "")))) return;
     boolean zh = "zh".equals(c.getResources().getConfiguration().getLocales().get(0).getLanguage());
     String title = switch (kind) {
       case "reply" -> zh ? "有新回复" : "New reply";
@@ -95,7 +97,10 @@ final class TaskNotifications {
     routes.edit().putString("ticket:" + thread, token).putInt("rule:"+thread,rule).apply();
     manager.notify(thread, ID, notice);
     trace.scheduled("ok","notification_posted",rule);
-    routes.edit().putString("last:" + thread, receipt).apply();
+    // Tapping the newest notification should not erase another rule's delivery evidence.
+    SharedPreferences.Editor saved=routes.edit().putString("last:" + thread, receipt);
+    if (rule>0) saved.putString(key,receipt);
+    saved.apply();
   }
 
   static synchronized String consume(Context c, Intent intent) {
@@ -114,8 +119,10 @@ final class TaskNotifications {
   static synchronized void forget(Context c, String thread) {
     try {
       c.getSystemService(NotificationManager.class).cancel(thread, ID);
-      c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE).edit()
-          .remove("ticket:" + thread).remove("rule:"+thread).remove("last:" + thread).apply();
+      SharedPreferences routes=c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
+      SharedPreferences.Editor editor=routes.edit();
+      for(String key:routes.getAll().keySet()) if(key.startsWith("posted:"+thread+":")) editor.remove(key);
+      editor.remove("ticket:" + thread).remove("rule:"+thread).remove("last:" + thread).apply();
     } catch (RuntimeException ignored) {}
   }
 }

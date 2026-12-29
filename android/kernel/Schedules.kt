@@ -162,7 +162,7 @@ internal object Schedules {
             val access=runCatching { TaskNotifications.status(a) }.getOrElse { JSONObject().put("status","unknown") }
             return JSONObject().put("notificationAccess",access).put("schedules",JSONArray(rows(db,thread).map { row ->
             val job=row.optString("job")
-            if(job.isNotBlank())row.put("notification",TaskNotifications.receipt(a,thread,job))
+            if(job.isNotBlank())row.put("notification",TaskNotifications.receipt(a,thread,job,row.getInt("id")))
             if(row.optString("state")=="armed"){
                 val pending=scheduler(a).getPendingJob(OFFSET+row.getInt("id"))
                 row.put("registered",pending!=null && pending.extras.getInt("revision")==row.getInt("revision"))
