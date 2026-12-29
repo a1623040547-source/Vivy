@@ -10,6 +10,8 @@ def verify(records):
     stored = {}
     seen = set()
     pending = None
+    cancelled = False
+    verified_after_cancel = False
     for event in records:
         if event['event'] == 'request' and event.get('tool') == 'device.project':
             assert pending is None, 'No receipt for previous request'
@@ -17,10 +19,19 @@ def verify(records):
         if event['event'] != 'response' or 'step' not in event:
             continue
         assert pending and event['step'] == pending['step']
-        assert event['valid'] and event['scenario'] == pending['scenario']
+        assert event['scenario'] == pending['scenario']
+        # A cancellation may also block the fixture's immediate read request.
+        # Require independent readback on a later user turn in either case.
+        if (cancelled and event['scenario'] == 'Cancel' and pending['op'] == 'read'
+                and event.get('error') == 'The user declined this operation. Do not retry it.'
+                and event.get('ok') is False and 'requestId' not in event):
+            pending = None
+            continue
+        assert event['valid']
         step, op = event['step'], pending['op']
         if step == 'cancel':
             assert not event['ok'] and event['error'] == 'cancelled'
+            cancelled = True
         else:
             key = event['requestId']
             assert key and key not in receipts and event['op'] == op
@@ -36,6 +47,8 @@ def verify(records):
                     assert re.fullmatch('[0-9a-f]{64}', event['submittedSha256'])
                     stored[name] = event['submittedSha256']
                 elif op == 'read':
+                    if cancelled and event['scenario'] == 'Verify' and step == 'checkB':
+                        verified_after_cancel = True
                     assert event['untrusted'] and event['localHash'] == event['sha256']
                     assert event['sha256'] == stored.setdefault(event['project'], event['sha256'])
                 elif op == 'play':
@@ -46,6 +59,7 @@ def verify(records):
         pending = None
     assert pending is None
     assert {'status','old','create','checkA','replace','stale','cancel','checkB','play'} <= seen
+    assert verified_after_cancel
     return len(receipts)
 
 
