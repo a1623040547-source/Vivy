@@ -130,7 +130,7 @@ internal class SkillWorkspace(private val host: Main) {
         val restricted = !selected && ModuleSource.intersects(host.versions.live, cwd.root)
         val source = host.space.snapshot()
         val files = source.keys().asSequence().associateWith { path ->
-            require(ProjectFiles.safe(path))
+            require(ProjectFiles.safe(path) || (cwd.host() && SkillAssembly.skillFile(cwd.root + path)))
             source.getString(path)
         }
         val snapshot = SkillSnapshot(name, revision, selected, files, restricted) {

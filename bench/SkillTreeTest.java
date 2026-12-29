@@ -23,6 +23,10 @@ public final class SkillTreeTest {
       for(String file:List.of("native/Example.kt","native/AndroidManifest.xml","icon.svg","icon.png","docs/file.json","skill.json"))
         check(SourceTree.editable(dir+file));
     check(!SourceTree.editable(deepest+"skills/extra/skill.json"));
+    check(SkillAssembly.skillFolder(deepest+"native") && SkillAssembly.skillFile(deepest+"native/View.kt"));
+    check(!SkillAssembly.skillFolder(deepest+"skills/extra") && !SkillAssembly.skillFile(deepest+"../native/View.kt"));
+    new SkillAssembly(Map.of("application/skills/native/skill.json",spec.replace("handoff","native"),
+        "android/app/AndroidManifest.xml",src.get("android/app/AndroidManifest.xml")),Map.of());
     SkillAssembly plan=new SkillAssembly(src,Map.of("parent","Parent","handoff","Child"));
     check(plan.sources.get("modules/handoff/Child.kt").equals("class Child"));
     check(plan.sources.get("InstalledModules.kt").contains("register(\"handoff\", Child())"));
