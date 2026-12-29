@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -102,38 +103,41 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         val actions = LibraryActions(s,root,zh)
         if (!s.trial) LaunchedEffect(host) { host.skills.sidebar.load(host) }
         var restore by remember { mutableStateOf<InstalledChanges?>(null) }
+        var historyReady by remember { mutableStateOf(false) }
         var issue by remember { mutableStateOf(false) }
         var draftBlocked by remember { mutableStateOf(false) }
         LaunchedEffect(host.versions.live) {
+            historyReady = false
             withContext(host.workspace.asCoroutineDispatcher()) {
                 runCatching { InstalledChanges.previous(host.versions,library.shelf.snapshot()) }
             }.onSuccess { restore=it }.onFailure { issue=true }
+            historyReady = true
         }
-        restore?.let { prior ->
-            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp)) {
-                Text(prior.names,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-                Text(if(prior.candidate==null) t("Previous version saved. Changes need review.","旧版本已保留，部分改动需要合并。")
-                    else if(prior.historical)t("From an older installation. Restore only if you still want these items.","来自较早的安装记录。仅在仍需要这些项目时恢复。")
-                    else t("Rebuild with your saved apps and skills.","将已保存的应用和技能合并到当前版本。"),fontSize=14.sp)
-                if(prior.candidate!=null) Button(onClick={
-                    if(s.current() && root.isShowing) runCatching {
-                        check(prior.live===host.versions.live && prior.packages===library.shelf.snapshot())
-                        draftBlocked = host.live?.draft?.isNotBlank() == true
-                        if(!draftBlocked) host.tasks.installSkill(prior.candidate)
-                    }.onFailure { issue=true }
-                },modifier=Modifier.padding(top=8.dp).fillMaxWidth()){
-                    Text(if(prior.historical)t("Restore from history","从历史版本恢复") else t("Restore together","一并恢复"))
+        val recovery: @Composable () -> Unit = {
+            restore?.let { prior ->
+                Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp)) {
+                    Text(prior.names,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    Text(if(prior.candidate==null) t("Previous version saved. Changes need review.","旧版本已保留，部分改动需要合并。")
+                        else if(prior.historical)t("From an older installation. Restore only if you still want these items.","来自较早的安装记录。仅在仍需要这些项目时恢复。")
+                        else t("Rebuild with your saved apps and skills.","将已保存的应用和技能合并到当前版本。"),fontSize=14.sp)
+                    if(prior.candidate!=null) Button(onClick={
+                        if(s.current() && root.isShowing) runCatching {
+                            check(prior.live===host.versions.live && prior.packages===library.shelf.snapshot())
+                            draftBlocked = host.live?.draft?.isNotBlank() == true
+                            if(!draftBlocked) host.tasks.installSkill(prior.candidate)
+                        }.onFailure { issue=true }
+                    },modifier=Modifier.padding(top=8.dp).fillMaxWidth()){
+                        Text(if(prior.historical)t("Restore from history","从历史版本恢复") else t("Restore together","一并恢复"))
+                    }
                 }
             }
+            if(draftBlocked) Text(t("Your draft is safe. Open a new Vivy chat to restore.","当前草稿已保留，请在 Vivy 新会话中恢复。"),Modifier.padding(horizontal=20.dp))
+            else if(issue) Text(t("Could not start recovery. Your saved versions are unchanged.","无法开始恢复，已保存的版本未改动。"),Modifier.padding(horizontal=20.dp))
         }
-        if(draftBlocked) Text(t("Your draft is safe. Open a new Vivy chat to restore.","当前草稿已保留，请在 Vivy 新会话中恢复。"),Modifier.padding(horizontal=20.dp))
-        else if(issue) Text(t("Could not start recovery. Your saved versions are unchanged.","无法开始恢复，已保存的版本未改动。"),Modifier.padding(horizontal=20.dp))
         var refresh by remember { mutableIntStateOf(0) }
         val scope = rememberCoroutineScope()
         val outside = if(applications) deviceEntries(host, refresh) else emptyList()
-        if(applications && outside == null) return@open
-        if(applications && entries.isEmpty() && outside.isNullOrEmpty()){
-            if (restore != null) return@open
+        val emptyApps: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=48.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Glyph("layers",ink,Modifier.size(36.dp))
@@ -145,19 +149,18 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                     Text(t("Go to chat","去会话"))
                 }
             }
-            return@open
         }
         var query by remember { mutableStateOf("") }
         SearchBox(zh, query, ink, if(applications)t("Search installed apps","搜索已安装应用") else t("Search skill pages", "搜索技能页面")) { query = it }
         val needle = query.trim()
-        val items = remember(needle) {
+        val nativeItems = remember(needle) {
             if (needle.isEmpty()) entries else (if(applications) entries else all.filterNot { it.application }).filter {
                 it.name.contains(needle, true) || it.id.contains(needle, true) ||
                     it.description.contains(needle, true)
             }
         }
         val matches = outside.orEmpty().filter { it.label.contains(needle,true) || it.id.contains(needle,true) }
-        matches.forEach { entry ->
+        val deviceRow: @Composable (DeviceEntry) -> Unit = { entry ->
             fun operate(bind: Boolean) {
                 if (!root.isShowing || !s.current()) return
                 scope.launch {
@@ -213,7 +216,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         key(needle) {
-            if (items.isEmpty() && matches.isEmpty()) {
+            if (needle.isNotEmpty() && nativeItems.isEmpty() && matches.isEmpty() && outside != null) {
                 Column(Modifier.fillMaxWidth().padding(top=24.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(if(applications) t("No matching installed app","没有匹配的已安装应用")
                         else t("No matching skill page","没有匹配的技能页面"), fontWeight=FontWeight.SemiBold)
@@ -228,7 +231,22 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                         }
                     },modifier=Modifier.heightIn(min=48.dp)){Text(t("Go to chat","去会话"))}
                 }
-            } else SkillGrid(items, needle.isEmpty(), ink, actions) { if (root.isShowing) visit(root, it) }
+            } else SkillGrid(nativeItems, needle.isEmpty(), ink, actions, { if (root.isShowing) visit(root, it) }) {
+                // Keep the search box and native tiles in place while device and history scans finish.
+                items(matches.size, key = { matches[it].sidebarId }, span = { GridItemSpan(maxLineSpan) }) {
+                    deviceRow(matches[it])
+                }
+                if (needle.isEmpty() && outside != null) {
+                    if (applications && historyReady && entries.isEmpty() && matches.isEmpty() && restore == null) {
+                        item(key = "empty:apps", span = { GridItemSpan(maxLineSpan) }) { emptyApps() }
+                    }
+                    if (restore != null || draftBlocked || issue) {
+                        item(key = "history:restore", span = { GridItemSpan(maxLineSpan) }) {
+                            Column(Modifier.fillMaxWidth()) { recovery() }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -251,7 +269,7 @@ private fun SkillRow(item: InstalledSkill, ink: Color, featured: Boolean, click:
 
 @Composable
 private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color, actions: LibraryActions,
-                      open: (InstalledSkill) -> Unit) {
+                      open: (InstalledSkill) -> Unit, trailing: LazyGridScope.() -> Unit) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val core = items.firstOrNull { featured && it.id == CoreCatalog.ID }
     val tiles = if (core == null) items else items.filterNot { it == core }
@@ -268,6 +286,7 @@ private fun SkillGrid(items: List<InstalledSkill>, featured: Boolean, ink: Color
             items(tiles.size, key = { tiles[it].id }) { index ->
                 actions.Entry(tiles[index].id,{ open(tiles[index]) }) { SkillTile(tiles[index], ink, it) }
             }
+            trailing()
         }
     }
 }
