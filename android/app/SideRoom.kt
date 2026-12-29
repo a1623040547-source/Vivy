@@ -21,32 +21,11 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
     // The owning extension supplies a stable room id and immutable source id.
     // Only Core can allocate the thread and publish a task/assistant receipt.
-    private fun agentId(owner:String,create:Boolean):String? {
-        val db=host.versions.db
-        if(create)db.execSQL("INSERT OR IGNORE INTO room_agents VALUES(?,?)",
-            arrayOf(owner,java.util.UUID.randomUUID().toString()))
-        return db.rawQuery("SELECT thread FROM room_agents WHERE scope=?",arrayOf(owner)).use{
-            if(it.moveToFirst())it.getString(0) else null
-        }
-    }
     suspend fun agentTurn(roomId:String,sourceUid:String):JSONObject? {
         check(current() && visible())
         val owner=scope(roomId)
-        val db=host.versions.db
         val receipt=withContext(Dispatchers.IO) {
-            db.rawQuery("""SELECT b.thread,b.job,b.seq,u.body,r.status,f.body,
-                (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job
-                     AND p.item LIKE 'comment:%' ORDER BY rowid DESC LIMIT 1)
-                FROM room_turns b JOIN room_agents a ON a.scope=b.scope AND a.thread=b.thread
-                JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user'
-                JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
-                LEFT JOIN turns f ON f.thread=b.thread AND f.seq=b.seq+1 AND f.role='assistant'
-                WHERE b.scope=? AND b.origin=?""",arrayOf(owner,sourceUid)).use { row ->
-                if(!row.moveToFirst())null else JSONObject().put("sourceUid",sourceUid)
-                    .put("thread",row.getString(0)).put("job",row.getString(1)).put("seq",row.getInt(2))
-                    .put("goal",row.getString(3)).put("status",row.getString(4))
-                    .put("text",row.getString(5).orEmpty()).put("comment",row.getString(6).orEmpty())
-            }
+            RoomThreads(host.versions.db).receipt(owner,sourceUid)
         } ?:return null
         check(current() && visible())
         val agent=host.agentSession(owner,receipt.getString("thread"),false)
@@ -63,7 +42,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         val owner=scope(roomId)
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
-        val id=checkNotNull(agentId(owner,true))
+        val id=withContext(Dispatchers.IO){checkNotNull(RoomThreads(host.versions.db).agentId(owner,true))}
         val w=host.agentSession(owner,id,true) ?:return null
         repeat(160){
             if(!w.agentReady() && !w.isDestroyed) kotlinx.coroutines.delay(100)
@@ -88,7 +67,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     fun stopAgent(roomId:String,sourceUid:String,job:String):Boolean {
         if(!current() || !visible())return false
         val owner=scope(roomId)
-        val w=host.agentSession(owner,agentId(owner,false)?:return false,false)?:return false
+        val w=host.agentSession(owner,host.foregroundId(owner)?:return false,false)?:return false
         if(!w.running || w.task.optString("roomOwner")!=owner || w.task.optString("roomOrigin")!=sourceUid ||
             w.task.optString("taskId")!=job)return false
         w.tasks.cancel()

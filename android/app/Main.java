@@ -17,6 +17,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   // the selected chat and any detached execution lease.
   private Main foregroundAgent;
   String agentScope, agentOrigin;
+  String foregroundId(String owner) {
+    Main agent=foregroundAgent;
+    return agent!=null && owner.equals(agent.agentScope) ? agent.recoveryThread : null;
+  }
+
   Main agentSession(String scope,String id,boolean create) {
     if (destroyed || recoveryThread!=null || id.equals(thread)) return null;
     Main w=foregroundAgent;
