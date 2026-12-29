@@ -99,6 +99,13 @@ internal object AndroidLocal {
 
     internal fun waitMs(request:Long) = request.coerceIn(500L,30_000L)
 
+    // A single subscription may be throttled while the provider cache advances.
+    // Recheck at most twice within the original deadline, never reopen a prompt.
+    internal fun refreshDue(index:Int, elapsed:Long, budget:Long):Boolean {
+        val at=when(index) { 0 -> 750L; 1 -> 3_000L; else -> return false }
+        return elapsed in at until budget
+    }
+
     private fun age(fix: Location) = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000L
 
     @Suppress("DEPRECATION")
@@ -145,13 +152,17 @@ internal object AndroidLocal {
         val timeout=waitMs(args.optLong("timeoutMs",15_000L))
         val deadline=start+timeout
         val received = CountDownLatch(1)
-        val fix = AtomicReference<Location>()
+        data class Fix(val location:Location,val cached:Boolean)
+        val fix = AtomicReference<Fix>()
         val listener = object : LocationListener {
             @Volatile var stale = false
-            override fun onLocationChanged(location: Location) {
+            override fun onLocationChanged(location: Location) = consider(location,false)
+            @Synchronized fun consider(location: Location, cached:Boolean) {
                 if (location.hasAccuracy() && usable(age(location), location.accuracy)) {
-                    val prior=fix.get()
-                    if(prior==null || !fresh(age(prior)) || location.accuracy<prior.accuracy)fix.set(location)
+                    val prior=fix.get()?.location
+                    if(prior==null || !fresh(age(prior)) || location.accuracy<prior.accuracy ||
+                        (location.accuracy==prior.accuracy && location.elapsedRealtimeNanos>prior.elapsedRealtimeNanos))
+                        fix.set(Fix(location,cached))
                     received.countDown()
                 } else stale = true
             }
@@ -161,13 +172,17 @@ internal object AndroidLocal {
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         }
         // Read only for an explicit current request. Approximate fixes may be throttled.
-        for(provider in providers) {
-            lost()?.let { return it }
-            try { manager.getLastKnownLocation(provider)?.let(listener::onLocationChanged) }
-            catch (_:IllegalArgumentException) { /* provider removed */ }
-            catch (_:SecurityException) { lost()?.let { return it } }
+        fun refreshCache():JSONObject? {
+            for(provider in providers) {
+                lost()?.let { return it }
+                try { manager.getLastKnownLocation(provider)?.let { listener.consider(it,true) } }
+                catch (_:IllegalArgumentException) { /* provider removed */ }
+                catch (_:SecurityException) { lost()?.let { return it } }
+            }
+            return null
         }
-        val cached=fix.get()
+        refreshCache()?.let { return it }
+        val cached=fix.get()?.location
         val listening=mutableListOf<String>()
         val refine=fine && LocationManager.GPS_PROVIDER in providers &&
             cached!=null && cached.accuracy>25f && age(cached)<28_000L
@@ -182,15 +197,21 @@ internal object AndroidLocal {
             }
             response.put("listening",JSONArray(listening)).put("timeoutMs",timeout)
             if(listening.isEmpty() && cached==null)return unavailable("provider_rejected")
+            var refreshes=0
             while (!received.await(100, TimeUnit.MILLISECONDS)) {
                 lost()?.let { return it }
-                if (SystemClock.elapsedRealtime() >= deadline)
+                val elapsed=SystemClock.elapsedRealtime()-start
+                if(refreshDue(refreshes,elapsed,timeout)) {
+                    response.put("cacheRechecks",++refreshes)
+                    refreshCache()?.let { return it }
+                }
+                if (elapsed>=timeout && fix.get()==null)
                     return unavailable(if (listener.stale) "stale_or_inaccurate" else "timeout")
                         .put("waitedMs",SystemClock.elapsedRealtime()-start)
             }
             val until=minOf(deadline,SystemClock.elapsedRealtime()+1800)
             while(fine && LocationManager.GPS_PROVIDER in listening &&
-                fix.get().accuracy>25f && SystemClock.elapsedRealtime()<until){
+                fix.get().location.accuracy>25f && SystemClock.elapsedRealtime()<until){
                 lost()?.let { return it }
                 Thread.sleep(75)
             }
@@ -198,10 +219,11 @@ internal object AndroidLocal {
             if(listening.isNotEmpty()) manager.removeUpdates(listener)
         }
         lost()?.let { return it }
-        val location = fix.get() ?: return unavailable("no_fix")
+        val selected = fix.get() ?: return unavailable("no_fix")
+        val location=selected.location
         val elapsed = age(location)
         if (!fresh(elapsed)) return unavailable("stale")
-        response.put("source",if(location===cached)"last_known" else "update")
+        response.put("source",if(selected.cached)"last_known" else "update")
             .put("waitedMs",SystemClock.elapsedRealtime()-start)
         return response.put("provider",location.provider).put("latitude", location.latitude).put("longitude", location.longitude)
             .put("accuracyMeters", location.accuracy.toDouble()).put("timestampMs", location.time)

@@ -16,7 +16,7 @@ internal object AndroidEnvironment {
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
         "location.request" to "Request approximate permission only. No coordinates. To get a requested fix use location.current.",
         "location.status" to "Check foreground permission, service and providers without reading a fix.",
-        "location.current" to "One foreground fix with age and accuracy. Set requestPermission=true only for a user-requested location to await Android consent and continue here. Optional timeoutMs (500–30000). If pending, check location.status. A timeout is not a denial.",
+        "location.current" to "One foreground fix with age and accuracy. Set requestPermission=true only for a user-requested location to await Android consent and continue here. Optional timeoutMs (500–30000). If pending, check location.status. A timeout is not a denial. Without a fix continue the parts that need no location. Respect declined information.",
         "notifications.status" to "Check permission and channel for private background task outcomes.",
         "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
@@ -92,6 +92,19 @@ internal object AndroidEnvironment {
             return true
         }
         fun publish(answer:JSONObject):JSONObject {
+            val result=publishChecked(answer)
+            if(key=="location.current") {
+                val found=result.has("latitude") && result.has("longitude")
+                result.put("fixAvailable",found)
+                if(!found) result.put("retryable",false).put("next",when(result.optString("permissionState")){
+                    "pending" -> "check_permission_status"
+                    "first_request" -> "request_permission_if_user_requested_location"
+                    else -> "continue_without_location"
+                })
+            }
+            return result
+        }
+        private fun publishChecked(answer:JSONObject):JSONObject {
             val sample=key=="location.current" || key=="location.status" || key=="sensors.read"
             if(!authorized() || (sample && current()==null)) {
                 // Never forward coordinates across visits. Preserve a non-data failure
