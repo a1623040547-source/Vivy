@@ -99,7 +99,7 @@ class PreviewService : Service() {
                     meta.put("render_ms",elapsedRealtime()-begin)
                     thread(name="preview-image") {
                         try {
-                            timeline?.write(working)
+                            timeline?.export { image,report,samples -> saveTimeline(image,report,samples) }
                             File(working,"frame.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
 
                             meta.put("capture_ms",elapsedRealtime()-begin-meta.getLong("render_ms"))
@@ -116,6 +116,17 @@ class PreviewService : Service() {
             } catch(t:Throwable){ failed(t) }
         }
     }
+    private fun saveTimeline(sheet:Bitmap?,report:JSONObject,samples:org.json.JSONArray) {
+        sheet?.let { bitmap ->
+            val file=File(working,"timeline.png")
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            report.put("sheetBytes",file.length())
+        }
+        val file=File(working,"timeline.json")
+        file.writeText(JSONObject(report.toString()).put("frames",samples).toString())
+        report.put("indexBytes",file.length())
+    }
+
     private fun failed(t: Throwable) {
         complete(JSONObject().put("ok",false).put("code","invalid").put("data",JSONObject()
             .put("stale",true).put("diagnostic",(t.cause?:t).toString().take(1500))))

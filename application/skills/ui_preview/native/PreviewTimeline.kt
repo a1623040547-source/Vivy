@@ -9,7 +9,6 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.*
 import org.json.*
-import java.io.File
 import kotlin.math.*
 
 /** Bounded software snapshots of this Compose surface only, never a screen projection. */
@@ -149,16 +148,7 @@ internal class PreviewTimeline(
         return verdict=="pass"
     }
 
-    fun write(dir:File) {
-        try {
-            sheet?.let { bitmap ->
-                val file=File(dir,"timeline.png")
-                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
-                report.put("sheetBytes",file.length())
-            }
-            val file=File(dir,"timeline.json")
-            file.writeText(JSONObject(report.toString()).put("frames",samples).toString())
-            report.put("indexBytes",file.length())
-        } finally { sheet?.recycle() }
+    fun export(save:(Bitmap?,JSONObject,JSONArray)->Unit) {
+        try { save(sheet,report,samples) } finally { sheet?.recycle() }
     }
 }
