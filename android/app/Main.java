@@ -901,11 +901,12 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private void restore(long id, String target) {
     dialog(
         getString(R.string.vi_restore_confirm),
-        getString(id == 0 ? R.string.vi_restore_reset : R.string.vi_restore_data, target),
+        getString(id == -1 ? R.string.vi_recover_keep : id == 0 ? R.string.vi_restore_reset : R.string.vi_restore_data, target),
         getString(R.string.vi_restore),
         () -> {
           try {
-            versions.restore(id);
+            if (id == -1) versions.recoverInstalled();
+            else versions.restore(id);
             if(launch==Launch.FAILED){
               ShellActivity owner=screen;
               shutdown();
@@ -923,8 +924,9 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(launch==Launch.MOUNTED)dismissOpening();
     try {
       JSONArray rows = versions.history();
-      String[] items = new String[rows.length() + 1];
-      items[0] = getString(R.string.vi_fresh);
+      String[] items = new String[rows.length() + 2];
+      items[0] = getString(R.string.vi_recover_installed);
+      items[items.length - 1] = getString(R.string.vi_fresh);
       java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(
           java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM,
           getResources().getConfiguration().getLocales().get(0));
@@ -940,7 +942,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       DialogStyle.builder(this)
           .setTitle(getString(R.string.vi_restore_title))
           .setNegativeButton(getString(R.string.vi_cancel), null)
-          .setItems(items, (d, i) -> restore(i == 0 ? 0 : rows.optJSONObject(i - 1).optLong("id"), items[i]))
+          .setItems(items, (d, i) -> restore(i == 0 ? -1 : i == items.length - 1 ? 0 : rows.optJSONObject(i - 1).optLong("id"), items[i]))
           .show();
     } catch (Exception e) {
       message(getString(R.string.vi_revisions_unavailable));

@@ -10,7 +10,9 @@
     <string name="vi_apply_failed">Could not apply changes</string>
     <string name="vi_restore">Restore</string>
     <string name="vi_restore_failed">Recovery failed. Choose another revision.</string>
-    <string name="vi_fresh">Start fresh with the installed app</string>
+    <string name="vi_recover_installed">Use installed interface and keep data</string>
+    <string name="vi_recover_keep">%1$s\n\nKeeps current data and drafts. Stops the current task. The installed APK stays the same.</string>
+    <string name="vi_fresh">Reset app data and drafts</string>
     <string name="vi_restored_revision">Restored revision</string>
     <string name="vi_local_revision">Local revision</string>
     <string name="vi_restore_title">Restore Vivy</string>

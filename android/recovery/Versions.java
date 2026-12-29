@@ -253,6 +253,17 @@ final class Versions {
       boolean apk,
       String candidate)
       throws Exception {
+    save(src, state, title, evidence, apk, candidate, false);
+  }
+
+  void recoverInstalled() throws Exception {
+    // Mount the installed runtime without activating the working draft or reverting data.
+    save(new JSONObject(seed), data, "Recovered installed interface", "Kept data on build " + code,
+        false, "", true);
+  }
+
+  private void save(JSONObject src, JSONObject state, String title, String evidence,
+      boolean apk, String candidate, boolean preserveWork) throws Exception {
     // Detached conversations own their drafts, never the running application.
     if(session!=null)throw new IOException("Activation requires the owning workspace");
     db.beginTransaction();
@@ -275,7 +286,12 @@ final class Versions {
       String version = Long.toString(
           android.database.DatabaseUtils.longForQuery(db, "SELECT last_insert_rowid()", null));
       put("active", version);
-      db.execSQL("DELETE FROM kv WHERE k IN ('draft','unfinished')");
+      if (!preserveWork) {
+        db.execSQL("DELETE FROM kv WHERE k IN ('draft','unfinished')");
+      } else if (get("draft", "").equals(EnvironmentStore.PREFIX + liveRevision)) {
+        // An unmodified checkout should follow the new base.
+        put("draft", EnvironmentStore.PREFIX + revision);
+      }
       if (apk) {
         put("apk", seedId);
         put("apk.base", version);

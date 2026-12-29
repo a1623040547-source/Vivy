@@ -10,7 +10,9 @@
     <string name="vi_apply_failed">无法应用该修订，请重新检查。</string>
     <string name="vi_restore">恢复</string>
     <string name="vi_restore_failed">恢复失败，请选择其他修订。</string>
-    <string name="vi_fresh">使用已安装的版本</string>
+    <string name="vi_recover_installed">使用安装包内的界面并保留数据</string>
+    <string name="vi_recover_keep">%1$s\n\n保留当前数据和草稿，停止当前任务。不会更换已安装的 APK。</string>
+    <string name="vi_fresh">重置应用数据和草稿</string>
     <string name="vi_restored_revision">已恢复的修订</string>
     <string name="vi_local_revision">本地修订</string>
     <string name="vi_restore_title">恢复 Vivy</string>

@@ -4,7 +4,7 @@ Vivy runs chat, software development, and applications on the same Android devic
 
 ## Startup
 
-Launcher icons come from `android/app/res`. Main uses ViStart to continue the system splash with the monochrome mark and “Sing my pleasure” in `vi_pending`. Storage and workspace restoration run in the background. The placeholder fades on first layout or disappears immediately with animations disabled. Storage errors allow retry or exit. Version failures use snapshot recovery. Warm returns restore the current view.
+Launcher icons come from `android/app/res`. Main uses ViStart to continue the system splash with the monochrome mark and “Sing my pleasure” in `vi_pending`. Storage and workspace restoration run in the background. The placeholder fades on first layout or disappears immediately with animations disabled. Storage errors allow retry or exit. Version recovery can remount the installed interface while retaining data and edited drafts. Explicit reset and historical restore remain separate. None replaces the installed APK. Warm returns restore the current view.
 
 ## Room task ownership
 
