@@ -1,7 +1,8 @@
 <resources>
-    <style name="ViStart" parent="ViBase">
+    <style name="ViSplash" parent="ViBase">
         <item name="android:windowBackground">@drawable/vi_window</item>
         <item name="android:windowSplashScreenBackground">@color/vi_paper</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/vi_launch</item>
     </style>
+    <style name="ViStart" parent="ViSplash"/>
 </resources>
