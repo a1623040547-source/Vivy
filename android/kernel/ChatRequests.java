@@ -244,10 +244,12 @@ final class ChatRequests {
     core.tools.workspace=c.tools.workspace;
     core.requireWait=c.reconnecting || (core!=current && c.migrated);
     if(c.reconnecting)core.takeReply(current);
+    long queued=SystemClock.elapsedRealtime();
     pool.execute(
         () -> {
           if (c.cancelled) return;
           try {
+            core.launchStage("room_pool",queued);
             Gateway.Reply reply = core.turn(TaskPreferences.augment(a,c.thread,c.taskId,c.roomOwner,goal),c.receipt,c.draft,c.media,c.transport,c.revision,
                 text -> a.runOnUiThread(() -> {
                   if (!c.cancelled && calls.get(c.thread)==c && c.owns()) TaskActivity.note(a,text);

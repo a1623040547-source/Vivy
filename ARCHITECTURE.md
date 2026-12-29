@@ -8,6 +8,8 @@ Launcher icons come from `android/app/res`. Main uses ViStart to continue the sy
 
 ## Room task ownership
 
+Room dispatch traces identify the first durable snapshot, executor admission, workspace preparation, lease acquisition, process launch, initialization and thread readiness. Pool time measures executor wait. Native stage times are cumulative from preparation. No stage implies provider receipt.
+
 The room entry projection keeps authorized `task_delegate` and `task_status` directly available. Neither opens the full tool catalog. Ordinary chats and foreground rooms can use asynchronous `task_delegate` with a short goal, retry-stable slot and saved path. Omitting mode retains the existing development flow. Optional `mode: "research"` allows an omitted or empty path for the current authorized saved mount. The child runs without Plan or a shell. Only project list, read and search tools are offered. Changes, installations, other sessions, nested delegation and interactive prompts are unavailable. The result travels through the existing job events and owner-scoped `task_status`. A receipt alone does not imply completion.
 
 For a private room directory, `SkillGuide.roomMessageId(roomId)` checks the live foreground lease and its persisted room, origin, thread, job and sequence. The module can then select the project recorded on that unique message. This does not grant access to its files or change the execution mount.

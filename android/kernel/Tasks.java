@@ -751,6 +751,8 @@ final class Tasks {
         if (a.generation != generation || !a.running || a.task != task || a.isDestroyed()) return;
         try {
           if (!committed) throw new IOException();
+          if (task.optBoolean("roomForeground") && a.steps==1)
+            SessionLog.of(a).event("dispatch","ok","","room_snapshot",0,0,0,0);
           next.run();
         } catch (Exception failure) {
           a.busy = false;

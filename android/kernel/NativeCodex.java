@@ -937,7 +937,18 @@ final class NativeCodex {
     return actual;
   }
 
+  // Only fixed stage names and elapsed times. No paths, messages or profile details.
+  void launchStage(String code,long since) {
+    if(roomWindow && (child==null || !code.equals("room_pool"))) {
+      long ms=android.os.SystemClock.elapsedRealtime()-since;
+      log.event("dispatch","ok","",code,0,0,0,ms);
+      android.util.Log.i("VivyCore",code+" elapsedMs="+ms);
+    }
+  }
+
   private void start(String goal, Gateway transport, String revision) throws Exception {
+    long started=android.os.SystemClock.elapsedRealtime();
+    launchStage("room_prepare",started);
     check((!tools.checkout || host.access.full()) && binary.canExecute() && home.mkdir());
     if(requireWait && waitBuild>0 && waitBuild<installedCode &&
         host.getSharedPreferences("native_wait",0).contains(waitToken)) {
@@ -969,6 +980,7 @@ final class NativeCodex {
       catch(java.nio.channels.OverlappingFileLockException busy) {}
       Thread.sleep(50);
     }
+    launchStage("room_lease",started);
     File state=new File(store,"thread-id");
     File canonical = new File("/data/data/"+host.getPackageName()+"/cache/"+home.getName());
     canonical=alias(home,canonical);
@@ -1098,10 +1110,12 @@ final class NativeCodex {
     pb.environment().put("SHELL","/system/bin/sh");
     pb.redirectError(new File(home,"stderr"));
     child=pb.start();
+    launchStage("room_spawn",started);
     writer=new PrintWriter(child.getOutputStream(),true);
     reader=new BufferedReader(new InputStreamReader(child.getInputStream(),"UTF-8"));
     request(1,"initialize",new JSONObject("{clientInfo:{name:'vivy',version:'1'},capabilities:{experimentalApi:true}}"));
     send(new JSONObject().put("method","initialized"));
+    launchStage("room_initialized",started);
     JSONObject params=new JSONObject().put("cwd",cwd.getAbsolutePath());
     // Dedicated read-only workers have their own thread. Keep Core project discovery,
     // permissions and sandbox settings intact. Do not replace the interactive agent.
@@ -1155,6 +1169,7 @@ final class NativeCodex {
     JSONObject mode=new JSONObject().put("mode",tools.planning?"plan":"default").put("settings",settings);
     JSONObject paramsForTurn=new JSONObject().put("threadId",thread.getString("id"));
     if(tools.researchOnly || !receiptJob.isEmpty())paramsForTurn.put("sandboxPolicy",new JSONObject().put("type","readOnly").put("networkAccess",false));
+    launchStage("room_thread",started);
     turnId=request(3,"turn/start",paramsForTurn
         .put("collaborationMode",mode)
         .put("input",recovery!=null || (reviewing && state.isFile()) ? new JSONArray() : new JSONArray().put(new JSONObject().put("type","text").put("text",reviewing?"Android installation receipt: "+installedReceipt:goal+new AttachmentFiles(host).manifest(chat,userSeq))))).getJSONObject("turn").getString("id");
