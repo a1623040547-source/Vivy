@@ -6,9 +6,9 @@
   "name": "Mobile Design",
   "version": "1.0.0",
   "runtime": "compiled",
-  "description": "Refine layouts, feedback and data displays",
-  "descriptionZh": "优化界面层级、交互反馈和数据呈现",
-  "agentGuide": "Start from the task and the actual screen. Read patterns for layout, components, motion and data. Compare alternatives on identical inputs. Use contrast for flat sRGB pairs. For trusted code, inspect core_info(member=ui_preview) and use render with relevant states or steps; check covers logic. Compare real device frames for gestures and motion, session_log for timing. Report results, not test instructions.",
+  "description": "Design layouts, swipeable tabs, feedback and data displays",
+  "descriptionZh": "设计布局、滑动切换的标签页、交互反馈和数据呈现",
+  "agentGuide": "Start from the task and the actual screen. Read the patterns resource for layout, motion and data. For tabs, use Tab pages and Tab checks to inspect the moving seam and indicator. Compare alternatives on identical inputs. Use contrast for flat sRGB pairs. For trusted code, inspect core_info(member=ui_preview) and use render with relevant states or steps; check covers logic. Compare real device frames for gestures and motion, session_log for timing. Report results, not test instructions.",
   "hostTools": [
     "session_log"
   ],
@@ -44,5 +44,5 @@
       }
     }
   },
-  "agentGuideZh": "先看实际页面与使用目的。按需读取 patterns 中的组件、布局、动效和数据方法。同一组数据比较方案。用 contrast 检查合成后的色值。可信源码通过 core_info(member=ui_preview) 发现 render 与 check，验证界面、交互和逻辑。真机逐帧核对手势和动效，用 session_log 关联耗时。向用户呈现结果，不要求用户操作测试。"
+  "agentGuideZh": "先看实际页面与使用目的。按需读取 patterns 中的组件、布局、动效和数据方法。切换标签时参照「标签页」「滑动验收」检查两页交界和指示器。同一组数据比较方案。用 contrast 检查合成后的色值。可信源码通过 core_info(member=ui_preview) 发现 render 与 check，验证界面、交互和逻辑。真机逐帧核对手势和动效，用 session_log 关联耗时。向用户呈现结果，不要求用户操作测试。"
 }
