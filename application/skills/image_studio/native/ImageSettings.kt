@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal class ImageStudio : ImageActions(), ConnectionOptions {
+    // Per activity, never serialized or applied until Save. A profile change invalidates the draft.
+    private data class Draft(val revision:String,val route:String,val model:String)
+    private var draft:Draft?=null
     @Composable override fun Options(zh: Boolean, enabled: Boolean, load: () -> org.json.JSONObject, save: (String,String) -> Unit) {
         var routes by remember { mutableStateOf<JSONObject?>(null) }
         var failed by remember { mutableStateOf(false) }
@@ -38,8 +41,15 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
             Text(if(zh)"未保存兼容的自定义连接。" else "No compatible custom connection saved.",color=colors.onSurfaceVariant,fontSize=14.sp)
             return
         }
-        var selected by remember(data){mutableStateOf(initial)}
-        var model by remember(data){mutableStateOf(data.optString("model"))}
+        val revision=data.optString("revision")
+        val pending=remember(data){
+            draft?.takeIf { d -> revision.isNotEmpty() && revision==d.revision &&
+                (d.route.isEmpty() || (0 until rows.length()).any { rows.getJSONObject(it).optString("id")==d.route }) }
+        }
+        var selected by remember(data){mutableStateOf(pending?.route ?: initial)}
+        var model by remember(data){mutableStateOf(pending?.model ?: data.optString("model"))}
+        val dirty=selected!=initial || model.trim()!=data.optString("model")
+        SideEffect { draft=if(dirty) Draft(revision,selected,model) else null }
         for(i in -1 until rows.length()){
             val entry=rows.optJSONObject(i)
             val id=entry?.optString("id").orEmpty()
@@ -63,12 +73,17 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
                 } else if(zh)"图像请求将发送给所选服务。请确认该服务支持此模型，调用可能收费。"
                   else "Image prompts go to this provider. Check model support and pricing first.")})
         }
-        if(selected!=initial || model.trim()!=data.optString("model")) {
+        if(dirty) {
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Button(onClick={
                 val route=selected
                 val name=model.trim()
                 save(route,name)
             },modifier=Modifier.padding(bottom=10.dp),enabled=enabled&&valid){Text(if(zh)"保存默认设置" else "Save default")}
+            TextButton(onClick={selected=initial;model=data.optString("model")},enabled=enabled){
+                Text(if(zh)"撤销" else "Discard")
+            }
+            }
         }
     }
 }

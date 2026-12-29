@@ -380,6 +380,11 @@ final class ConnectionFolder {
 
   static synchronized void store(Gateway g,String expected,String prepared,boolean add,String choose)
       throws IOException {
+    store(g,expected,prepared,add,choose,false);
+  }
+
+  static synchronized void store(Gateway g,String expected,String prepared,boolean add,String choose,
+      boolean retainChat) throws IOException {
     SharedPreferences prefs=g.context.getSharedPreferences("vault",0);
     try { settle(g); } catch(Exception unavailable){throw new ModelFailure("folder");}
     if(!expected.equals(prefs.getString("model",""))) throw new IOException("Changed connection");
@@ -390,11 +395,16 @@ final class ConnectionFolder {
     try {
       folder=external?current(g):null;
       ConnectionBook book=external?new ConnectionBook(folder.decode()):local(g);
+      String active=book.active();
+      if(retainChat && (!add || choose!=null || prepared.isEmpty() || active.isEmpty()
+          || !ConnectionBook.sameTransport(book.selected(),g.open(expected))))throw new IOException("Changed chat");
       book.update(prepared.isEmpty()?null:g.open(prepared),add,choose);
+      if(retainChat)book.update(null,false,active);
       if(add || choose!=null || deleting)book.inheritImage(legacyImage(g));
       JSONObject selected=book.selected();
       edit.putString("activeProfile",book.active());
-      if(selected==null)prepared="";
+      if(retainChat && selected.toString().equals(g.open(expected).toString()))prepared=expected;
+      else if(selected==null)prepared="";
       else if(prepared.isEmpty()||!g.open(prepared).toString().equals(selected.toString()))prepared=g.seal(selected);
       if(external){
         JSONObject receipt=folder.receipt(prepared,book.active(),prefs.getString("unlock",null),

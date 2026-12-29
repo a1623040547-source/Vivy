@@ -118,6 +118,26 @@ public final class FolderRecoveryTest {
     check(Arrays.equals(copy,c.resolver.files.get("b/VivyConnection-1.vcy")));
     try{ConnectionFolder.bind(g,A,null,selection);throw new AssertionError();}catch(IOException expected){}
   }
+  static void keepChat()throws Exception {
+    Context c=new Context();
+    Gateway g=new Gateway(c);
+    String cfg=g.seal(new JSONObject().put("url","https://test.invalid/v1/responses")
+        .put("model","original").put("token","synthetic").put("imageModel","old"));
+    ConnectionFolder.store(g,"",cfg,true,null);
+    String original=g.defaultRevision();
+    String extra=g.seal(g.open(original).put("model","new").put("imageProvider","").put("imageModel",""));
+    ConnectionFolder.store(g,original,extra,true,null,true);
+    c.restart();
+    check(original.equals(g.defaultRevision()) && ConnectionFolder.alternatives(g).size()==1);
+    String id=ConnectionFolder.alternatives(g).keySet().iterator().next();
+    ConnectionFolder.setImageRoute(g,original,id,"fixture-v2");
+    c.restart();
+    check("original".equals(g.open(g.defaultRevision()).getString("model")));
+    check(id.equals(ConnectionFolder.imageRoutes(g,g.defaultRevision()).getString("selected")));
+    check("fixture-v2".equals(ConnectionFolder.imageRoutes(g,g.defaultRevision()).getString("model")));
+    try {ConnectionFolder.store(g,original,extra,true,null,true);throw new AssertionError();}
+    catch(IOException expected){}
+  }
   static void first(boolean cancel,boolean damaged)throws Exception {
     Context c=new Context();
     Gateway g=new Gateway(c);
@@ -186,6 +206,7 @@ public final class FolderRecoveryTest {
     check(ConnectionFolder.alternatives(g).isEmpty());
   }
   public static void main(String[] args)throws Exception{
+    keepChat();
     for(int prior=0;prior<=3;prior++){grants(true,prior);grants(false,prior);}
     first(false,false);first(true,false);first(true,true);
     overlap();crash(true,false);crash(false,false);crash(false,true);migrate();abandon(false);abandon(true);

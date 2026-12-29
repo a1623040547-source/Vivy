@@ -229,7 +229,8 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    fun show(next: Runnable?) {
+    fun show(next: Runnable?) = show(next,false)
+    private fun show(next: Runnable?, openModels:Boolean) {
         val title = t("Connection", "模型连接")
         val expected=host.gateway.defaultRevision()
         if(expected.isEmpty()) {
@@ -269,7 +270,7 @@ internal class Connections(private val host: Main) {
             var confirming by remember { mutableStateOf(false) }
             var switching by remember { mutableStateOf(false) }
             val folder = host.gateway.folderEnabled()
-            fun update(selecting:Boolean=false,work:()->Unit) {
+            fun update(selecting:Boolean=false,showModels:Boolean=false,work:()->Unit) {
                 if(switching || !page.isShowing)return
                 switching=true
                 confirming=false
@@ -278,7 +279,7 @@ internal class Connections(private val host: Main) {
                         commit { work() }
                         if(page.isShowing){
                             page.dismiss()
-                            if(selecting && next!=null && host.gateway.ready())next.run() else show(next)
+                            if(selecting && next!=null && host.gateway.ready())next.run() else show(next,showModels)
                         }
                     }catch(_:Exception){host.message(if(folder)unavailable else t("Could not update. Reopen connections.","未能更新，请重新打开连接设置。"))}
                     finally{switching=false}
@@ -392,7 +393,7 @@ internal class Connections(private val host: Main) {
                 Text(t("Settings","设置"),fontSize=14.sp,color=muted,fontWeight=FontWeight.Medium)
                 val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
                 key(expected) {
-                    var models by remember { mutableStateOf(false) }
+                    var models by remember { mutableStateOf(openModels) }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .clickable(enabled=!switching,role=Role.Button){models=!models}
                         .heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically,
@@ -408,8 +409,8 @@ internal class Connections(private val host: Main) {
                     CollapseBody(models) {
                         Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
                             services.forEach { option ->
-                                option.Options(zh,!switching,{host.gateway.imageRoutes(expected)}) { route,name ->
-                                    update { host.gateway.setImageRoute(expected,route,name) }
+                                option.Options(zh,!switching,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,name ->
+                                    update(showModels=true) { host.gateway.setImageRoute(expected,route,name) }
                                 }
                             }
                             if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
@@ -438,8 +439,7 @@ internal class Connections(private val host: Main) {
                 if(!page.isShowing)return
                 (parent ?: page).dismiss()
                 if (next != null) next.run() else { show(null); host.message(
-                    if (host.running) t("Saved for new requests", "已保存，新任务将使用此连接")
-                    else t("Connection saved", "已保存连接")) }
+                    t("Connection saved", "已保存连接")) }
             }
             if(cfg!=null) {
                 if(cfg.optBoolean("chatgpt")) PlanEditor(page,cfg,expected,false,saving,{saving=it},::done)
@@ -461,6 +461,8 @@ internal class Connections(private val host: Main) {
     @Composable private fun KeyEditor(page:AppPage,cfg:JSONObject?,expected:String,add:Boolean,custom:Boolean,
         next:Runnable?,saving:Boolean,setSaving:(Boolean)->Unit,done:()->Unit) {
             val focus=LocalFocusManager.current
+            val canKeepChat=custom && add && next==null && expected.isNotEmpty()
+            var switchChat by remember(canKeepChat){mutableStateOf(!canKeepChat)}
             var displayName by remember { mutableStateOf(cfg?.optString("displayName").orEmpty()) }
             val label=remember { FocusRequester() }
             var token by remember(custom) { mutableStateOf("") }
@@ -499,7 +501,7 @@ internal class Connections(private val host: Main) {
                 val profileName=displayName.trim()
                 scope.launch {
                     try {
-                        commit { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint, profileName) }
+                        commit { host.gateway.configure(expected, add, endpoint, secret, selected, fingerprint, profileName,canKeepChat && !switchChat) }
                     } catch (e: Exception) {
                         when {
                             custom && (e is MalformedURLException ||
@@ -572,6 +574,12 @@ internal class Connections(private val host: Main) {
             }
             error?.takeIf { failed == null }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            if(canKeepChat) Row(Modifier.fillMaxWidth().toggleable(switchChat,enabled=!saving,role=Role.Checkbox){
+                switchChat=it
+            }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Checkbox(switchChat,null,enabled=!saving)
+                Text(t("Switch chat to this connection","切换聊天到此连接"))
             }
             Button(enabled = !saving, onClick = ::save, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("saveConnection")) {
                 Text(if(saving)t("Saving…","保存中…") else if (next == null) t("Save connection", "保存连接") else t("Save and continue", "保存并继续"))

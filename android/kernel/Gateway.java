@@ -76,7 +76,7 @@ final class Gateway {
     return g.generateKey();
   }
 
-  void configure(String expected,boolean add,String endpoint, String token, String model, String pin, String displayName)
+  void configure(String expected,boolean add,String endpoint, String token, String model, String pin, String displayName, boolean retainChat)
       throws Exception {
     JSONObject prior = !add && !expected.isEmpty() ? open(expected) : null;
     if(prior!=null&&prior.optBoolean("chatgpt"))throw new ModelFailure("auth");
@@ -112,7 +112,9 @@ final class Gateway {
         && pin.equals(prior.optString("pin")) && prior.has("manualEfforts")) {
       obj.put("manualEfforts",prior.getJSONObject("manualEfforts"));
     }
-    ConnectionFolder.store(this,expected,seal(obj),add,null);
+    // Adding a provider does not consent to routing chat or images to it.
+    if(retainChat)obj.put("imageProvider","").put("imageModel","");
+    ConnectionFolder.store(this,expected,seal(obj),add,null,retainChat);
   }
 
   // Native editor only. Never return credentials, certificate pins or a secret-bearing URL.
