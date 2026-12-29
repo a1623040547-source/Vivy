@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
   sed -n '/^  static String hash(byte\[\] bytes)/,/^  }/p' android/kernel/Gateway.java
   echo '}'
 } > "$out/Gateway.java"
+javac -cp "$1" -d "$out" "$out/Gateway.java" android/skills/VerificationRuns.java application/skills/ui_preview/native/PreviewCase.java bench/VerificationRunsTest.java
+java -cp "$1:$out" app.vivy.android.VerificationRunsTest "$out"
 {
   echo 'package app.vivy.android; import org.json.*; final class PlatformExecutor {'
   sed -n '/^  static final String NAME=/p' android/kernel/PlatformExecutor.java

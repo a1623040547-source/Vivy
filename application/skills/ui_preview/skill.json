@@ -19,7 +19,8 @@
   "minApi": 30,
   "actions": [
     "render",
-    "check"
+    "check",
+    "runs"
   ],
   "actionSpecs": {
     "render": {
@@ -33,7 +34,8 @@
         "height",
         "font",
         "steps",
-        "observe"
+        "observe",
+        "scenario"
       ],
       "format": {
         "files": "json",
@@ -54,7 +56,8 @@
       "fields": [
         "function",
         "files",
-        "data"
+        "data",
+        "scenario"
       ],
       "format": {
         "files": "json",
@@ -67,8 +70,19 @@
       "outputs": {
         "data": "data"
       }
+    },
+    "runs": {
+      "description": "Current project folder across chats. List five recent summaries (offset=next), or pass run_id for revision, selected source hash, environment, measurements and surviving local artifact paths. Cache only. Compare inputs before reusing historical evidence.",
+      "effect": "read",
+      "fields": [
+        "run_id",
+        "offset"
+      ],
+      "outputs": {
+        "data": "data"
+      }
     }
   },
-  "agentGuide": "Trusted code only (app UID). Paths relative to active folder. At root use export dependencies/resources. Supply qualified top-level Boolean test or Compose component taking no args or JSONObject data. Width/height in dp; font scale optional. Render once for labels/bounds. Assert outcomes and near misses, not gesture dispatch. Observe sends one frame to a trusted model. For flicker or motion, trace one gesture with timeline:{surface:compose,tag:testTag,phase:stay|enter|exit,maxJumpDp:8,frames:60}. Optional jump limit in dp; 4..96 frames. Check timeline.index, reviewFrames, failureFrame. Bounds do not prove opacity. Request images:true for local tiles; optional roi:[l,t,r,b] in dp. Sampling affects timing. Popup, IME and system surfaces need device tests; inconclusive never passes.",
+  "agentGuide": "Trusted code only (app UID). Paths relative to active folder. Root uses project libraries. Supply qualified top-level Boolean test or Compose function taking no args or JSONObject. Optional data._verification:{sample:true,faults:[{kind:network}]} for scripted test doubles. Or pass scenario=name with files and entry: files/verification/name.json (Vivy: application/verification/name.json), schema:1, matching function/component, optional data, steps, width/height dp, font, baseline:{passed:true} for check or {visible:[{tag:sent}]} for render. Optional baseline.maxWallMs needs sample. Observe sends one frame once. Assert outcomes and near misses. Trace one gesture via timeline:{surface:compose,tag:testTag,phase:stay|enter|exit,maxJumpDp:8,frames:60,images:true}. Timing affected. Bounds do not prove opacity. System UI needs device tests. Inconclusive never passes. Read runs by run_id.",
   "scope": "host"
 }

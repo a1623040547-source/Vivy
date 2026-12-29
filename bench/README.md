@@ -58,3 +58,21 @@ Protocol tests use seeded splits and every truncated tool prefix. Run `bash benc
 Protocol checks cover single-record migration, identical names, switching, deletion, key scope, encrypted folder merge, and image model ownership. On an isolated device use two synthetic services. Verify screenshot visibility with masked secrets, reopen after switching, and check both model selections. Test endpoint change without a key, a bad fingerprint in a collapsed section, and narrow-screen keyboard focus. Use a disposable directory for recovery, wrong passphrase, external changes, revoked access, deletion, and the empty collection.
 
 Run `python3 bench/turn_outcomes.py export.jsonl` on one installation’s event exports. Terminal signals and prior errors are counted separately. An end event does not prove task success.
+
+### Project-owned verification cases
+
+Use the existing trusted `ui_preview.check` or `ui_preview.render` with the usual source files and fully qualified entry. To replay a versioned case, add `scenario: "send"` and store the following as `files/verification/send.json` in a standalone project or `application/verification/send.json` in Vivy. Use the project root. Commit the case and its expected outcomes together. Keep fixture values synthetic.
+
+```json
+{"schema":1,"component":"demo.Send","data":{"draft":"Hello"},"width":320,"steps":[{"action":"tap","tag":"send"}],"baseline":{"visible":[{"tag":"stop"}]}}
+```
+
+Render appends unique visible tag or label assertions to the normal step sequence (16 total). Include a near miss with a different initial state and observable outcome. A check case can use this shape.
+
+```json
+{"schema":1,"function":"demo.checkRetry","data":{"_verification":{"sample":true,"faults":[{"kind":"network"},{"kind":"response","status":503}]}},"baseline":{"passed":true,"maxWallMs":500}}
+```
+
+A scripted test takes the injected `data.get("_fixture")` as `java.util.function.Function<String, JSONObject>`, handles the IOException from applying "network", then checks the next "response" and the behavior of its own retry logic. See PreviewFixtureTest.kt for additional scripted clock, storage and lifecycle cases. Use maxWallMs only with explicit sampling and a calibrated environment. Missing samples fail a requested limit. Cases cannot enable observation, select files or override the supplied entry. Supply inputs in one place. The case file and selected sources must remain unchanged until completion.
+
+Read `ui_preview.runs` without arguments for five summaries, page with `offset`, or use `run_id` from `data.run.runId` for details. Results are scoped to the active project identity and exact folder across chats. Compare source, case and input digests plus environment. Matching revision alone cannot establish unchanged drafts. Session and task are hashed. Static renders say rendered, explicit render assertions say asserted. On-demand artifact paths are cache-relative, SHA-256 is measured at read time. No pixels are attached by this read. Index entries expire after seven days or 64 entries globally. The existing preview cache keeps up to four runs and drops previews older than one day on the next execution. Cache loss is normal. Neither model usage nor system UI behavior is inferred from these measurements.
