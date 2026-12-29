@@ -59,7 +59,7 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
         val local = cwd != null && cwd.unchanged() && file.toPath().startsWith(cwd.path.toPath()) &&
             ".git" !in file.path.split('/')
         val output = file.parentFile == File(media,"video") && file.name.matches(Regex("[a-f0-9-]{36}\\.(jpg|mp4|m4a|wav)"))
-        val generated = file.parentFile == media && file.name.matches(Regex("[a-f0-9-]{36}\\.png"))
+        val generated = file.parentFile == media && ImageGeneration.generated(file.name)
         val upload = file.parentFile == files.root(thread) && file.name.matches(Regex("[a-f0-9]{64}")) &&
             host.versions.db.rawQuery("SELECT 1 FROM imports WHERE thread=? AND sha=?", arrayOf(thread,file.name)).use { it.moveToFirst() }
         require(local || output || generated || upload)

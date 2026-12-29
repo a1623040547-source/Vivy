@@ -137,7 +137,7 @@ Slots 0–5 belong to the user. Later slots hold generated images, local tool ob
 
 #### Image generation
 
-[Image Studio](application/skills/image_studio/skill.json) is a chat tool with no separate app entry. Send one prompt and model to same-origin HTTPS `/images/generations` on the turn’s pinned connection. Reuse that connection’s key. Store the image model per connection, falling back to the old local preference for legacy entries and `gpt-image-1` for new configurations. Require PNG in `data[0].b64_json`, a response no larger than 16 MiB, and dimensions up to 4096 per side. Never follow external download links with credentials.
+[Image Studio](application/skills/image_studio/skill.json) is a chat tool with no separate app entry. Send one prompt and model to same-origin HTTPS `/images/generations` on the turn’s pinned connection. Reuse that connection’s key. Store the image model per connection, falling back to the old local preference for legacy entries and `gpt-image-1` for new configurations. Accept a static PNG, JPEG or WebP in `data[0].b64_json` or a matching image response. Limit JSON to 16 MiB, the original to 12 MiB and dimensions to 4096 per side. Only the official Beijing Ark v3 image endpoint requests `response_format=b64_json`. Never follow external download links with credentials.
 
 Store originals, dimensions, model, and SHA-256 by chat and working directory in persistent `media` outside the checkout. Load thumbnails on demand. Call `inspect` by generation ID to verify the original and retrieve its local path. Stopping cancels the local wait. A submitted request may still incur charges.
 
