@@ -42,13 +42,16 @@ function run(failure) {
     return;
   }
   if (failure.other) {
-    const list='apps.list';
-    check(list,{query:'alpha'});
-    receive('invoke',{status:'available',apps:[]});
-    check(list,{query:'beta'});
-    receive('invoke',{status:'available',apps:[]});
-    check(list,{query:'alpha'});
-    assert.deepEqual(calls,[list,list]);
+    for (const version of [0,1,2,0]) {
+      check('apps.list',{query:'example.test'});
+      receive('invoke',{status:'available',scope:'visible_packages_only',
+        apps:version ? [{package:'example.test',versionCode:version}] : []});
+    }
+    assert.deepEqual(calls,Array(4).fill('apps.list'));
+    check('apps.open',{package:'example.test'});
+    receive('invoke',{status:'requested'});
+    check('apps.open',{package:'example.test'});
+    assert.equal(calls.filter(op=>op==='apps.open').length,1);
     assert.match(requests.at(-1).observation,/Already attempted/);
     return;
   }

@@ -24,6 +24,11 @@ function turnCheckpoint(s) {
   };
 }
 
+// Android package changes are independent of the project revision.
+function isPackageQuery(action) {
+  return action.op === "invoke" && action.name === "android.run" && action.args?.operation === "apps.list";
+}
+
 // An operation with no receipt might have reached Android. A fresh inspection
 // may resolve its status. Re-submitting it on a model guess is unsafe.
 function preventReplay(s, action) {
@@ -32,7 +37,7 @@ function preventReplay(s, action) {
   if (op === "skill") return;
   if (!hostOperations.some(([name]) => name === op)) return;
   if (["provider","config","memory"].includes(op) && ["get","list","validate"].includes(action.action)) return;
-  if (op === "invoke" && action.name === "model.info") return;
+  if (isPackageQuery(action) || (op === "invoke" && action.name === "model.info")) return;
   if (op === "document" && action.action === "open") return;
   if (s.interruption.completed.includes(op) || s.interruption.uncertain.includes(op))
     throw Error("An earlier attempt may already have taken effect. Inspect live state and receipts. Do not repeat it.");
