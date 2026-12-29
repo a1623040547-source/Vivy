@@ -2,6 +2,7 @@
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
     <application android:testOnly="true" android:extractNativeLibs="true" android:allowBackup="false">
         <activity android:name="app.vivy.android.Trial" android:exported="true"/>
+        <service android:name="app.vivy.android.NativeProbeService" android:exported="false" android:isolatedProcess="true" android:process=":probe"/>
         <service android:name="app.vivy.android.Trial$Isolate" android:exported="false"
             android:isolatedProcess="true" android:process=":unit"/>
     </application>

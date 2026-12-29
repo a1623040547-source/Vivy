@@ -4,9 +4,9 @@ import android.app.*;
 import android.content.*;
 import android.os.*;
 import android.os.Process;
-import dalvik.system.InMemoryDexClassLoader;
+
 import java.io.*;
-import java.nio.ByteBuffer;
+
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -33,7 +33,7 @@ public final class Trial extends Activity {
   }
 
   static String source(int scale){
-    return "public final class Transform {public static int apply(int n){return n*"+scale+";}}";
+    return "public final class Program {public static String run(String s){return Integer.toString(Integer.parseInt(s)*"+scale+");}}";
   }
 
   private static final int JNI=IBinder.FIRST_CALL_TRANSACTION+1;
@@ -67,7 +67,7 @@ public final class Trial extends Activity {
       try{call.command();throw new AssertionError("Unexpected command");}
       catch(IllegalArgumentException expected){}
       long start=SystemClock.elapsedRealtime();
-      int value=execute(null,version);
+      int value=execute(version);
       if(value!=19*version)throw new AssertionError("Wrong JNI output");
       JSONObject data=new JSONObject().put("digest",digest).put("status","ok").put("output",String.valueOf(value));
       JSONObject receipt=call.receipt(data);
@@ -83,51 +83,75 @@ public final class Trial extends Activity {
     }
   }
 
-  private void test()throws Exception{
-    nativeTrial();
-    String prior=null;
-    for(int factor:new int[]{3,7}){
-      long start=SystemClock.elapsedRealtime();
-      String code=source(factor);
-      String raw=new JSONObject().put("description","Fixture "+factor)
-          .put("prompt","Run reviewed transform "+Gateway.hash(code.getBytes("UTF-8"))).toString();
-      RoutineFiles unit=new RoutineFiles("root","isolated-test");
-      unit.add("transform.json",()->raw);
-      String digest=unit.inspect(new JSONObject().put("name","transform")).getString("digest");
-      if(prior!=null){
-        try{unit.expect("transform",prior);throw new AssertionError("Stale revision");}
-        catch(ConcurrentModificationException expected){android.util.Log.i(TAG,"stale rejected");}
-      }
-      prior=digest;
-      File job=Files.createTempDirectory(getCacheDir().toPath(),"compile").toFile();
-      try{
-        Engine engine=new Engine(this,(n,en,zh)->android.util.Log.i(TAG,en),job);
-        String sdk=engine.tools()+"/android/android.jar";
-        Path src=Files.createDirectory(job.toPath().resolve("src"));
-        Files.write(src.resolve("Transform.java"),code.getBytes("UTF-8"));
-        File dex=engine.compile(src.toFile(),Files.createDirectory(job.toPath().resolve("r")).toFile(),
-            sdk,sdk,Collections.emptyList());
-        File file=new File(dex,"classes.dex");
-        if(file.length()==0 || file.length()>MAX)throw new IOException("Unexpected dex size");
-        byte[] bytes=Files.readAllBytes(file.toPath());
-        long compiled=SystemClock.elapsedRealtime();
-        android.util.Log.i(TAG,"DEX ready, bytes="+bytes.length);
-        unit.expect("transform",digest);
-        int n=execute(bytes,0);
-        if(n!=factor*19)throw new AssertionError("Wrong result");
-        android.util.Log.i(TAG,"version="+factor+" dexBytes="+bytes.length+" result="+n+
-            " prepareCompileMs="+(compiled-start)+" isolatedMs="+(SystemClock.elapsedRealtime()-compiled));
-      }finally{remove(job);}
+  private interface Case {void run()throws Exception;}
+  private static void reject(String test,Class<?> type,Case step)throws Exception{
+    try{step.run();throw new AssertionError(test);}
+    catch(Exception expected){
+      if(!type.isInstance(expected))throw expected;
+      android.util.Log.i(TAG,test+" rejected");
     }
   }
 
-  private static void remove(File f)throws IOException{
-    File[] files=f.listFiles();
-    if(files!=null)for(File entry:files)remove(entry);
-    Files.deleteIfExists(f.toPath());
+  private void test()throws Exception{
+    nativeTrial();
+    Path dir=Files.createTempDirectory(getFilesDir().toPath(),"workspace");
+    try{
+      Path doc=Files.createDirectory(dir.resolve(".routine")).resolve("transform.json");
+      Path java=dir.resolve("Program.java");
+      RoutineProgram adapter=new RoutineProgram();
+      RoutineFiles files=new RoutineFiles("root","isolated-test");
+      files.add("transform.json",()->new String(RoutineProgram.read(doc),"UTF-8"));
+      JSONObject request=new JSONObject().put("owner","current").put("name","transform");
+      JSONObject input=new JSONObject().put("stdin","19");
+      request.put("input",input);
+      String proof=null;
+      for(int factor:new int[]{3,7}){
+        byte[] code=source(factor).getBytes("UTF-8");
+        String hash=Gateway.hash(code);
+        String raw=RoutineFiles.candidate(new JSONObject().put("name","transform").put("document",
+            new JSONObject().put("description","Transform").put("prompt","Reviewed source "+hash)));
+        Files.write(java,code);
+        Files.write(doc,raw.getBytes("UTF-8"));
+        RoutineFiles trusted=new RoutineFiles("root","isolated-test");
+        trusted.add("transform.json",()->raw);
+        String revision=trusted.inspect(new JSONObject().put("name","transform")).getString("digest");
+        RoutineProgram.Authority grant=(r,h)->revision.equals(r) && hash.equals(h);
+        if(proof!=null)reject("stale revision",ConcurrentModificationException.class,
+            ()->adapter.invoke(this,files,request,java,grant));
+        request.put("digest",revision);
+        JSONObject result=adapter.invoke(this,files,request,java,grant);
+        String answer=result.getJSONObject("data").getString("output");
+        String next=result.getString("proof");
+        if(!result.getBoolean("verified") || !revision.equals(result.getString("revision")) ||
+            next.equals(proof) || !answer.equals(String.valueOf(19*factor)))throw new AssertionError();
+        android.util.Log.i(TAG,"version="+factor+" result="+answer+" proof="+next);
+        proof=next;
+        reject("revoked cache",SecurityException.class,()->adapter.invoke(this,files,request,java,(r,h)->false));
+        Files.write(java,source(11).getBytes("UTF-8"));
+        reject("changed source",SecurityException.class,()->adapter.invoke(this,files,request,java,grant));
+        Files.write(java,code);
+        input.put("stdin","20");
+        JSONObject warm=adapter.invoke(this,files,request,java,grant);
+        if(next.equals(warm.getString("proof")) ||
+           !warm.getJSONObject("data").getString("output").equals(String.valueOf(20*factor)))throw new AssertionError();
+        input.put("stdin","invalid");
+        reject("program exception",NativeProbe.Failure.class,()->adapter.invoke(this,files,request,java,grant));
+        input.put("stdin","19");
+        if(factor==7){
+          int[] checks={0};
+          reject("revoked before receipt",SecurityException.class,
+              ()->adapter.invoke(this,files,request,java,(r,h)->grant.permits(r,h) && ++checks[0]<3));
+          java.lang.reflect.Field field=RoutineProgram.class.getDeclaredField("cached");
+          field.setAccessible(true);
+          ((byte[])field.get(adapter))[0]^=1;
+          if(!next.equals(adapter.invoke(this,files,request,java,grant).getString("proof")))throw new AssertionError();
+          android.util.Log.i(TAG,"corrupt cache rebuilt");
+        }
+      }
+    }finally{RoutineProgram.remove(dir.toFile());}
   }
 
-  private int execute(byte[] bytes,int version)throws Exception{
+  private int execute(int version)throws Exception{
     CompletableFuture<IBinder> ready=new CompletableFuture<>();
     ServiceConnection conn=new ServiceConnection(){
       public void onServiceConnected(ComponentName n,IBinder b){ready.complete(b);}
@@ -142,9 +166,8 @@ public final class Trial extends Activity {
       IBinder target=ready.get(30,TimeUnit.SECONDS);
       Parcel in=Parcel.obtain(),out=Parcel.obtain();
       try{
-        if(version==0)in.writeByteArray(bytes);
-        else in.writeInt(version);
-        if(!target.transact(version==0?IBinder.FIRST_CALL_TRANSACTION:JNI,in,out,0))throw new IOException("Call rejected");
+        in.writeInt(version);
+        if(!target.transact(JNI,in,out,0))throw new IOException("Call rejected");
         int uid=out.readInt(),answer=out.readInt();
         if(uid==Process.myUid() || out.dataAvail()!=0)throw new SecurityException("Isolation failed");
         android.util.Log.i(TAG,"isolatedUid="+uid);
@@ -171,27 +194,15 @@ public final class Trial extends Activity {
       return new Binder(){
         private boolean used;
         @Override protected synchronized boolean onTransact(int code,Parcel data,Parcel reply,int flags)throws RemoteException{
-          if(code!=FIRST_CALL_TRANSACTION && code!=JNI)return super.onTransact(code,data,reply,flags);
+          if(code!=JNI)return super.onTransact(code,data,reply,flags);
           if(used || !Process.isIsolated() || data.dataSize()>MAX+4)return false;
           used=true;
-          if(code==JNI){
-            if(data.dataSize()!=4)return false;
-            try{
-              int result=invoke(data.readInt());
-              reply.writeInt(Process.myUid());reply.writeInt(result);
-              return true;
-            }catch(Exception bad){throw new IllegalStateException(bad);}
-          }
-          byte[] dex=data.createByteArray();
-          if(dex==null || dex.length==0 || data.dataAvail()!=0)return false;
+          if(data.dataSize()!=4)return false;
           try{
-            ClassLoader loader=new InMemoryDexClassLoader(ByteBuffer.wrap(dex),ClassLoader.getSystemClassLoader().getParent());
-            Class<?> type=loader.loadClass("Transform");
-            if(type.getClassLoader()!=loader)return false;
-            int answer=(Integer)type.getMethod("apply",int.class).invoke(null,19);
-            reply.writeInt(Process.myUid());reply.writeInt(answer);
+            int result=invoke(data.readInt());
+            reply.writeInt(Process.myUid());reply.writeInt(result);
             return true;
-          }catch(ReflectiveOperationException bad){throw new IllegalStateException(bad);}
+          }catch(Exception bad){throw new IllegalStateException(bad);}
         }
       };
     }

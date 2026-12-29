@@ -28,7 +28,7 @@ cp "$kit"/assets/kit.{xz,id} "$OUT/assets/"
   echo '}'
 } >"$OUT/Gateway.java"
 javac -proc:none --release 17 -cp "$a:$HOST_CLASSES:$kit/xz.jar:$kit/apksig.jar" -d "$OUT/classes" \
-  "$OUT/Gateway.java" "$OUT/Pinned.java" android/environment/RoutineFiles.java android/compiler/{RuntimeCache,Engine}.java "$suite/Trial.java"
+  "$OUT/Gateway.java" "$OUT/Pinned.java" android/environment/RoutineFiles.java android/compiler/{RuntimeCache,Engine}.java android/quality/{NativeProbe,NativeProbeService}.java "$suite/Trial.java" "$suite/RoutineProgram.java"
 jar cf "$OUT/code.jar" -C "$OUT/classes" .
 d8 --min-api 29 --lib "$a" --output "$OUT/dex" "$OUT/code.jar" "$kit/xz.jar"
 aapt2 link -I "$a" --manifest "$suite/AndroidManifest.xml" -o "$OUT/test.apk"
