@@ -293,13 +293,13 @@ internal fun RoomAttachmentStrip(screen:ChatScreen,port:RoomPort,roomId:String,o
 }
 
 @Composable
-internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Boolean) {
+internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) {
     if(!screen.current() || screen.trial || uid.isBlank())return
     val host=screen.host
     val rows by produceState(emptyList<RoomShares.Sent>(),owner,uid) {
         value=withContext(Dispatchers.IO) { runCatching{RoomShares.sent(host,owner,uid)}.getOrDefault(emptyList()) }
     }
-    if(rows.isEmpty())return
+    if(rows.isEmpty()){ pending?.invoke();return }
     MediaViewerHost(screen) {
         LazyRow(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             items(rows,key={it.position}) { entry ->

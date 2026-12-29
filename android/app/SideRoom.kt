@@ -15,8 +15,8 @@ internal interface SideRoom {
 /** Dispatch through an isolated lease only. Never submit to the mounted conversation. */
 internal class RoomPort(private val screen: ChatScreen, private val room:String) {
     private val host = screen.host
-    @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean) =
-        RoomSentAttachments(screen,scope(roomId),sourceUid,zh)
+    @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) =
+        RoomSentAttachments(screen,scope(roomId),sourceUid,zh,pending)
     @Composable fun AttachmentButton(roomId:String,zh:Boolean,enabled:Boolean=true) =
         RoomAttachmentButton(this,roomId,zh,enabled)
     @Composable fun AttachmentStrip(roomId:String,draft:JSONObject?,zh:Boolean,enabled:Boolean=true) =
