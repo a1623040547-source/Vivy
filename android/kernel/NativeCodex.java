@@ -1480,7 +1480,7 @@ final class NativeCodex {
                 throw new IllegalStateException();
               ConversationHistory history=new ConversationHistory(host.versions.db,chat,userSeq-1);
               JSONObject args=p.getJSONObject("arguments");
-              page=args.has("job") || args.has("origin")
+              page=host.agentScope!=null || host.task.optBoolean("roomForeground") || args.has("job") || args.has("origin")
                   ? history.roomMessages(args,host.agentScope,host.task,log.project)
                   : history.currentMessages(args);
               if(closed || !host.running || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))

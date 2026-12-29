@@ -159,24 +159,61 @@ final class ConversationHistory {
 
   JSONObject currentMessages(JSONObject q) throws JSONException {
     validate(q);
+    // A room cannot fall back to unrestricted chat recall if a caller loses its scope.
+    try(Cursor schema=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_agents'",new String[0])){
+      if(schema.moveToFirst())try(Cursor owner=db.rawQuery("SELECT 1 FROM room_agents WHERE thread=?",new String[]{reader})){
+        if(owner.moveToFirst())return unavailable();
+      }
+    }
     if (q.has("seq")) return read(q, reader, end);
     return search(new JSONObject(q.toString()).put("action", "search"), reader, end);
   }
 
 
+  // Apply provenance before LIMIT, offsets, speaker filters or neighboring excerpts.
+  private record RoomFilter(String[] caller) {
+    private static final String PREFIX =
+        "WITH visible AS (SELECT m.thread,m.seq,m.role,m.body FROM turns m "
+        +"JOIN room_turns active ON active.thread=m.thread AND active.scope=? AND active.thread=? "
+        +"AND active.seq=? AND active.job=? AND active.origin=? "
+        +"JOIN room_agents a ON a.thread=m.thread AND a.scope IN (active.scope,active.scope||'/concurrent') "
+        +"JOIN turns caller ON caller.thread=m.thread AND caller.seq=active.seq AND caller.role='user' "
+        +"AND caller.startJob=active.job AND caller.startProject=? "
+        +"JOIN room_turns b ON b.thread=m.thread AND b.scope=active.scope "
+        +"AND b.job=CASE m.role WHEN 'user' THEN m.startJob WHEN 'assistant' THEN m.replyJob END "
+        +"JOIN turns u ON u.thread=m.thread AND u.seq=b.seq AND u.startJob=b.job AND u.role='user' "
+        +"AND u.startProject=caller.startProject WHERE m.seq<active.seq AND "
+        +"((m.role='user' AND m.seq=b.seq) OR (m.role='assistant' AND m.seq>b.seq))) ";
+
+    String relation(){return caller==null?"turns":"visible";}
+
+    Cursor query(SQLiteDatabase db,String sql,String[] args) {
+      if(caller==null)return db.rawQuery(sql,args);
+      String[] all=java.util.Arrays.copyOf(caller,caller.length+args.length);
+      System.arraycopy(args,0,all,caller.length,args.length);
+      return db.rawQuery(PREFIX+sql,all);
+    }
+  }
+
   // Only the host supplies the caller and its mounted project. Neither a thread ID nor
   // a task receipt on its own confers read access to a room.
   JSONObject roomMessages(JSONObject request,String scope,JSONObject task,String project) throws JSONException {
-    if(request.has("job")==request.has("origin"))throw new IllegalArgumentException();
+    if(request.has("job") && request.has("origin"))throw new IllegalArgumentException();
     String selector=request.has("job")?"job":"origin";
     JSONObject q=new JSONObject(request.toString());
     Object key=q.remove(selector);
-    if(!(key instanceof String id) || id.isBlank() || id.length()>260)throw new IllegalArgumentException();
     validate(q);
     String target=task.optString("targetId");
     if(scope==null || scope.isEmpty() || !task.optBoolean("roomForeground")
         || !scope.equals(task.optString("roomOwner")) || target.isEmpty()
         || !reader.equals(task.optString("thread")))return unavailable();
+    if(key==null){
+      RoomFilter filter=new RoomFilter(new String[]{scope,reader,""+(end+1),task.optString("taskId"),
+          task.optString("roomOrigin"),project});
+      if(q.has("seq"))return read(q,reader,end,filter);
+      return search(q.put("action","search"),reader,end,filter);
+    }
+    if(!(key instanceof String id) || id.isBlank() || id.length()>260)throw new IllegalArgumentException();
     // The query selects the original user row, plus only its bound terminal reply.
     // Orders own the first pair in a dedicated execution chat. Foreground replies
     // may arrive after newer turns and therefore require an explicit replyJob.
@@ -304,14 +341,18 @@ final class ConversationHistory {
   }
 
   private JSONObject read(JSONObject q, String source, int upto) throws JSONException {
+    return read(q,source,upto,new RoomFilter(null));
+  }
+
+  private JSONObject read(JSONObject q,String source,int upto,RoomFilter filter) throws JSONException {
     int seq = q.getInt("seq");
     if (seq < 1 || seq > upto) throw new IllegalArgumentException("Outside this history file");
     int radius = Math.max(0, Math.min(4, q.optInt("around")));
     int length = Math.max(1, Math.min(6000, q.optInt("length", 6000)));
     JSONArray rows = new JSONArray();
     try (Cursor c =
-        db.rawQuery(
-            "SELECT seq,role,body FROM turns WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq",
+        filter.query(db,
+            "SELECT seq,role,body FROM "+filter.relation()+" WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq",
             new String[] {
               source, "" + Math.max(1, seq - radius), "" + Math.min(upto, seq + radius)
             })) {
@@ -321,10 +362,19 @@ final class ConversationHistory {
         else rows.put(excerpt(c, 0, 240));
       }
     }
+    if(filter.caller!=null){
+      for(int i=0;i<rows.length();i++)if(rows.getJSONObject(i).getInt("seq")==seq)
+        return new JSONObject().put("messages",rows);
+      return unavailable();
+    }
     return new JSONObject().put("messages", rows);
   }
 
   private JSONObject search(JSONObject q, String source, int upto) throws JSONException {
+    return search(q,source,upto,new RoomFilter(null));
+  }
+
+  private JSONObject search(JSONObject q,String source,int upto,RoomFilter filter) throws JSONException {
     int before = Math.max(1, Math.min(upto + 1, q.optInt("before", upto + 1)));
     int limit = Math.max(1, Math.min(20, q.optInt("limit", 8)));
     String query = q.optString("query", "").trim();
@@ -337,8 +387,8 @@ final class ConversationHistory {
       default -> "";
     };
     try (Cursor c =
-        db.rawQuery(
-            "SELECT seq,role,body,instr(lower(body),lower(?)) FROM turns"
+        filter.query(db,
+            "SELECT seq,role,body,instr(lower(body),lower(?)) FROM "+filter.relation()
                 + " WHERE thread=? AND seq<? AND role!='notice'" + speaker + " AND instr(lower(body),lower(?))>0"
                 + " ORDER BY seq DESC LIMIT ?",
             new String[] {query, source, "" + before, query, "" + (limit + 17)})) {

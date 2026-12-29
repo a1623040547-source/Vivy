@@ -41,6 +41,12 @@ public final class RoomMessagesTest {
           new Object[]{source,new JSONObject().put("id","/vivy").toString()});
       history=new ConversationHistory(db,"r",100);
       task=new JSONObject("{roomForeground:true,roomOwner:'app/room',roomOrigin:'now',thread:'r',targetId:'/vivy',taskId:'current'}");
+      check(page("{seq:1,around:4}").getJSONArray("messages").length()==1);
+      check(page("{query:natural}").getJSONArray("messages").length()==1);
+      check(page("{speaker:assistant}").getJSONArray("messages").length()==1);
+      check(page("{limit:1}").getInt("before")==100);
+      check(page("{before:100}").getJSONArray("messages").length()==1);
+      check(history.currentMessages(new JSONObject("{seq:1}")).has("error"));
       JSONObject first=page("{origin:old,limit:1}");
       check(first.getBoolean("more") && first.getInt("before")==100);
       JSONObject item=first.getJSONArray("messages").getJSONObject(0);
@@ -70,6 +76,9 @@ public final class RoomMessagesTest {
       unavailable("{origin:peer}");
       db.execSQL("UPDATE turns SET startProject='different' WHERE thread='r' AND seq=1");
       unavailable("{job:original}");unavailable("{job:work}");
+      unavailable("{seq:1,around:4}");unavailable("{seq:100}");
+      check(page("{query:natural}").getJSONArray("messages").length()==0);
+      check(page("{query:answer}").getJSONArray("messages").length()==0);
       db.execSQL("UPDATE turns SET startProject='' WHERE thread='r' AND seq=1");
       db.execSQL("INSERT INTO space_context VALUES('o','@device','/local/org.example'),('r','@device','/local/org.example')");
       db.execSQL("UPDATE turns SET startProject='project-key' WHERE role='user' AND thread IN ('o','r')");
@@ -80,6 +89,7 @@ public final class RoomMessagesTest {
       check(history.roomMessages(new JSONObject("{job:work}"),OWNER,task,"project-key").has("error"));
       unavailable("{job:work}");
       db.execSQL("DROP TABLE room_orders");
+      db.execSQL("DROP TABLE room_agents");
       check(history.currentMessages(new JSONObject("{seq:1}")).getJSONArray("messages").length()==1);
       System.out.println("Scoped room history passed: late reply, pagination, order, lane, project, provenance and ordinary recall");
     }
