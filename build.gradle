@@ -15,6 +15,7 @@ if (withCompiler && (!new File(embedded, 'assets/kit.xz').isFile() ||
 if (!withCompiler && !System.getenv("VIVY_KIT")) throw new GradleException("Set VIVY_COMPILER_INPUTS to package.py output")
 dependencies {
     if (withCompiler) implementation files(new File(embedded, 'apksig.jar'), new File(embedded,'xz.jar'))
+    implementation('com.github.mwiede:jsch:2.28.10') { transitive = false }
     implementation 'androidx.javascriptengine:javascriptengine:1.1.1'
     implementation 'androidx.core:core:1.15.0'
     implementation 'androidx.activity:activity-compose:1.10.1'
@@ -45,6 +46,15 @@ def hostRules = tasks.register('writeHostRules') {
 -keep,allowoptimization public class androidx.compose.** { public *; protected *; }
 -keep,allowoptimization public class kotlin.** { public *; protected *; }
 -keep,allowoptimization public class kotlinx.coroutines.** { public *; protected *; }
+# JSch resolves algorithm classes from names. Optional desktop adapters are unused.
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.sun.jna.**
+-dontwarn org.newsclub.net.unix.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn org.slf4j.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.bouncycastle.crypto.**
+-dontwarn org.bouncycastle.pqc.crypto.ntruprime.**
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 ''')
     outputs.file(rules)
