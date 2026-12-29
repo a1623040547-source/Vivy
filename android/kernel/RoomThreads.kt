@@ -6,6 +6,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 
 internal class RoomThreads(private val db:SQLiteDatabase) {
+    fun hostShelfThreads():List<String> {
+        return db.rawQuery(
+            "SELECT id FROM chats LEFT JOIN space_context ON thread=id WHERE coalesce(project,'')='' " +
+            "AND NOT EXISTS (SELECT 1 FROM room_agents a WHERE a.thread=chats.id)", null
+        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+    }
     fun ownerOf(thread:String):String? = db.rawQuery("SELECT scope FROM room_agents WHERE thread=?",arrayOf(thread)).use {
         if(it.moveToFirst())it.getString(0).removeSuffix("/concurrent") else null
     }

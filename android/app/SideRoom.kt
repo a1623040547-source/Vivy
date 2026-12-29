@@ -432,10 +432,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     val hostWorkspace: Boolean get() = target.isBlank()
     fun hostShelfThreads(): List<String> {
         check(hostWorkspace && room == "ophelia")
-        return host.versions.db.rawQuery(
-            "SELECT id FROM chats LEFT JOIN space_context ON thread=id WHERE coalesce(project,'')='' " +
-            "AND NOT EXISTS (SELECT 1 FROM room_agents a WHERE a.thread=chats.id)", null
-        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+        return RoomThreads(host.versions.db).hostShelfThreads()
     }
     val projectKey: String get() = target.ifBlank { "chat/" + thread }
     private var attached:AppPage?=null
