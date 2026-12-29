@@ -349,7 +349,14 @@ final class ProviderTest {
     scoped.planning = true;
     JSONObject rpc = new JSONObject("{threadId:abc,turnId:t,item:{type:plan}}");
     JSONObject plan = rpc.getJSONObject("item").put("text",finalBody+"\n");
-    for (String sample : new String[]{envelope, envelope.replace("</proposed_plan>",""), "Here is a plan", ""}) {
+    String emptyPlan="<proposed_plan>\n</proposed_plan>";
+    ModelFailure.Retry repair=new ModelFailure.Retry();
+    check(repair.schedule(new ModelFailure("empty_plan"),1));
+    check(repair.schedule(new ModelFailure("network"),2));
+    String savedRepair=repair.save("same");
+    check(!ModelFailure.Retry.restore(savedRepair,"same").schedule(new ModelFailure("empty_plan"),3));
+    check(!ModelFailure.Retry.restore(savedRepair,"other").planRepair);
+    for (String sample : new String[]{emptyPlan,"Question? "+emptyPlan,envelope, envelope.replace("</proposed_plan>",""), "Here is a plan", ""}) {
       JSONObject chat = new JSONObject("{choices:[{finish_reason:stop,message:{role:assistant}}]}");
       chat.getJSONArray("choices").getJSONObject(0).getJSONObject("message").put("content",sample);
       JSONObject response = new JSONObject("{id:r,status:completed,output:[{type:message,content:[{type:output_text}]}]}");
@@ -357,6 +364,7 @@ final class ProviderTest {
       for (boolean chatCompletions : new boolean[]{false,true}) {
         if (chatCompletions && sample.isEmpty()) continue;
         byte[] stream = chatCompletions ? new ChatWire().decode(chat) : ChatWire.events(utf(response.toString()));
+        check(PlanHandoff.emptyProposal(stream)==sample.equals(emptyPlan));
         String body = PlanHandoff.closedBody(ChatWire.validate(scoped.checked(stream)));
         check(PlanHandoff.matches(body,rpc,"abc","t")==sample.equals(envelope));
       }

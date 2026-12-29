@@ -16,6 +16,14 @@ final class PlanHandoff {
     return text;
   }
 
+  // An empty envelope must not close the native turn and lose tool results.
+  static boolean emptyProposal(byte[] stream) throws Exception {
+    String text=ChatWire.validate(stream).trim();
+    return text.startsWith(OPEN) && text.endsWith(CLOSE)
+        && text.substring(OPEN.length(),text.length()-CLOSE.length()).isBlank()
+        && ChatWire.textOnly(stream);
+  }
+
   static String closedBody(String source) {
     int first = source.lastIndexOf(OPEN);
     if (first < 0) return "";

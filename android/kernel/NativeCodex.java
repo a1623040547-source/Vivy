@@ -649,7 +649,10 @@ final class NativeCodex {
       } else {
 
       ModelFailure.Retry retry=ModelFailure.Retry.restore(waits.getString(retryKey(),null),checkpoint);
+      String instructions=source.optString("instructions");
       while (true) {
+        if(retry.planRepair && tools.planning)source.put("instructions",instructions+
+            "\nYour previous plan was empty. Use the tool results already available to propose a concrete plan or ask for missing information.");
         int attempt=retry.attempt;
         long delay=retry.remaining(System.currentTimeMillis());
         if(delay>0) {
@@ -692,6 +695,7 @@ final class NativeCodex {
             if(sample.has("inputTokens"))log.event("usage","ok",span,"input",0,sample.optInt("inputTokens"),0,0);
             if(sample.has("outputTokens"))log.event("usage","ok",span,"output",0,sample.optInt("outputTokens"),0,0);
           },trace,researchRoute,()->resumeDefault(transport)),receiptJob);
+          if(tools.planning && PlanHandoff.emptyProposal(result))throw new ModelFailure("empty_plan");
           synchronized(this){
             if(!endRequest(span))return;
             log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);

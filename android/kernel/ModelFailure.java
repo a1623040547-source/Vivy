@@ -182,6 +182,7 @@ final class ModelFailure extends IOException {
   // then sleep on the monotonic clock. No prompt, reply or credentials.
   static final class Retry {
     int attempt, malformed;
+    boolean planRepair;
     long due;
     String reason="";
     static Retry restore(String saved,String proof) throws JSONException {
@@ -191,16 +192,25 @@ final class ModelFailure extends IOException {
       if(!proof.equals(row.getString("proof")))return r;
       r.attempt=row.getInt("attempt");
       r.malformed=row.getInt("malformed");
+      r.planRepair=row.optBoolean("planRepair");
       r.due=row.getLong("due");
       r.reason=row.getString("reason");
       return r;
     }
     String save(String proof) throws JSONException {
       return new JSONObject().put("proof",proof).put("attempt",attempt)
-          .put("malformed",malformed).put("due",due).put("reason",reason).toString();
+          .put("planRepair",planRepair).put("malformed",malformed).put("due",due).put("reason",reason).toString();
     }
     long remaining(long now){return Math.max(0,due-now);}
     boolean schedule(ModelFailure failure,long now) {
+      if("empty_plan".equals(failure.code)) {
+        if(planRepair)return false;
+        planRepair=true;
+        due=now;
+        reason=failure.code;
+        attempt++;
+        return true;
+      }
       if(!failure.temporary())return false;
       // A complete but incompatible protocol or a local I/O fault cannot
       // justify unbounded model spend. EOF and explicit stream loss are separate.
@@ -261,6 +271,7 @@ final class ModelFailure extends IOException {
           case "truncated" -> zh ? "模型输出被截断。" : "The model stopped at its output limit.";
           case "incomplete_stream" -> zh ? "模型响应流提前中断。" : "The model stream ended prematurely.";
           case "refusal" -> zh ? "模型服务拒绝了本次请求。" : "The model declined this request.";
+          case "empty_plan" -> zh ? "模型返回了空计划，进度已保存。" : "The model returned an empty plan. Progress saved.";
           case "empty" -> zh ? "模型没有返回工具调用或最终答复，已保留进度。" : "No tool call or final message arrived. Progress saved.";
           case "protocol" -> zh ? "无法识别模型接口返回的数据。" : "The model response format was invalid.";
           case "unsupported_tool", "invalid_decision" ->
