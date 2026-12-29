@@ -119,6 +119,7 @@ public final class CompositionTest {
         .getJSONArray("members").getJSONObject(0);
     check(connection.getJSONObject("actionSpecs").getJSONObject("capabilities").getString("effect").equals("read"));
     check(catalog.query(new JSONObject("{query:media}"),tools.definitions,"{}").toString().contains("connection"));
+    for (String term : new String[]{"生图","video","audio","3D"}) check(catalog.query(new JSONObject().put("query",term).put("refresh",true),tools.definitions,"{}").toString().contains("connection"));
     JSONObject lookup=new JSONObject("{member:image_studio}");
     JSONObject image=catalog.query(lookup,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
     check(!image.has("selected") && image.getJSONObject("actionSpecs").has("generate") &&

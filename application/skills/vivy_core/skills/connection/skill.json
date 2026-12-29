@@ -8,7 +8,7 @@
   "version": "1.0.0",
   "name": "Connection",
   "nameZh": "连接",
-  "description": "Manage connections. Check model routing and image, video, audio or 3D generation availability.",
+  "description": "Manage connections. Check model routing and media generation availability for image, video, audio and 3D.",
   "descriptionZh": "管理模型连接，查看模型路由、生图、视频生成、音频生成和 3D 生成能力。",
   "icon": "icon.svg",
   "ui": {
