@@ -9,6 +9,12 @@ const limited=observe(creator.id,'search_public',{ok:false,code:'rate_limited',d
 assert.equal(limited.code,'rate_limit');
 assert.equal(limited.data.retryAtUnixSeconds,123);
 assert.match(limited.instruction,/requested Skill/);
+const approval=observe(creator.id,'run_routine',{ok:false,code:'approval_required',data:{private:'excluded'}});
+assert.equal(approval.ok,false);
+assert.equal(approval.code,'approval_required');
+assert.match(approval.instruction,/Skill Creator → Routines/);
+assert.ok(!JSON.stringify(approval).includes('excluded'));
+assert.equal(observe(creator.id,'save_routine',approval).code,'unavailable');
 const missing={ok:false,code:'shared_workspace_required',data:{private:'excluded'}};
 for(const action of ['routine','save_routine','run_routine']){
   const blocked=observe(creator.id,action,missing);

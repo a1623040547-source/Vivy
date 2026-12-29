@@ -88,6 +88,9 @@ function skillObservation(namespace,action,raw) {
     if (spec?.outputs?.http === "count" && Number.isInteger(raw.http) && raw.http >= 100 && raw.http <= 599)
       details.http = raw.http;
     if (receipt.code) return {...receipt,...details};
+    if (raw.code === "approval_required" && namespace === "skill_creator" && action === "run_routine")
+      return {namespace,action,ok:false,code:raw.code,error:raw.code,
+        instruction:"Java did not run. The user can review this version in Skills → Skill Creator → Routines. Wait for approval before retrying."};
     if (raw.code === "shared_workspace_required" && namespace === "skill_creator" &&
         ["routine","save_routine","run_routine"].includes(action))
       return {namespace,action,ok:false,code:raw.code,error:raw.code,
