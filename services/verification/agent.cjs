@@ -76,8 +76,8 @@ const workspaceProbe = run('(()=>{' + script + '\n' + `
 })()`);
 assert.equal(workspaceProbe,true);
 
-const scoped = run('(()=>{' + script + '\n;return scopedSkillFiles({"application/skills/git/a":1,"application/skills/web/b":2,"src/c":3},"git")})()');
-assert.deepEqual(Object.keys(scoped).sort(),["application/skills/git/a","src/c"]);
+const scoped = run('(()=>{' + script + '\n;return scopedSkillFiles({"application/skills/git/skill.json":"{}","application/skills/git/skills/child/skill.json":"{}","application/skills/web/skill.json":"{}","src/c":3},"git")})()');
+assert.deepEqual(Object.keys(scoped).sort(),["application/skills/git/skill.json","src/c"]);
 
 // Explicit replacement must preserve the input and demonstrate both outcomes.
 assert.equal(run('(()=>{' + script + `

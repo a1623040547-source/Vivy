@@ -3,7 +3,7 @@ const editable = (path) =>
   path !== "application/tests/conversation.json" &&
   (/^(?:(?:android|application)\/(?:[\w-]{1,48}\/){0,6})?[.]skill\/skills[.]json$/.test(path) ||
     /^(AGENTS|ARCHITECTURE|CONTRIBUTING|README)[.]md$/.test(path) || /^(android|application)\/(?:[\w-]{1,48}\/){0,6}AGENTS[.]md$/.test(path) ||
-    /^application\/(?:skills\/[a-z][a-z0-9_]{0,30}\/){1,8}(?:[\w-]{1,48}\/){0,3}[\w-]{1,48}\.(js|json)$/.test(path) ||
+    /^application\/(?:skills\/[a-z][a-z0-9_]{0,30}\/){1,8}(?!skills\/)(?:AGENTS\.md|\.skill\/skills\.json|(?:[\w-]{1,48}\/){0,3}[\w-]{1,48}\.(js|json))$/.test(path) ||
     /^application\/(?:[\w-]{1,48}\/){0,5}[\w-]{1,48}\.(js|json)$/.test(path) ||
     /^application\/(?:skills\/[a-z][a-z0-9_]{0,30}\/){1,8}[\w-]{1,48}\.(?:svg|png)$/.test(path) ||
     /^application\/(?:skills\/[a-z][a-z0-9_]{0,30}\/){1,8}native\/(?:[a-zA-Z_][a-zA-Z0-9_]{0,63}[.](?:java|kt)|AndroidManifest[.]xml)$/.test(path) ||
