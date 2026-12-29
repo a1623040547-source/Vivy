@@ -140,7 +140,7 @@ def sources = fileTree('.') {
             'android/app/res/**/*.jpg', 'android/app/res/**/*.webp'
 }
 // Only public modules pinned by this checkout belong in the default snapshot.
-def selectedModules = (['matsumoto'] + providers.gradleProperty('skillModules')
+def selectedModules = (['matsumoto','ophelia'] + providers.gradleProperty('skillModules')
     .orElse('').get().tokenize(',')).unique().join(',')
 tasks.register('packSeed') {
     inputs.property('skillModules', selectedModules)
