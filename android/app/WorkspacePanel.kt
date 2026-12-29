@@ -574,8 +574,17 @@ internal class WorkspacePanel(private val host: Main) {
                 space.rows(null, false).filter { it.item.startsWith(SpaceAcceptance.PREFIX) }.distinctBy { it.item }
             }}
             LazyColumn(Modifier.fillMaxSize()){
-                item {Section(t("On this device", "本机记录"))}
-                if (local.isEmpty()) item { Note(t("No recorded builds yet.", "暂无验收记录。")) }
+                item { Section(host.getString(R.string.vi_acceptance_scope)) }
+                if (local.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(top=24.dp,bottom=28.dp),
+                        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Glyph("file",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(28.dp))
+                        Text(host.getString(R.string.vi_acceptance_empty),
+                            style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.SemiBold)
+                        Text(host.getString(R.string.vi_acceptance_created),
+                            style=MaterialTheme.typography.bodyLarge, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 items(local) { row ->
                     val at=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("recordedAt")))
                     Line(buildLabel(row)+" · "+at,

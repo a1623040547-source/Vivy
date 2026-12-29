@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_acceptance_scope">Vivy · On this device</string>
+    <string name="vi_acceptance_empty">No Vivy builds yet</string>
+    <string name="vi_acceptance_created">Ask the agent to build a Vivy update in chat. Each successful build adds a record here automatically.</string>
+</resources>

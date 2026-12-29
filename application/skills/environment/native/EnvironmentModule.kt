@@ -29,6 +29,11 @@ internal class EnvironmentModule : SkillModule, SkillPages {
             SkillTitle(target.optString("projectName"))
         }
         if(target.has("distinguish")) SkillNote(target.getString("distinguish"))
+        SkillNote(when {
+            path.host() -> t("Edits in this chat target Vivy’s own source code.", "在这个会话中提出的修改会应用到 Vivy 自身源码。")
+            path.local() -> t("Edits in this chat target this app’s local source code.", "这个会话默认修改此应用的本机源码。")
+            else -> t("Edits in this chat target this shared project’s source code.", "这个会话默认修改此共享工程的源码。")
+        })
         Column {
             if(!path.host()) SkillField(t("Source","项目来源"), when {
                 path.local() -> t("Local app","本机项目")
