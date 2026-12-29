@@ -587,12 +587,15 @@ final class Sessions {
 
   // Use the same folder binding as the workspace picker. Opening a Skill never grants its tools.
   String latest(String path,String scope) throws Exception {
-    try(Cursor row=db.rawQuery("SELECT id FROM chats LEFT JOIN space_context ON thread=id "
-        +"WHERE coalesce(project,'')=? AND coalesce(scope,?)=? "
+    String stored=WorkspacePath.resolve(path).stored();
+    try(Cursor row=db.rawQuery("SELECT id,coalesce(project,'') FROM chats LEFT JOIN space_context ON thread=id "
+        +"WHERE coalesce(project,'') IN (?,?) AND coalesce(scope,?)=? "
         +"AND NOT EXISTS(SELECT 1 FROM room_agents a WHERE a.thread=chats.id) "
-        +"ORDER BY updated DESC,chats.rowid DESC LIMIT 1",
-        new String[]{WorkspacePath.resolve(path).stored(),WorkspacePath.HOST,scope})) {
-      return row.moveToFirst()?row.getString(0):"";
+        +"ORDER BY updated DESC,chats.rowid DESC LIMIT 2",
+        new String[]{stored,a.space.previousPath(stored),WorkspacePath.HOST,scope})) {
+      while(row.moveToNext()) if(stored.equals(a.space.chatPath(row.getString(0),row.getString(1))))
+        return row.getString(0);
+      return "";
     }
   }
 

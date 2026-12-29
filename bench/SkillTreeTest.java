@@ -65,6 +65,20 @@ public final class SkillTreeTest {
     JSONObject limits=new JSONObject();
     InstalledModules.withdrawals(limits,past,current,20);
     check(limits.length()==0 && InstalledModules.pinned(current).containsKey("handoff"));
+    String flat="/vivy/"+old+"native", nested="/vivy/"+child+"native";
+    JSONObject installed=new JSONObject().put(top+name,new JSONObject(parent).put("members",new JSONArray().put("handoff")).toString())
+        .put(path,spec).put(child+"native/Child.kt","class Child");
+    SkillMounts mounts=new SkillMounts(installed);
+    check(mounts.resolve(flat,null).equals(nested) && mounts.previous(nested).equals(flat));
+    check(mounts.resolve("/vivy/application/skills/handoff",installed).equals("/vivy/"+child.substring(0,child.length()-1)));
+    check(mounts.resolve(flat+"/missing",installed).equals(flat+"/missing"));
+    check(mounts.resolve("/local/example"+flat,null).equals("/local/example"+flat));
+    JSONObject edited=new JSONObject(installed.toString()).put(old+"draft.kt","local edit");
+    check(mounts.resolve(flat,edited).equals(flat) && edited.getString(old+"draft.kt").equals("local edit"));
+    check(new SkillMounts(edited).resolve(flat,null).equals(flat));
+    check(new SkillMounts(new JSONObject(installed.toString()).put(top+name,parent)).resolve(flat,null).equals(flat));
+    check(new SkillMounts(new JSONObject(installed.toString()).put(old+name,spec)).resolve(flat,null).equals(flat));
+    System.out.println("Legacy chat path alias, reverse lookup, unavailable folders and draft protection passed");
     System.out.println("Nested Skill assembly, scoped import, parent removal, migration and ownership passed");
   }
 }
