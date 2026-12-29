@@ -484,20 +484,22 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun shared(exit: () -> Unit) {
-        host.pages.open(t("Shared workspace", "共享空间"), scroll=false) { screen ->
+        host.pages.open(t("Shared workspace", "共享空间"), paged=true) { screen ->
             val tick = space.observe()
             WatchChat(screen)
             var heads by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
             LaunchedEffect(tick) { heads=withContext(Dispatchers.IO){space.rows(null,false)} }
             if (!space.connected()) {
-                Note(t("Share selected projects, chats and files with other devices. Anyone with folder access can read them.",
-                    "通过文件夹在设备间共享选定的项目、会话和文件。有目录权限的人都能读取这些内容。"))
-                if (space.status.isNotEmpty()) Note(space.status)
-                Button({ runAction { space.pick(true) } }, Modifier.fillMaxWidth(), enabled = !space.syncing) {
-                    Text(t("Choose folder", "选择目录"))
+                Column(Modifier.padding(horizontal = PageGutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Note(t("Share selected projects, chats and files with other devices. Anyone with folder access can read them.",
+                        "通过文件夹在设备间共享选定的项目、会话和文件。有目录权限的人都能读取这些内容。"))
+                    if (space.status.isNotEmpty()) Note(space.status)
+                    Button({ runAction { space.pick(true) } }, Modifier.fillMaxWidth(), enabled = !space.syncing) {
+                        Text(t("Choose folder", "选择目录"))
+                    }
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(space.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                         Note(if (space.syncing) t("Syncing…", "正在同步…") else space.status)

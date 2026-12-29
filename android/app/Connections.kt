@@ -335,7 +335,7 @@ internal class Connections(private val host: Main) {
     }
 
     private fun edit(title: String, cfg: org.json.JSONObject?, parent: AppPage?, next: Runnable?, expected:String) {
-        host.pages.open(title, scroll=cfg!=null, privateInput=true) { page ->
+        host.pages.open(title, paged=cfg==null, privateInput=true) { page ->
             val add=parent!=null && cfg==null
             var saving by remember { mutableStateOf(false) }
             fun done() {
