@@ -65,3 +65,15 @@ Only on a complete synthetic history, export through Observability and run `pyth
 
 - In one project, chat, and turn, install A, change a visible action, build and update to B, then request B unchanged. Verify both prompts, identity, signer, readback, and behavior. Reject the third submission. Test pending installation, stop, cancellation, switching, and late callbacks.
 - In an isolated project open a draggable component using a button with merged semantics. Change state only on release beyond 100 dp. Call `ui_preview.render` at 360 × 640 dp, tap a child label, drag from (40,200) to (260,200), and assert the new state. A drag ending at (80,200) must leave it unchanged. Wrong assertions should return visible nodes. An endpoint at (500,200) should produce a bounds diagnostic. Inspect display ownership, motion events, cold and warm costs, and foreground focus. Repeat both gestures in the installed app.
+
+### Transient Compose checks before installation
+
+Run `bench/preview_timeline.sh` for the evaluator alone. In an isolated Android project add `TransitionProbe.kt` from this directory to the working source. Discover `core_info(member=ui_preview)`, then use the existing `render` action with the actual relative source path and these inputs:
+
+```json
+{"component":"probe.TransitionProbe","files":["TransitionProbe.kt"],"width":360,"height":640,"data":{"mode":"blink"},"steps":[{"action":"tap","tag":"action","timeline":{"surface":"compose","tag":"row","phase":"stay","maxJumpDp":4,"frames":60}},{"action":"expect","label":"Unpin"}]}
+```
+
+Run stable, blink and jump modes. Expect pass, target_disappeared and position_jump respectively, even though the final frames match. A failure must stop at step 0. Check the zero-based failure index and neighboring samples in timeline.index. Repeat with images:true inside timeline only for visual inspection. The optional sheet is row-major. Set surface to popup or ime and require inconclusive. Check the actual Pin/Unpin popup separately on an authorized device, including exit and reopening. No Compose-only result certifies a system window, physical display, input focus or actual display frame rate.
+
+Compare warm runs of the same stable case without timeline, with state only and with images. Alternate order and compare median render_ms and total_ms, sampleCpuUs, maxSampleUs, estimatedMissed, bitmapBytes and indexBytes plus sheetBytes. Record preview-process peak memory separately. Compare serialized tool receipt bytes and provider input usage without observe. The default returns summaries and local references, no sampled images or frame arrays. Treat gaps or budget exhaustion as incomplete coverage. Never attribute sampler overhead to UI jank.

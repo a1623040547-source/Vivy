@@ -24,6 +24,7 @@ class PreviewService : Service() {
     private var resourcesLoader: ResourcesLoader? = null
     private var provider: ResourcesProvider? = null
     private var renderContext: android.content.Context? = null
+    @Volatile private var metrics: PreviewMetrics? = null
     private val terminal = java.util.concurrent.atomic.AtomicBoolean()
 
     private val commands: Handler = Handler(control.looper) {
@@ -62,13 +63,31 @@ class PreviewService : Service() {
         val engine=PreviewCompiler(this,dir)
         compiler=engine
         if (closed) return
+        val options=PreviewFixture.options(input)
+        val fixture=if(options?.has("faults")==true) PreviewFixture(options.getJSONArray("faults")) else null
+        val sample=options?.optBoolean("sample")==true
         val meta=engine.prepare(input)
         val started=elapsedRealtime()
         val loader=DelegateLastClassLoader(File(dir,"preview.dex").path,classLoader)
         val entry=loader.loadClass("app.vivy.preview.Entry").getConstructor().newInstance()
+        if(fixture!=null) entry.javaClass.getMethod("bind",java.util.function.Function::class.java).invoke(entry,fixture)
+        fun finishCase():Boolean {
+            metrics?.let { meta.put("sample",it.finish()); metrics=null }
+            val report=fixture?.report() ?: return true
+            meta.put("fixture",report)
+            return report.getBoolean("matched")
+        }
         if(input.has("function")) {
+            if(sample) metrics=PreviewMetrics(false)
             val payload=input.optJSONObject("data")?.toString() ?: "{}"
-            val passed=entry.javaClass.getMethod("runCase",String::class.java).invoke(entry,payload)==true
+            val returned=try {
+                entry.javaClass.getMethod("runCase",String::class.java).invoke(entry,payload)==true
+            } catch (error:java.lang.reflect.InvocationTargetException) {
+                if(options==null) throw error
+                meta.put("exception",error.targetException.javaClass.name)
+                false
+            }
+            val passed=finishCase() && returned
             meta.put("passed",passed).put("function",input.getString("function")).put("run_ms",elapsedRealtime()-started)
             complete(JSONObject().put("ok",passed).put("data",meta).also {
                 if(!passed) it.put("code","check_failed").put("error","check_failed")
@@ -95,15 +114,22 @@ class PreviewService : Service() {
                 ctx.resources.addLoaders(loader)
                 meta.put("load_ms",elapsedRealtime()-started)
                 val begin=elapsedRealtime()
-                PreviewFrame.mount(box,ctx,config,entry,input.getInt("ink"),input.optJSONObject("hostPalette"),input.optJSONObject("data"),meta,input.optJSONArray("steps"),::failed) { bitmap ->
+                if(sample) metrics=PreviewMetrics(true)
+                PreviewFrame.mount(box,ctx,config,entry,input.getInt("ink"),input.optJSONObject("hostPalette"),input.optJSONObject("data"),meta,input.optJSONArray("steps"),::failed) { bitmap,timeline ->
+                    val matched=finishCase()
                     meta.put("render_ms",elapsedRealtime()-begin)
                     thread(name="preview-image") {
                         try {
+                            timeline?.export { image,report,samples -> saveTimeline(image,report,samples) }
                             File(working,"frame.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
 
                             meta.put("capture_ms",elapsedRealtime()-begin-meta.getLong("render_ms"))
-                            val receipt=JSONObject().put("ok",!meta.has("failedStep")).put("data",meta)
-                            if(meta.has("failedStep")) receipt.put("code","check_failed").put("error","check_failed")
+                            val receipt=JSONObject().put("ok",matched && !meta.has("failedStep")).put("data",meta)
+                            if(!matched || meta.has("failedStep")) {
+                                val code=if(meta.optJSONObject("timeline")?.optString("verdict")=="inconclusive")
+                                    "inconclusive" else "check_failed"
+                                receipt.put("code",code).put("error",code)
+                            }
                             complete(receipt)
                         } catch(t:Throwable){ failed(t) } finally { bitmap.recycle() }
                     }
@@ -111,6 +137,17 @@ class PreviewService : Service() {
             } catch(t:Throwable){ failed(t) }
         }
     }
+    private fun saveTimeline(sheet:Bitmap?,report:JSONObject,samples:org.json.JSONArray) {
+        sheet?.let { bitmap ->
+            val file=File(working,"timeline.png")
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            report.put("sheetBytes",file.length())
+        }
+        val file=File(working,"timeline.json")
+        file.writeText(JSONObject(report.toString()).put("frames",samples).toString())
+        report.put("indexBytes",file.length())
+    }
+
     private fun failed(t: Throwable) {
         complete(JSONObject().put("ok",false).put("code","invalid").put("data",JSONObject()
             .put("stale",true).put("diagnostic",(t.cause?:t).toString().take(1500))))
@@ -131,6 +168,7 @@ class PreviewService : Service() {
         if(closed) return
         closed=true
         compiler?.cancel()
+        metrics?.close()
         display.close()
         if (Build.VERSION.SDK_INT >= 30) releaseResources()
     }
