@@ -106,7 +106,9 @@ internal class DeviceRelease(val id:String, private val origin:String, manifest:
         }
         return result.put("migrationRequired",legacy!=null && commit==null).put("runtime","device").put("key",id).put("package",name)
             .put("versionCode",revision).put("digest",digest).put("bytes",size)
-            .put("installed",installed?.longVersionCode==revision)
+            .put("installed",verified)
+            .put("installedVersionCode",installed?.longVersionCode ?: JSONObject.NULL)
+            .put("updateAvailable",installed != null && installed.longVersionCode < revision)
             .put("bound",entries.singleOrNull()?.bound==true)
     }
 
@@ -176,6 +178,8 @@ internal class DeviceInstallRoute {
     private var next=22400
     fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, writable:()->Boolean) {
         val host=guide.host
+        // Keep the inspected baseline while the final package read refreshes current state.
+        result.put("previousVersionCode",result.get("installedVersionCode"))
         fun failure(reason:String) {
             val code=when(reason) {
                 "incompatible_sdk","debug_signer" -> "incompatible"

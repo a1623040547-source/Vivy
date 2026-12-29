@@ -30,6 +30,13 @@ the installed bytes and entry again after return. An installed package does
 not imply a trusted binding or a grant. Keep package, signer, ID and activity
 stable across updates and increment versionCode. Never retry a declined grant or substitute a source rebuild.
 
+For device releases, `versionCode` identifies the target. `installedVersionCode`
+reports the checked local build or null. `installed` means the target itself
+was verified. When `updateAvailable` is true, show the local and target builds.
+An Android installation attempt also reports the inspected `previousVersionCode`.
+A binding survives an in-place update with the same entry and signing identity.
+Operations that require confirmation still ask on each use.
+
 An existing source installation can migrate only from its recorded repository.
 The host checks the Git inverse and dependent projects before Android install.
 Only verified installed bytes retire the exact old source binding. Removing the
