@@ -29,8 +29,21 @@ function run(failure) {
   }
   const receive = new Function('prompt','setTimeout',worker+'\n;return receive;')(prompt,()=>{throw Error('Unexpected timer')});
   receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Plan a short trip. Use my location if available.'});
-  const check = operation => receive('decision',{op:'invoke',name:'android.run',args:{operation}});
-  check('location.current');
+  const check = (operation,inputs) => receive('decision',{op:'invoke',name:'android.run',args:{operation,inputs}});
+  const current='location.current', status='location.status';
+  if (failure.permissionState==='pending') {
+    check(current,{requestPermission:true});
+    receive('invoke',failure);
+    check(status);
+    receive('invoke',{status:'available',permissionState:'granted'});
+    check(current,{timeoutMs:15000,requestPermission:true});
+    assert.deepEqual(calls,[current,status,current]);
+    receive('invoke',{status:'unavailable',permissionState:'granted',reason:'timeout'});
+    check(current,{requestPermission:true});
+    assert.deepEqual(calls,[current,status,current]);
+    return;
+  }
+  check(current);
   receive('invoke',failure);
   assert.deepEqual(calls,['location.current']);
   assert.equal(requests.length,2);
@@ -39,10 +52,12 @@ function run(failure) {
   assert.match(requests[1].observation,/continue_without_location/);
   if (failure.permissionState==='granted') {
     // An identical retry in unchanged state never reaches Android.
-    check('location.current');
+    check(current,{timeoutMs:15000,requestPermission:false});
     assert.match(requests.at(-1).observation,/Already attempted/);
-    check('location.status');
-    assert.deepEqual(calls,['location.current','location.status']);
+    check(status);
+    receive('invoke',{status:'available',permissionState:'granted'});
+    check(current);
+    assert.deepEqual(calls,[current,status]);
   } else {
     receive('decision',{op:'knowledge',action:'search',query:'day trip packing checklist'});
     assert.deepEqual(calls,['location.current','search']);
@@ -50,4 +65,5 @@ function run(failure) {
 }
 run({status:'unavailable',reason:'timeout',permissionState:'granted',next:'continue_without_location'});
 run({status:'permission_required',reason:'foreground_location',permissionState:'denied',next:'continue_without_location'});
-console.log('Worker: duplicate rejected, status accepted, denial followed by unrelated search.');
+run({status:'requested',permissionState:'pending',fixAvailable:false,next:'check_permission_status'});
+console.log('Worker: normalized duplicates, unchanged access, one retry after grant, denial followed by unrelated search.');

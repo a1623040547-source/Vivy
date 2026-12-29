@@ -15,6 +15,7 @@ function receive(event, payload) {
       return operationError(payload);
     }
     if (event !== "document" && hostOperations.some(([name]) => name === event)) {
+      if (event === "invoke") observeLocation(JSON.parse(session.lastAction), payload);
       if (payload.ok === false) recordHostFailure(event, payload);
       if (payload.ok !== false && (payload.changed || ["image","screenshot"].includes(event) ||
           event === "invoke" && JSON.parse(session.lastAction).name === "model.request"))
