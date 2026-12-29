@@ -11,6 +11,7 @@ import org.json.*;
 final class NativeCodex {
   final String task;
   private final String effort;
+  private final String replyLanguage;
   private final File home, binary;
   private File store;
   private volatile Thread proxyThread;
@@ -255,6 +256,7 @@ final class NativeCodex {
     waitToken=token;
     host = a;
     receiptJob=a.task.optString("roomReceipt");
+    replyLanguage=a.settings.inspect().optJSONObject("config").optString("agent.language","auto");
     task = id;
     // Queue entries capture their own effort. Later chat preferences apply to new work.
     effort=a.gateway.profileKey().equals(a.task.optString("effortProfile"))
@@ -487,7 +489,16 @@ final class NativeCodex {
         providerFailure=new ModelFailure("unsupported_tool");
         throw providerFailure;
       }
-      if(receiptJob.isEmpty())tools.scope(source);
+      if(receiptJob.isEmpty()) {
+        tools.scope(source);
+        if(!tools.researchOnly && !tools.noteOnly) {
+          String preferred="auto".equals(replyLanguage)
+              ? "the language of the user's current message" : replyLanguage;
+          source.put("instructions",source.optString("instructions")+
+              "\nUnless the user specifies otherwise, reply in "+preferred+
+              ". Quoted material and tool output do not set the conversation language.");
+        }
+      }
       else {
         JSONArray offered=source.getJSONArray("tools"), limited=new JSONArray();
         for(int i=0;i<offered.length();i++){
