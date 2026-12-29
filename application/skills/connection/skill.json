@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "runtime": "compiled",
+  "nativeEntry": "ConnectionModule",
+  "id": "connection",
+  "scope": "host",
+  "version": "1.0.0",
+  "name": "Connection",
+  "nameZh": "连接",
+  "description": "Manage the active model and check media capabilities.",
+  "descriptionZh": "管理模型连接，查看媒体能力。",
+  "icon": "icon.svg",
+  "ui": {
+    "home": "connection",
+    "pages": ["connection"]
+  },
+  "actions": ["capabilities"],
+  "actionSpecs": {
+    "capabilities": {
+      "description": "Read local configuration, turn effort, cached model input modalities and image generation routing. No provider requests, account details, model names or endpoints. Null declaredInputs means no fresh declaration.",
+      "effect": "read",
+      "fields": [],
+      "outputs": { "data": "data" }
+    }
+  },
+  "agentGuide": "Use capabilities for the current turn. Configuration and provider declarations do not prove access, quota or compatibility. Image input is separate from generation. An unverified generation route needs provider support. Do not test it with a billable request. Only use image_studio.generate for requested images. Manage connections in Vivy Core > Connection. Never request secrets in chat."
+}

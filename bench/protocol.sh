@@ -18,6 +18,8 @@ java -cp "$1:$out" app.vivy.android.VerificationRunsTest "$out"
 } > "$out/Operations.java"
 javac -cp "$1" -d "$out" "$out/Gateway.java" "$out/Operations.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java android/kernel/PlanTransport.java bench/ProviderTest.java
 java -cp "$1:$out" app.vivy.android.ProviderTest
+javac -cp "$1:$out" -d "$out" android/kernel/ImageGeneration.java android/kernel/ConnectionCapabilities.java bench/ConnectionCapabilitiesTest.java
+java -cp "$1:$out" app.vivy.android.ConnectionCapabilitiesTest
 javac -cp "$1:$out" -d "$out" android/environment/RoutineFiles.java bench/RoutineTest.java
 java -cp "$1:$out" app.vivy.android.RoutineTest
 javac -cp "$1:$out" -d "$out" android/environment/NoteScope.java bench/NoteScopeTest.java

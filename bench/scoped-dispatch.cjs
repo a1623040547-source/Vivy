@@ -74,6 +74,12 @@ for(const action of input.actions||[]){
         assert.equal(observe(creator.id,sent.action,{...testReply,proof:undefined}).code,'uncertain');
       }
     }
+  } else if(action.action==='capabilities'){
+    assert.equal(sent.namespace,'connection');
+    assert.equal(sent.action,'capabilities');
+    const data={configured:true,model:{selected:true,declaredInputs:null},imageGeneration:'unsupported'};
+    receive('skill',{namespace:sent.namespace,action:sent.action,ok:true,data});
+    assert.deepEqual(JSON.parse(latest.observation).data,data);
   } else if(['search_public','search','fetch'].includes(action.action)){
     assert.equal(sent.namespace,action.action==='search_public'?'skill_creator':'web');
     assert.equal(sent.action,action.action);

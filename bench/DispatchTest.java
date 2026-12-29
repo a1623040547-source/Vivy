@@ -66,6 +66,13 @@ final class DispatchTest {
         worker(external,publicTools,new JSONArray().put(action));
     }
     System.out.println("Plan research: packaged Creator and Web reached the read-only bridge for host and standalone projects.");
+    JSONArray connection=new JSONArray().put(new JSONObject(Files.readString(Path.of("application/skills/connection/skill.json"))));
+    for(boolean external:new boolean[]{false,true}) {
+      NativeTools tools=new NativeTools(true,external,false,worker(external,connection,null));
+      worker(external,connection,new JSONArray().put(tools.action("skill_call",
+          new JSONObject("{namespace:connection,action:capabilities,args:{}}"))));
+      reject(tools,"{namespace:connection,action:configure,args:{}}");
+    }
     JSONObject preview=new JSONObject(Files.readString(Path.of("application/skills/ui_preview/skill.json")));
     JSONObject script=new JSONObject("{id:formatter,version:'1.0.0',scripts:[report],tools:[count]}");
     String render="{namespace:ui_preview,action:render,args:{component:'test.Header',files:['android/app/Header.kt']}}";
