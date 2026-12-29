@@ -24,7 +24,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
     val conversation by lazy { RoomConversation(host,this) }
     // User gesture only. Readiness never implies consent to send a draft.
-    fun openConnection(forceEdit:Boolean=false,onReady:()->Unit):Boolean {
+    fun showConnection(forceEdit:Boolean=false,onReady:()->Unit):Boolean {
         if(!current() || !visible())return false
         if(!forceEdit && host.gateway.ready())onReady()
         else host.connections.show {
