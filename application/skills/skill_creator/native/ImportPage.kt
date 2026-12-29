@@ -199,11 +199,19 @@ import kotlinx.coroutines.*
             val snapshot = review.shelf.snapshot()
             val chat = t("Import or update in chat", "在会话中导入或更新")
             val discuss = { host.skills.composeInChat() }
-            val empty = snapshot.records.length() == 0
+            var sources by remember(review) { mutableStateOf<List<InstalledSkill>?>(null) }
+            var unavailable by remember(review) { mutableStateOf(false) }
+            LaunchedEffect(review) {
+                try { sources = review.sourceImports() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { unavailable = true }
+            }
+            val imported = sources.orEmpty().filterNot { snapshot.records.has(it.id) }
+            val empty = snapshot.records.length() == 0 && imported.isEmpty()
             if (empty && !manual.value) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SkillTitle(t("External skills", "外部技能"))
-                    SkillNote(t("No skills imported from external sources yet.", "尚未从外部来源导入技能。"))
+                    if (sources != null) SkillNote(t("No recorded imports.", "没有已记录的导入。"))
                 }
                 Button(discuss, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     enabled = !loading) { Text(chat) }
@@ -211,8 +219,16 @@ import kotlinx.coroutines.*
             } else {
                 SourceLink(chat, enabled = !loading, onClick = discuss)
             }
+            if (unavailable) SkillNote(t("Open the Vivy root to check app imports. If already there, reopen this page.",
+                "请在 Vivy 根目录核对应用导入记录。若已在根目录，请重新打开本页。"))
+            else if (sources == null) SkillNote(t("Checking imports…","正在核对导入记录…"))
             if (!empty) {
                 SkillTitle(t("External skills", "外部技能"))
+                for (skill in imported) key(skill.id) {
+                    SourceLink(skill.name, skill.version + t(" · Installed with Vivy update"," · 随 Vivy 更新安装"),
+                        enabled = !loading) { review.openSource(skill) }
+                    HorizontalDivider()
+                }
                 for (id in snapshot.records.keys().asSequence().sorted()) key(id) {
                     val row = snapshot.records.getJSONObject(id)
                     val enabled = row.getBoolean("enabled")
