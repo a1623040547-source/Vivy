@@ -326,6 +326,26 @@ final class LocalHistory {
     }
   }
 
+  // Compare saved trees, never the live checkout. A removed file has no current path to discover.
+  static JSONObject changedPaths(JSONObject before, JSONObject after, int offset) throws JSONException {
+    TreeSet<String> paths=new TreeSet<>();
+    before.keys().forEachRemaining(paths::add);
+    after.keys().forEachRemaining(paths::add);
+    JSONArray changes=new JSONArray();
+    int total=0;
+    for(String path:paths){
+      String old=before.optString(path,null), next=after.optString(path,null);
+      if(Objects.equals(old,next))continue;
+      if(total++<offset || changes.length()>=16)continue;
+      boolean binary=(old!=null && old.startsWith("base64:")) || (next!=null && next.startsWith("base64:"));
+      changes.put(new JSONObject().put("path",path).put("binary",binary)
+          .put("change",old==null?"added":next==null?"deleted":"modified"));
+    }
+    JSONObject page=new JSONObject().put("changes",changes).put("total",total);
+    if(offset<total-changes.length())page.put("nextOffset",offset+changes.length());
+    return page;
+  }
+
   JSONObject merge(String base,String ours,String theirs) throws Exception {
     JSONObject before=read(base), left=read(ours), right=read(theirs);
     return merge(before,left,right);

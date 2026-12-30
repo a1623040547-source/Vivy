@@ -375,6 +375,8 @@ final class LocalEditions {
 
   private JSONObject run(JSONObject q,java.util.function.BooleanSupplier valid) throws Exception {
     String op=q.getString("action");
+    if(op.equals("versions_diff") && !target.getString("id").equals(host.task.optString("targetId")))
+      return failure("stale","Project changed. Reopen its root and inspect editions.");
     String cursor="base_"+EnvironmentStore.hash(thread);
     if(op.equals("editions")){
       remember(live,members(running),"Project baseline");
@@ -412,15 +414,30 @@ final class LocalEditions {
     if(!line.has(version))return failure("not_found","Unknown version.");
     if(op.equals("versions_diff")){
       JSONObject pair=line.getJSONObject(version);
-      String path=q.getString("path");
+      String path=q.optString("path");
       int offset=Math.max(0,q.optInt("offset",0));
-      JSONObject result=new JSONObject().put("origin",pair.optString("origin"));
-      for(String part:new String[]{"before","after"}){
-        JSONObject files=tree(pair.getString(part));
-        String text=files.optString(path);
-        result.put(part,!files.has(path)?JSONObject.NULL:text.startsWith("base64:")?"Binary resource":
-            text.substring(Math.min(offset,text.length()),(int)Math.min((long)offset+2000,text.length())));
+      JSONObject result;
+      if(path.isEmpty()){
+        if(q.has("offset") && !q.optString("offset").matches("[0-9]{1,9}"))
+          return failure("invalid","Use a nonnegative change offset.");
+        if(offset>0 && q.optString("version").isEmpty())
+          return failure("invalid","Continue with the version from the first page.");
+        result=LocalHistory.changedPaths(tree(pair.getString("before")),tree(pair.getString("after")),offset)
+            .put("version",version);
+      }else{
+        result=new JSONObject().put("origin",pair.optString("origin"));
+        for(String part:new String[]{"before","after"}){
+          JSONObject files=tree(pair.getString(part));
+          String text=files.optString(path);
+          result.put(part,!files.has(path)?JSONObject.NULL:text.startsWith("base64:")?"Binary resource":
+              text.substring(Math.min(offset,text.length()),(int)Math.min((long)offset+2000,text.length())));
+        }
       }
+      JSONObject current=host.space.target();
+      if(!valid.getAsBoolean() || !thread.equals(host.thread) || current.optBoolean("unavailable") ||
+          !target.getString("id").equals(current.getString("id")) ||
+          !target.getString("id").equals(host.task.optString("targetId")))
+        return failure("stale","Project changed. Reopen its root and inspect editions.");
       return new JSONObject().put("ok",true).put("data",result);
     }
     if(!op.equals("apply_change")&&!op.equals("remove_change"))throw new IOException();

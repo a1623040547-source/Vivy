@@ -17,7 +17,7 @@
     "network.https"
   ],
   "id": "git",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "name": "Git",
   "nameZh": "Git 管理",
   "icon": "icon.svg",
@@ -268,7 +268,7 @@
       ]
     },
     "versions_diff": {
-      "description": "Inspect earlier and later source after a conflict. Optional offset, 2000 characters per side.",
+      "description": "At project root, omit path to list changed files for a saved change. Continue with returned version and nextOffset as offset. Set path to read before/after text (offset in characters, 2000 per side).",
       "effect": "read",
       "fields": [
         "name",
@@ -280,8 +280,7 @@
         "data": "data"
       },
       "required": [
-        "name",
-        "path"
+        "name"
       ]
     }
   },

@@ -36,6 +36,28 @@ public final class LocalHistoryTest {
     try {h.commit("../main",origin,"unsafe");throw new AssertionError();} catch(IOException expected){}
     check(new LocalHistory(dir,git,"/vivy").head("main").equals(both));
     check(new LocalHistory(dir,git,"/local/other").head("main").isEmpty());
+    JSONObject changed=h.read(base);
+    changed.remove("image.webp");
+    changed.put(key,"revised").put("added.png","base64:AQIDAA==");
+    for(int i=0;i<14;i++)changed.put("new/"+i,"");
+    String snapshot=h.commit("diff",changed,"compare",base);
+    JSONObject first=LocalHistory.changedPaths(h.read(base),h.read(snapshot),0);
+    JSONArray rows=first.getJSONArray("changes");
+    check(first.getInt("total")==17 && rows.length()==16 && first.getInt("nextOffset")==16);
+    check(!first.toString().contains("base64:") && !first.toString().contains("revised"));
+    check(rows.getJSONObject(0).getString("change").equals("added") && rows.getJSONObject(0).getBoolean("binary"));
+    check(rows.getJSONObject(1).getString("path").equals("image.webp") &&
+        rows.getJSONObject(1).getString("change").equals("deleted") && rows.getJSONObject(1).getBoolean("binary"));
+    for(int i=1;i<rows.length();i++)
+      check(rows.getJSONObject(i-1).getString("path").compareTo(rows.getJSONObject(i).getString("path"))<0);
+    JSONObject last=LocalHistory.changedPaths(h.read(base),h.read(snapshot),first.getInt("nextOffset"));
+    check(last.getJSONArray("changes").length()==1 && !last.has("nextOffset"));
+    JSONObject modified=last.getJSONArray("changes").getJSONObject(0);
+    check(modified.getString("path").equals(key) && modified.getString("change").equals("modified") &&
+        !modified.getBoolean("binary"));
+    check(LocalHistory.changedPaths(h.read(base),h.read(base),0).getInt("total")==0);
+    check(new LocalHistory(dir,git,"/local/other").head("diff").isEmpty());
+    System.out.println("PASS saved path pages, binary addition and deletion, empty files and unchanged paths");
     String empty=h.commit("empty",new JSONObject(),"empty");
     String file=h.commit("file",new JSONObject().put("icon","base64:AQ"),"file",empty);
     String nested=h.commit("nested",new JSONObject().put("icon/main","data"),"directory",empty);
