@@ -30,6 +30,7 @@ for folder in sorted(res.glob("values-*")):
 
 # Resource owners with complete UI inventories. Keep names independent of the English copy.
 owners = {
+    "document": ["DocumentReader"],
     "connection": ["Connections"],
     "workspace": ["WorkspacePanel", "SessionMenu", "../environment/SharedSpace.java"],
     "schedule": ["SchedulePanel", "../features/ConversationUI"],
@@ -44,7 +45,7 @@ for owner, screens in owners.items():
     prefix = f"vi_{owner}_"
     refs = set(re.findall(r"R\.string\.(" + prefix + r"\w+)", code))
     owned = {key for key in default if key.startswith(prefix)}
-    if owner in {"activity", "turn", "question", "widget"}:
+    if owner in {"document", "activity", "turn", "question", "widget"}:
         missing = owned - chinese.keys()
         if missing:
             raise ValueError(f"{owner}: lost Chinese copy {sorted(missing)}")

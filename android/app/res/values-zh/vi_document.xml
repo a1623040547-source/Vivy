@@ -1,0 +1,18 @@
+<resources>
+    <string name="vi_document_plan">计划</string>
+    <string name="vi_document_local">HTML · 本地预览</string>
+    <string name="vi_document_options">文档选项</string>
+    <string name="vi_document_read_text">阅读文字</string>
+    <string name="vi_document_preview">返回预览</string>
+    <string name="vi_document_reply">在对话中引用</string>
+    <string name="vi_document_original_project">请在原工程中引用这份文件。</string>
+    <string name="vi_document_reference_failed">当前无法引用。</string>
+    <string name="vi_document_result_unavailable">无法读取结果</string>
+    <string name="vi_document_check_source">检查预览和来源工程，或仅引用文件。</string>
+    <string name="vi_document_file_only">仅引用文件</string>
+    <string name="vi_document_include_question">将结果带入草稿？</string>
+    <string name="vi_document_include">附上结果</string>
+    <string name="vi_document_empty">这个预览没有可提取的文字。</string>
+    <string name="vi_document_unavailable">无法读取此文档。</string>
+    <string name="vi_document_retry">重试</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="vi_document_plan">Plan</string>
+    <string name="vi_document_local">HTML · Local preview</string>
+    <string name="vi_document_options">Document options</string>
+    <string name="vi_document_read_text">Read text</string>
+    <string name="vi_document_preview">Back to preview</string>
+    <string name="vi_document_reply">Reply in chat</string>
+    <string name="vi_document_original_project">Reply from the original project.</string>
+    <string name="vi_document_reference_failed">Reference unavailable.</string>
+    <string name="vi_document_result_unavailable">Result unavailable</string>
+    <string name="vi_document_check_source">Check the preview and its source project, or attach just the file.</string>
+    <string name="vi_document_file_only">File only</string>
+    <string name="vi_document_include_question">Include this result in your draft?</string>
+    <string name="vi_document_include">Include result</string>
+    <string name="vi_document_empty">This preview has no readable text.</string>
+    <string name="vi_document_unavailable">This document is unavailable.</string>
+    <string name="vi_document_retry">Retry</string>
+</resources>
