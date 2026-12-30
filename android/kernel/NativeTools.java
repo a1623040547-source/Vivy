@@ -319,7 +319,7 @@ final class NativeTools {
       if(name.equals("core_info") && key.equals("member"))spec.put("description","Exact installed Skill id. Omit for searches.");
       if(name.equals("core_info") && key.equals("query"))spec.put("description","Search keyword. Omit for exact id lookup.");
       if(name.equals("task_delegate") && key.equals("path")){
-        spec.put("description",citedDocument ? "Separate project only. Use a path from workspace_list." : "Optional for research. Only use a path returned by workspace_list.");
+        spec.put("description","For edits to this chat UI use @chat (its own source, no mode). Otherwise use a verified workspace_list path. Omit for research or edit_reply.");
       }
       if(name.equals("task_delegate") && key.equals("goal"))spec.put("description",citedDocument ? "Task for research or another project. Omit for edit_reply." : "Task, constraints and evidence to return.");
       if(name.equals("task_delegate") && key.equals("slot"))spec.put("description","Stable retry key.");

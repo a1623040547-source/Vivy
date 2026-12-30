@@ -47,6 +47,11 @@ final class BackgroundWork {
       args=new JSONObject(args.toString()).put("path",bound);
     }
     String slot=args.getString("slot").trim(), path=NativeTools.assignmentPath(args), goal=args.optString("goal").trim();
+    if("@chat".equals(path)){
+      if(research || editReply)return error("invalid_surface_mode");
+      path=ChatSource.resolve(t,thread,a.versions.live);
+      if(path.isBlank())return error("chat_source_unavailable");
+    }
     if(slot.isEmpty() || slot.length()>128)return error("invalid_assignment");
     if(!a.gateway.ready() || !a.gateway.canSchedule())return error("background_unavailable");
     if(!a.gateway.profileKey().equals(t.optString("effortProfile")))return error("connection_changed");

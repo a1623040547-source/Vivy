@@ -50,6 +50,8 @@ java -cp "$1:$out" app.vivy.android.WorkspaceTransferTest
 javac -cp "$1" -d "$out" android/compiler/SkillAssembly.java android/kernel/SourceTree.java bench/CheckoutTest.java
 mkdir "$out/tree"
 java -cp "$1:$out" app.vivy.android.CheckoutTest "$out/tree"
+javac -cp "$1:$out" -d "$out" android/kernel/ChatSource.java bench/ChatSourceTest.java
+java -cp "$1:$out" app.vivy.android.ChatSourceTest
 javac -cp "$1:$out" -d "$out" android/kernel/SkillScope.java android/kernel/CoreCatalog.java bench/CompositionTest.java
 java -cp "$1:$out" app.vivy.android.CompositionTest
 javac -cp "$1:$out" -d "$out" application/skills/vivy_core/skills/interaction_design/native/InteractionCheck.java android/kernel/RoomComparison.java bench/InteractionCheckTest.java
