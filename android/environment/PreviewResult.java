@@ -28,6 +28,47 @@ final class PreviewResult {
             if (r.right > bounds.left && r.left < bounds.right &&
                 r.bottom > bounds.top && r.top < bounds.bottom) return false;
           }
+          // Estimate contrast for composited solid fills. A bitmap, gradient or
+          // blend below translucent ink needs pixel evidence we cannot infer here.
+          function rgba(color) {
+            if (!color.startsWith('rgb')) return null;
+            const parts = color.slice(color.indexOf('(')+1,-1).split(',').map(Number);
+            if (parts.length === 3) parts.push(1);
+            return parts.length === 4 && parts.every(Number.isFinite) ? parts : null;
+          }
+          const over = (fg,bg,a) => bg.map((v,i) => v + (fg[i]-v)*a);
+          function light(rgb) {
+            const [r,g,b] = rgb.map(n => n/255).map(n =>
+                n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4);
+            return .05 + .2126*r + .7152*g + .0722*b;
+          }
+          function readable(owner) {
+            let ink = rgba(getComputedStyle(owner).webkitTextFillColor);
+            if (!ink) return false;
+            let paper = [255,255,255], solid = false;
+            const layers = [];
+            for (let p = owner; p; p = p.parentElement) {
+              const css = getComputedStyle(p);
+              if (css.mixBlendMode !== 'normal') return false;
+              const fill = solid ? [0,0,0,0] : rgba(css.backgroundColor);
+              if (!fill || (!solid && css.backgroundImage !== 'none')) return false;
+              layers.push([fill,+css.opacity]);
+              solid = (solid || fill[3] === 1) && +css.opacity === 1;
+            }
+            let under = paper;
+            for (let i = layers.length-1; i >= 0; i--) {
+              const [fill,alpha] = layers[i];
+              layers[i] = [under,alpha];
+              under = over(fill,under,fill[3]);
+            }
+            let a = over(ink,under,ink[3]), b = under;
+            for (const [base,alpha] of layers) {
+              a = over(a,base,alpha);
+              b = over(b,base,alpha);
+            }
+            const ratio = light(a)/light(b);
+            return Math.max(ratio,1/ratio) >= 3;
+          }
           const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
           let checked = 0;
@@ -42,8 +83,7 @@ final class PreviewResult {
               if (p === owner && ['::before', '::after'].some(part =>
                   !['none', 'normal'].includes(getComputedStyle(p, part).content))) return false;
             }
-            const ink = getComputedStyle(owner).webkitTextFillColor;
-            if (!ink.startsWith('rgb(')) return false;
+            if (!readable(owner)) return false;
             for (let i = 0; i < n.length;) {
               const start = i;
               i += n.data.codePointAt(i) > 65535 ? 2 : 1;
