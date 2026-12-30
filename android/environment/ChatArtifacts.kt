@@ -66,6 +66,11 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
         return file
     }
 
+    fun document(name: String, content: String, active: () -> Boolean): JSONObject {
+        val bytes = DeliveredDocument.inline(name, content)
+        return store("delivery", active, DeliveredDocument.extension("delivery", name), name) { it.write(bytes) }
+    }
+
     fun file(source: String, raw: String, cwd: CheckoutDirectory?, media: File, active: () -> Boolean): JSONObject {
         val file = scoped(raw,cwd,media)
         val doc = DeliveredDocument.extension(source,file.name)

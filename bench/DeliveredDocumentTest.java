@@ -16,6 +16,11 @@ final class DeliveredDocumentTest {
     catch (IOException expected) { }
   }
   public static void main(String[] args) throws Exception {
+    check(DeliveredDocument.text(DeliveredDocument.inline("light.html", "<b>灯</b>")).equals("<b>灯</b>"));
+    for (String bad : new String[]{"../light.html", "a\\b.md", "a.png", ".html", "file.md "})
+      reject(() -> DeliveredDocument.inline(bad, "x"));
+    reject(() -> DeliveredDocument.inline("a.md", " "));
+    reject(() -> DeliveredDocument.inline("a.md", "灯".repeat(90000)));
     check(DeliveredDocument.extension("delivery","brief.Markdown").equals("md"));
     check(DeliveredDocument.extension("delivery","brief.HTM").equals("html"));
     check(DeliveredDocument.extension("upload","brief.html").isEmpty());

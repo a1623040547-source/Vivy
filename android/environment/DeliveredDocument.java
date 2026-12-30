@@ -21,6 +21,17 @@ final class DeliveredDocument {
     };
   }
 
+  static byte[] inline(String name, String body) throws IOException {
+    if (name.length() > 96 || !name.equals(name.strip()) || name.contains("/") || name.contains("\\")
+        || name.chars().anyMatch(Character::isISOControl) || extension("delivery", name).isEmpty())
+      throw new IOException("filename");
+    if (body.length() > MAX || !StandardCharsets.UTF_8.newEncoder().canEncode(body))
+      throw new IOException("content");
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    text(bytes);
+    return bytes;
+  }
+
   static String label(String extension, String filename) {
     String name = filename.replaceAll("[\\p{Cc}\\p{Cf}]", "").trim();
     if (name.length() > 96) name = name.substring(0, Character.isHighSurrogate(name.charAt(95)) ? 95 : 96) + "…";

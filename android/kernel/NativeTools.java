@@ -484,6 +484,8 @@ final class NativeTools {
     }
   }
 
+  private static final String DELIVERY="Attach to this chat: name=android.run, args={operation:'media.deliver',inputs:{filename,content}} for new self-contained .html (inline JS) or .md documents up to 256 KiB. Use inputs={path} instead for existing files, including images, video and audio.";
+
   enum RoomTools {
     ENTRY, DIRECTORY, FULL;
 
@@ -591,6 +593,10 @@ final class NativeTools {
               "Find previous work before correcting or continuing it. Returns recent goals, progress and job IDs to use with task_delegate.revises.");
           tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
         }
+        if(this==ENTRY && name.equals("app_operation")){
+          visible.put(new JSONObject(tool.toString()).put("description",DELIVERY));
+          continue;
+        }
         if(name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
             name.matches("session_history|session_log|workspace_list|schedule|skill_call|skill_search|app_operation"))
           visible.put(tool);
@@ -683,7 +689,7 @@ final class NativeTools {
         tool.put("description","Call a registered namespace and action. " + (searchAvailable()?"Find public extensions with skill_search first. ":"") + mediaRoute() + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
-        tool.put("description","Use named operation with args. For a requested finished image, audio, video, Markdown or HTML document use android.run operation media.deliver with inputs.path. "+new JSONObject(operations));
+        tool.put("description","Use named operation with args. "+DELIVERY+" "+new JSONObject(operations));
       }
       if(checkout || ("function".equals(tool.optString("type")) && names.contains(name)))scoped.put(tool);
     }

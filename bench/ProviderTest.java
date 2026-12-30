@@ -239,7 +239,8 @@ final class ProviderTest {
     JSONArray entry=thin.getJSONArray("tools");
     Set<String> direct=new HashSet<>();
     for(int i=0;i<entry.length();i++)direct.add(entry.getJSONObject(i).getString("name"));
-    check(direct.equals(Set.of("core_info","view_image","attachment_read","task_delegate","task_status")));
+    check(entry.toString().contains("media.deliver") && entry.toString().contains("filename,content"));
+    check(direct.equals(Set.of("app_operation","core_info","view_image","attachment_read","task_delegate","task_status")));
     check(entry.length()==direct.size());
     // A fresh room has no job identifier. Lookup must still work with no arguments.
     for(int i=0;i<entry.length();i++)if(entry.getJSONObject(i).getString("name").equals("task_status"))
