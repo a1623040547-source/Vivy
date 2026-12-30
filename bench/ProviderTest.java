@@ -155,6 +155,12 @@ final class ProviderTest {
     }
     // A single scoped entry is a projection of the registered action.
     JSONObject shortcutSpec=new JSONObject("{name:compare_paths,member:sample,action:assess,description:Compare,inputSchema:{type:object,properties:{need:{type:string}}}}");
+    for(String reserved:new String[]{"workspace_open","request_user_input","exec_command","apply_patch","write_stdin"}) {
+      NativeTools detached=new NativeTools(true,false,false,false,new JSONArray("[{skill:sample,action:assess}]"));
+      detached.detachedWorkspace(true);
+      detached.bindRoomAction(new JSONObject(shortcutSpec.toString()).put("name",reserved));
+      check(detached.roomActionName().isEmpty());
+    }
     for (int mode=0;mode<5;mode++) {
       NativeTools n=new NativeTools(true,false,mode==1,mode==2,
           mode==3?null:new JSONArray("[{skill:sample,action:assess}]"));

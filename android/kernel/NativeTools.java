@@ -174,11 +174,22 @@ final class NativeTools {
   String roomActionName(){return roomAction;}
   String skillOf(String tool){return tool.equals(roomAction)?roomMember:null;}
 
+  // Detached rooms can hide host actions. Native Codex also owns names
+  // outside the projected provider list. Neither namespace is reusable.
+  private boolean reservedRoomName(String name) {
+    return names.contains(name) || switch (name) {
+      case "workspace_open", "workspace_create_android", "exec_command", "write_stdin",
+          "apply_patch", "request_user_input", "update_plan", "view_image", "shell", "shell_command",
+          "spawn_agent", "send_input", "resume_agent", "wait", "close_agent" -> true;
+      default -> false;
+    };
+  }
+
   void bindRoomAction(JSONObject spec) throws JSONException {
     if(spec==null || !roomAction.isEmpty() || planning || noteOnly || !checkout ||
         researchOnly || !names.contains("skill_call"))return;
     String name=spec.optString("name"), member=spec.optString("member"), action=spec.optString("action");
-    if(!name.matches("[a-z][a-z0-9_]{1,47}") || names.contains(name) ||
+    if(!name.matches("[a-z][a-z0-9_]{1,47}") || reservedRoomName(name) ||
         !member.matches("[a-z][a-z0-9_]{0,47}") || !action.matches("[a-z][a-z0-9_]{0,47}") ||
         !calls.containsKey(member+"."+action+"."))return;
     JSONObject schema=spec.optJSONObject("inputSchema");
