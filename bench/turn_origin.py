@@ -15,7 +15,7 @@ def sql(prefix, source=trace):
 
 def migrate(db):
     cols = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
-    for col in re.findall(r'"((?:start\w+|recordedAt) (?:TEXT|INTEGER))"', trace):
+    for col in re.findall(r'"((?:start\w+|recordedAt|deliveryReply) (?:TEXT|INTEGER))"', trace):
         if col.split()[0] not in cols:
             db.execute("ALTER TABLE turns ADD COLUMN " + col)
 

@@ -260,7 +260,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String=""):JSONObject? {
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null):JSONObject? {
         check(current() && visible() && host.gateway.ready())
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200 && persona.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
@@ -270,12 +270,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(host.roomAdmissions.putIfAbsent(admission,"")!=null)return null
         try {
             SessionLog.roomSubmit(host,sourceUid,goal.length,guidance.length)
-            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona)
+            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery)
         } finally { host.roomAdmissions.remove(admission) }
     }
 
     private suspend fun dispatch(roomId:String,sourceUid:String,goal:String,guidance:String,
-                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String):JSONObject? {
+                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
         // Snapshot the sending page before any suspension. Detached agents keep
@@ -350,6 +350,11 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         // Only compiled application code supplies the role. Never promote conversation data.
         val message=if(guidance.isBlank())goal else goal+"\n\n"+guidance
         w.agentPersona=persona.takeIf { event==null && it.isNotBlank() }
+        // Keep a display-only label in the user row. It conveys no future access.
+        w.agentDelivery=delivery?.let {
+            check(it.owner==owner && old==null && event==null)
+            it.ref.kind.substringAfter(" · ").take(240)
+        }
         w.agentTarget=sendingTarget
         w.agentOrigin=sourceUid
         w.agentReceipt=event?.getString("job")
@@ -360,7 +365,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         } catch(e:Exception){
             android.util.Log.w("VivyShare","submit "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
             throw e
-        } finally {w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
+        } finally {w.agentDelivery=null;w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
         if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)
         return receipt ?:error("Core did not accept this turn")

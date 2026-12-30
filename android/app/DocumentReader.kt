@@ -105,7 +105,7 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                                 Text(if(zh)"无法读取此文档。" else "This document is unavailable.")
                                 TextButton({ attempt++ },enabled=bound()) { Text(if(zh)"重试" else "Retry") }
                             }
-                            preview -> source?.let { body -> LocalHtml(body,zh) { preview=false } }
+                            preview -> source?.let { body -> LocalHtml(body,zh) }
                             else -> SelectionContainer {
                                 LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     items(content) { part ->

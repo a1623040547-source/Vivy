@@ -122,6 +122,11 @@ INSERT INTO turns(thread,seq,role,body) VALUES ('private',1,'user','one'), ('oth
 INSERT INTO turn_runs VALUES ('private',1,'j1','Running',NULL), ('other',1,'j2','Answered',NULL),
  ('alien',1,'j3','Answered',NULL);
 """)
+db.execute("ALTER TABLE turns ADD COLUMN deliveryReply TEXT")
+assert db.execute(receipt_sql, ('room','one')).fetchone()[8] is None
+db.execute("UPDATE turns SET deliveryReply='First.html' WHERE thread='private' AND seq=1")
+assert db.execute(receipt_sql, ('room','one')).fetchone()[8]=='First.html'
+assert db.execute(receipt_sql, ('room','two')).fetchone()[8] is None
 assert db.execute(receipt_sql, ('room','one')).fetchone()[4:6]==('Running',None)
 assert db.execute(receipt_sql, ('room','two')).fetchone()[4:6]==('Answered','second result')
 assert not db.execute(receipt_sql, ('room','cross')).fetchone()

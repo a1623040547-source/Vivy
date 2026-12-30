@@ -13,7 +13,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 // navigation or ambient browser session is needed for a self-contained prototype.
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun LocalHtml(body:String,zh:Boolean,read:()->Unit) {
+internal fun LocalHtml(body:String,zh:Boolean) {
     var failed by remember(body){ mutableStateOf(false) }
     var attempt by remember(body){ mutableIntStateOf(0) }
     var ready by remember(body,attempt){ mutableStateOf(false) }

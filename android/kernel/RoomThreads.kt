@@ -109,7 +109,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
             db.rawQuery("""SELECT b.thread,b.job,b.seq,u.body,r.status,f.body,
                 (SELECT body FROM turn_public p WHERE p.thread=b.thread AND p.seq=b.seq AND p.job=b.job
                      AND p.item LIKE 'comment:%' ORDER BY rowid DESC LIMIT 1),
-                CASE WHEN r.status IN ('Interrupted','Provider failed','Failed') THEN r.activity END
+                CASE WHEN r.status IN ('Interrupted','Provider failed','Failed') THEN r.activity END,u.deliveryReply
                 FROM room_turns b JOIN room_agents a ON (a.scope=b.scope OR a.scope=b.scope||'/concurrent') AND a.thread=b.thread
                 JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user'
                 JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
@@ -125,6 +125,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                     .put("comment",row.getString(6).orEmpty())
                     .put("parts",parts(row.getString(0),row.getInt(2),row.getString(1)))
                     .put("connectionIssue",connectionIssue(row.getString(7)))
+                    .put("deliveryReply",row.getString(8).orEmpty())
             }
 
     // A wake-up carries no content. Only a room-bound query can read persisted receipts.
