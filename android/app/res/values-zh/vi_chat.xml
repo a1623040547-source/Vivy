@@ -17,4 +17,5 @@
     <string name="vi_task_widget">Vivy 任务</string>
     <string name="vi_task_choose">选择任务</string>
     <string name="vi_task_gone">该任务已不可用，请重新选择。</string>
+    <string name="vi_chat_latest">查看最新消息</string>
 </resources>

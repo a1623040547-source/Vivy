@@ -17,4 +17,5 @@
     <string name="vi_task_widget">Vivy task</string>
     <string name="vi_task_choose">Choose a task</string>
     <string name="vi_task_gone">This task is no longer available. Choose another task.</string>
+    <string name="vi_chat_latest">Go to latest</string>
 </resources>

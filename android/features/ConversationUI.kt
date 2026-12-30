@@ -275,12 +275,12 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                             TextButton({ s.failedPivot?.let { s.loadPage(it,initial=true) } }) {
                                 Text(if(zh) "重试加载上次阅读的位置" else "Retry loading saved position")
                             }
-                            TextButton({ s.host.sessions.rememberReading(s.host.thread,null,0); s.latest() }) {
-                                Text(if(zh) "查看最新消息" else "Go to latest")
+                            TextButton(s::goToLatest) {
+                                Text(stringResource(R.string.vi_chat_latest))
                             }
                         }
                     }
-                } else if (s.historyReady) key(s.widgetVisit) { Thread(s, extensions) }
+                } else if (s.historyReady) key(s.readingVisit) { Thread(s, extensions) }
                 // Cover the outgoing transcript while the drawer slides away. Keep
                 // its reading anchor mounted in case the gesture is cancelled.
                 if (s.switchingChat || !s.historyReady) {
@@ -632,7 +632,7 @@ private data class MessagePart(val seq:Int, val role:String, val original:String
     val key:String = "$seq/message/$index")
 
 @Composable
-private fun Thread(s:ChatScreen, extensions:TextExtensions) {
+private fun BoxScope.Thread(s:ChatScreen, extensions:TextExtensions) {
     val owner=remember(s){s.host.thread}
     val items=s.messages
     val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
@@ -716,7 +716,6 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     }
     val dragging by state.interactionSource.collectIsDraggedAsState()
     var follow by remember(s) { mutableStateOf(savedIndex<0) }
-    var previous by remember(s) { mutableIntStateOf(total) }
     fun pinEnd() {
         if (follow && !state.isScrollInProgress && !dragging && state.canScrollForward)
             state.requestScrollToItem(state.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
@@ -731,7 +730,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 s.host.sessions.rememberReading(owner,position.first,position.second)
         }
     }
-    LaunchedEffect(state,dragging) {
+    LaunchedEffect(state,dragging,atLive) {
         if (dragging) follow=false
         else if (!follow) {
             withFrameNanos { }
@@ -741,14 +740,6 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if (!s.trial) s.host.sessions.rememberReading(owner,null,0)
             }
         }
-    }
-    LaunchedEffect(total) {
-        if (total > previous && items.optJSONObject(items.length()-1)?.optString("role") == "user") {
-            follow=true
-            state.requestScrollToItem(rows.size + (if(more) 1 else 0))
-            if (!s.trial) s.host.sessions.rememberReading(owner,null,0)
-        }
-        previous=total
     }
     // Keep the trailing boundary visible, including tall final paragraphs. Only
     // remeasure on actual overflow. No scheduled post-launch scroll or saved index.
@@ -846,6 +837,16 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             else HistoryEdge(s,end,zh)
         }
 
+    }
+    val away by remember(state) { derivedStateOf { state.canScrollForward } }
+    if (!s.trial && !follow && (!atLive || away)) {
+        val latest = stringResource(R.string.vi_chat_latest)
+        Surface(onClick=s::goToLatest, shape=CircleShape, shadowElevation=3.dp,
+            color=Color(spec.paper), contentColor=Color(spec.ink),
+            modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=8.dp).size(48.dp)
+                .semantics { contentDescription=latest; role=Role.Button; testTag="goToLatest" }) {
+            Box(contentAlignment=Alignment.Center) { Glyph("arrow",Color(spec.ink)) }
+        }
     }
 }
 

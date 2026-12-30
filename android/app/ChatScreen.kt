@@ -138,7 +138,14 @@ internal class ChatScreen private constructor(
     private val reads=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var pageRead:Job?=null
     private var requestId=0
-    fun latest() {
+    fun goToLatest() {
+        if (trial || !current()) return
+        host.sessions.rememberReading(host.thread, null, 0)
+        latest()
+        readingVisit++
+    }
+
+    private fun latest() {
         widgetFocus=null
         requestId++
         pageRead?.cancel()
@@ -298,7 +305,9 @@ internal class ChatScreen private constructor(
         if (!current()) return
         // Commands owns completion by active task. Separate turns may produce
         // identical answers, including adjacent results after resuming an older turn.
-        if (!trial && role=="user") latest()
+        // Queued and scheduled work also appends a user row. Only direct input
+        // expresses an intent to leave the current reading position.
+        val direct = !trial && role=="user" && !host.tasks.queue.sending()
         val selected=if (!trial && role=="user") host.tasks.queue.refs() ?: host.attachments.sending() else emptyList()
         binding.append(role, text.take(16000))
         if (!trial && role=="user") {
@@ -309,6 +318,19 @@ internal class ChatScreen private constructor(
         var length=rows.toString().length
         while(rows.length()>1 && (rows.length()>60 || length>90000)) {
             length-=rows.remove(0).toString().length+1
+        }
+        if (direct) goToLatest()
+        else if (!trial && rows.length() <= messages.length()) {
+            // The bounded live tail may evict the row being read on this append.
+            // Keep one bounded page until the reader moves or asks for latest.
+            val last = host.sessions.count() - 1
+            val first = last - messages.length() + 1
+            val saved = host.sessions.reading(host.thread)?.key()?.substringBefore('/')?.toIntOrNull()
+            val page = history
+            if (saved != null && saved in first..(last-rows.length()+1) &&
+                (page == null || saved > page.end)) {
+                history = History(first,List(messages.length()) { messages.getJSONObject(it) })
+            }
         }
         replace(rows)
         if (role != "notice") behavior.submit("message",role,text.take(16000))
@@ -372,7 +394,7 @@ internal class ChatScreen private constructor(
     }
     // An explicit widget tap has its own initial row, even for an already mounted chat.
     private var widgetFocus:WidgetRoute.Target?=null
-    var widgetVisit by mutableIntStateOf(0)
+    var readingVisit by mutableIntStateOf(0)
         private set
 
     fun initialReading(owner:String):Sessions.Reading? {
@@ -389,7 +411,7 @@ internal class ChatScreen private constructor(
         if (trial || !current() || target.thread()!=host.thread || !TaskWidget.valid(host,target)) return
         latest()
         widgetFocus=target
-        widgetVisit++
+        readingVisit++
         loadPage(target.seq(),initial=true)
     }
 
