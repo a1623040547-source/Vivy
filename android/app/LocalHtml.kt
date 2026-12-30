@@ -2,6 +2,7 @@ package app.vivy.android
 
 import android.annotation.SuppressLint
 import android.webkit.*
+import androidx.core.view.doOnLayout
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -60,7 +61,7 @@ internal fun LocalHtml(body:String,zh:Boolean) {
                     override fun onPageCommitVisible(v:WebView,url:String){if(url==address)ready=true}
                     override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean { failed=true;return true }
                 }
-                view.loadUrl(address)
+                view.doOnLayout { view.loadUrl(address) }
                 view
             },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? WebView)?.destroy() },update={})
         }
