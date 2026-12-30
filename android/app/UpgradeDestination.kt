@@ -34,13 +34,29 @@ internal object UpgradeDestination {
         }
         val pref=storage(a)
         val value=pref.getString(KEY,null) ?: return
-        pref.edit().remove(KEY).apply()
-        if(explicit || a.live.trial || a.permissionWindow()?.intent?.action!=Intent.ACTION_MAIN)return
+        restore(a,value,explicit,true)
+    }
+
+    private fun restore(a:Main,value:String,explicit:Boolean,retry:Boolean) {
+        val pref=storage(a)
+        // Opening a page may itself save a newer return address.
+        fun discard() {
+            if(pref.getString(KEY,null)==value)pref.edit().remove(KEY).apply()
+        }
+        if(explicit || a.live.trial || a.permissionWindow()?.intent?.action!=Intent.ACTION_MAIN)return discard()
         runCatching {
             val address=JSONObject(value)
             if(address.getLong("build") !in 1L until a.versions.code ||
-                address.getString("thread")!=a.thread || address.getString("mount")!=mount(a))return
-            RoomOutcome.openApplication(a,address.getString("application"))
-        }.onFailure { a.startupEvent("worker","error") }
+                address.getString("thread")!=a.thread || address.getString("mount")!=mount(a))return discard()
+            if(RoomOutcome.openApplication(a,address.getString("application"))) discard()
+            else if(retry) a.retryRoomReturn {
+                if(a.visible() && a.live!=null && a.recoveryThread==null && !a.pages.active &&
+                    pref.getString(KEY,null)==value)
+                    restore(a,value,false,false)
+            } else {
+                discard()
+                a.startupEvent("worker","error")
+            }
+        }.onFailure { discard(); a.startupEvent("worker","error") }
     }
 }

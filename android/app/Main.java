@@ -214,6 +214,12 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     return main!=null && main.visible() && id.equals(main.thread);
   }
   private Intent pendingOutcome;
+
+  void retryRoomReturn(Runnable restore) {
+    ui.post(() -> {
+      if (pendingOutcome == null && !isFinishing() && !isDestroyed()) restore.run();
+    });
+  }
   void outcomeIntent(Intent intent){
     if(intent==null)return;
     boolean widget=WidgetRoute.ACTION.equals(intent.getAction());

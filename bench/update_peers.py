@@ -290,7 +290,13 @@ if os.getenv("KOTLINC"):
 object Context { const val MODE_PRIVATE=0 }
 object Intent { const val ACTION_MAIN="main" }
 object SessionLog { fun id(key:String)=key }
-object RoomOutcome { fun openApplication(a:Main,id:String){ a.opened.add(id) } }
+object RoomOutcome { fun openApplication(a:Main,id:String):Boolean{
+    a.attempts++
+    if(!a.ready)return false
+    a.opened.add(id)
+    a.onOpen?.invoke()
+    return true
+} }
 class Pref {
     var value:String?=null
     fun edit()=this
@@ -305,12 +311,14 @@ class Main(val pref:Pref,var code:Long) {
     var applicationId:String?="ophelia"; var thread="A"; var project="studio"
     var trial=false; var active=false; var isShowing=true; var visible=true
     var recoveryThread:String?=null; var action=Intent.ACTION_MAIN
+    var ready=true; var attempts=0; var retry:(()->Unit)?=null; var onOpen:(()->Unit)?=null
+    fun retryRoomReturn(block:()->Unit){retry=block}
     val opened=mutableListOf<String>()
     fun visible()=visible
     fun permissionWindow()=this
     fun currentProject()=project
     fun getSharedPreferences(name:String,mode:Int)=pref
-    fun startupEvent(kind:String,status:String){error("unexpected error")}
+    fun startupEvent(kind:String,status:String){check(!ready && attempts==2 && status=="error")}
 }
 fun main(){
     for(test in listOf("upgrade","same","older","thread","project","explicit","trial","active","share","hidden")){
@@ -360,6 +368,27 @@ fun main(){
         UpgradeDestination.pageChanged(current)
         check(p.value==null)
     }
+    for(case in listOf("later","switch","dismiss","other","unavailable","fresh")) {
+        val p=Pref()
+        UpgradeDestination.pause(Main(p,700).apply{active=true})
+        val a=Main(p,701).apply{ready=false}
+        UpgradeDestination.resume(a,false)
+        check(a.attempts==1 && p.value!=null)
+        val action=checkNotNull(a.retry)
+        a.retry=null
+        a.ready=case!="unavailable"
+        when(case){
+            "switch"->{a.active=true;a.applicationId="matsumoto";UpgradeDestination.pageChanged(a)}
+            "dismiss"->UpgradeDestination.pageChanged(a)
+            "other"->a.thread="B"
+            "fresh"->a.onOpen={a.active=true;UpgradeDestination.pageChanged(a)}
+        }
+        action()
+        check(a.retry==null)
+        check(a.opened==if(case in listOf("later","fresh"))listOf("ophelia") else emptyList<String>()){case}
+        check((p.value!=null)==(case in listOf("switch","fresh"))){case}
+    }
+    println("PASS destination bounded retry, route replacement, omission and fresh address preservation")
     println("PASS destination one-shot upgrade, delayed visibility, identity and explicit route precedence")
 }
 """
