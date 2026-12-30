@@ -26,7 +26,7 @@ private val localPath = Regex("""(?:file://)?/(?:data|storage|sdcard|vivy|local|
 private fun concise(raw: String) = localPath.replace(raw) {
     it.value.trimEnd('/').substringAfterLast('/').takeLast(64)
 }
-private val inline = Regex("""\[([^\]\n]{1,300})\]\((?:(?:file://)?/[^\n)]*|attachment:[a-fA-F0-9]{64})\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(?<!!)\[([^\]\n]{1,300})\]\((https://[^\s()<>]{1,2048})\)""")
+private val inline = Regex("""\[([^\]\n]{1,300})\]\((?:(?:file://)?/[^\n)]*|attachment:[^\s()]{1,256})\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(?<!!)\[([^\]\n]{1,300})\]\((https://[^\s()<>]{1,2048})\)""")
 private val heading = Regex("""^(#{1,4})\s+(.+)$""")
 
 private fun prose(value: String, spec: ScreenSpec): AnnotatedString = buildAnnotatedString {
