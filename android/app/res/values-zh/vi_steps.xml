@@ -1,0 +1,6 @@
+<resources>
+    <string name="vi_steps_title">分享这段时间的总步数？</string>
+    <string name="vi_steps_share">仅分享这次</string>
+    <string name="vi_steps_review">来源应用\n%1$s\n\n起始时间 %2$s\n结束时间 %3$s\n\nVivy 只向健康数据共享服务查询这段时间的总步数。结果可能保存在当前会话中，并发送给你的模型服务商。</string>
+    <string name="vi_steps_privacy">Vivy 与健康数据共享\n\n经你授权，Vivy 读取指定应用在指定时间内的总步数。每次查询都需要你确认。Vivy 不写入健康记录。\n\n结果可能保存在会话中，并发送给你的模型服务商。删除会话可移除本地聊天记录。已经发送的数据由服务商按其留存政策处理。\n\n你可以随时在健康数据共享中撤销访问权限。撤销后无法继续读取，但不会删除之前的回复。</string>
+</resources>

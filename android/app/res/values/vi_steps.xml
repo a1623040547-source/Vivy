@@ -1,0 +1,6 @@
+<resources>
+    <string name="vi_steps_title">Share a step total?</string>
+    <string name="vi_steps_share">Share once</string>
+    <string name="vi_steps_review">Source app\n%1$s\n\nFrom %2$s\nUntil %3$s\n\nVivy will ask Health Connect for this step total only. The result can be saved in this chat and sent to your model provider.</string>
+    <string name="vi_steps_privacy">Vivy and Health Connect\n\nWith your permission, Vivy reads a step total for the app and time range you approve. Each request asks for your confirmation. Vivy does not write health records.\n\nThe result may be stored in the conversation and sent to your model provider. Delete the conversation to remove its local history. Data already sent is subject to your provider’s retention policy.\n\nYou can revoke access in Health Connect at any time. Revoking access stops future reads and does not erase past replies.</string>
+</resources>

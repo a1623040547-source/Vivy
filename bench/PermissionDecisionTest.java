@@ -31,11 +31,11 @@ public final class PermissionDecisionTest {
     expect("timeout",d.locationOutcome(false,"granted","timeout"));
     expect("denied",d.locationOutcome(false,"denied","foreground_location"));
     expect("no_fix",d.locationOutcome(false,"private","example raw provider error"));
-    expect(true, d.canResumeLocation(true,true,0));
-    expect(true, d.canResumeLocation(true,true,1));
-    expect(false, d.canResumeLocation(true,true,2));
-    expect(false, d.canResumeLocation(false,true,1));
-    expect(false, d.canResumeLocation(true,false,1));
+    expect(true, d.canResumePermission(true,true,0));
+    expect(true, d.canResumePermission(true,true,1));
+    expect(false, d.canResumePermission(true,true,2));
+    expect(false, d.canResumePermission(false,true,1));
+    expect(false, d.canResumePermission(true,false,1));
     System.out.println("Permission decisions and recipient checks passed");
   }
 }

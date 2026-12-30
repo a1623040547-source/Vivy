@@ -9,12 +9,13 @@ import java.util.concurrent.CountDownLatch
 /** The main thread owns the ledger. Only Android's current permission grants access. */
 internal object PermissionFlow {
     private const val FILE = "android-permission-results"
-    private val kinds = listOf("notifications", "location")
+    private val kinds = listOf("notifications", "location", "health")
     private var wait: CountDownLatch? = null
 
     private fun permission(kind:String) = when(kind) {
         "notifications" -> POST_NOTIFICATIONS
         "location" -> ACCESS_COARSE_LOCATION
+        "health" -> AndroidHealth.READ
         else -> error("unknown permission")
     }
 
@@ -78,6 +79,10 @@ internal object PermissionFlow {
         return PermissionDecision.recipient(prefs.getBoolean("$kind.unread",false),
             prefs.getString("$kind.owner",""),owner(host))
     }
+
+    // A cancellation racing with a Settings grant must not authorize the pending read.
+    fun confirmed(host:Main,kind:String) = returnedTo(host,kind) &&
+        host.getSharedPreferences(FILE,0).getString("$kind.result","")=="granted" && granted(host,kind)
 
     // Called only after Commands and Scope have both revalidated the recipient.
     fun deliver(host:Main,kind:String,answer:JSONObject):JSONObject {

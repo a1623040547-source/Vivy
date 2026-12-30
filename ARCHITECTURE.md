@@ -303,6 +303,12 @@ For a requested foreground fix, `location.current` with `inputs.requestPermissio
 
 For a pending response, check the corresponding `.status` later, without repeating the request. The latest callback per kind can supply a single `permissionReceipt` to the same thread and task after scope revalidation. A new request supersedes the previous record. A lost request blocks overlapping dialogs for up to two minutes. No worker is restarted by a callback. A first negative callback without a rationale may be dismissal or policy, so it is reported as `dismissed_or_blocked`. A denial that suppresses a previously available rationale directs the user to settings. Never infer a grant from the receipt.
 
+### Health Connect
+
+Discover `android.catalog` group `health`. On Android 14+, `health.status` checks platform and permission state without reading records. For a requested total only, invoke `android.run` operation `health.steps` with `inputs` containing `source` (an exact Android package name), `startMs` and `endMs` (integer Unix milliseconds, increasing, within the last 30 days). Ask for missing details. Optional `requestPermission: true` allows the host to request Android read access for steps. Never loop after refusal.
+
+Android permission covers the record type. Each aggregate also requires a separate foreground confirmation of the source, period and disclosure to the conversation and model provider. The task, visit and access generation are rechecked before reading and publishing. Only an Android permission callback belonging to that task may resume the wait. A late callback cannot launch another query. Vivy requests no background, history or write permission. It uses Health Connect's source-filtered steps total, without enumerating records. A matching source yields `ok`, `steps` and `unit=count`. Treat `no_data` as no visible data in this range, never as zero. Unknown or mixed origins, service failures and expired access cannot return a count. No health value is sent to a diagnostics logger by this adapter.
+
 ### Device authorization
 
 A bound activity can separately opt into local consent with metadata `app.vivy.localSession=true`. Only `device.authorize` opens it for result with the installation’s `<id>.return` Messenger. A successful Activity result and a same-UID session reply with a live grant are both required. The app owns system permissions and control selection. Ordinary launch and service readiness grant nothing.

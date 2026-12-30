@@ -31,7 +31,8 @@ internal object AndroidEnvironment {
         "media.audio" to "Extract an audio track. path, optional startMs/endMs, format m4a (default) or wav. Up to 120 seconds and 64 MiB.",
         "media.deliver" to "Attach a finished local image, video or audio (64 MiB), or UTF-8 Markdown/HTML document (256 KiB, self-contained HTML with inline JS, no external resources) to this conversation. For optional room feedback use one visible <output data-vivy-result> with a short single-line result. Use path or, for new documents, filename and content together without a path. Use for requested deliverables, not intermediate observations. No external sharing.",
         "camera.status" to "Camera hardware and manual chat + → Camera action only. Handler unverified. No automatic capture.",
-        "health.status" to "Health Connect steps permission only.",
+        "health.status" to "Check Android 14+ Health Connect read access for steps. No records or permission prompt.",
+        "health.steps" to "Only for a user-requested step total. Inputs: source (exact Android package ID), startMs and endMs (Unix milliseconds, last 30 days), optional requestPermission=true. Ask for missing details. Requires foreground confirmation each time. No raw records. no_data is not zero. Never retry refusal.",
         "bluetooth.status" to "Adapter power state. Separate permissionStatus. No scan or connection.",
         "surfaces.status" to "Home widgets and system surfaces. Long-press the Vivy tile to choose Open Vivy or Device storage. Unlock to use. Registration does not imply user placement.",
         "surfaces.refresh" to "Refresh existing storage widgets without opening the app."
@@ -91,12 +92,12 @@ internal object AndroidEnvironment {
             (it!==host || !it.pages.active) }
         // Android can deliver the result between onPause and onResume. Only the
         // original room/page and its own returned dialog may renew this visit.
-        fun resumeLocation():Boolean {
+        fun resumePermission(kind:String):Boolean {
             val origin=window ?: return false
             val start=visit ?: return false
             if(!authorized() || host.deviceWindow()!==origin || !origin.visible() ||
                 (origin===host && origin.pages.active)) return false
-            if(!PermissionDecision.canResumeLocation(PermissionFlow.returnedTo(host,"location"),
+            if(!PermissionDecision.canResumePermission(PermissionFlow.returnedTo(host,kind),
                     origin.pages.generation==page, origin.foregroundEpoch-start)) return false
             visit=origin.foregroundEpoch
             return true
@@ -128,13 +129,17 @@ internal object AndroidEnvironment {
                     (reason=="foreground_required" || answer.optString("status")=="requested")) return answer
                 return JSONObject().put("status","unavailable").put("reason","scope_changed")
             }
+            if(key=="health.steps" && StepWindow.hasData(answer)) {
+                if(current()==null) return StepWindow.failure("scope_changed")
+                if(!AndroidHealth.allowed(host)) return StepWindow.failure("permission_changed")
+            }
             if(key=="location.current" && answer.has("latitude")) {
                 val permission=if(answer.optString("precision")=="fine") android.Manifest.permission.ACCESS_FINE_LOCATION
                     else android.Manifest.permission.ACCESS_COARSE_LOCATION
                 if(host.checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                     return JSONObject().put("status","permission_required").put("reason","permission_changed")
             }
-            return if(key in setOf("location.request","notifications.request","location.status","location.current","notifications.status"))
+            return if(key in setOf("health.steps","health.status","location.request","notifications.request","location.status","location.current","notifications.status"))
                 PermissionFlow.deliver(host,key.substringBefore('.'),answer)
             else answer
         }
@@ -172,10 +177,22 @@ internal object AndroidEnvironment {
                 reject("launch_unknown")
             }
         }
+        val steps=if(key=="health.steps" || key=="health.status") {
+            val status=AndroidDevices.call(host,"android.health.status",JSONObject()) ?: return reject("health_connect")
+            if(status.optString("status") !in setOf("available","permission_required")) return status
+            val state=onMain { PermissionFlow.inspect(host,scope.current()?.permissionWindow(),"health",false)
+                .answer.optString("permissionState") }
+            status.put("permissionState",state)
+            if(key=="health.status") return status
+            val q=StepWindow.parse(input,System.currentTimeMillis()) ?: return reject("invalid_step_window")
+            if(state!="granted" && (!q.request || state !in setOf("first_request","retry_allowed"))) return status
+            AndroidHealth.review(host,scope,q)?.let {return it}
+            q
+        } else null
         val locate=key=="location.current" && input.opt("requestPermission")==true
-        if(key=="notifications.status" || key=="notifications.request" || key=="location.request" || locate){
+        if(key=="notifications.status" || key=="notifications.request" || key=="location.request" || locate || steps!=null){
             val kind=key.substringBefore('.')
-            val request=locate || key.endsWith(".request")
+            val request=locate || key.endsWith(".request") || steps?.request==true
             fun inspect(ask:Boolean)=onMain {
                 val screen=scope.current()?.permissionWindow()
                 if(ask && screen==null) PermissionFlow.Attempt(reject("foreground_required"))
@@ -183,7 +200,7 @@ internal object AndroidEnvironment {
             }
             val attempt=inspect(request)
             val signal=attempt.signal
-            if(kind!="location") {
+            if(kind=="notifications") {
                 return if(signal!=null && signal.await(30,java.util.concurrent.TimeUnit.SECONDS))
                     inspect(false).answer else attempt.answer
             }
@@ -194,13 +211,18 @@ internal object AndroidEnvironment {
                     if(android.os.SystemClock.elapsedRealtime()>=end) return attempt.answer
                 }
                 val resumeBy=android.os.SystemClock.elapsedRealtime()+2_000L
-                while(!onMain { scope.resumeLocation() }) {
+                while(!onMain { scope.resumePermission(kind) }) {
                     if(android.os.SystemClock.elapsedRealtime()>=resumeBy) return reject("foreground_required")
                     Thread.sleep(60)
                 }
             }
             val permission=if(signal==null) attempt.answer else inspect(false).answer
-            if(!locate || permission.optString("status")!="granted") return permission
+            if(permission.optString("status")!="granted") return permission
+            if(steps!=null) {
+                if(signal!=null && !onMain { PermissionFlow.confirmed(host,kind) }) return reject("permission_changed")
+                return AndroidHealth.Api34.aggregate(host,scope,steps)
+            }
+            if(!locate) return permission
         }
         val target=if(key.startsWith("location.") || key=="sensors.read" || key=="apps.open"){
             onMain {scope.current()} ?:return reject("foreground_required")
