@@ -204,17 +204,15 @@ public final class SkillRepository {
         Set<String> identity=keywords(name);
         Set<String> about=keywords(item.getString("description")+" "+item.optString("topics",""));
         int score=0;
-        boolean named=false, han=false;
+        boolean named=false;
         for(String token:terms) {
           if(identity.contains(token)) { score+=3; named=true; }
           else if(about.contains(token) || (token.length()>=4 && about.contains(token+"ing"))) {
             score++;
-            if(Character.UnicodeScript.of(token.codePointAt(0))==Character.UnicodeScript.HAN)han=true;
           }
         }
         // A single word in a longer sentence can describe an unrelated task.
-        // Han pairs overlap, so coverage by pair count is not comparable.
-        if(!named && !han && terms.size()>1 && score<2)continue;
+        if(!named && terms.size()>1 && score<2)continue;
         if(score>0)ranked.computeIfAbsent(score,k->new ArrayList<>()).add(item);
       }
       for(List<JSONObject> group:ranked.values())for(JSONObject lead:group)hits.put(lead);

@@ -206,7 +206,7 @@ public final class SkillImportTest {
       check(result.getBoolean("keywordMatch") && matches.length()==1 &&
           matches.getJSONObject(0).getString("url").endsWith("/lang"));
     }
-    for(String unrelated:new String[]{"org","them","visual tax calculator","visual editor","an Android tool for Vivy","找个安卓应用"}) {
+    for(String unrelated:new String[]{"org","本地招聘","them","visual tax calculator","visual editor","an Android tool for Vivy","找个安卓应用"}) {
       check(!catalog.find(unrelated,0,()->true,open,()->time[0]).getBoolean("keywordMatch"));
     }
     JSONArray ranked=catalog.find("theme translation layout",0,()->true,open,()->time[0]).getJSONArray("candidates");
