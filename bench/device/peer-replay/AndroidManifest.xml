@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.vivy.peerfixture">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <instrumentation android:name="app.vivy.android.PeerReplay" android:targetPackage="dev.vivy.peerfixture"/>
+    <application android:allowBackup="false" android:label="Peer replay"/>
+</manifest>
