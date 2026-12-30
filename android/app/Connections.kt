@@ -350,15 +350,19 @@ internal class Connections(private val host: Main) {
                         val pair=proof.pair()
                         TextButton(onClick={show=!show}){Text(if(show)t("Hide results","收起结果") else t("View results","查看结果"))}
                         if(show){
-                        fun row(id:String,s:ResearchTrial.Score)=buildString {
-                            append(label(id)).append(" · ").append(s.millis()).append(" ms\n")
-                            if(s.receipts()>=0)append(t("Tool receipts ","工具回执 ")).append(s.receipts()).append("/").append(ResearchTrial.TASKS).append(" · ")
-                            append(t("Exact answers ","精确答案 ")).append(s.correct()).append("/").append(ResearchTrial.TASKS)
+                            fun row(id:String,s:ResearchTrial.Score)=buildString {
+                                append(label(id)).append(" · ").append(s.millis()).append(" ms\n")
+                                if(s.receipts()>=0)append(t("Tool receipts ","工具回执 ")).append(s.receipts()).append("/").append(ResearchTrial.TASKS).append(" · ")
+                                append(t("Exact answers ","精确答案 ")).append(s.correct()).append("/").append(ResearchTrial.TASKS)
+                            }
+                            Text(row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative()),fontSize=14.sp)
                         }
-                        Text(row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative()),fontSize=14.sp)
                     }
+                    var comparing by remember(proof){mutableStateOf(false)}
+                    if(active==null && ready && !comparing){
+                        TextButton(enabled=free,onClick={comparing=true}){Text(t("Review alternatives","查看其他候选"))}
                     }
-                    if(active==null && !ready){
+                    if(active==null && (!ready || comparing)){
                         if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
                             "plan_background" -> t("Open Vivy and check again to resume.","请在前台重新检查后继续。")
                             "unsupported" -> t("Check access to your default model.","请检查默认模型访问权限。")
@@ -392,14 +396,16 @@ internal class Connections(private val host: Main) {
                                 }
                                 Text("$name · $advice",color=muted)
                             }
-                            if(list.candidates().isEmpty())Text(t("No alternative found. Check your saved connections.",
+                            val offers=list.candidates().filterNot { ready && proof?.pair()?.candidate()==it }
+                            if(offers.isEmpty() && ready)Text(t("No other eligible model","没有其他可用模型"))
+                            else if(offers.isEmpty())Text(t("No alternative found. Check your saved connections.",
                                 "未发现可比较的模型，请检查已保存连接。"))
                             else Text(t("Choose a model to compare","选择模型进行对照"),fontWeight=FontWeight.Medium)
-                            list.candidates().take(visible).forEach { id ->
+                            offers.take(visible).forEach { id ->
                                 Action(list.label(id),"",cost(id),enabled=free){resume=false;selected=id}
                             }
                             TextButton(enabled=free,onClick={ResearchEvaluation.start(host,expected)}){Text(t("Refresh","刷新"))}
-                            if(visible<list.candidates().size)TextButton(onClick={visible+=8}){Text(t("More models","更多模型"))}
+                            if(visible<offers.size)TextButton(onClick={visible+=8}){Text(t("More models","更多模型"))}
                         }
                     }
                 }
