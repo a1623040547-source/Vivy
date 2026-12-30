@@ -576,7 +576,7 @@ final class NativeCodex {
         if(!roomPersona.isEmpty()) {
           // Reconstruct disclosure from the current turn, including after process replacement.
           JSONArray input=source.getJSONArray("input");
-          roomTools.updateAndGet(stage->stage.recover(input)).project(source,tools.roomActionName());
+          tools.projectRoom(source,roomTools.updateAndGet(stage->stage.recover(input)));
           if(subscribed())NativeTools.offerHandoff(source);
         }
       }

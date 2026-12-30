@@ -365,7 +365,40 @@ final class ProviderTest {
     room.scope(all,true);
     String snapshot=all.toString();
     JSONObject thin=new JSONObject(snapshot);
-    NativeTools.RoomTools.ENTRY.project(thin);
+    room.projectRoom(thin,NativeTools.RoomTools.ENTRY);
+    check(thin.toString().contains("android.catalog") && thin.toString().contains("device.list"));
+    check(thin.toString().contains("clock alarms"));
+    check(room.invalidCall("app_operation",new JSONObject()).contains("android.catalog"));
+
+    for(boolean auto:List.of(true,false)){
+      JSONArray bound=new JSONArray("[{operation:'device.list',help:bound},{operation:'device.observe',help:inspect}]");
+      NativeTools device=new NativeTools(auto,false,false,bound);
+      JSONObject req=new JSONObject(snapshot);
+      device.scope(req,true);
+      JSONObject firstPage=new JSONObject(req.toString());
+      device.projectRoom(firstPage,NativeTools.RoomTools.ENTRY);
+      check(firstPage.toString().contains("device.list")==auto);
+      check(!firstPage.toString().contains("device.status"));
+      for(String op:List.of("device.list","device.status","device.observe")){
+        try {
+          device.action("app_operation",new JSONObject().put("name",op).put("args",new JSONObject()));
+          check(auto && !op.equals("device.status"));
+        }catch(ModelFailure denied){check(!auto || op.equals("device.status"));}
+      }
+      JSONArray log=new JSONArray("[{role:user},{type:function_call,name:app_operation,arguments:{name:'device.list'}}]");
+      NativeTools.RoomTools page=NativeTools.RoomTools.ENTRY.recover(log);
+      check(page==NativeTools.RoomTools.DIRECTORY);
+      device.projectRoom(req,page);
+      check(req.toString().contains("device.observe")==auto);
+      log.put(new JSONObject("{role:user}"));
+      check(NativeTools.RoomTools.ENTRY.recover(log)==NativeTools.RoomTools.ENTRY);
+    }
+    // A handoff or an accepted tap is not the requested business outcome.
+    for(String result:List.of("{launchRequested:true}","{status:launch_requested,requiresUserAction:true}",
+        "{ok:true,data:{requestId:tap00001,state:requested}}"))
+      check("waiting".equals(NativeTools.outcome("app_operation",new JSONObject(result))));
+    check("error".equals(NativeTools.outcome("app_operation",new JSONObject("{error:authorization_required}"))));
+    check("ok".equals(NativeTools.outcome("app_operation",new JSONObject("{ok:true,data:{requestId:read0001,state:observed}}"))));
     JSONArray entry=thin.getJSONArray("tools");
     Set<String> direct=new HashSet<>();
     for(int i=0;i<entry.length();i++)direct.add(entry.getJSONObject(i).getString("name"));

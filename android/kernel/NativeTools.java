@@ -9,6 +9,22 @@ final class NativeTools {
   final boolean checkout, external, workspaceRead;
   boolean planning;
 
+  // Advertise the actual entry points, not the whole device protocol on every turn.
+  private String operationIndex(){
+    StringBuilder out=new StringBuilder();
+    if(operations.containsKey("android.catalog"))
+      out.append("name=android.catalog args={} or {group}. ").append(operations.get("android.catalog")).append(' ');
+    if(operations.containsKey("android.run"))
+      out.append("name=android.run args={operation,inputs}. A launch is not proof of completion. ");
+    if(checkout && operations.containsKey("device.list"))
+      out.append("name=device.list args={} finds bound apps and controls. Check status and consent separately. ");
+    return out.toString();
+  }
+
+  void projectRoom(JSONObject request,RoomTools stage) throws JSONException {
+    stage.project(request,roomActionName(),operationIndex());
+  }
+
   private String importRoute() {
     return !planning && !external && calls.containsKey("skill_creator.discover.") ?
         "With a repository URL use skill_creator action discover with args.url, then follow availableAction. Device packages install independently of Vivy. Omit connection for public sources. " : "";
@@ -27,6 +43,8 @@ final class NativeTools {
 
   String invalidCall(String tool, JSONObject args) {
     String message="Invalid arguments for "+tool;
+    if("app_operation".equals(tool) && permits(tool) && operations.containsKey("android.catalog"))
+      return message+". "+operationIndex();
     if(!"skill_call".equals(tool)||args==null||planning)return message;
     String namespace=args.optString("namespace");
     Set<String> available=new LinkedHashSet<>();
@@ -159,6 +177,8 @@ final class NativeTools {
       JSONObject row=extensions.getJSONObject(i);
       if(row.has("skill"))continue;
       if(row.has("operation")) {
+        // Match Commands.invoke: bound device calls require automatic access.
+        if(!full && row.getString("operation").startsWith("device."))continue;
         operations.put(row.getString("operation"),row.getString("help"));
         continue;
       }
@@ -463,6 +483,9 @@ final class NativeTools {
     if(result.has("error") || !result.optBoolean("passed",true) || !result.optBoolean("ok",true))return "error";
     if(!"app_operation".equals(tool))return "ok";
     String state=result.optString("status");
+    JSONObject control=result.optJSONObject("data");
+    if(result.optBoolean("launchRequested") || result.optBoolean("requiresUserAction") && state.equals("launch_requested")
+        || control!=null && control.has("requestId") && "requested".equals(control.optString("state")))return "waiting";
     if(state.matches("requested|pending") ||
         ("launch_requested".equals(state) && "check_clock".equals(result.optString("nextAction"))) || (result.has("fixAvailable") &&
         "pending".equals(result.optString("permissionState"))))return "waiting";
@@ -672,7 +695,7 @@ final class NativeTools {
     }
   }
 
-  private static final String DELIVERY="Discover via name=android.catalog, args={group:'alarm'} for clocks or group 'peer' for device handoff drafts. Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. Check missing replies via media.receipts (optional user seq). The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
+  private static final String DELIVERY="Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. Check missing replies via media.receipts (optional user seq). The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
 
   enum RoomTools {
     ENTRY, DIRECTORY, FULL;
@@ -689,12 +712,16 @@ final class NativeTools {
         JSONObject row=input.optJSONObject(i);
         if(row==null)continue;
         if("user".equals(row.optString("role")))break;
-        if(!"function_call".equals(row.optString("type")) || !"core_info".equals(row.optString("name")))continue;
+        if(!"function_call".equals(row.optString("type")))continue;
+        boolean app="app_operation".equals(row.optString("name"));
+        if(!app && !"core_info".equals(row.optString("name")))continue;
         JSONObject args=row.optJSONObject("arguments");
         if(args==null && row.opt("arguments") instanceof String text) {
           try { args=new JSONObject(text); } catch(JSONException ignored) { /* directory only */ }
         }
-        state=state.opened(args);
+        if(app){
+          if(args!=null && "device.list".equals(args.optString("name")))state=DIRECTORY;
+        }else state=state.opened(args);
       }
       return state;
     }
@@ -759,7 +786,8 @@ final class NativeTools {
     }
 
     void project(JSONObject request) throws JSONException { project(request,""); }
-    void project(JSONObject request,String shortcut) throws JSONException {
+    void project(JSONObject request,String shortcut) throws JSONException { project(request,shortcut,""); }
+    private void project(JSONObject request,String shortcut,String index) throws JSONException {
       if(this==FULL)return;
       JSONArray offered=request.getJSONArray("tools"), visible=new JSONArray();
       boolean directory=false;
@@ -771,7 +799,7 @@ final class NativeTools {
         if(name.equals("core_info")) {
           directory=true;
           tool=new JSONObject(tool.toString()).put("description",
-              "Find Skills, device actions or workspace paths. Use query to search or member for details. member=vivy_core opens shell, testing and installation tools.");
+              "Find installed Skills and workspace paths. Use query to search or member for details. member=vivy_core opens shell, testing and installation tools.");
         }
         if(name.equals("task_delegate") && !known){
           tool=new JSONObject(tool.toString());
@@ -783,7 +811,7 @@ final class NativeTools {
           tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
         }
         if(this==ENTRY && name.equals("app_operation")){
-          visible.put(new JSONObject(tool.toString()).put("description",DELIVERY));
+          visible.put(new JSONObject(tool.toString()).put("description",index+DELIVERY));
           continue;
         }
         if((!shortcut.isEmpty() && name.equals(shortcut)) || name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
@@ -879,6 +907,10 @@ final class NativeTools {
         tool.put("description","Call a registered namespace and action. " + (searchAvailable()?"Find public extensions with skill_search first. ":"") + mediaRoute() + routineRoute() + webRoute() + "Read core_info(member=namespace) for arguments. For resource/run use args.name. For run pass inputs as args.args per entrySpecs. "+importRoute()+(calls.containsKey("ui_preview.render.")?"For trusted code ui_preview.check runs a Boolean function; render accepts files, component and optional tap/input/scroll/drag/expect steps. ":"")+ids);
       } else if(name.equals("app_operation")) {
         if(operations.isEmpty())continue;
+        JSONObject schema=tool.optJSONObject("parameters");
+        JSONObject fields=schema==null ? null : schema.optJSONObject("properties");
+        JSONObject operation=fields==null ? null : fields.optJSONObject("name");
+        if(operation!=null)operation.put("enum",new JSONArray(operations.keySet()));
         tool.put("description","Use named operation with args. "+DELIVERY+" "+new JSONObject(operations));
       }
       if(checkout || ("function".equals(tool.optString("type")) && names.contains(name)))scoped.put(tool);
