@@ -131,7 +131,7 @@ internal class TaskQueue(private val host: Main) {
         val target=task.optString("targetId")
         if(id.isEmpty() || target.isEmpty()) return false
         val row=Entry(UUID.randomUUID().toString(),body,files.map{it.name},files.map{it.label},target,id,
-            host.sessions.planning(),host.sessions.effort(),host.gateway.profileKey())
+            host.sessions.planning(),host.sessions.effort(),Schedules.foregroundProfile(host.gateway))
         if(!save(entries()+row,row,files)) return false
         host.attachments.takeQueued()
         return true
@@ -190,11 +190,16 @@ internal class TaskQueue(private val host: Main) {
             entries().firstOrNull()?.after==host.task.optString("taskId")) start()
     }
 
+    // A saved account can be resealed when selected again. Legacy queue
+    // rows have only the revision key and still require an exact match.
+    fun matchesConnection(row:Entry):Boolean =
+        runCatching { Schedules.matchesForeground(host.gateway,row.profile) }.getOrDefault(false)
+
     fun start() {
         val row=entries().firstOrNull() ?: return
         if(saving || launching!=null || host.isDestroyed || host.isFinishing || host.tasks.busyForMessage() ||
             host.live?.checked!=true || host.agent?.checked()!=true || host.agent.fault().isNotEmpty()) return
-        if(!host.gateway.ready() || row.profile!=host.gateway.profileKey()) {
+        if(!matchesConnection(row)) {
             notice("请恢复原模型连接后继续队列","Restore the original connection to run this queue")
             return
         }

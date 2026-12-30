@@ -453,6 +453,14 @@ final class Tasks {
         return;
       }
       if (!manual && !repair) a.gateway.beginTurn();
+      // A switch can commit between the queue check and beginTurn. Never
+      // claim the row or its attachments against a different pinned account.
+      if (entry != null && !queue.matchesConnection(entry)) {
+        a.gateway.endTurn();
+        a.authorized = false;
+        a.message(a.outcomes.chinese() ? "请恢复原模型连接后继续队列" : "Restore the original connection to run this queue");
+        return;
+      }
       // Re-selecting the same sealed destination can change its ciphertext.
       if (resume && !manual && !repair && a.task.has("roomOrigin") && a.task.optBoolean("readOnly")
           && !a.task.optString("effort").isEmpty()) {
