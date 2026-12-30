@@ -286,6 +286,7 @@ internal class Connections(private val host: Main) {
         val status=when {
             active!=null -> t("On","开启")
             job.busy -> t("Checking","检查中")
+            canResume && job.completed==total -> t("Recheck","重新检查")
             canResume -> t("Paused","暂停")
             ready -> t("Ready","就绪")
             else -> t("Off","关闭")
@@ -364,13 +365,16 @@ internal class Connections(private val host: Main) {
                     }
                     if(active==null && (!ready || comparing)){
                         if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
-                            "plan_background" -> t("Open Vivy and check again to resume.","请在前台重新检查后继续。")
-                            "unsupported" -> t("Check access to your default model.","请检查默认模型访问权限。")
+                            "foreground","plan_background" -> t("Open Vivy and check again to resume.","请在前台重新检查后继续。")
+                            "auth","configuration" -> t("Review the connection settings and try again.","请检查连接设置后重试。")
+                            "storage" -> t("Saved results couldn’t be read. Start a new comparison.","无法读取已有结果，请重新对照。")
+                            "unavailable" -> t("Model unavailable. Refresh or choose a different model.","模型不可用，请刷新或改选其他模型。")
+                            "unsupported","protocol" -> t("Check that the provider supports model discovery.","请确认服务商支持查询模型列表。")
                             "changed" -> t("Connections changed. Check again.","连接已变化，请重新检查。")
                             else -> t("Check your connection and retry.","请检查网络后重试。")
                         },fontSize=15.sp,color=MaterialTheme.colorScheme.error)
                         if(canResume && job.catalog?.candidates()?.contains(job.candidate)==true)
-                            Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(t("Resume comparison","继续对照"))}
+                            Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(if(job.completed==total)t("Recheck saved results","重新核实已有结果") else t("Resume comparison","继续对照"))}
                         if(job.catalog==null){
                             Text(t("Chat stays on $provider","聊天继续使用 $provider"),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
                             Text(t("Compare models for delegated read-only research. Edits and manual choices stay unchanged.",
@@ -391,7 +395,7 @@ internal class Connections(private val host: Main) {
                                 val advice=when(reason){
                                     "incompatible","unsupported" -> t("No compatible model","没有兼容模型")
                                     "auth","configuration" -> t("Review connection","请检查连接设置")
-                                    "plan_background" -> t("Refresh with Vivy open","回前台刷新")
+                                    "foreground","plan_background" -> t("Refresh with Vivy open","回前台刷新")
                                     else -> t("Couldn’t load · Refresh to retry","无法加载，请刷新重试")
                                 }
                                 Text("$name · $advice",color=muted)
