@@ -290,12 +290,12 @@ db.executescript("""
 CREATE TABLE room_turns(scope,thread,seq,job,origin);
 CREATE TABLE room_agents(scope,thread);
 CREATE TABLE turn_runs(thread,seq,job,status);
-CREATE TABLE turns(thread,seq,role,body,startJob,startProject,replyJob);
+CREATE TABLE turns(thread,seq,role,body,startJob,startProject,replyJob,startMount);
 INSERT INTO room_turns VALUES ('room','agent',1,'job','source');
 INSERT INTO room_agents VALUES ('room/concurrent','agent');
 INSERT INTO turn_runs VALUES ('agent',1,'job','Completed');
-INSERT INTO turns VALUES ('agent',1,'user','q','job','project',NULL);
-INSERT INTO turns VALUES ('agent',2,'assistant','a',NULL,NULL,NULL);
+INSERT INTO turns VALUES ('agent',1,'user','q','job','worker',NULL,'project');
+INSERT INTO turns VALUES ('agent',2,'assistant','a',NULL,NULL,NULL,NULL);
 """)
 def recalled(project='project'):
     return db.execute(recall,('room',project,6)).fetchone()
@@ -308,7 +308,10 @@ db.execute("UPDATE turn_runs SET status='Answered'")
 assert recalled()==('source','job','q','a')
 db.execute("INSERT INTO room_turns VALUES ('room','agent',3,'new','other')")
 assert recalled()==('source','job','q','a')
-print('PASS writing evidence requires matching project, job and final reply')
+assert recalled('worker') is None
+db.execute("UPDATE turns SET startMount=NULL WHERE seq=1")
+assert recalled() is None and recalled('worker') is None
+print('PASS writing evidence requires sending mount, job and final reply')
 
 # A private room reference must belong to this foreground turn, not a peer
 # worker, another room of the same Skill, or a stale retry.

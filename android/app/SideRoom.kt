@@ -256,9 +256,10 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         val owner=scope(roomId)
         val epoch=host.access.epoch()
         val result=withContext(Dispatchers.IO) {
-            val info=host.space.projectInfo()
-            check(!info.optBoolean("unavailable"))
-            RoomThreads(host.versions.db).writingEvidence(owner,SessionLog.id(info.optString("id")),limit)
+            val mount=host.space.target()
+            val id=mount.getString("id")
+            check(!mount.optBoolean("unavailable") && id.isNotBlank())
+            RoomThreads(host.versions.db).writingEvidence(owner,SessionLog.id(id),limit)
         }
         check(current() && epoch==host.access.epoch())
         return result
