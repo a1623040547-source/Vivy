@@ -192,7 +192,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                     batch.add(JSONObject().put("job",job).put("thread",c.getString(1))
                         .put("sourceUid",source.getString("sourceUid")).put("slot",source.getString("slot"))
                         .put("status",status).apply {
-                            if(!c.isNull(7)) put("reviewRequested",true)
+                            if(!c.isNull(7)) put("reviewRequested",true).put("reviewJob",c.getString(7))
                             if(!c.isNull(4)) put("revises",c.getString(4))
                                 .put("taskRoot",c.getString(5)).put("taskVersion",c.getInt(6))
                         })
