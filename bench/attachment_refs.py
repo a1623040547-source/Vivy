@@ -17,8 +17,10 @@ def sql(prefix, source=files):
 
 
 manifest = sql("SELECT info,position FROM imports")
-exact = sql("SELECT info FROM imports WHERE thread=? AND seq=? AND position=? AND sha=?")
-legacy = sql("SELECT info,seq,position FROM imports")
+exact_template = sql("SELECT info FROM imports WHERE thread=? AND seq=? AND position=? AND sha=?")
+legacy_template = sql("SELECT info,seq,position FROM imports")
+exact = exact_template.replace("$filter", "")
+legacy = legacy_template.replace("$filter", "")
 insert = sql("INSERT INTO imports VALUES", picker)
 claim = sql("INSERT INTO imports SELECT", queue)
 sha = hashlib.sha256(b"same pixels").hexdigest()
@@ -100,3 +102,49 @@ with tempfile.TemporaryDirectory() as tmp:
     db.close()
 print("Draft SQL: restart, isolation, aliases, queue rollback, cancellation and send passed")
 print("Attachment SQL: legacy aliases, message slots, queue claim, other chats and restart passed")
+
+# One room agent may serve several sending mounts without changing its own checkout.
+# Reuse production predicates, including the filter before digest alias grouping.
+scope = files.split('val filter="""', 1)[1].split('"""', 1)[0]
+room_exact = exact_template.replace("$filter", scope)
+room_digest = legacy_template.replace("$filter", scope)
+history = sql("SELECT seq,position,sha,info FROM imports").replace("${room.filter}", scope)
+db = sqlite3.connect(":memory:")
+db.execute(sql("CREATE TABLE IF NOT EXISTS imports", picker))
+db.executescript("""
+CREATE TABLE room_agents(scope TEXT PRIMARY KEY,thread TEXT UNIQUE NOT NULL);
+CREATE TABLE room_turns(scope TEXT,origin TEXT,thread TEXT,job TEXT UNIQUE,seq INTEGER,PRIMARY KEY(scope,origin));
+CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,startJob TEXT,startProject TEXT,startMount TEXT,PRIMARY KEY(thread,seq));
+INSERT INTO room_agents VALUES('room/concurrent','agent');
+""")
+for i, (project, mount) in enumerate([('P','A'), ('P','B'), ('Q','B'), ('P',None),
+                                      ('P','B'), ('P','B'), ('P',None)], 1):
+    db.execute("INSERT INTO room_turns VALUES('room',?,'agent',?,?)", (f'u{i}', f'j{i}', i))
+    db.execute("INSERT INTO turns VALUES('agent',?,'user',?,?,?)", (i, f'j{i}', project, mount))
+    db.execute(insert, ('agent', i, 0, sha, f'alias{i}'))
+db.execute(insert, ('agent', 1, 1, other, 'only-in-A'))
+slots = tuple(range(1, 8))
+history = history.replace("$slots", ",".join("?" for _ in slots))
+
+
+def check_room(params, allowed):
+    rows = list(db.execute(history, ('agent', *slots, *params)))
+    assert {row[0] for row in rows} == allowed, rows
+    choices = list(db.execute(room_digest, ('agent', sha, *params)))
+    assert {row[0] for row in choices} == {f'alias{i}' for i in allowed}, choices
+    assert not list(db.execute(room_digest, ('agent', other, *params)))
+    for i in slots:
+        assert bool(db.execute(room_exact, ('agent', i, 0, sha, *params)).fetchone()) == (i in allowed)
+
+
+active = ('room','u5','5','j5','P','B')
+check_room(active, {2, 5})
+check_room(('room','u7','7','j7','P',''), {4, 7})
+for index, invalid in enumerate(('foreign', 'u2', '2', 'j2', 'Q', 'A')):
+    check_room((*active[:index], invalid, *active[index+1:]), set())
+db.execute("UPDATE turns SET startJob='stale' WHERE seq=2")
+check_room(active, {5})
+db.execute("DELETE FROM room_agents")
+check_room(active, set())
+db.close()
+print("Room imports: ref, digest, aliases and history agree across mounts, projects, missing bindings and stale turns")

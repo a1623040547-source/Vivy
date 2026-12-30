@@ -36,6 +36,7 @@ final class NativeCodex {
   private final SessionLog log;
   private final boolean foregroundRoom;
   private final String roomOwner;
+  private final AttachmentFiles.RoomImports roomImports;
   private final int userSeq;
   private boolean replacedEmptySession;
   private static final class EmptySession extends IOException {}
@@ -300,6 +301,12 @@ final class NativeCodex {
     return zh ? "运行工程命令" : "Running a project command";
   }
 
+  private void checkRoomReader() {
+    if (foregroundRoom && (closed || !host.running || !chat.equals(host.thread)
+        || !roomOwner.equals(host.agentScope) || !task.equals(host.task.optString("taskId"))
+        || userSeq!=TurnStore.seq(host.task))) throw new IllegalStateException();
+  }
+
   NativeCodex(Main a, String id, String token, NativeTools tools) {
     waitToken=token;
     host = a;
@@ -320,6 +327,10 @@ final class NativeCodex {
     foregroundRoom=a.task.optBoolean("roomForeground");
     roomOwner=a.task.optString("roomOwner");
     userSeq=TurnStore.seq(a.task);
+    JSONObject mount=a.task.optJSONObject("roomTarget");
+    roomImports=foregroundRoom ? new AttachmentFiles.RoomImports(
+        roomOwner,a.task.optString("roomOrigin"),userSeq,task,
+        log.project,SessionLog.id(mount==null ? "" : mount.optString("id"))) : null;
     pendingReview=a.task.optBoolean("reviewInstalled");
     installedReceipt=a.task.optString("installedReceipt","");
     installedCode=a.versions.code;
@@ -1636,16 +1647,19 @@ final class NativeCodex {
           if(tool.equals("attachment_read")) {
             JSONObject page;
             try {
+              checkRoomReader();
               JSONObject read=p.getJSONObject("arguments");
               if ("view".equals(read.optString("mode")) &&
                   (deniedView!=null || host.providers.excludesImage(revision,Gateway.modelId(transport.config()))))
                 page=ConnectionCapabilities.viewUnavailable();
-              else page=new AttachmentFiles(host).access(chat,read,userSeq,task,picture->{
+              else page=new AttachmentFiles(host).access(chat,read,userSeq,task,roomImports,picture->{
+                checkRoomReader();
                 if(media!=null)throw new IllegalStateException();
                 viewCall=p.optString("callId");
                 media=picture;
                 return kotlin.Unit.INSTANCE;
               });
+              checkRoomReader();
             } catch(Exception unavailable){page=new JSONObject().put("error","attachment_unavailable_or_invalid_range");}
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",!page.has("error")).put("contentItems",new JSONArray().put(new JSONObject()
@@ -1659,13 +1673,14 @@ final class NativeCodex {
               if(worker || !turnId.equals(p.optString("turnId")) || closed || !host.running
                   || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
                 throw new IllegalStateException();
+              checkRoomReader();
               ConversationHistory history=new ConversationHistory(host.versions.db,chat,userSeq-1);
               JSONObject args=p.getJSONObject("arguments");
               page=host.agentScope!=null || host.task.optBoolean("roomForeground") || args.has("job") || args.has("origin")
                   ? history.roomMessages(args,host.agentScope,host.task,log.project)
                   : history.currentMessages(args);
-              if(host.task.optBoolean("roomForeground") && !args.has("job") && !args.has("origin"))
-                new AttachmentFiles(host).historyRefs(chat,page.optJSONArray("messages"));
+              if(roomImports!=null && !args.has("job") && !args.has("origin"))
+                new AttachmentFiles(host).historyRefs(chat,page.optJSONArray("messages"),roomImports);
               if(closed || !host.running || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
                 throw new IllegalStateException();
             } catch(IllegalArgumentException | JSONException invalid) {
