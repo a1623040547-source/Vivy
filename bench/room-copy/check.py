@@ -51,8 +51,14 @@ if not any(n["text"] == role for n in app):
     raise SystemExit("Wrong chat page")
 copies = [n for n in app if n["content-desc"] == "Copy reply" and n["enabled"] == "true"]
 x, y, right, bottom = bounds(max(copies, key=lambda n: bounds(n)[1]))
-if not any(n["text"].startswith(marker) and bounds(n)[1] < bottom
-           and bounds(n)[3] >= y and bounds(n)[2] <= x for n in app):
+# Rich rendering splits the heading, quote and list into separate accessibility nodes.
+# Anchor to this reply's avatar, then require the last block beside its trailing icon.
+avatars = {"Ophelia": "Open Ophelia", "Matsumoto": "Conversation & privacy"}
+start = max((bounds(n)[1] for n in app if n["content-desc"].startswith(avatars[role])
+             and bounds(n)[1] < bottom), default=0)
+body = [n for n in app if n["text"] and start <= bounds(n)[1] < bottom
+        and bounds(n)[2] <= x]
+if not any(n["text"].startswith(marker) for n in body) or not any(bounds(n)[3] >= y for n in body):
     raise SystemExit("Expected a synthetic response adjacent to the copy control")
 for _ in range(2):
     shell("input", "tap", (x+right)//2, (y+bottom)//2)
