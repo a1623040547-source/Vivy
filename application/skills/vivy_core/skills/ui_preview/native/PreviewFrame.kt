@@ -63,6 +63,10 @@ internal object PreviewFrame {
                     n.children.forEach(::append)
                 }
                 append(root)
+                if(step?.optJSONObject("timeline")?.optString("surface")=="compose_windows") {
+                    for(window in PreviewTimeline.extraWindows(view))
+                        PreviewTimeline.visitWindow(window) { _,node -> append(node) }
+                }
                 if(!stop && index<count) {
                     val op=requireNotNull(step).getString("action")
                     val trace=if(step.has("timeline")) {
@@ -75,7 +79,7 @@ internal object PreviewFrame {
                     }
                     fun afterAction() {
                         trace?.mark("accepted")
-                        settle(view,metrics) {
+                        settle(view,metrics,trace?.observeMs ?: 0) {
                             try { frame(index+1,trace?.finish(metrics.optBoolean("settle_timeout"))==false) }
                             catch(t:Throwable){fail(t)}
                         }
@@ -158,7 +162,7 @@ internal object PreviewFrame {
 
     // Wait for redraws (e.g. AnimatedVisibility) to settle without blocking either UI thread.
     // Infinite animations get a bounded sample, never a claim of a stable frame.
-    private fun settle(view:ComposeView, metrics:JSONObject, ready:()->Unit) {
+    private fun settle(view:ComposeView, metrics:JSONObject, observeMs:Int=0, ready:()->Unit) {
         val started=uptimeMillis()
         var last=started
         var idleFrames=0
@@ -172,7 +176,7 @@ internal object PreviewFrame {
                 // evidence of a settled animation. Require undisturbed frame
                 // opportunities as well as elapsed time since the last draw.
                 idleFrames++
-                val quiet=idleFrames>=5 && now-last>=120 && !view.isLayoutRequested
+                val quiet=now-started>=observeMs && idleFrames>=5 && now-last>=120 && !view.isLayoutRequested
                 if(view.isAttachedToWindow && !quiet && now-started<2500) {
                     view.postOnAnimation(this)
                     return

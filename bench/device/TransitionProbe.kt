@@ -30,3 +30,27 @@ import org.json.JSONObject
         }
     }
 }
+
+// Both variants finish closed. Only the faulty one briefly remounts the popup after idle.
+@Composable fun MenuProbe(data: JSONObject) {
+    var show by remember { mutableStateOf(true) }
+    var tapped by remember { mutableStateOf(false) }
+    var pinned by remember { mutableStateOf(false) }
+    LaunchedEffect(tapped) {
+        if (tapped) {
+            if (data.optBoolean("blink")) {
+                kotlinx.coroutines.delay(200)
+                show = true
+                repeat(4) { withFrameNanos { } }
+                show = false
+            }
+            pinned = true
+        }
+    }
+    Text(if (pinned) "Pinned" else "Conversation", Modifier.testTag("row"))
+    if (show) androidx.compose.ui.window.Popup {
+        Button(onClick = { show = false; tapped = true }, modifier = Modifier.testTag("pin")) {
+            Text("Pin")
+        }
+    }
+}
