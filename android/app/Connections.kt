@@ -403,7 +403,7 @@ internal class Connections(private val host: Main) {
         val rows=rememberLazyListState()
         LaunchedEffect(failed) {
             // The inline error is above the viewport on longer catalogues.
-            if(visible && failed && listData!=null && rows.firstVisibleItemIndex>0)
+            if(visible && failed && listData!=null && rows.canScrollBackward)
                 android.widget.Toast.makeText(host,R.string.vi_connection_refresh_failed,android.widget.Toast.LENGTH_SHORT).show()
         }
         LazyColumn(Modifier.fillMaxSize(),state=rows) {
@@ -451,7 +451,7 @@ internal class Connections(private val host: Main) {
                             "foreground","plan_background" -> host.getString(R.string.vi_connection_resume_help)
                             "auth","configuration" -> host.getString(R.string.vi_connection_check_settings)
                             "storage" -> host.getString(R.string.vi_connection_unreadable)
-                            "unavailable" -> host.getString(R.string.vi_connection_unavailable_model)
+                            "unavailable" -> host.getString(R.string.vi_connection_load_failed)
                             "unsupported","protocol" -> host.getString(R.string.vi_connection_discovery_help)
                             "changed" -> host.getString(R.string.vi_connection_stale)
                             else -> host.getString(R.string.vi_connection_network_error)
