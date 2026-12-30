@@ -2,4 +2,7 @@
     <string name="vi_space_label">设备存储</string>
     <string name="vi_space_free">可用 %1$s</string>
     <string name="vi_space_refresh">刷新可用空间</string>
+    <string name="vi_tile_open">打开 Vivy</string>
+    <string name="vi_tile_action">快捷磁贴操作</string>
+    <string name="vi_tile_unavailable">存储空间不可用</string>
 </resources>

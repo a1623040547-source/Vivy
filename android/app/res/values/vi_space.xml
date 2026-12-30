@@ -2,4 +2,7 @@
     <string name="vi_space_label">Device storage</string>
     <string name="vi_space_free">%1$s free</string>
     <string name="vi_space_refresh">Refresh available space</string>
+    <string name="vi_tile_open">Open Vivy</string>
+    <string name="vi_tile_action">Quick Settings action</string>
+    <string name="vi_tile_unavailable">Storage unavailable</string>
 </resources>
