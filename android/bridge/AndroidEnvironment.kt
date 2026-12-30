@@ -26,6 +26,9 @@ internal object AndroidEnvironment {
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
         "calendar.status" to "Check visible event editor and read permission separately. An unseen editor may still handle calendar.draft. No calendar access.",
         "calendar.draft" to "Only for a requested timed event. Foreground handoff to a calendar editor with title (1–256 characters), startMs and endMs (integer Unix milliseconds, end after start). User decides whether to save. Never report it saved or retry automatically.",
+        "playback.status" to "State and temporary ref for the audio or video the user opened in this foreground Vivy chat. No other apps.",
+        "playback.play" to "Resume requested playback. Input ref from playback.status. Check playing.",
+        "playback.pause" to "Pause requested playback. Input ref from playback.status. Check playing.",
         "media.status" to "User-driven picker capabilities.",
         "media.probe" to "Local media metadata only. All media tools take path: current chat attachment, checkout file or earlier output. Results stay in this workspace.",
         "media.frame" to "Nearest video frame as JPEG. path, atMs (default 0), width 64–1280. Use view_image on the returned path.",
@@ -58,6 +61,12 @@ internal object AndroidEnvironment {
         private var visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
         private val seq=TurnStore.seq(host.task)
+        private val viewer=if(key.startsWith("playback.") && host===window && window?.pages?.active==false)
+            host.viewerControl else null
+        fun playback(action:String, input:JSONObject):JSONObject {
+            if(current()!==host || viewer==null) return ViewerControl.error("open_media_in_current_chat")
+            return viewer.run(this,action,input)
+        }
         private val cwd=if(key.startsWith("media."))host.requests.workingDirectory(thread,job) else null
         fun media(operation:String,input:JSONObject):JSONObject {
             if(!authorized())return JSONObject().put("status","cancelled")
@@ -124,6 +133,9 @@ internal object AndroidEnvironment {
             return result
         }
         private fun publishChecked(answer:JSONObject):JSONObject {
+            if(answer.has("ref") && key.startsWith("playback.") &&
+                (current()!==host || viewer?.matches(answer.optString("ref"))!=true))
+                return ViewerControl.error("player_closed")
             if(exportScope!=null && answer.optString("status")=="ok" && !exportScope.current())
                 return JSONObject().put("status","unavailable").put("reason","workspace_access_changed")
             val sample=key=="location.current" || key=="location.status" || key=="sensors.read"
@@ -167,6 +179,7 @@ internal object AndroidEnvironment {
         val input=args.optJSONObject("inputs") ?: JSONObject()
         if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)
         if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
+        if(key.startsWith("playback.")) return scope.playback(key.substringAfter('.'),input)
         if(key.startsWith("files.")) {
             if(!SharedText.valid(key,input)) return reject("invalid_shared_text_request")
             return try { scope.exportScope!!.exchange(key,input,scope::authorized) }

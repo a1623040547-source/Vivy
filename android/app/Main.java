@@ -182,6 +182,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   boolean isDestroyed(){return destroyed;}
   boolean isFinishing(){return screen!=null && screen.isFinishing();}
   boolean hasWindow(){return screen!=null;}
+  volatile ViewerControl viewerControl;
   boolean visible(){return foreground;}
   java.lang.ref.WeakReference<RoomPort> roomWindow;
   Main deviceWindow() {

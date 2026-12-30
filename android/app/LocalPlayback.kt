@@ -4,6 +4,9 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import org.json.JSONObject
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -23,7 +26,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.util.Locale
 
 /** All player calls, focus callbacks and decoder teardown share a single looper. */
-private class Playback(private val audio: AudioManager, private val file: LocalMediaSource,
+private class Playback(host: Main, private val audio: AudioManager, private val file: LocalMediaSource,
                        private val update: (Int, Int, Float, Boolean, Boolean) -> Unit,
                        private val fail: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -39,13 +42,45 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
         .setOnAudioFocusChangeListener({ change -> if (change < 0) pause() }, io).build()
     private val clock: Runnable = Runnable { deliver() }
 
+    private val control = ViewerControl(host, { io.post(it) }, ::command)
+    private var session: MediaSession? = null
+    init { control.mount() }
+
+    private fun connect(host: Main) {
+        val media = MediaSession(host, "Vivy viewer")
+        session = media
+        media.setCallback(object : MediaSession.Callback() {
+            override fun onPlay() = play()
+            override fun onPause() = pause()
+        }, io)
+        media.isActive = true
+    }
+
+    private fun command(action: String): JSONObject {
+        val p = player ?: return ViewerControl.error("player_closed")
+        if (!ready || !control.active()) return ViewerControl.error("player_not_ready")
+        when (action) {
+            "play" -> startPlaying(p)
+            "pause" -> pausePlaying()
+            "status" -> Unit
+            else -> return ViewerControl.error("unknown_command")
+        }
+        val playing = p.isPlaying
+        val result = JSONObject().put("playing",playing).put("positionMs",p.currentPosition)
+            .put("durationMs",p.duration)
+        if (action == "play" && !playing || action == "pause" && playing)
+            return result.put("status","unavailable").put("reason",if (denied) "audio_focus_denied" else "state_unconfirmed")
+        return result.put("status","ok")
+    }
+
     private fun work(run: () -> Unit) {
         io.post {
             if (!closed) try { run() } catch (_: Exception) { error() }
         }
     }
     private fun error() {
-        main.post { if (!closed) fail() }
+        ready = false
+        main.post { if (!closed) { close(); fail() } }
     }
     private fun deliver(): Unit = work {
         val p = player ?: return@work
@@ -55,11 +90,17 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
         val ratio = if (p.videoHeight > 0) p.videoWidth.toFloat() / p.videoHeight else 1f
         val playing = p.isPlaying
         val noFocus = denied
+        val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        runCatching {
+            session?.setPlaybackState(PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)
+                .setState(state, pos.toLong(), if (playing) 1f else 0f).build())
+        }
         main.post { if (!closed) update(pos, duration, ratio, playing, noFocus) }
         io.removeCallbacks(clock)
         if (playing) io.postDelayed(clock, 250)
     }
-    fun open(surface: Surface?, start: Int, autoplay: Boolean) = work {
+    fun open(host: Main, surface: Surface?, start: Int, autoplay: Boolean) = work {
         val p = MediaPlayer()
         player = p
         p.setAudioAttributes(attributes)
@@ -68,6 +109,7 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
         p.setOnPreparedListener {
             if (!closed) {
                 ready = true
+                runCatching { connect(host) }
                 if (start > 0) seek(start)
                 if (autoplay) play() else deliver()
             }
@@ -80,13 +122,17 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
         file.prepare(p)
         p.prepareAsync()
     }
-    fun play() = work {
-        if (!ready) return@work
+    fun play() = work { if (ready && control.active()) player?.let { startPlaying(it) } }
+    private fun startPlaying(p: MediaPlayer) {
+        if (p.isPlaying) return
         denied = audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (!denied) player?.start()
+        if (!denied) {
+            if (control.active()) p.start() else audio.abandonAudioFocusRequest(request)
+        }
         deliver()
     }
-    fun pause(): Unit = work {
+    fun pause(): Unit = work { pausePlaying() }
+    private fun pausePlaying() {
         if (ready && player?.isPlaying == true) player?.pause()
         audio.abandonAudioFocusRequest(request)
         deliver()
@@ -95,10 +141,13 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
         if (ready) player?.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST)
     }
     fun close() {
+        if (closed) return
         closed = true
+        control.unmount()
         io.post {
             io.removeCallbacksAndMessages(null)
             runCatching { audio.abandonAudioFocusRequest(request) }
+            runCatching { session?.release() }
             runCatching { player?.release() }
             thread.quitSafely()
         }
@@ -116,14 +165,14 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
     var position by remember { mutableIntStateOf(0) }
     var ratio by remember { mutableFloatStateOf(1f) }
     var drag by remember { mutableStateOf<Float?>(null) }
-    var foreground by remember { mutableStateOf(false) }
+    var visit by remember { mutableStateOf<Long?>(null) }
     var first by remember { mutableStateOf(true) }
     DisposableEffect(host) {
         val life = host.lifecycle
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) foreground = true
+            if (event == Lifecycle.Event.ON_RESUME) visit = host.foregroundEpoch
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                foreground = false
+                visit = null
                 player?.pause()
             }
         }
@@ -131,9 +180,9 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
         onDispose { life.removeObserver(observer) }
     }
     LaunchedEffect(pauseSignal) { if (pauseSignal > 0) player?.pause() }
-    DisposableEffect(surface, foreground, file) {
-        val active = if (foreground && (!video || surface != null)) {
-            Playback(host.getSystemService(AudioManager::class.java)!!, file, { pos, length, aspect, live, noFocus ->
+    DisposableEffect(surface, visit, file) {
+        val active = if (visit != null && (!video || surface != null)) {
+            Playback(host, host.getSystemService(AudioManager::class.java)!!, file, { pos, length, aspect, live, noFocus ->
                 if (length <= 0) failure() else {
                     position = pos.coerceIn(0, length)
                     duration = length
@@ -144,7 +193,7 @@ private class Playback(private val audio: AudioManager, private val file: LocalM
                 }
             }, failure).also {
                 player = it
-                it.open(surface, position, first)
+                it.open(host, surface, position, first)
                 first = false
             }
         } else null

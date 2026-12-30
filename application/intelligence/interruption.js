@@ -26,7 +26,7 @@ function turnCheckpoint(s) {
 
 // Installed packages and shared documents change independently of the source revision.
 function isLiveAndroidQuery(action) {
-  return action.op === "invoke" && action.name === "android.run" && ["apps.list", "files.list", "files.read"].includes(action.args?.operation);
+  return action.op === "invoke" && action.name === "android.run" && ["apps.list", "playback.status", "files.list", "files.read"].includes(action.args?.operation);
 }
 
 // An operation with no receipt might have reached Android. A fresh inspection

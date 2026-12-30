@@ -19,7 +19,7 @@ final class Operations {
   static JSONObject catalog() throws JSONException {
     return new JSONObject()
         .put(PlatformExecutor.NAME, "Agent only. skill, tool (words|bytes|upper|sort), key. Requires an in-scope skill, ask policy and one explicit approval. Never request credentials. Denied means stop.")
-        .put("android.catalog","List Android environment operations (shared project files, SSH, local video and audio, apps, calendar drafts, location, sensors, health, services and widgets). Optional group.")
+        .put("android.catalog","List Android environment operations (shared project files, SSH, local video, audio and playback, apps, calendar drafts, location, sensors, health, services and widgets). Optional group.")
         .put("android.run","Use an operation from android.catalog. args: {operation,inputs}. Returns live availability or an explicit error.")
         .put("device.list", "List bound apps and advertised jni references for Skill Creator routines. No arguments. Check execution separately.")
         .put("device.project","Bound editors with projects=true in device.list. User reviews each request. {id,op:status|read|save|play,project?}. Omit project for status. Save adds text and expectedSha256 from read (empty for create). Verify writes by reading. Play requests launch only.")
