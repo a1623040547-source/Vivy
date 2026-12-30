@@ -524,7 +524,7 @@ final class NativeTools {
           tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
         }
         if(name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
-            name.matches("session_history|workspace_list|schedule|skill_call|skill_search|app_operation"))
+            name.matches("session_history|session_log|workspace_list|schedule|skill_call|skill_search|app_operation"))
           visible.put(tool);
       }
       // Do not narrow a profile that has no way to disclose its tools again.
@@ -706,10 +706,10 @@ final class NativeTools {
         String type=item.getString("type");
         if(type.matches("message|reasoning"))continue;
         if(!"function_call".equals(type) || !item.isNull("namespace") || !permits(item.getString("name")))
-          throw new ModelFailure("unsupported_tool");
+          throw ModelFailure.rejected(ModelFailure.RejectedCall.SCOPE);
         if(!receiptJob.isEmpty() && (!"task_status".equals(item.optString("name")) ||
             !receiptJob.equals(new JSONObject(item.getString("arguments")).optString("job"))))
-          throw new ModelFailure("unsupported_tool");
+          throw ModelFailure.rejected(ModelFailure.RejectedCall.RECEIPT);
         if(planning && "skill_call".equals(item.optString("name")))
           requireResearch(new JSONObject(item.getString("arguments")));
         if(planning && "request_user_input".equals(item.optString("name")))item.put("namespace","message_user");

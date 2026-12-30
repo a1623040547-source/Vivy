@@ -600,11 +600,13 @@ final class NativeCodex {
       requestProof=checkpoint;
       exportSent=false;
       String linkedFailure=TraceLinks.failure(host.versions.db,chat);
+      boolean discovery=!roomPersona.isEmpty() && receiptJob.isEmpty() && roomTools.get()==NativeTools.RoomTools.ENTRY;
+      String readLog=discovery?"Discover session diagnostics via core_info only if needed.":"Use session_log for correlated tool results.";
       if(replacedEmptySession)source.put("instructions",source.optString("instructions")+
-          "\nThe local session file was empty. Use session_history to check prior context. Only act on the new request.");
-      if(!linkedFailure.isEmpty())source.put("instructions",source.optString("instructions")+"\nRead the linked failure with session_log ref "+linkedFailure+". The reference is read-only and does not authorize replaying the original task.");
+          "\nThe local session file was empty. "+(discovery?"Find history via core_info.":"Use session_history to check prior context.")+" Only act on the new request.");
+      if(!linkedFailure.isEmpty())source.put("instructions",source.optString("instructions")+"\n"+(discovery?"Discover session diagnostics via core_info for linked ref ":"Read the linked failure with session_log ref ")+linkedFailure+". The reference is read-only and does not authorize replaying the original task.");
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
-      if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". Use session_log for correlated tool results.");
+      if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". "+readLog);
       if(recovery!=null && !recovery.equals(checkpoint)) {
         providerFailure=new ModelFailure("changed");
         throw providerFailure;
@@ -655,6 +657,8 @@ final class NativeCodex {
       while (true) {
         if(retry.planRepair && tools.planning)source.put("instructions",instructions+
             "\nYour previous plan was empty. Use the tool results already available to propose a concrete plan or ask for missing information.");
+        if(retry.callRepair)source.put("instructions",instructions+
+            "\nThe previous tool batch was rejected before execution. Continue the original request with a valid call from this request's tools and a fresh unique ID. Discover missing capabilities via core_info if offered. If unavailable, explain the remaining gap.");
         int attempt=retry.attempt;
         long delay=retry.remaining(System.currentTimeMillis());
         if(delay>0) {
@@ -733,7 +737,7 @@ final class NativeCodex {
               check(waits.edit().putString(waitToken,checkpoint).commit());
               continue;
             }
-            if (oneShot!=null || closed || !retry.schedule(failure,now)) {
+            if (oneShot!=null || closed || !retry.scheduleRoom(failure,now,foregroundRoom && !roomPersona.isEmpty() && receiptJob.isEmpty())) {
               providerFailure=failure;
               throw failure;
             }

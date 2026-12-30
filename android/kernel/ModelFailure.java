@@ -15,6 +15,13 @@ final class ModelFailure extends IOException {
   JSONObject requestDiagnostic;
   final long retryAfter;
 
+  enum RejectedCall { EMPTY, ID, NAME, INDEX, CHANGED_ID, DUPLICATE_ID, FORMAT, SCOPE, RECEIPT }
+  static ModelFailure rejected(RejectedCall reason) throws JSONException {
+    ModelFailure f=new ModelFailure("unsupported_tool");
+    f.requestDiagnostic=new JSONObject().put("callRejected",reason.name());
+    return f;
+  }
+
   ModelFailure(String code) {
     this(code, 0, 0);
   }
@@ -182,7 +189,7 @@ final class ModelFailure extends IOException {
   // then sleep on the monotonic clock. No prompt, reply or credentials.
   static final class Retry {
     int attempt, malformed;
-    boolean planRepair;
+    boolean planRepair,callRepair;
     long due;
     String reason="";
     static Retry restore(String saved,String proof) throws JSONException {
@@ -193,15 +200,27 @@ final class ModelFailure extends IOException {
       r.attempt=row.getInt("attempt");
       r.malformed=row.getInt("malformed");
       r.planRepair=row.optBoolean("planRepair");
+      r.callRepair=row.optBoolean("callRepair");
       r.due=row.getLong("due");
       r.reason=row.getString("reason");
       return r;
     }
     String save(String proof) throws JSONException {
       return new JSONObject().put("proof",proof).put("attempt",attempt)
-          .put("planRepair",planRepair).put("malformed",malformed).put("due",due).put("reason",reason).toString();
+          .put("callRepair",callRepair).put("planRepair",planRepair).put("malformed",malformed).put("due",due).put("reason",reason).toString();
     }
     long remaining(long now){return Math.max(0,due-now);}
+    // A rejected response never reached Core. Do not replay any tool output or widen scope.
+    boolean scheduleRoom(ModelFailure failure,long now,boolean room) {
+      if(!room || !failure.code.equals("unsupported_tool") || failure.requestDiagnostic==null ||
+          !failure.requestDiagnostic.has("callRejected"))return schedule(failure,now);
+      if(callRepair)return false;
+      callRepair=true;
+      due=now;
+      reason=failure.code;
+      attempt++;
+      return true;
+    }
     boolean schedule(ModelFailure failure,long now) {
       if("empty_plan".equals(failure.code)) {
         if(planRepair)return false;

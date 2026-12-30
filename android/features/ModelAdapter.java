@@ -139,13 +139,13 @@ final class ModelAdapter {
       if (gemini) return message.put("parts",new JSONArray().put(new JSONObject().put("text",result())));
       if (!calls.isEmpty() || expectsCall) {
         if (!finished) throw new ModelFailure("incomplete_stream");
-        if (calls.isEmpty()) throw new ModelFailure("unsupported_tool");
+        if (calls.isEmpty()) throw ModelFailure.rejected(ModelFailure.RejectedCall.EMPTY);
         JSONArray out=new JSONArray();
         for (int i=0;i<calls.size();i++) {
           Fragment part=calls.get(i);
           if (part==null || part.id==null || !part.id.matches("[a-zA-Z0-9_.:-]{1,200}"))
-            throw new ModelFailure("unsupported_tool");
-          if(names==null || !names.contains(part.name.toString())) throw new ModelFailure("unsupported_tool");
+            throw ModelFailure.rejected(ModelFailure.RejectedCall.ID);
+          if(names==null || !names.contains(part.name.toString())) throw ModelFailure.rejected(ModelFailure.RejectedCall.NAME);
           JSONObject fn=new JSONObject().put("name",part.name.toString()).put("arguments",part.args.toString());
           out.put(new JSONObject().put("id",part.id).put("type","function").put("function",fn));
         }
@@ -160,10 +160,10 @@ final class ModelAdapter {
         JSONObject row=rows.getJSONObject(i);
         int index=row.optInt("index",streaming && rows.length()>1 ? -1 : i);
         if (index<0 || index>=8 || (!streaming && index!=i) || !"function".equals(row.optString("type","function")))
-          throw new ModelFailure("unsupported_tool");
+          throw ModelFailure.rejected(ModelFailure.RejectedCall.INDEX);
         Fragment part=calls.computeIfAbsent(index,unused->new Fragment());
         if (!row.isNull("id") && !row.optString("id").isEmpty()) {
-          if (part.id!=null && !part.id.equals(row.getString("id"))) throw new ModelFailure("unsupported_tool");
+          if (part.id!=null && !part.id.equals(row.getString("id"))) throw ModelFailure.rejected(ModelFailure.RejectedCall.CHANGED_ID);
           part.id=row.getString("id");
         }
         JSONObject f=row.optJSONObject("function");
@@ -208,7 +208,7 @@ final class ModelAdapter {
           case "length", "max_tokens", "max_output_tokens" -> throw new ModelFailure("truncated");
           case "content_filter", "safety", "blocklist", "recitation", "prohibited_content" ->
               throw new ModelFailure("refusal");
-          case "function_call" -> throw new ModelFailure("unsupported_tool");
+          case "function_call" -> throw ModelFailure.rejected(ModelFailure.RejectedCall.FORMAT);
           case "tool_calls" -> { finished = true; expectsCall = true; }
           case "insufficient_system_resource" -> throw new ModelFailure("unavailable");
           case "stop", "end_turn" -> finished = true;
@@ -229,14 +229,14 @@ final class ModelAdapter {
       }
       if (calls!=null && calls.length()!=0) collect(calls, streaming);
       if (!message.isNull("function_call") || (!message.isNull("tool_calls") && calls==null))
-        throw new ModelFailure("unsupported_tool");
+        throw ModelFailure.rejected(ModelFailure.RejectedCall.FORMAT);
       Object content = message.opt(gemini ? "parts" : "content");
       if (content instanceof String) text.append(content);
       else if (content instanceof JSONArray blocks) {
         for (int i = 0; i < blocks.length(); i++) {
           JSONObject part = blocks.getJSONObject(i);
           if (part.optBoolean("thought")) continue;
-          if (!part.isNull("functionCall")) throw new ModelFailure("unsupported_tool");
+          if (!part.isNull("functionCall")) throw ModelFailure.rejected(ModelFailure.RejectedCall.FORMAT);
           String type = part.optString("type", "text");
           if (type.equals("refusal")) throw new ModelFailure("refusal");
           if (type.matches("text|output_text") && part.opt("text") instanceof String)

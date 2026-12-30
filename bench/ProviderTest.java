@@ -650,6 +650,20 @@ final class ProviderTest {
     check(!NativeTools.exported(conflict,"save","verified"));
     check("other".equals(conflict.getJSONObject(1).getString("output")));
     streamFaults();
+    String rejectedBatch=event(delta(0,"private_synthetic_name","{}"),"tool_calls")+"data: [DONE]\n\n";
+    try {
+      ModelAdapter.stream(fragmented(utf(rejectedBatch),5),false,Set.of("core_info"));
+      throw new AssertionError("unknown tool accepted");
+    } catch(ModelFailure e) {
+      check(e.code.equals("unsupported_tool") && "NAME".equals(e.requestDiagnostic.getString("callRejected")));
+      check(!e.requestDiagnostic.toString().contains("private"));
+      ModelFailure.Retry room=new ModelFailure.Retry();
+      check(!room.scheduleRoom(e,1,false));
+      check(room.scheduleRoom(e,1,true) && room.remaining(1)==0);
+      check(!ModelFailure.Retry.restore(room.save("a"),"a").scheduleRoom(e,2,true));
+      check(ModelFailure.Retry.restore(room.save("a"),"b").scheduleRoom(e,2,true));
+      check(!new ModelFailure.Retry().scheduleRoom(new ModelFailure("unsupported_tool"),1,true));
+    }
     String stop=event(new JSONObject(),"stop")+"data: [DONE]\n\n";
     for(int step:new int[]{1,2048}){
       byte[] raw=(event(new JSONObject().put("role","assistant").put("content","x".repeat(step)),null).repeat(8192/step)+stop).getBytes(StandardCharsets.UTF_8);

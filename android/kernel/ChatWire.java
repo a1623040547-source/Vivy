@@ -439,7 +439,8 @@ final class ChatWire {
     if(acts)for(int i=0;i<calls.length();i++){
       JSONObject call=calls.getJSONObject(i),fn=call.getJSONObject("function");
       String id=call.getString("id"),name=fn.getString("name");
-      if(!ids.add(id)||!names.contains(name))throw new ModelFailure("unsupported_tool");
+      if(!ids.add(id))throw ModelFailure.rejected(ModelFailure.RejectedCall.DUPLICATE_ID);
+      if(!names.contains(name))throw ModelFailure.rejected(ModelFailure.RejectedCall.NAME);
       if(custom.contains(name)){
         JSONObject args=new JSONObject(fn.getString("arguments"));
         if(args.length()!=1 || !(args.opt("input") instanceof String))throw new ModelFailure("protocol");
