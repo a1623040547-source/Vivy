@@ -31,6 +31,8 @@ final class ResearchRouteTest {
       JSONObject receipt=new JSONObject(history.getJSONObject(3).getString("content"));
       String value=receipt.has("matches")?receipt.getJSONArray("matches").getJSONObject(0).getString("text").split("=")[1]:
           receipt.has("body")?receipt.getString("body").split("\n")[0].split("=")[1]:receipt.getString("revision");
+      if(model.equals("labeled") && receipt.has("matches"))
+        value=receipt.getJSONArray("matches").getJSONObject(0).getString("text");
       reply.put("content",model.equals("base")?"wrong":value);
     }
     return wire.decode(new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",reply)
@@ -47,8 +49,11 @@ final class ResearchRouteTest {
     JSONObject paths=ProjectInspection.inspect("app","rev","title",sample,search);
     check(paths.getJSONArray("matches").length()==0 && paths.getJSONArray("paths").length()==2);
     check(paths.getJSONArray("paths").getString(0).equals("a/theme.xml"));
+    check(paths.getString("hint").contains("project_read"));
+    JSONObject missing=ProjectInspection.inspect("app","rev","title",sample,search.put("query","warm or cool"));
+    check(missing.getJSONArray("matches").length()==0 && missing.getString("hint").contains("project_list"));
     JSONObject text=ProjectInspection.inspect("app","rev","title",sample,search.put("query","cool"));
-    check(!text.has("paths") && text.getJSONArray("matches").getJSONObject(0).getString("path").equals("b/theme.xml"));
+    check(!text.has("hint") && !text.has("paths") && text.getJSONArray("matches").getJSONObject(0).getString("path").equals("b/theme.xml"));
     for(int i=0;i<33;i++)sample.put("z/"+i+"/theme.xml","neutral");
     paths=ProjectInspection.inspect("app","rev","title",sample,search.put("query","theme.xml"));
     check(paths.getBoolean("morePaths") && paths.getJSONArray("paths").length()==30);
@@ -60,6 +65,7 @@ final class ResearchRouteTest {
     check(ResearchRoute.enabled("A",2)==null);
     ResearchTrial.Pair result=ResearchTrial.compare("base","candidate",ResearchRouteTest::control);
     check(requests==24 && result.qualified() && result.baseline().correct()==0 && result.alternative().correct()==6);
+    check(result.baseline().receipts()==6 && result.alternative().receipts()==6);
     JSONArray saved=new JSONArray();
     int prior=requests;
     try {
@@ -69,8 +75,14 @@ final class ResearchRouteTest {
       throw new AssertionError();
     } catch (InterruptedException expected) {}
     check(saved.length()==5 && !saved.toString().contains("content"));
-    var resumed=ResearchTrial.compare("base","candidate",ResearchRouteTest::control,new JSONArray(saved.toString()),steps->{});
+    JSONArray restored=new JSONArray(saved.toString());
+    var resumed=ResearchTrial.compare("base","candidate",ResearchRouteTest::control,restored,steps->{});
     check(requests-prior==prior && resumed.alternative().correct()==result.alternative().correct());
+    check(resumed.baseline().receipts()==6 && resumed.alternative().receipts()==6);
+    for(int i=0;i<restored.length();i++)restored.getJSONObject(i).remove("receipt");
+    var legacy=ResearchTrial.compare("base","candidate",(m,r,w)->{throw new AssertionError();},restored,steps->{});
+    check(legacy.baseline().receipts()==-1 && legacy.alternative().receipts()==-1);
+    check(legacy.alternative().correct()==6 && legacy.qualified()==result.qualified());
     requests=prior;
     ResearchRoute.Evidence evidence=new ResearchRoute.Evidence(list,result);
     check(ResearchRoute.enabled("A",2)==null);
@@ -91,6 +103,10 @@ final class ResearchRouteTest {
     research.restrictResearch();
     JSONObject input=new JSONObject().put("tools",research.definitions);
     check(ResearchRoute.eligible(research,"",input,false));
+    var scoped=new JSONObject(input.toString());
+    research.scope(scoped);
+    check(scoped.getString("instructions").contains("path, line and text"));
+    check(!scoped.getString("instructions").contains("start through line"));
     check(!ResearchRoute.eligible(research,"high",input,false));
     check(!ResearchRoute.eligible(research,"",input,true));
     check(!ResearchRoute.eligible(new NativeTools(true,true,false,null),"",input,false));
@@ -128,9 +144,15 @@ final class ResearchRouteTest {
     int start=requests;
     var malformed=ResearchTrial.compare("base","broken",ResearchRouteTest::control,scores,steps->{});
     check(!malformed.qualified() && malformed.alternative().correct()==4);
+    check(malformed.alternative().receipts()==4 && malformed.baseline().receipts()==6);
     check(scores.length()==12 && requests-start==22);
     ResearchTrial.compare("base","broken",ResearchRouteTest::control,scores,steps->{});
     check(requests-start==22);
+    // A correct lookup with its original key still attached fails a raw-value request.
+    var labeled=ResearchTrial.compare("base","labeled",ResearchRouteTest::control);
+    check(labeled.alternative().receipts()==6 && labeled.alternative().correct()==4);
+    var labeledCatalog=new ResearchRoute.Catalog("A","base",List.of("labeled"),9);
+    check(!labeled.qualified() && !ResearchRoute.enable(new ResearchRoute.Evidence(labeledCatalog,labeled),labeledCatalog,"A",9));
     JSONArray interrupted=new JSONArray();
     try {
       ResearchTrial.compare("base","candidate",(model,req,wire)->{ throw new java.io.InterruptedIOException(); },

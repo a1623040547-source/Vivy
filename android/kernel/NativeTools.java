@@ -612,7 +612,8 @@ final class NativeTools {
 
   void scope(JSONObject request,boolean conversation,JSONObject submitted) throws JSONException {
     if(researchOnly)request.put("instructions",request.optString("instructions")+
-        "\nRead-only investigation. Search excerpts cover start through line. Verify each case against saved source, cite its range and conditions. State gaps.");
+        (external ? "\nproject_search matches one case-sensitive substring. Each match gives path, line and text."
+                  : "\nSearch excerpts cover start through line."));
     if(!researchOnly && !noteOnly && !skillIndex.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nFor questions about installed Skills or their capabilities, use core_info before guessing or invoking actions. Check the returned availability. Scope IDs (data): "+skillIndex);
     // Direct file tools still run in the detached checkout. Never present it as the user's selection.

@@ -341,7 +341,11 @@ internal class Connections(private val host: Main) {
                     TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(t("Stop","停止"))}
                 }else {
                     proof?.pair()?.let { pair ->
-                        fun row(id:String,s:ResearchTrial.Score)="$id · "+s.correct()+"/"+ResearchTrial.TASKS+" · "+s.millis()+" ms"
+                        fun row(id:String,s:ResearchTrial.Score)=buildString {
+                            append(id).append(" · ").append(s.millis()).append(" ms\n")
+                            if(s.receipts()>=0)append(t("Tool receipts ","工具回执 ")).append(s.receipts()).append("/").append(ResearchTrial.TASKS).append(" · ")
+                            append(t("Exact answers ","精确答案 ")).append(s.correct()).append("/").append(ResearchTrial.TASKS)
+                        }
                         Text(row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative()),fontSize=14.sp)
                     }
                     if(active==null){

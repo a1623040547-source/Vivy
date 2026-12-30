@@ -89,6 +89,11 @@ final class ProjectInspection {
                           lines[i].substring(from, Math.min(lines[i].length(), from + 400))));
             }
           }
+          if (hits.length() == 0) {
+            out.put("hint", names.length() == 0
+                ? "No literal match. Try one shorter term or inspect project_list."
+                : "Only filenames matched. Inspect the paths with project_read.");
+          }
           return out.put("matches", hits);
         }
       default: throw new IOException("Unsupported inspection.");

@@ -7,7 +7,10 @@ import org.json.*;
 final class ResearchTrial {
   static final int TASKS=6;
   interface Send { byte[] send(String model,JSONObject request,ChatWire wire)throws Exception; }
-  record Score(int correct,long millis) {}
+  record Score(int correct,long millis,int receipts) {
+    // Older score snapshots do not distinguish tool failures from answer failures.
+    Score(int correct,long millis){this(correct,millis,-1);}
+  }
   record Pair(String current,String candidate,Score baseline,Score alternative,boolean qualified) {}
   record Sample(String name,JSONObject args,String prompt,String answer) {}
 
@@ -29,7 +32,7 @@ final class ResearchTrial {
       def.put("parameters",def.remove("inputSchema"));
       specs.put(def);
     }
-    int[] correct={0,0};
+    int[] correct={0,0},receipts={0,0};
     long[] elapsed={0,0};
     boolean gain=true;
     for(int round=0;round<2;round++){
@@ -49,25 +52,29 @@ final class ResearchTrial {
         int side=(i+turn+round)%2;
         if(step==completed.length()){
           long start=System.nanoTime();
-          boolean passed=run(side==0?current:candidate,tools,specs,files,rev,cases[i],send);
-          completed.put(new JSONObject().put("nanos",System.nanoTime()-start).put("passed",passed));
+          RoutingTrial.Outcome outcome=run(side==0?current:candidate,tools,specs,files,rev,cases[i],send);
+          completed.put(new JSONObject().put("nanos",System.nanoTime()-start)
+              .put("passed",outcome==RoutingTrial.Outcome.PASSED)
+              .put("receipt",outcome!=RoutingTrial.Outcome.WRONG_TOOL));
           commit.save(completed);
         }
         JSONObject row=completed.getJSONObject(step++);
         long duration=row.getLong("nanos");
         if(duration<0 || duration>600_000_000_000L)throw new IllegalArgumentException();
         if(row.getBoolean("passed"))correct[side]++;
+        if(!row.has("receipt"))receipts[side]=-1;
+        else if(receipts[side]>=0 && row.getBoolean("receipt"))receipts[side]++;
         time[side]+=duration;
       }
       for(int i=0;i<2;i++)elapsed[i]+=time[i];
       // Compare speed only when both finished all tasks. Both rounds must agree.
       gain &= correct[0]-before<cases.length || time[1]<time[0]*0.8;
     }
-    return new Pair(current,candidate,new Score(correct[0],elapsed[0]/1000000),
-        new Score(correct[1],elapsed[1]/1000000),gain && correct[1]==TASKS);
+    return new Pair(current,candidate,new Score(correct[0],elapsed[0]/1000000,receipts[0]),
+        new Score(correct[1],elapsed[1]/1000000,receipts[1]),gain && correct[1]==TASKS);
   }
 
-  private static boolean run(String model,NativeTools tools,JSONArray specs,JSONObject files,String rev,
+  private static RoutingTrial.Outcome run(String model,NativeTools tools,JSONArray specs,JSONObject files,String rev,
       Sample sample,Send send)throws Exception {
     ChatWire wire=new ChatWire();
     JSONArray input=new JSONArray().put(new JSONObject().put("role","user").put("type","message")
@@ -82,17 +89,17 @@ final class ResearchTrial {
       JSONObject item=output.getJSONObject(i);
       if("reasoning".equals(item.optString("type")))continue;
       if(call!=null || !"function_call".equals(item.optString("type")) ||
-          !sample.name.equals(item.optString("name")))return false;
+          !sample.name.equals(item.optString("name")))return RoutingTrial.Outcome.WRONG_TOOL;
       call=item;
     }
-    if(call==null || !call.optString("call_id","").matches("[A-Za-z0-9_-]{1,128}"))return false;
+    if(call==null || !call.optString("call_id","").matches("[A-Za-z0-9_-]{1,128}"))return RoutingTrial.Outcome.WRONG_TOOL;
     JSONObject args=RoutingTrial.arguments(call);
-    if(args==null)return false;
+    if(args==null)return RoutingTrial.Outcome.WRONG_TOOL;
     if("project_read".equals(sample.name) && Integer.valueOf(0).equals(args.opt("offset")))args.remove("offset");
-    if(args.length()!=sample.args.length())return false;
+    if(args.length()!=sample.args.length())return RoutingTrial.Outcome.WRONG_TOOL;
     for(Iterator<String> it=sample.args.keys();it.hasNext();){
       String k=it.next();
-      if(!sample.args.get(k).equals(args.opt(k)))return false;
+      if(!sample.args.get(k).equals(args.opt(k)))return RoutingTrial.Outcome.WRONG_TOOL;
     }
     JSONObject receipt=ProjectInspection.inspect("app.example.notes",rev,"Notes",files,tools.action(sample.name,args));
     input.put(new JSONObject().put("type","function_call").put("name",sample.name)
@@ -100,6 +107,7 @@ final class ResearchTrial {
     input.put(new JSONObject().put("type","function_call_output").put("call_id",call.getString("call_id"))
         .put("output",receipt.toString()));
     byte[] result=send.send(model,request,wire);
-    return ChatWire.textOnly(result) && sample.answer.equals(ChatWire.validate(result).trim());
+    return ChatWire.textOnly(result) && sample.answer.equals(ChatWire.validate(result).trim())
+        ? RoutingTrial.Outcome.PASSED : RoutingTrial.Outcome.WRONG_RESULT;
   }
 }
