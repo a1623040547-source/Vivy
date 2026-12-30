@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -320,7 +321,7 @@ class WebBrowserActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                     val web = page
                     if (web != null && !clearing)
-                        AndroidView({ web }, Modifier.fillMaxWidth().weight(1f))
+                        AndroidView({ web }, Modifier.fillMaxWidth().weight(1f).clipToBounds())
                     else Spacer(Modifier.weight(1f))
                     HorizontalDivider(color = ink.copy(alpha = .08f))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
