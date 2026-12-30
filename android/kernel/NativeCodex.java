@@ -116,12 +116,22 @@ final class NativeCodex {
   }
   boolean requireWait;
 
+  static boolean pendingPost(android.content.SharedPreferences waits,String key) {
+    String proof=waits.getString(key,"");
+    // Old builds recorded local input, not delivery. Preserve their explicit
+    // shell and export receipts but never assume a legacy model wait was unsent.
+    return !proof.isEmpty() && !proof.startsWith("shell:") && !proof.startsWith("{")
+        && waits.getBoolean("sent:"+key,true);
+  }
+
   synchronized boolean canReconnect(String key) {
-    return resumeWait && waitToken.equals(key) && host.getSharedPreferences("native_wait",0).contains(key);
+    var waits=host.getSharedPreferences("native_wait",0);
+    return resumeWait && waitToken.equals(key) && waits.contains(key)
+        && (undelivered!=null || !pendingPost(waits,key));
   }
   synchronized void discardWait(){
     resumeWait=false;
-    host.getSharedPreferences("native_wait",0).edit().remove(retryKey()).remove(waitToken).apply();
+    host.getSharedPreferences("native_wait",0).edit().remove(retryKey()).remove(waitToken).remove("sent:"+waitToken).apply();
   }
   private synchronized void beginRequest(Gateway owner,String span,long started,int attempt) throws IOException {
     check(!closed && upstream==owner);
@@ -646,9 +656,9 @@ final class NativeCodex {
       recovery=null;
       // The proof is over text. Never restore an observation without its one-shot pixels.
       check(!closed && !waitToken.isEmpty());
-      if(media==null)check(waits.edit().putString(waitToken,checkpoint).commit());
-      else check(waits.edit().remove(retryKey()).remove(waitToken).commit());
-      if(closed){waits.edit().remove(retryKey()).remove(waitToken).apply();throw new EOFException();}
+      if(media==null)check(waits.edit().putBoolean("sent:"+waitToken,false).putString(waitToken,checkpoint).commit());
+      else check(waits.edit().remove("sent:"+waitToken).remove(retryKey()).remove(waitToken).commit());
+      if(closed){waits.edit().remove("sent:"+waitToken).remove(retryKey()).remove(waitToken).apply();throw new EOFException();}
       if(pendingReview) {
         UpgradeJournal.reviewStarted(host.versions,task,new JSONObject(installedReceipt).getString("transaction"));
         pendingReview=false;
@@ -691,6 +701,14 @@ final class NativeCodex {
       } else {
 
       ModelFailure.Retry retry=ModelFailure.Retry.restore(waits.getString(retryKey(),null),checkpoint);
+      // A checkpoint proves local progress only. No configured provider guarantees
+      // idempotent replay of these POSTs. Mark before the first body byte.
+      transport.modelWrite=()->{
+        synchronized(this) {
+          check(!closed && upstream==transport);
+          if(waits.contains(waitToken))check(waits.edit().putBoolean("sent:"+waitToken,true).commit());
+        }
+      };
       String instructions=source.optString("instructions");
       while (true) {
         if(retry.planRepair && tools.planning)source.put("instructions",instructions+
@@ -758,7 +776,7 @@ final class NativeCodex {
             providerMs.addAndGet((System.nanoTime()-sent)/1000000);
             backingOff=true;
           }
-          ModelFailure failure=ModelFailure.classify(problem);
+          ModelFailure failure=ModelFailure.classify(problem).afterPost(transport.pendingPost);
           if("effort_unavailable".equals(failure.code))transport.rejectEffort(revision,effort);
           log.event("model","error",span,failure.code+(failure.providerCode.isEmpty()?"":"/"+failure.providerCode),
               failure.http!=0?failure.http:transport.responseStatus,attempt,0,(System.nanoTime()-sent)/1000000,transport.received,transport.retained,failure.requestDiagnostic);
@@ -775,14 +793,15 @@ final class NativeCodex {
                   .put("profile",transport.profileKey()).toString());
               oneShot=null;
               sendingMedia=false;
-              check(waits.edit().putString(waitToken,checkpoint).commit());
+              check(waits.edit().putBoolean("sent:"+waitToken,false).putString(waitToken,checkpoint).commit());
               continue;
             }
             if (oneShot!=null || closed || !retry.scheduleRoom(failure,now,foregroundRoom && !roomPersona.isEmpty() && receiptJob.isEmpty())) {
               providerFailure=failure;
               throw failure;
             }
-            check(waits.edit().putString(retryKey(),retry.save(checkpoint)).commit());
+            transport.pendingPost=false;
+            check(waits.edit().putBoolean("sent:"+waitToken,false).putString(retryKey(),retry.save(checkpoint)).commit());
             preview.accept("");
           }
           log.event("retry","waiting",span,failure.code,failure.http,retry.attempt,0,retry.remaining(now));
@@ -809,7 +828,7 @@ final class NativeCodex {
                   .put("base",baseHash).put("version",installedCode).put("task",task);
               synchronized(this) {
                 if(closed || upstream!=transport)return;
-                check(waits.edit().putString(waitToken,marker).commit());
+                check(waits.edit().remove("sent:"+waitToken).putString(waitToken,marker).commit());
                 parkedShell=true;
               }
             }

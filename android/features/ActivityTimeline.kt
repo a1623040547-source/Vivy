@@ -301,6 +301,9 @@ internal fun ActivityTimeline(
                 Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        if (resume && failure == null && !s.trial && s.host.requests.deliveryUnknown(taskId)) {
+            Text(ModelFailure("delivery_unknown").describe(zh), color=ink, fontSize=14.sp)
+        }
         if (diagnostic) {
             val scope=terminal?.optString("scope").orEmpty()
             Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.045f),RoundedCornerShape(12.dp))

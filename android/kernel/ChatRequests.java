@@ -326,10 +326,18 @@ final class ChatRequests {
     return waitId();
   }
 
+  boolean deliveryUnknown(String job) {
+    if(job.isEmpty() || !job.equals(a.task.optString("taskId")) ||
+        !"Interrupted".equals(a.task.optString("status")))return false;
+    String token=waitId();
+    return !token.isEmpty() && NativeCodex.pendingPost(a.getSharedPreferences("native_wait",0),token);
+  }
+
   boolean restoring(String saved) {
 
     String token=waitId();
-    if(token.isEmpty() || !a.getSharedPreferences("native_wait",0).contains(token))return false;
+    var waits=a.getSharedPreferences("native_wait",0);
+    if(token.isEmpty() || !waits.contains(token) || NativeCodex.pendingPost(waits,token))return false;
     return (saved==null || saved.equals(token)) && "Interrupted".equals(a.task.optString("status"))
         && a.task.has("checkpoint") && !a.task.has("inFlightOp") && !a.task.optBoolean("userStopped")
         && !a.task.has("distributionTarget") && !a.task.optBoolean("sentMedia")

@@ -441,6 +441,9 @@ final class Gateway {
   }
 
   volatile int received, retained, responseStatus;
+  interface WriteBarrier { void beforeWrite() throws IOException; }
+  WriteBarrier modelWrite;
+  volatile boolean pendingPost;
   private volatile ModelAdapter.Transfer reading;
   int receivedNow(){ ModelAdapter.Transfer t=reading; return t==null?received:t.bytes; }
   int retainedNow(){ ModelAdapter.Transfer t=reading; return t==null?retained:t.chars; }
@@ -541,6 +544,7 @@ final class Gateway {
       byte[] raw=exchange(url,cfg,request,false,null,progress,false,trace);
       byte[] stream=ChatWire.events(raw);
       String text=ChatWire.validate(stream);
+      pendingPost=false;
       if(trace!=null)trace.output(text);
       usage.accept(PromptCache.usage(new JSONObject(new String(raw,"UTF-8"))));
       return stream;
@@ -550,6 +554,7 @@ final class Gateway {
     attach(body,image,false);
     JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress,false,trace),false);
     byte[] encoded=wire.decode(response);
+    pendingPost=false;
     if(trace!=null){
       JSONObject message=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
       if(!message.isNull("content"))trace.output(message.optString("content"));
@@ -682,6 +687,10 @@ final class Gateway {
           if (cancelled) throw new InterruptedIOException();
           byte[] payload=obj.toString().getBytes("UTF-8");
           size=payload.length;
+          if (modelWrite != null) {
+            modelWrite.beforeWrite();
+            pendingPost=true;
+          }
           out.write(payload);
         }
         if(trace!=null)try{
@@ -692,6 +701,7 @@ final class Gateway {
         }catch(Exception ignored){ /* Diagnostics cannot retry a completed write. */ }
       }
       int status = h.getResponseCode();
+      if (ModelFailure.rejectedBeforeGeneration(status)) pendingPost=false;
       if (status != 200) {
         if(plan && obj==null)throw catalogError(h,status);
         if (obj == null) throw ModelFailure.service(status,"",h.getHeaderField("Retry-After"));

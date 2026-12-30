@@ -180,6 +180,18 @@ final class ModelFailure extends IOException {
     return new ModelFailure("configuration");
   }
 
+  static boolean rejectedBeforeGeneration(int status) {
+    return switch(status) {
+      case 400,401,403,404,413,415,422,429 -> true;
+      default -> false;
+    };
+  }
+
+  ModelFailure afterPost(boolean pending) {
+    if (!pending) return this;
+    return new ModelFailure("delivery_unknown",http,0);
+  }
+
   boolean temporary() {
     return retryAfter != Long.MAX_VALUE
         && code.matches("core_start|core_receipt|core_request|core_response|core_event|core_timeout|core_closed|timeout|network|rate_limit|unavailable|incomplete_stream|protocol|io");
@@ -250,6 +262,8 @@ final class ModelFailure extends IOException {
   String describe(boolean zh) {
     String text =
         switch (code) {
+          case "delivery_unknown" -> zh ? "未能确认服务方是否已处理请求。继续可能重复计费。" :
+              "The provider may have processed this request. Resuming could incur another charge.";
           case "effort_unavailable" -> zh ? "此模型不支持所选推理强度。请重新选择后发送。" : "This model doesn’t support the selected reasoning effort. Choose another level before sending.";
           case "folder" -> zh ? "连接文件夹已变化或不可用，请到模型连接重新选择并解锁。" : "Connection folder changed or unavailable. Reopen and unlock it in Connection.";
           case "auth" -> zh ? "模型服务拒绝了当前凭据或访问权限。" : "Model access was denied.";

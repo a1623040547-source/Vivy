@@ -603,6 +603,16 @@ final class ProviderTest {
   }
 
   static void durableRetry() throws Exception {
+    for(String cause:new String[]{"network","timeout","io","incomplete_stream","unavailable"}) {
+      ModelFailure error=new ModelFailure(cause);
+      check(error.afterPost(false)==error);
+      check(error.afterPost(true).code.equals("delivery_unknown"));
+      check(!new ModelFailure.Retry().schedule(error.afterPost(true),1));
+      check(!error.afterPost(true).reconnectable());
+    }
+    for(int status:new int[]{200,408,500,502,503,504})check(!ModelFailure.rejectedBeforeGeneration(status));
+    check(ModelFailure.rejectedBeforeGeneration(429));
+    check(new ModelFailure.Retry().schedule(ModelFailure.service(429,"","5").afterPost(false),1));
     ModelFailure.Retry retry=new ModelFailure.Retry();
     long now=1750000000000L, start=now;
     String proof="chat-task-model-project-call-receipt";
