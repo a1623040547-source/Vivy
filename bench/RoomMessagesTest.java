@@ -181,6 +181,12 @@ public final class RoomMessagesTest {
       check(third.getJSONObject(3).getString("reply").equals("answer1"));
       check(android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM turns WHERE thread='legacy' AND role='assistant' AND replyJob IS NULL",null)==65);
       System.out.println("Display history passed: 63/64/65, legacy owner, ambiguous and wrong job, replay, mixed cursor, concurrent append and unchanged original rows");
+      RoomWindow.clearDisplay(db,room);
+      RoomWindow.retire(db,room,batch);
+      check(!RoomWindow.hasEarlier(db,room,live) && RoomWindow.earlier(db,room,"",live).length()==0);
+      check(android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM room_display WHERE scope=? AND content<>''",new String[]{room})==0);
+      check(RoomWindow.earlier(db,"else","",live).getJSONObject(0).getString("uid").equals("other-chat"));
+      System.out.println("Room clear: no retained display content, no replay resurrection, other room untouched");
       db.execSQL("DROP TABLE room_orders");
       db.execSQL("DROP TABLE room_agents");
       check(history.currentMessages(new JSONObject("{seq:1}")).getJSONArray("messages").length()==1);

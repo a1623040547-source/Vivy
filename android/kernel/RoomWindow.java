@@ -54,12 +54,28 @@ final class RoomWindow {
     db.execSQL("CREATE INDEX IF NOT EXISTS display_room ON room_display(scope)");
   }
 
+  // A content-free marker fences a late outbox replay after an explicit clear.
+  static void clearDisplay(SQLiteDatabase db,String owner) {
+    db.beginTransaction();
+    try {
+      db.delete("room_display","scope=?",new String[]{owner});
+      db.execSQL("INSERT INTO room_display(scope,origin,content) VALUES(?,'','')",new Object[]{owner});
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+  }
+
+  private static boolean cleared(SQLiteDatabase db,String owner) {
+    return android.database.DatabaseUtils.longForQuery(db,
+        "SELECT EXISTS(SELECT 1 FROM room_display WHERE scope=? AND origin='')",new String[]{owner})!=0;
+  }
+
   // The caller keeps a durable outbox until this transaction returns. Replaying
   // it must not replace a snapshot or change its cursor after process death.
   static void retire(SQLiteDatabase db,String owner,JSONArray batch) throws Exception {
     if(batch.length()==0)return;
     db.beginTransaction();
     try {
+      if(cleared(db,owner))return;
       for(int i=0;i<batch.length();i++){
         JSONObject row=batch.getJSONObject(i);
         String id=row.getString("uid");
@@ -81,6 +97,7 @@ final class RoomWindow {
 
   private static JSONArray read(SQLiteDatabase db,String owner,String before,java.util.Set<String> visible,boolean probe) throws Exception {
     if(visible.size()>64)throw new IllegalArgumentException();
+    if(cleared(db,owner))return new JSONArray();
     java.util.List<String> args=new java.util.ArrayList<>();
     args.add(owner);
     String omit="";
@@ -99,7 +116,7 @@ final class RoomWindow {
     }
     if(cursor>0){
       args.add(Long.toString(cursor));
-      try(Cursor c=db.rawQuery("SELECT "+(probe?"1":"b.content")+" FROM room_display b WHERE b.scope=?"+
+      try(Cursor c=db.rawQuery("SELECT "+(probe?"1":"b.content")+" FROM room_display b WHERE b.scope=? AND b.origin<>''"+
           omit+" AND b.rowid<? ORDER BY b.rowid DESC LIMIT "+(probe?1:13),args.toArray(new String[0]))){
         while(c.moveToNext()){
           if(probe)return page.put(true);

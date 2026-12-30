@@ -170,6 +170,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         RoomComparisonDetail(host,scope(roomId),id,revision,{current() && visible()},onAnswer,onBack,recordedAnswer)
     }
 
+    suspend fun clearDisplayHistory(roomId:String) {
+        check(current())
+        val owner=scope(roomId)
+        withContext(Dispatchers.IO){ RoomWindow.clearDisplay(host.versions.db,owner) }
+    }
+
     suspend fun prepareHistory(roomId:String,shown:Set<String>,pending:String):Boolean {
         check(current())
         val owner=scope(roomId)
