@@ -146,7 +146,11 @@ public final class SkillRepository {
       if(!title.find() || GENERIC.contains(title.group(2)))return false;
       String slug=name.toLowerCase(Locale.ROOT);
       if(slug.startsWith("vivy-"))slug=slug.substring(5);
-      return slug.equalsIgnoreCase(title.group(1)) && query.contains(title.group(2));
+      if(!slug.equalsIgnoreCase(title.group(1)))return false;
+      String alias=title.group(2);
+      // A short name can also be part of a place or an unrelated noun.
+      return query.equals(alias) || query.matches("(?:请|帮我|我想|我要|请帮我)?(?:找|查找|搜索|安装|打开|启动|用|使用|更新)"
+          +alias+"(?:帮忙|处理|看看|一下|应用|技能)?[。！？?]?");
     }
 
     private final Map<Integer,String> pages=new HashMap<>();
