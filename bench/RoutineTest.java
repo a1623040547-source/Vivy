@@ -92,6 +92,19 @@ final class RoutineTest {
     JSONObject entry=new JSONObject().put("description","Scale").put("prompt","Run").put("jni","arith_test@1/multiply");
     device.add("scale.json",entry::toString);
     JSONObject ref=device.inspect(new JSONObject().put("name","scale"));
+    for (String body : new String[]{raw, manifest, entry.toString(),
+        new JSONObject().put("description","Note").put("prompt","Read").toString()}) {
+      RoutineFiles live=new RoutineFiles("root","s"), backup=new RoutineFiles("root","s");
+      live.add("example.json",()->body);
+      backup.addBackup("example.json",()->body);
+      JSONObject current=live.inspect(new JSONObject().put("name","example"));
+      check(!current.has("recoveryOnly"));
+      reject(()->backup.prepare(current,"root"));
+      check(backup.inspect(current).getBoolean("recoveryOnly"));
+      check(backup.inspect(new JSONObject()).getJSONArray("routines").getJSONObject(0).getBoolean("recoveryOnly"));
+      backup.expect("example",current.getString("digest"));
+      reject(()->backup.expect("example","new"));
+    }
     RoutineFiles.Invocation nativeCall=device.prepare(ref,"root");
     check("arith_test@1/multiply".equals(nativeCall.jni) && !nativeCall.program());
     reject(nativeCall::command);

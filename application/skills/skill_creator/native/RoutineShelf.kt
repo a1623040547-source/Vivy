@@ -161,7 +161,9 @@ import org.json.JSONObject
                         shown==null->LinearProgressIndicator()
                         else->{
                             Text(label(owner)+" · "+shown.getString("digest").take(12),style=MaterialTheme.typography.labelMedium)
-                            if(shown.optBoolean("recoveryOnly")) Text(t("Backup · read only","备份 · 只读"))
+                            if(shown.optBoolean("recoveryOnly")) Text(t(
+                                "Backup only. Ask in chat to restore this version before using it.",
+                                "仅有备份。可在会话中请求恢复此版本后再使用。"))
                             else if(shown.has("jni")){
                                 Text(shown.getString("jni"),fontFamily=FontFamily.Monospace)
                                 if(!shown.has("installation")) Text(t("This device provider is missing, unbound or on another version.","设备扩展未安装、未绑定或版本不符。"))

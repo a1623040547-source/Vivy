@@ -60,15 +60,16 @@ final class RoutineFiles {
       if(doc.has("java") || doc.has("android") || !ref.matches("[a-z][a-z0-9_]{0,30}@[1-9][0-9]{0,18}/"+NAME))
         throw new JSONException("Invalid device Routine");
       doc.put("sourceDigest",Gateway.hash(ref.getBytes(StandardCharsets.UTF_8)));
-      if(backups.contains(name))doc.put("recoveryOnly",true);
     }
     if(doc.has("java")){
       String source=doc.getString("java");
       if(doc.has("android") || !StandardCharsets.UTF_8.newEncoder().canEncode(source) ||
           !StandardCharsets.UTF_8.newEncoder().canEncode(raw))throw new JSONException("Invalid Java routine");
       doc.put("sourceDigest",Gateway.hash(source.getBytes(StandardCharsets.UTF_8)));
-      if(backups.contains(name))doc.put("recoveryOnly",true);
     }
+    // A previous copy can have the same digest as a live file. Only a saved file may run.
+    if(backups.contains(name))doc.put("recoveryOnly",true)
+        .put("next","Backup only. To restore, use save_routine with this digest and the original document fields. Read again before running.");
     return doc.put("owner",owner).put("name",name).put("digest",Gateway.hash(
         (scope+"\n"+owner+"\n"+name+"\n"+raw).getBytes(StandardCharsets.UTF_8)));
   }
