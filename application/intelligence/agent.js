@@ -373,7 +373,7 @@ function decision(action) {
     // after new evidence. The controller handles stalled observations.
     session.skillAttempt = null;
     if (action.op === "skill") session.skillAttempt = session.lastAction;
-    else if (!isPackageQuery(action) && !["read","search","list","stat","diff","git_diff","git_grep"].includes(action.op)) {
+    else if (!isLiveAndroidQuery(action) && !["read","search","list","stat","diff","git_diff","git_grep"].includes(action.op)) {
       const signature = JSON.stringify([
         attemptIdentity(action),
         call("info").changes,

@@ -15,7 +15,12 @@ function receive(event, payload) {
       return operationError(payload);
     }
     if (event !== "document" && hostOperations.some(([name]) => name === event)) {
-      if (event === "invoke") observeLocation(JSON.parse(session.lastAction), payload);
+      if (event === "invoke") {
+        const action = JSON.parse(session.lastAction);
+        observeLocation(action, payload);
+        if (action.name === "android.run" && action.args?.operation === "files.create" &&
+            payload.status === "ok" && payload.verified === true) session.completedTools.add(event);
+      }
       if (payload.ok === false) recordHostFailure(event, payload);
       if (payload.ok !== false && (payload.changed || ["image","screenshot"].includes(event) ||
           event === "invoke" && JSON.parse(session.lastAction).name === "model.request"))
