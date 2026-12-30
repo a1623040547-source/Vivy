@@ -6,6 +6,14 @@ Vivy runs chat, software development, and applications on the same Android devic
 
 Launcher icons come from `android/app/res`. Main uses ViStart to continue the system splash with the monochrome mark and “Sing my pleasure” in `vi_pending`. Storage and workspace restoration run in the background. The placeholder fades on first layout or disappears immediately with animations disabled. Storage errors allow retry or exit. Version recovery can remount the installed interface while retaining data and edited drafts. Explicit reset and historical restore remain separate. None replaces the installed APK. Warm returns restore the current view.
 
+## Manual device handoff
+
+Environment → Share a task draft uses the Android share sheet. The user writes a short line specifically for export. The text envelope contains that line and a random draft ID. It carries no chat, task, account, project, files or execution options. Sharing the unchanged line again in the same open form reuses the ID. Editing or recreating the form starts a new draft. Opening the chooser does not prove delivery.
+
+On the receiving device the user opens the intended chat, selects Environment → Share a task draft → Receive, pastes the complete message and reviews it before adding it to the empty composer. Existing incoming Android shares still use their normal room path. The sender and text are untrusted. The ID prevents duplicate imports within the local database, not forgery. Acceptance records the local chat alongside its draft in a single transaction. Deletion removes the receipt’s chat association but retains the replay marker. Only a subsequent Send creates a task. No system pairing, remote execution, automatic reply or transport is implied by android.surfaces.status.
+
+Run `bash bench/peer-draft.sh` for offline envelope and transaction checks. Verify chooser cancellation, the actual pasted text and draft restoration on Android separately.
+
 ## Room task ownership
 
 Room dispatch traces identify the first durable snapshot, executor admission, workspace preparation, lease acquisition, process launch, initialization and thread readiness. Pool time measures executor wait. Native stage times are cumulative from preparation. No stage implies provider receipt. Under a room lease, each native launch creates a fresh TMPDIR at a stable per-store cache path to avoid changing the permission context. Occupied paths fall back to the unique launch directory. Fresh room workers bound each local initialization or thread handshake to 30 seconds. Timeout stops the local child before user input is sent. A first-step local timeout can restart once before input submission, subject to unchanged room, profile, access, revision and workspace. Active turns, media and saved native waits are excluded. A mismatched retry destination returns original_connection without reusing the previous provider error.

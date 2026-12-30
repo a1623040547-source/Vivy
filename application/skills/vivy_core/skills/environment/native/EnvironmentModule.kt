@@ -44,6 +44,9 @@ internal class EnvironmentModule : SkillModule, SkillPages {
             if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))
             SkillField(t("Chat access","会话权限"),if(host.skills.fullAccess)t("Full access","完全访问") else t("Limited","受限"))
         }
+        Disclosure(t("Share a task draft","跨设备传递草稿")) {
+            PeerTransfer(host,target,zh)
+        }
         DevicePermissions(host,zh)
         Disclosure(t("Directory and revision","目录与修订")) {
             androidx.compose.foundation.text.selection.SelectionContainer {

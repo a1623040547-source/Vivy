@@ -54,6 +54,7 @@ internal object AndroidSurfaces {
                 .put("lockScreen", "no_private_content_or_lock_screen_widget")
                 .put("companionSetupSupported", pm.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP))
                 .put("crossDevice", "no_transport")
+                .put("peerDraft", "manual_share_and_paste").put("pairedTransport", false)
                 .apply { if (refresh) put("updatesSubmitted", ids.size) }
         } catch (e: RuntimeException) {
             JSONObject().put("status", "error").put("reason", e.javaClass.simpleName)

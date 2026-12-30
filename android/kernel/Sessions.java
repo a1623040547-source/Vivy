@@ -411,14 +411,43 @@ final class Sessions {
     changed();
   }
 
+  // Invalidate an empty composer snapshot queued before the import committed.
+  private volatile long composerEpoch;
+
+  // Only a foreground, explicitly reviewed transfer may write the empty composer.
+  // Receipts stay local. No caller-supplied thread, project or execution parameters.
+  String importPeerDraft(String owner, String path, int count, PeerDraft.Note note) throws Exception {
+    if (a.live == null || a.live.trial || !a.live.current() || !a.visible() || a.recoveryThread != null
+        || a.busy || a.running || a.live.getWorking() || a.live.getRevisingPlan() || !owner.equals(a.thread) || count != size
+        || !a.live.getDraft().isEmpty() || a.attachments.selecting() || a.attachments.hasDraft()
+        || a.tasks.queue.getSaving() || !a.tasks.queue.entries().isEmpty() || a.tasks.queue.sending()
+        || !note.equals(PeerDraft.parse(note.wire()))) return "blocked";
+    String key="peer.accepted:"+note.id();
+    db.beginTransactionNonExclusive();
+    try {
+      if (!a.versions.get(key,"").isEmpty()) return "duplicate";
+      if (!owner.equals(a.versions.get("context.id","initial")) || length(owner)!=count
+          || !a.versions.get("composer","").isEmpty()
+          || !path.equals(WorkspacePath.resolve(a.space.currentProject()).path)) return "blocked";
+      saveInput(owner,count,note.text(),false);
+      a.versions.put(key,owner);
+      composerEpoch++;
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+    a.live.setDraft(note.text());
+    if(count==0) changed();
+    return "saved";
+  }
+
   void queueInput() {
+    long epoch=composerEpoch;
     String thread=a.thread, draft=a.live.getDraft();
     int count=size;
     boolean pending=a.attachments.hasDraft();
     a.workspace.execute(() -> {
       db.beginTransactionNonExclusive();
       try {
-        if (thread.equals(a.versions.get("context.id","initial")) && length(thread)==count)
+        if (epoch==composerEpoch && thread.equals(a.versions.get("context.id","initial")) && length(thread)==count)
           saveInput(thread,count,draft,pending);
         db.setTransactionSuccessful();
       } finally { db.endTransaction(); }
@@ -522,6 +551,7 @@ final class Sessions {
     db.delete("turns", "thread=?", new String[] {id});
     db.delete("chats", "id=?", new String[] {id});
     db.delete("pending_work", "thread=?", new String[] {id});
+    db.execSQL("UPDATE kv SET v='deleted' WHERE k GLOB 'peer.accepted:*' AND v=?",new String[]{id});
     db.delete("chat_state", "thread=?", new String[] {id});
   }
 
