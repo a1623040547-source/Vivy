@@ -28,10 +28,10 @@
     <string name="vi_connection_cancel">取消</string>
     <string name="vi_connection_use_catalogue">恢复自动</string>
     <string name="vi_connection_save">保存</string>
-    <string name="vi_connection_route_active">已开启 · 委派的只读调研</string>
+    <string name="vi_connection_route_active">已批准研究模型</string>
     <string name="vi_connection_route_loading">正在查询可用模型…</string>
-    <string name="vi_connection_route_testing">正在测试调研任务</string>
-    <string name="vi_connection_route_failed">检查失败 · 查看处理方式</string>
+    <string name="vi_connection_route_testing">样本</string>
+    <string name="vi_connection_route_failed">请检查连接</string>
     <string name="vi_connection_route_recheck">已保存结果 · 重新核实可用性</string>
     <string name="vi_connection_route_paused">已暂停</string>
     <string name="vi_connection_route_ready">可用于只读调研</string>
@@ -60,7 +60,7 @@
     <string name="vi_connection_enable">开启</string>
     <string name="vi_connection_resume_title">继续对照？</string>
     <string name="vi_connection_compare_title">对照测试模型？</string>
-    <string name="vi_connection_compare_cost">示例工程最多发出 24 次请求，续测可能追加。两个连接均可能消耗额度或计费。不使用私人对话或文件，不会自动开启。</string>
+    <string name="vi_connection_compare_cost">示例工程最多请求 24 次，续测可能追加。两个连接均可能消耗额度或计费。不使用个人数据，不自动切换模型。</string>
     <string name="vi_connection_resume">继续</string>
     <string name="vi_connection_compare">开始对照</string>
     <string name="vi_connection_research">只读调研</string>
@@ -69,9 +69,9 @@
     <string name="vi_connection_sample_progress">已保存完成的样本。如连接仅限前台，请保持应用开启。</string>
     <string name="vi_connection_stop">停止</string>
     <string name="vi_connection_hide_results">收起结果</string>
-    <string name="vi_connection_view_results">查看结果</string>
-    <string name="vi_connection_receipts">工具回执 %1$d/%2$d</string>
-    <string name="vi_connection_answers">精确答案 %1$d/%2$d</string>
+    <string name="vi_connection_view_results">评估详情</string>
+    <string name="vi_connection_receipts">工具 %1$d/%2$d</string>
+    <string name="vi_connection_answers">答对 %1$d/%2$d</string>
     <string name="vi_connection_alternatives">查看其他候选</string>
     <string name="vi_connection_resume_help">请在前台重新检查后继续。</string>
     <string name="vi_connection_check_settings">请检查连接设置后重试。</string>
@@ -229,4 +229,12 @@
     <string name="vi_connection_sign_in_again">重新登录</string>
     <string name="vi_connection_another_account">其他账号</string>
     <string name="vi_connection_data_notice">请求和相关工程内容将发给 OpenAI。登录凭据仅保存在本机。</string>
+    <string name="vi_connection_keep_default">保留默认模型</string>
+    <string name="vi_connection_off_policy">所有任务使用所选模型。</string>
+    <string name="vi_connection_default_policy">批准已验证的研究模型前，继续使用默认模型。</string>
+    <string name="vi_connection_evaluate">评估模型</string>
+    <string name="vi_connection_need_all">候选模型需要答对全部六项。</string>
+    <string name="vi_connection_need_speed">候选模型未能在两轮中都达到速度要求。</string>
+    <string name="vi_connection_use_candidate">用于只读研究</string>
+    <string name="vi_connection_enable_first">开启智能路由后可批准此模型。</string>
 </resources>

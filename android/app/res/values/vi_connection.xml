@@ -28,10 +28,10 @@
     <string name="vi_connection_cancel">Cancel</string>
     <string name="vi_connection_use_catalogue">Use catalogue</string>
     <string name="vi_connection_save">Save</string>
-    <string name="vi_connection_route_active">On · Delegated read-only research</string>
+    <string name="vi_connection_route_active">Research model approved</string>
     <string name="vi_connection_route_loading">Checking available models…</string>
-    <string name="vi_connection_route_testing">Testing research tasks</string>
-    <string name="vi_connection_route_failed">Check failed · Review options</string>
+    <string name="vi_connection_route_testing">Samples</string>
+    <string name="vi_connection_route_failed">Check connection</string>
     <string name="vi_connection_route_recheck">Results saved · Recheck availability</string>
     <string name="vi_connection_route_paused">Paused</string>
     <string name="vi_connection_route_ready">Ready for read-only research</string>
@@ -60,7 +60,7 @@
     <string name="vi_connection_enable">Enable</string>
     <string name="vi_connection_resume_title">Resume comparison?</string>
     <string name="vi_connection_compare_title">Compare models?</string>
-    <string name="vi_connection_compare_cost">Up to 24 requests on sample projects. Resuming may add requests. Both connections may use quota or incur fees. No personal chats or files. Routing stays off.</string>
+    <string name="vi_connection_compare_cost">Up to 24 requests on sample projects. Resuming may add requests. Both connections may use quota or incur fees. No personal data. This will not switch models.</string>
     <string name="vi_connection_resume">Resume</string>
     <string name="vi_connection_compare">Start comparison</string>
     <string name="vi_connection_research">Read-only research</string>
@@ -69,9 +69,9 @@
     <string name="vi_connection_sample_progress">Completed samples are saved. Keep Vivy open for foreground-only connections.</string>
     <string name="vi_connection_stop">Stop</string>
     <string name="vi_connection_hide_results">Hide results</string>
-    <string name="vi_connection_view_results">View results</string>
-    <string name="vi_connection_receipts">Tool receipts %1$d/%2$d</string>
-    <string name="vi_connection_answers">Exact answers %1$d/%2$d</string>
+    <string name="vi_connection_view_results">Evaluation</string>
+    <string name="vi_connection_receipts">Tools %1$d/%2$d</string>
+    <string name="vi_connection_answers">Correct %1$d/%2$d</string>
     <string name="vi_connection_alternatives">Review alternatives</string>
     <string name="vi_connection_resume_help">Open Vivy and check again to resume.</string>
     <string name="vi_connection_check_settings">Review the connection settings and try again.</string>
@@ -230,4 +230,12 @@
     <string name="vi_connection_another_account">Another account</string>
     <string name="vi_connection_data_notice">OpenAI receives prompts and relevant project content. Sign-in credentials stay on this device.</string>
     <string name="vi_connection_model_3d">3D</string>
+    <string name="vi_connection_keep_default">Default retained</string>
+    <string name="vi_connection_off_policy">All tasks use your selected model.</string>
+    <string name="vi_connection_default_policy">Using the default until you approve a verified alternative for research.</string>
+    <string name="vi_connection_evaluate">Evaluate models</string>
+    <string name="vi_connection_need_all">The alternative needs six correct answers.</string>
+    <string name="vi_connection_need_speed">The alternative did not meet the speed target in both rounds.</string>
+    <string name="vi_connection_use_candidate">Use for research</string>
+    <string name="vi_connection_enable_first">Turn on smart routing to approve this model.</string>
 </resources>

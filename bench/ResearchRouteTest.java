@@ -44,6 +44,17 @@ final class ResearchRouteTest {
   }
 
   static void savedConnections()throws Exception {
+    var message=new JSONObject("{type:message,content:[{type:output_text,text:'north'}]}");
+    var items=new JSONArray().put(new JSONObject("{type:reasoning}")).put(message);
+    var response=new JSONObject("{id:'sample',status:'completed'}").put("output",items);
+    byte[] answer=ChatWire.events(response.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    check(!ChatWire.textOnly(answer));
+    check(RoutingTrial.exactAnswer(answer,"north"));
+    check(!RoutingTrial.exactAnswer(answer,"east"));
+    items.put(new JSONObject("{type:function_call}"));
+    check(!RoutingTrial.exactAnswer(ChatWire.events(response.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)),"north"));
+    items.put(2,new JSONObject("{type:message,content:[]}"));
+    check(!RoutingTrial.exactAnswer(ChatWire.events(response.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)),"north"));
     var book=new ConnectionBook(null);
     var plan=new JSONObject("{model:'gpt-test',chatgpt:true,background:true,pin:'',token:'fixture-sub',displayName:'ChatGPT'}")
         .put("url",PlanTransport.RESPONSES);

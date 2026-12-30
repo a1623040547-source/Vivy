@@ -71,7 +71,13 @@ final class RoutingTrial {
     input.put(new JSONObject().put("type","function_call_output").put("call_id",id)
         .put("output","{\"code\":\"amber-37\"}"));
     byte[] last=exchange.send(request,wire);
-    boolean correct="amber-37".equals(ChatWire.validate(last).trim());
+    return new Result(exactAnswer(last,"amber-37") ? Outcome.PASSED : Outcome.WRONG_RESULT,
+        2,(System.nanoTime()-start)/1_000_000);
+  }
+
+  // A reasoning item is not a second answer. Never accept another tool call.
+  static boolean exactAnswer(byte[] last,String expected)throws Exception {
+    boolean correct=expected.equals(ChatWire.validate(last).trim());
     JSONArray items=outputs(last);
     int messages=0;
     for(int i=0;i<items.length();i++){
@@ -79,7 +85,6 @@ final class RoutingTrial {
       if("message".equals(type))messages++;
       else if(!"reasoning".equals(type))correct=false;
     }
-    return new Result(correct && messages==1 ? Outcome.PASSED : Outcome.WRONG_RESULT,
-        2,(System.nanoTime()-start)/1_000_000);
+    return correct && messages==1;
   }
 }

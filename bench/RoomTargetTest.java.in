@@ -33,7 +33,7 @@ final class RoomTargetTest {
     JSONObject workspace=saved("/vivy","/vivy","1").put("session",thread);
     JSONObject identity=new JSONObject();
     // INSERT_PREFLIGHT
-    bound=new JSONObject(binding);
+    bound=new JSONObject(identity.toString());
     return target;
   }
   static void check(boolean condition){if(!condition)throw new AssertionError();}

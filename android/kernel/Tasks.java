@@ -569,7 +569,8 @@ final class Tasks {
         if (note) a.task.put("localReviewJob",a.task.getString("taskId"));
         if(order!=null && RoomOrders.research(order) && !a.task.has("reviewPath") && !project.isEmpty() && !a.attachments.hasPending()
             && a.task.optString("effort").isEmpty())
-          researchRoute=ResearchRoute.enabled(a.gateway.profileKey(),SystemClock.elapsedRealtime());
+          researchRoute=ResearchEvaluation.INSTANCE.opted(a,a.gateway.profileKey())
+              ? ResearchRoute.enabled(a.gateway.profileKey(),SystemClock.elapsedRealtime()) : null;
         if (!project.isEmpty()) a.task.put("projectId", project);
         else if (!manual) {
           JSONObject prior = TaskGoals.pending(a);

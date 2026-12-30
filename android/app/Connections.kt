@@ -229,7 +229,7 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    @Composable private fun Routing(expected:String,enabled:Boolean,detail:Boolean=false,provider:String="",alternatives:List<String> = emptyList(),visible:Boolean=true) {
+    @Composable private fun Routing(expected:String,enabled:Boolean,model:String,visible:Boolean,depth:Int=0) {
         val profile=remember(expected){Gateway.profileKey(expected)}
         val live by ResearchEvaluation.state.collectAsState()
         val job=live.takeIf { it.profile==profile } ?: ResearchEvaluation.State(profile)
@@ -239,8 +239,22 @@ internal class Connections(private val host: Main) {
         var confirm by remember { mutableStateOf(false) }
         val muted=MaterialTheme.colorScheme.onSurfaceVariant
         fun now()=android.os.SystemClock.elapsedRealtime()
-        var active by remember { mutableStateOf(ResearchRoute.enabled(profile,now())) }
-        LaunchedEffect(visible,job,detail){active=ResearchRoute.enabled(profile,now())}
+        // The preference survives restart. A grant to use a particular model never does.
+        var opted by remember(profile){mutableStateOf(ResearchEvaluation.opted(host,profile))}
+        var active by remember(profile){mutableStateOf(ResearchRoute.enabled(profile,now()))}
+        LaunchedEffect(visible,job,depth){
+            opted=ResearchEvaluation.opted(host,profile)
+            active=ResearchRoute.enabled(profile,now())
+        }
+        fun setPolicy(on:Boolean) {
+            if(expected!=host.gateway.defaultRevision())return
+            if(!on){
+                active=null
+                confirm=false
+            }
+            opted=on
+            ResearchEvaluation.policy(host,profile,on)
+        }
         val proof=job.proof
         var ready by remember(proof,job.catalog){mutableStateOf(proof?.available(job.catalog,profile,now())==true)}
         LaunchedEffect(active,proof,job.catalog){
@@ -255,64 +269,95 @@ internal class Connections(private val host: Main) {
         val free=enabled && !live.busy
         val total=ResearchTrial.TASKS*2
         val canResume=job.candidate.isNotEmpty() && proof==null && !job.busy
-        val summary=when {
-            active!=null -> host.getString(R.string.vi_connection_route_active)
+        val title=host.getString(R.string.vi_connection_routing)
+        val status=host.getString(if(opted)R.string.vi_connection_on else R.string.vi_connection_off)
+        fun open(next:Int,heading:String) {
+            host.pages.open(heading,privateInput=true){page -> Routing(expected,true,model,page.active,next)}
+        }
+        if(depth==0){
+            Destination(title,"adjust",status,enabled){open(1,title)}
+            return
+        }
+        val catalog=job.catalog ?: proof?.catalog()
+        fun providerName(raw:String)=when {
+            raw.startsWith("ChatGPT ·") -> "ChatGPT"
+            raw.matches(Regex("[0-9a-f]{8}")) -> host.getString(R.string.vi_connection_api_key)
+            else -> raw.replace(Regex(""" · [a-f0-9]{8}$"""),"")
+        }
+        fun label(id:String):String {
+            val list=catalog ?: return host.getString(R.string.vi_connection_comparison)
+            val target=list.targets()[id] ?: return host.getString(R.string.vi_connection_comparison)
+            val same=listOf(list.current())+list.candidates()
+            val matches=same.mapNotNull { list.targets()[it] }.filter { it.model()==target.model() }
+            if(matches.size==1)return target.model()
+            val number=matches.indexOf(target)+1
+            val name=providerName(target.label().removeSuffix(" · "+target.model()))
+            return target.model()+" · "+name+" "+number
+        }
+        val progress=when {
             job.stage==ResearchEvaluation.Stage.DISCOVERY -> host.getString(R.string.vi_connection_route_loading)
             job.busy -> host.getString(R.string.vi_connection_route_testing)+" · "+job.completed+" / "+total
             job.stage==ResearchEvaluation.Stage.FAILED -> host.getString(R.string.vi_connection_route_failed)
-            canResume && job.completed==total -> host.getString(R.string.vi_connection_route_recheck)
-            canResume -> host.getString(R.string.vi_connection_route_paused)+" · "+job.completed+" / "+total
-            ready -> host.getString(R.string.vi_connection_route_ready)
-            proof!=null && job.catalog!=null && !job.catalog.candidates().contains(proof.pair().candidate()) -> host.getString(R.string.vi_connection_route_ineligible)
-            proof?.ready(profile,now())==true -> host.getString(R.string.vi_connection_route_needs_check)
-            proof!=null && proof.pair().qualified() -> host.getString(R.string.vi_connection_route_expired)
-            proof!=null -> host.getString(R.string.vi_connection_route_no_gain)
-            job.catalog!=null -> host.getString(R.string.vi_connection_route_options)
-            else -> host.getString(R.string.vi_connection_route_setup)
-        }
-        val title=host.getString(R.string.vi_connection_routing)
-        val status=when {
-            active!=null -> host.getString(R.string.vi_connection_on)
-            job.busy -> host.getString(R.string.vi_connection_checking)
-            canResume && job.completed==total -> host.getString(R.string.vi_connection_recheck)
-            canResume -> host.getString(R.string.vi_connection_paused)
+            canResume -> host.getString(R.string.vi_connection_paused)+" · "+job.completed+" / "+total
+            active!=null -> host.getString(R.string.vi_connection_route_active)
             ready -> host.getString(R.string.vi_connection_ready)
-            else -> host.getString(R.string.vi_connection_off)
+            proof?.pair()?.qualified()==true -> host.getString(R.string.vi_connection_recheck)
+            proof!=null -> host.getString(R.string.vi_connection_keep_default)
+            job.catalog?.candidates()?.isEmpty()==true -> host.getString(R.string.vi_connection_no_alternative)
+            else -> ""
         }
-        if(!detail){
-            Destination(title,"adjust",status,enabled){
-                host.pages.open(title,privateInput=true){Routing(expected,true,true,provider,alternatives)}
-            }
-            return
-        }
-        fun label(id:String)=job.catalog?.takeIf { id in it.targets() }?.label(id) ?: proof?.catalog()?.takeIf { id in it.targets() }?.label(id) ?: host.getString(R.string.vi_connection_comparison)
         fun cost(id:String)=when(job.catalog?.cost(id)){
             "subscription" -> host.getString(R.string.vi_connection_quota)
             "paid" -> host.getString(R.string.vi_connection_metered)
             "zero" -> host.getString(R.string.vi_connection_free)
             else -> host.getString(R.string.vi_connection_unknown_price)
         }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            Text(if(job.stage==ResearchEvaluation.Stage.IDLE || ready || active!=null) status else summary,Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
-            if(active!=null || ready)Switch(checked=active!=null,onCheckedChange={ on ->
-                if(on)confirm=true else {ResearchRoute.disable(active);active=null}
-            },enabled=active!=null || free,modifier=Modifier.semantics {
-                contentDescription=if(active==null)host.getString(R.string.vi_connection_routing_off) else host.getString(R.string.vi_connection_routing_on)
-            })
+        if(depth==1){
+            val colors=MaterialTheme.colorScheme
+            Row(Modifier.fillMaxWidth().heightIn(min=60.dp)
+                .semantics { contentDescription=title }
+                .toggleable(value=opted,enabled=enabled,role=Role.Switch,onValueChange=::setPolicy),
+                verticalAlignment=Alignment.CenterVertically){
+                Text(status,Modifier.weight(1f),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
+                Switch(checked=opted,onCheckedChange=null,enabled=enabled,colors=SwitchDefaults.colors(
+                    checkedTrackColor=colors.onSurface,checkedThumbColor=colors.surface,
+                    uncheckedTrackColor=colors.surface,uncheckedThumbColor=muted,uncheckedBorderColor=muted))
+            }
+            HorizontalDivider()
+            Column(Modifier.fillMaxWidth().padding(vertical=14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(host.getString(R.string.vi_connection_default),color=muted,fontSize=14.sp)
+                Text(model,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+                val approved=active
+                if(approved==null){
+                    Text(host.getString(if(opted)R.string.vi_connection_default_policy else R.string.vi_connection_off_policy),color=muted)
+                }else{
+                    Text(host.getString(R.string.vi_connection_research)+" · "+approved.catalog().label(approved.pair().candidate()))
+                    val until=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(
+                        java.util.Date(System.currentTimeMillis()+(approved.catalog().checked()+600000L-now()).coerceAtLeast(0L)))
+                    Text(host.getString(R.string.vi_connection_valid_until,until),color=muted)
+                }
+            }
+            HorizontalDivider()
+            val review=host.getString(if(proof!=null || job.busy || canResume)R.string.vi_connection_view_results else R.string.vi_connection_evaluate)
+            Action(review,"",progress,enabled=enabled){
+                if(!live.busy && job.stage==ResearchEvaluation.Stage.IDLE)ResearchEvaluation.start(host,expected)
+                open(2,host.getString(R.string.vi_connection_evaluate))
+            }
+            return
         }
         if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(host.getString(R.string.vi_connection_enable_title))},
-            text={Text(proof?.let { label(it.pair().candidate())+" · "+cost(it.pair().candidate()) }.orEmpty()+"\n\n"+host.getString(R.string.vi_connection_enable_details))},
+            text={Text(proof?.let { it.catalog().label(it.pair().candidate())+" · "+cost(it.pair().candidate()) }.orEmpty()+"\n\n"+host.getString(R.string.vi_connection_enable_details))},
             dismissButton={TextButton(onClick={confirm=false}){Text(host.getString(R.string.vi_connection_cancel))}},
             confirmButton={TextButton(enabled=free && ready,onClick={
                 val current=ResearchEvaluation.state.value
-                if(!current.busy && current.proof===proof && expected==host.gateway.defaultRevision() &&
+                if(ResearchEvaluation.opted(host,profile) && !current.busy && current.proof===proof && expected==host.gateway.defaultRevision() &&
                     ResearchRoute.enable(proof,current.catalog,profile,now()))active=proof
                 confirm=false
             }){Text(host.getString(R.string.vi_connection_enable))}})
         if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},
             title={Text(if(resume)host.getString(R.string.vi_connection_resume_title) else host.getString(R.string.vi_connection_compare_title))},
             text={Text((job.catalog?.let { list ->
-                label(list.current())+" · "+cost(list.current())+"\n"+label(selected)+" · "+cost(selected)
+                list.label(list.current())+" · "+cost(list.current())+"\n"+list.label(selected)+" · "+cost(selected)
             } ?: host.getString(R.string.vi_connection_comparison))+"\n\n"+host.getString(R.string.vi_connection_compare_cost))},
             dismissButton={TextButton(onClick={selected=""}){Text(host.getString(R.string.vi_connection_cancel))}},
             confirmButton={TextButton(enabled=free,onClick={
@@ -320,35 +365,34 @@ internal class Connections(private val host: Main) {
                 selected=""
             }){Text(if(resume)host.getString(R.string.vi_connection_resume) else host.getString(R.string.vi_connection_compare))}})
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                (active ?: proof?.takeIf { ready })?.let { route ->
-                    Text(host.getString(R.string.vi_connection_research)+" · "+route.catalog().label(route.pair().candidate()),fontWeight=FontWeight.Medium)
-                    Text(host.getString(R.string.vi_connection_edits)+" · "+provider)
-                    val until=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(
-                        java.util.Date(System.currentTimeMillis()+(route.catalog().checked()+600000L-now()).coerceAtLeast(0L)))
-                    Text(host.getString(R.string.vi_connection_valid_until, until),color=muted)
-                }
                 if(job.busy){
+                    Text(progress,fontWeight=FontWeight.Medium)
                     Text(host.getString(R.string.vi_connection_sample_progress),fontSize=14.sp,color=muted)
                     TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(host.getString(R.string.vi_connection_stop))}
                 }else {
-                    if(proof!=null && job.catalog?.candidates()?.contains(proof.pair().candidate())==true){
-                        var show by remember(proof){mutableStateOf(false)}
+                    if(proof!=null){
                         val pair=proof.pair()
-                        TextButton(onClick={show=!show}){Text(if(show)host.getString(R.string.vi_connection_hide_results) else host.getString(R.string.vi_connection_view_results))}
-                        if(show){
-                            fun row(id:String,s:ResearchTrial.Score)=buildString {
-                                append(label(id)).append(" · ").append(s.millis()).append(" ms\n")
-                                if(s.receipts()>=0)append(host.getString(R.string.vi_connection_receipts, s.receipts(), ResearchTrial.TASKS)).append(" · ")
-                                append(host.getString(R.string.vi_connection_answers, s.correct(), ResearchTrial.TASKS))
+                        Text(progress,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                        @Composable fun result(id:String,score:ResearchTrial.Score){
+                            Text(if(id==pair.current())host.getString(R.string.vi_connection_default)+" · "+label(id) else label(id),fontWeight=FontWeight.Medium)
+                            val seconds=if(score.millis()<10)"<0.01 s" else java.lang.String.format(java.util.Locale.getDefault(),"%.2f s",score.millis()/1000.0)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                                Text(host.getString(R.string.vi_connection_answers,score.correct(),ResearchTrial.TASKS))
+                                if(score.receipts()>=0)Text(host.getString(R.string.vi_connection_receipts,score.receipts(),ResearchTrial.TASKS))
+                                Text(seconds)
                             }
-                            Text(row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative()),fontSize=14.sp)
+                            HorizontalDivider()
+                        }
+                        result(pair.current(),pair.baseline())
+                        result(pair.candidate(),pair.alternative())
+                        if(!pair.qualified())Text(host.getString(if(pair.alternative().correct()<ResearchTrial.TASKS)
+                            R.string.vi_connection_need_all else R.string.vi_connection_need_speed),color=muted)
+                        if(ready && active==null){
+                            if(opted)Button(enabled=free,onClick={confirm=true}){Text(host.getString(R.string.vi_connection_use_candidate))}
+                            else Text(host.getString(R.string.vi_connection_enable_first),color=muted)
                         }
                     }
-                    var comparing by remember(proof){mutableStateOf(false)}
-                    if(active==null && ready && !comparing){
-                        TextButton(enabled=free,onClick={comparing=true}){Text(host.getString(R.string.vi_connection_alternatives))}
-                    }
-                    if(active==null && (!ready || comparing)){
+                    if(active==null){
                         if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
                             "foreground","plan_background" -> host.getString(R.string.vi_connection_resume_help)
                             "auth","configuration" -> host.getString(R.string.vi_connection_check_settings)
@@ -361,12 +405,6 @@ internal class Connections(private val host: Main) {
                         if(canResume && job.catalog?.candidates()?.contains(job.candidate)==true)
                             Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(if(job.completed==total)host.getString(R.string.vi_connection_recheck_saved) else host.getString(R.string.vi_connection_resume_compare))}
                         if(job.catalog==null){
-                            Text(host.getString(R.string.vi_connection_chat_provider, provider),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
-                            Text(host.getString(R.string.vi_connection_compare_help),fontSize=16.sp,color=muted)
-                            HorizontalDivider()
-                            Text(host.getString(R.string.vi_connection_saved_connections),fontWeight=FontWeight.Medium)
-                            Text(provider+" · "+host.getString(R.string.vi_connection_default))
-                            alternatives.forEach { Text(it) }
                             Button(modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=free,onClick={ResearchEvaluation.start(host,expected)}){
                                 Text(host.getString(R.string.vi_connection_eligibility))
                             }
@@ -374,7 +412,7 @@ internal class Connections(private val host: Main) {
                         }
                         job.catalog?.let { list ->
                             var visible by remember(list){mutableIntStateOf(8)}
-                            Text(host.getString(R.string.vi_connection_default)+" · "+list.label(list.current())+" · "+cost(list.current()),fontSize=15.sp)
+                            if(proof==null)Text(host.getString(R.string.vi_connection_default)+" · "+label(list.current())+" · "+cost(list.current()),fontSize=15.sp)
                             list.issues().forEach { (name,reason) ->
                                 val advice=when(reason){
                                     "incompatible","unsupported" -> host.getString(R.string.vi_connection_incompatible)
@@ -382,14 +420,14 @@ internal class Connections(private val host: Main) {
                                     "foreground","plan_background" -> host.getString(R.string.vi_connection_refresh_foreground)
                                     else -> host.getString(R.string.vi_connection_load_failed)
                                 }
-                                Text("$name · $advice",color=muted)
+                                Text("${providerName(name)} · $advice",color=muted)
                             }
                             val offers=list.candidates().filterNot { ready && proof?.pair()?.candidate()==it }
                             if(offers.isEmpty() && ready)Text(host.getString(R.string.vi_connection_no_alternative))
                             else if(offers.isEmpty())Text(host.getString(R.string.vi_connection_no_alternative_help))
                             else Text(host.getString(R.string.vi_connection_compare_model),fontWeight=FontWeight.Medium)
                             offers.take(visible).forEach { id ->
-                                Action(list.label(id),"",cost(id),enabled=free){resume=false;selected=id}
+                                Action(label(id),"",cost(id),enabled=free){resume=false;selected=id}
                             }
                             TextButton(enabled=free,onClick={ResearchEvaluation.start(host,expected)}){Text(host.getString(R.string.vi_connection_refresh))}
                             if(visible<offers.size)TextButton(onClick={visible+=8}){Text(host.getString(R.string.vi_connection_more_models))}
@@ -630,7 +668,7 @@ internal class Connections(private val host: Main) {
             Column {
                 val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
                 key(expected) {
-                    Routing(expected,!switching,provider=current,alternatives=others.values.map(::shortName),visible=page.active)
+                    Routing(expected,!switching,model,page.active)
                     HorizontalDivider(Modifier.padding(vertical=10.dp))
                     var imageState by remember { mutableStateOf("") }
                     LaunchedEffect(page.active){

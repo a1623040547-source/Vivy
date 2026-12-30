@@ -107,7 +107,7 @@ final class ResearchTrial {
     input.put(new JSONObject().put("type","function_call_output").put("call_id",call.getString("call_id"))
         .put("output",receipt.toString()));
     byte[] result=send.send(model,request,wire);
-    return ChatWire.textOnly(result) && sample.answer.equals(ChatWire.validate(result).trim())
+    return RoutingTrial.exactAnswer(result,sample.answer)
         ? RoutingTrial.Outcome.PASSED : RoutingTrial.Outcome.WRONG_RESULT;
   }
 }
