@@ -598,7 +598,8 @@ final class NativeCodex {
             JSONObject step=BackgroundWork.planned(host,roomOwner,receiptJob);
             if(step==null)continue;
             if(step.has("review")){
-              JSONArray choices=new JSONArray().put("continue"), updates=step.getJSONObject("review").getJSONArray("updatesNewestFirst");
+              JSONArray choices=new JSONArray(), updates=step.getJSONObject("review").getJSONArray("updatesNewestFirst");
+              if(updates.length()==0)choices.put("continue");
               for(int k=0;k<updates.length();k++)choices.put(updates.getJSONObject(k).getString("id"));
               props.put("reviewed",new JSONObject().put("type","string").put("enum",new JSONArray().put(step.getString("reviewKey"))))
                   .put("decision",new JSONObject().put("type","string").put("enum",choices));
@@ -1585,7 +1586,14 @@ final class NativeCodex {
             try {
               JSONObject args=new JSONObject(p.getJSONObject("arguments").toString());
               Object message=tool.equals("task_delegate") && !roomPersona.isEmpty()?args.remove("handoff"):null;
-              tools.action(tool,new JSONObject(args.toString()));
+              // Review metadata belongs to the narrowed receipt schema. receiptCall
+              // checks the exact keys and snapshot, BackgroundWork binds the decision.
+              JSONObject baseArgs=new JSONObject(args.toString());
+              if(!receiptJob.isEmpty() && tool.equals("task_delegate")){
+                baseArgs.remove("reviewed");
+                baseArgs.remove("decision");
+              }
+              tools.action(tool,baseArgs);
               JSONObject here=tools.workspace;
               if(tool.equals("task_review")){
                 problem="Review unavailable. Save a short local text file in this job first, without pending edits. The full JSON read must fit 10486 characters.";

@@ -311,7 +311,7 @@ final class NativeTools {
         ? "{path:string,goal:string,slot:string,mode:string,revises:string,nextGoal:string}"
         : "{path:string,goal:string,slot:string,mode:string,revises:string}");
     add("task_cancel","Stop one queued or running assignment only when the user requests it. Copy its job UUID from task_status. Check the returned state before reporting a stop.","{job:string}");
-    add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
+    add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.",foreground?"{job:string,relation:string}":"{job:string}");
   }
 
   private void add(String name,String description,String fields) throws JSONException {
@@ -328,6 +328,9 @@ final class NativeTools {
       }
       if(name.equals("task_delegate") && key.equals("goal"))spec.put("description",citedDocument ? "Task for research or another project. Omit for edit_reply." : "Task, constraints and evidence to return.");
       if(name.equals("task_delegate") && key.equals("slot"))spec.put("description","Stable retry key.");
+      if(name.equals("task_status") && key.equals("relation"))
+        spec.put("enum",new JSONArray().put("independent").put("correction").put("hold"))
+            .put("description","With job, bind this new user turn: unrelated/status only, same-goal correction, or pause/uncertain. Never treat a pause as independent.");
       if(name.equals("task_status") && key.equals("job"))spec.put("description","Optional. Copy from a previous task_status or task_delegate result for full details.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
       properties.put(key,spec);
@@ -819,6 +822,7 @@ final class NativeTools {
           tool=new JSONObject(tool.toString()).put("description",
               "Find previous work before correcting or continuing it. Returns recent goals, progress and job IDs to use with task_delegate.revises.");
           tool.getJSONObject("parameters").getJSONObject("properties").remove("job");
+          tool.getJSONObject("parameters").getJSONObject("properties").remove("relation");
         }
         if(this==ENTRY && name.equals("app_operation")){
           visible.put(new JSONObject(tool.toString()).put("description",index+DELIVERY));

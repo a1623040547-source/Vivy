@@ -37,10 +37,11 @@ final class BackgroundWork {
     JSONObject mount=plan.optJSONObject("sourceMount");
     if(mount==null)return null;
     JSONArray updates=new JSONArray();
-    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.status,b.job,u.startMount,substr(u.body,1,801) "+
+    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.status,b.job,u.startMount,substr(u.body,1,801),m.v "+
         "FROM room_turns b LEFT JOIN turn_runs r ON b.thread=r.thread AND b.seq=r.seq AND b.job=r.job "+
         "LEFT JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "+
-        "WHERE b.scope=? ORDER BY b.rowid DESC LIMIT 12",new String[]{owner})){
+        "LEFT JOIN chat_state m ON m.thread=b.thread AND m.k='room.relation.'||b.job||'.'||? "+
+        "WHERE b.scope=? ORDER BY b.rowid DESC LIMIT 12",new String[]{job,owner})){
       while(c.moveToNext()){
         if(job.equals(a.task.optString("roomReceipt")) && a.task.optString("taskId").equals(c.getString(3)))continue;
         if(!"Completed".equals(c.getString(2)) && !"Answered".equals(c.getString(2)))return null;
@@ -55,8 +56,11 @@ final class BackgroundWork {
           }
           return plan;
         }
-        if(updates.length()>=3 || c.getString(5).length()>800)return null;
-        updates.put(new JSONObject().put("id",c.getString(3)).put("text",c.getString(5)));
+        // A later receipt cannot classify its own authority. Only the live user turn
+        // may attach a correction or establish that the message was independent.
+        if("independent".equals(c.getString(6)))continue;
+        if(!"correction".equals(c.getString(6)) || c.getString(5).length()>800)return null;
+        if(updates.length()==0)updates.put(new JSONObject().put("id",c.getString(3)).put("text",c.getString(5)));
       }
     }
     return null;
@@ -69,13 +73,12 @@ final class BackgroundWork {
     JSONObject review=step.getJSONObject("review");
     JSONArray updates=review.getJSONArray("updatesNewestFirst");
     String correction="";
-    if(!"continue".equals(decision)){
-      for(int i=0;i<updates.length();i++){
-        JSONObject row=updates.getJSONObject(i);
-        if(row.getString("id").equals(decision))correction=row.getString("text");
-      }
+    if(updates.length()>0){
+      JSONObject row=updates.getJSONObject(0);
+      if(!row.getString("id").equals(decision))return "";
+      correction=row.getString("text");
       if(correction.isBlank())return "";
-    }
+    }else if(!"continue".equals(decision))return "";
     if(step.has("nextGoal") && correction.isEmpty())return step.getString("nextGoal");
     String goal="Inspect the saved project first. Finish and verify only missing work within this assignment. Do not repeat completed actions.\n"
         +review.getString("assignment")+(correction.isEmpty()?"":"\nUser correction within this scope: "+correction);
@@ -134,7 +137,26 @@ final class BackgroundWork {
     if(tool.equals("task_status")){
       String id=args.optString("job");
       if(!id.isBlank()){
-        return status(a,orders,owner,id);
+        JSONObject report=status(a,orders,owner,id);
+        if(!args.has("relation") || report.has("error"))return report;
+        String relation=args.optString("relation");
+        if(!room || t.has("roomReceipt") || t.has("scheduledBy") || !relation.matches("independent|correction|hold"))
+          return error("invalid_relation");
+        RoomOrders.Order original=orders.byJob(id);
+        if(original==null || !owner.equals(original.room) || orders.successor(id)!=null
+            || !original.state.matches("pending|accepted") || RoomOrders.research(original))return error("stale_task_version");
+        JSONObject binding=new JSONObject(original.source);
+        if(!binding.has("sourceMount") || source.equals(binding.optString("sourceUid")) ||
+            !binding.getJSONObject("sourceMount").getString("id").equals(t.getJSONObject("roomTarget").getString("id")))
+          return error("different_source");
+        String key="room.relation."+job+"."+id;
+        String sql="hold".equals(relation)?"INSERT OR REPLACE":"INSERT OR IGNORE";
+        a.versions.db.execSQL(sql+" INTO chat_state SELECT thread,?,? FROM room_turns WHERE scope=? AND origin=? AND thread=? AND job=?",
+            new Object[]{key,relation,owner,source,thread,job});
+        try(Cursor c=a.versions.db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k=?",new String[]{thread,key})){
+          if(!c.moveToFirst())return error("inactive_source");
+          return report.put("relation",c.getString(0));
+        }
       }
       JSONArray rows=new JSONArray();
       try(Cursor c=orders.recent(owner)){

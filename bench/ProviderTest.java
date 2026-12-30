@@ -1099,12 +1099,12 @@ final class ProviderTest {
     evidence.remove("nextGoal");
     full.observed("mine",evidence.put("reviewed","snapshot"));
     check(full.offerStep("mine") && !full.receiptCall("mine","task_delegate",resume));
-    JSONObject follow=new JSONObject("{revises:mine,reviewed:snapshot,decision:continue}");
-    check(full.receiptCall("mine","task_delegate",follow));
-    check(!full.receiptCall("mine","task_delegate",follow.put("path","other")));
-    follow.remove("path");
-    check(!full.receiptCall("mine","task_delegate",follow.put("reviewed","old")));
-    check(!full.receiptCall("other","task_delegate",follow));
+    JSONObject roomFollow=new JSONObject("{revises:mine,reviewed:snapshot,decision:continue}");
+    check(full.receiptCall("mine","task_delegate",roomFollow));
+    check(!full.receiptCall("mine","task_delegate",roomFollow.put("path","other")));
+    roomFollow.remove("path");
+    check(!full.receiptCall("mine","task_delegate",roomFollow.put("reviewed","old")));
+    check(!full.receiptCall("other","task_delegate",roomFollow));
     full.observed("mine",new JSONObject());
     check(!full.receiptCall("mine","task_delegate",resume));
     // A background receipt may inspect just its own job, even in a writable checkout.
