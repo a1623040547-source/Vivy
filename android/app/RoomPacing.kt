@@ -4,7 +4,13 @@ import android.animation.ValueAnimator
 import android.icu.text.BreakIterator
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
@@ -80,5 +86,24 @@ internal fun RoomPort.PacedReply(text:String, id:String, running:Boolean, placeh
     val shown = if (instant || !text.startsWith(visible)) text else visible
     Box(if (!instant && shown.length < text.length) Modifier.clickable { instant = true } else Modifier) {
         if (shown.isEmpty() && running && text.isBlank()) placeholder() else AssistantReply(shown)
+    }
+}
+
+// Keep the cancellation target on the original send if another reply owns the dots.
+@Composable
+internal fun RoomPort.SentTurn(room:String?, uid:String, job:String, silent:Boolean,
+                               label:String, content:@Composable ColumnScope.()->Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.End,
+        verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.width(48.dp)) {
+            if(silent && room!=null && job.isNotBlank()) {
+                var sent by remember(room,uid,job){mutableStateOf(false)}
+                IconButton(onClick={sent=stopAgent(room,uid,job)}, enabled=!sent,
+                    modifier=Modifier.size(48.dp).semantics{contentDescription=label}) {
+                    Glyph("close", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(16.dp))
+                }
+            }
+        }
+        Column(Modifier.weight(1f,fill=false),horizontalAlignment=Alignment.End,content=content)
     }
 }

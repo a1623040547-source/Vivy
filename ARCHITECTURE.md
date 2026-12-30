@@ -32,6 +32,10 @@ Run `bash bench/peer-draft.sh` for offline envelope and transaction checks and `
 
 ## Room task ownership
 
+A host may admit two room workers on distinct local project mounts when memory permits. Subfolders share their parent project's write boundary. Recovery, host edits and shared mounts run exclusively among these workers. Android can delay or retire a lease. Recheck ownership and the target revision on each wake. Cancel by the original room and job with `task_cancel`. A cancellation receipt cannot retract an external side effect.
+
+Typing is a transient foreground observation. Match the room, source message and live job before indicating first reply latency. Keep independent output parts and completion events separate from the indicator.
+
 Room dispatch traces identify the first durable snapshot, executor admission, workspace preparation, lease acquisition, process launch, initialization and thread readiness. Pool time measures executor wait. Native stage times are cumulative from preparation. No stage implies provider receipt. Under a room lease, each native launch creates a fresh TMPDIR at a stable per-store cache path to avoid changing the permission context. Occupied paths fall back to the unique launch directory. Fresh room workers bound each local initialization or thread handshake to 30 seconds. Timeout stops the local child before user input is sent. A first-step local timeout can restart once before input submission, subject to unchanged room, profile, access, revision and workspace. Active turns, media and saved native waits are excluded. A mismatched retry destination returns original_connection without reusing the previous provider error.
 
 For certificate-pinned connections, a turn can reuse its validated TLS socket factory for the same origin and certificate while the certificate is valid. Each request keeps its own authorization and cancellation handle. This optimization does not share model sessions or apply to the unpinned subscription transport. Run `bash bench/turn-tls.sh <test-certificate.pem>` for the factory boundary checks.
