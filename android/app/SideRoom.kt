@@ -101,6 +101,18 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         } finally { listeners.remove(token) }
     }
 
+    suspend fun sourceGoal(roomId:String,origin:String):String? {
+        if (!attachedHere() || !host.access.full()) return null
+        val owner=scope(roomId)
+        val epoch=host.access.epoch()
+        val goal=withContext(Dispatchers.IO) {
+            val project=host.space.projectInfo()
+            if(project.optBoolean("unavailable")) null else RoomThreads(host.versions.db)
+                .sourceGoal(owner,origin,SessionLog.id(project.getString("id")))
+        }
+        return goal?.takeIf { attachedHere() && host.access.epoch()==epoch }
+    }
+
     suspend fun acknowledgeOrder(roomId:String,job:String,status:String):Boolean {
         if(!current() || !host.access.full())return false
         return withContext(Dispatchers.IO){ RoomThreads(host.versions.db).acknowledge(scope(roomId),job,status) }

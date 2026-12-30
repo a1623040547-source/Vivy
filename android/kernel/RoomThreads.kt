@@ -79,6 +79,13 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
     }
     // Only completed exchanges from this role, room and project. Never substitute
     // an adjacent reply or include commentary, progress, files or tool output.
+    fun sourceGoal(owner:String,origin:String,project:String):String? = db.rawQuery(
+        """SELECT u.body FROM room_turns b
+            JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent')
+            JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job
+            WHERE b.scope=? AND b.origin=? AND u.startProject=?""",arrayOf(owner,origin,project)
+    ).use { if(it.moveToFirst()) it.getString(0) else null }
+
     fun writingEvidence(owner:String,project:String,limit:Int):org.json.JSONArray {
         val out=org.json.JSONArray()
         db.rawQuery("""SELECT b.origin,b.job,u.body,f.body FROM room_turns b
@@ -86,7 +93,9 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
             JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job
             JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job
             JOIN turns f ON f.thread=b.thread AND f.replyJob=b.job AND f.role='assistant' AND f.seq>b.seq
-            WHERE b.scope=? AND u.startProject=? AND r.status IN ('Answered','Completed')
+            WHERE b.scope=? AND u.startProject=?
+            AND NOT (substr(b.origin,15,1)='3' AND u.body LIKE '[Background receipt] job %')
+            AND r.status IN ('Answered','Completed')
             AND f.seq=(SELECT max(t.seq) FROM turns t WHERE t.thread=b.thread AND t.replyJob=b.job)
             AND length(trim(f.body))>0 AND length(trim(u.body))>0
             ORDER BY b.rowid DESC LIMIT ?""",arrayOf(owner,project,limit.coerceIn(1,6).toString())).use {
