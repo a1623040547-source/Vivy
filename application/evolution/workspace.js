@@ -231,7 +231,7 @@ function readGroup(a) {
     const seen = new Set(session.seen), offsets = new Map(session.offsets);
     try {
       const rows = unique.map(path => projectRead(path));
-      if (JSON.stringify(rows).length > 40000) throw Error("Read fewer files or page one path.");
+      if (JSON.stringify({files:rows}).length > 10486) throw Error("Read fewer files or page one path.");
       return {files:rows};
     } catch (error) {
       session.seen = seen;
@@ -241,7 +241,7 @@ function readGroup(a) {
   }
   const outcome = runBatch(unique.map(path => ({op:"read",path})));
   const rows = unique.map((path,i) => ({path:outcome.corrected?.[i] || path,source:outcome.result[i]}));
-  if (JSON.stringify(rows).length > 40000) throw Error("Use batch with smaller line ranges.");
+  if (JSON.stringify({files:rows}).length > 10486) throw Error("Use batch with smaller line ranges.");
   commit(outcome);
   return {files:rows};
 }

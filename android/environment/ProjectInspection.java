@@ -46,7 +46,7 @@ final class ProjectInspection {
         throw new IOException("Invalid project path.");
       if(!seen.add(key))continue;
       String body=load(files,key);
-      int end=Math.min(body.length(),12000);
+      int end=Math.min(body.length(),8192);
       if(end<body.length() && Character.isLowSurrogate(body.charAt(end)))end--;
       JSONObject row=new JSONObject().put("revision",revision).put("path",key).put("body",body.substring(0,end));
       if(end<body.length()){row.put("next",end);partial=true;}
@@ -54,7 +54,10 @@ final class ProjectInspection {
     }
     JSONObject result=new JSONObject().put("files",rows);
     if(partial)result.put("partial",true);
-    if(result.toString().length()>40000)throw new IOException("Read fewer files or page one path.");
+    // packObservation allows 10500 UTF-16 units including a possible repeat flag.
+    // Reject before SharedSpace records any reads for the group.
+    String wire=result.toString();
+    if(wire.length()>10486 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(wire))throw new IOException("Read fewer files or page one path.");
     return result;
   }
 
