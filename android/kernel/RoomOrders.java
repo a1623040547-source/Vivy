@@ -11,6 +11,7 @@ final class RoomOrders {
 
   RoomOrders(SQLiteDatabase db) {
     this.db = db;
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_reviews(parent TEXT PRIMARY KEY,job TEXT UNIQUE NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_reads(job TEXT,path TEXT,PRIMARY KEY(job,path))");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_revisions(previous TEXT PRIMARY KEY, job TEXT UNIQUE NOT NULL,"
         +"root TEXT NOT NULL, version INTEGER NOT NULL)");
@@ -77,8 +78,21 @@ final class RoomOrders {
   }
 
   // Each job is an immutable version. Only explicit corrections link different sources.
+  String review(String parent) {
+    try(Cursor row=db.rawQuery("SELECT job FROM room_reviews WHERE parent=?",new String[]{parent})){
+      return row.moveToFirst()?row.getString(0):null;
+    }
+  }
+
+  boolean reviewer(String job) {
+    try(Cursor row=db.rawQuery("SELECT 1 FROM room_reviews WHERE job=?",new String[]{job})){
+      return row.moveToFirst();
+    }
+  }
+
   Cursor recent(String owner) {
     return db.rawQuery("SELECT o.job FROM room_orders o WHERE o.room=? AND o.job IS NOT NULL AND o.state!='forgotten' "
+          +"AND NOT EXISTS (SELECT 1 FROM room_reviews x WHERE x.job=o.job) "
           +"AND NOT EXISTS (SELECT 1 FROM room_revisions r WHERE r.previous=o.job) ORDER BY o.rowid DESC LIMIT 10",new String[]{owner});
   }
 
@@ -100,7 +114,7 @@ final class RoomOrders {
   String link(Order next,String previous) throws org.json.JSONException {
     if(!db.inTransaction())throw new IllegalStateException();
     Order before=byJob(previous);
-    if(before==null || !next.room.equals(before.room) || before.job.equals(next.job)
+    if(before==null || reviewer(previous) || !next.room.equals(before.room) || before.job.equals(next.job)
         || before.state.equals("forgotten"))return "unknown_job";
     String later=successor(previous);
     if(later!=null)return later.equals(next.job)?null:"stale_task_version";

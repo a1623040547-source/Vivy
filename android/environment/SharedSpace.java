@@ -338,6 +338,15 @@ final class SharedSpace {
     JSONObject reply;
     try {
       SpaceHistory.Entry prior=h.one("app/" + pkg);
+      if(command && a.task.has("reviewPath")){
+        RoomOrders orders=new RoomOrders(db);
+        RoomOrders.Order child=orders.byJob(a.task.getString("taskId"));
+        if(child==null || !"accepted".equals(child.state) || !child.thread.equals(a.thread)
+            || !RoomReview.eligible(orders,child) || !"read".equals(q.optString("action"))
+            || !new JSONObject(child.source).getString("reviewPath").equals(q.opt("path"))
+            || q.has("paths") || q.optInt("offset")!=0 || !new JSONObject(child.target).getString("revision").equals(prior.rev))
+          throw new IOException("Review target unavailable.");
+      }
       if (command && "edit".equals(q.optString("action")) && NoteScope.applies(a.task)) {
         RoomOrders.Order order = new RoomOrders(db).byJob(a.task.getString("taskId"));
         if (order == null || !"accepted".equals(order.state) || !a.thread.equals(order.thread)

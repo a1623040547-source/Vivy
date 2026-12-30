@@ -161,11 +161,12 @@ final class BackgroundWork {
   // The caller must revalidate the active lease before attaching a result.
   static JSONObject status(Main a,RoomOrders orders,String owner,String id) throws Exception {
     RoomOrders.Order o=orders.byJob(id);
-    if(o==null || !owner.equals(o.room) || "forgotten".equals(o.state))return error("unknown_job");
+    if(o==null || !owner.equals(o.room) || orders.reviewer(id) || "forgotten".equals(o.state))return error("unknown_job");
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     result.remove("goalTruncated");
     if(o.source!=null)result.put("requestedAt",RoomWindow.requestedAt(a.versions.db,owner,o.origin,new JSONObject(o.source)));
     if(RoomOrders.research(o))orders.attachReads(o,result);
+    RoomReview.attach(a,orders,o,result);
     if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
       JSONObject binding=new JSONObject(o.source);
       if(binding.has("documentReply"))

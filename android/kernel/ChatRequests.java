@@ -210,6 +210,7 @@ final class ChatRequests {
     c.tools.noteOnly=c.tools.external && c.tools.checkout && !c.tools.planning &&
         !c.taskId.isEmpty() && c.taskId.equals(a.task.optString("localReviewJob"));
     if(a.task.has("roomOwner") && a.task.optBoolean("readOnly")) c.tools.restrictResearch();
+    if(a.task.has("reviewPath")) c.tools.restrictReview(a.task.getString("reviewPath"));
     if(a.task.has("documentReply")) c.tools.documentReply();
     if(a.task.has("roomOwner")) c.tools.detachedWorkspace(a.task.optBoolean("roomForeground"));
     if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
@@ -231,6 +232,12 @@ final class ChatRequests {
     c.tools.installExcluded=InstallScope.held(a.task);
     c.tools.workspace=a.sessions.context();
     if(c.tools.external)c.tools.directory=c.tools.workspace.getString("root");
+    if(a.task.has("roomOwner") && !a.task.optBoolean("roomForeground") && c.tools.external
+        && c.tools.checkout && c.tools.workspace.optString("path").startsWith("/local/") && c.tools.directory.isEmpty()){
+      RoomOrders.Order author=new RoomOrders(a.versions.db).byJob(c.taskId);
+      if(author!=null && "accepted".equals(author.state) && new JSONObject(author.source).has("slot"))
+        c.tools.offerReview();
+    }
     String target=a.task.optString("targetId");
     if(target.startsWith(WorkspacePath.HOST+"/"))c.tools.directory=target.substring(WorkspacePath.HOST.length()+1);
     calls.put(c.thread, c);

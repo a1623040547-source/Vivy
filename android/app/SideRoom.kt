@@ -567,11 +567,22 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     fun stopRunning(roomId:String,sourceUid:String,job:String):Boolean {
         check(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())
         if(!visible() || !current() || job.isBlank())return false
-        val o=RoomOrders(host.versions.db).find(scope(roomId),sourceUid) ?: return false
-        val worker=host.roomWorker(o.thread,job) ?: return false
-        if(!worker.running || o.state!="accepted" || o.job!=job || o.thread!=worker.thread ||
-            worker.task.optString("taskId")!=job || worker.task.optString("thread")!=o.thread ||
-            worker.task.optString("roomOwner")!=o.room || worker.task.optString("roomOrigin")!=sourceUid)return false
+        val orders=RoomOrders(host.versions.db)
+        val parent=orders.find(scope(roomId),sourceUid) ?: return false
+        if(parent.job!=job || parent.state!="accepted")return false
+        val o=if(RoomReview.done(orders.result(parent))) {
+            val child=orders.review(job)?.let { orders.byJob(it) } ?: return false
+            if(child.room!=parent.room || child.origin!="review:$job")return false
+            if(child.state=="pending" && orders.cancel(child.room,child.origin,child.job)){
+                RoomThreads.changed()
+                return true
+            }
+            child
+        } else parent
+        val worker=host.roomWorker(o.thread,o.job) ?: return false
+        if(!worker.running || o.state!="accepted" || o.thread!=worker.thread ||
+            worker.task.optString("taskId")!=o.job || worker.task.optString("thread")!=o.thread ||
+            worker.task.optString("roomOwner")!=o.room || worker.task.optString("roomOrigin")!=o.origin)return false
         worker.tasks.cancel()
         return !worker.running
     }

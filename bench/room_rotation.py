@@ -57,6 +57,7 @@ assert not db.execute(sql, ('', '/vivy', 'host', 'host')).fetchall()
 events = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[-1].split('"""')[0]
 db.executescript("""
 CREATE TABLE room_orders(room,source,thread,goal,job,state);
+CREATE TABLE room_reviews(parent PRIMARY KEY,job UNIQUE);
 CREATE TABLE room_seen(job PRIMARY KEY,status);
 CREATE TABLE room_revisions(previous PRIMARY KEY,job UNIQUE,root,version);
 INSERT INTO room_orders VALUES ('room','{"sourceUid":"source","slot":"research"}','chat','ask','job','accepted');
@@ -66,7 +67,25 @@ UPDATE turn_runs SET status='Completed' WHERE job='job';
 def deliveries(owner="room"):
     return db.execute(events,(owner,)).fetchall()
 assert not deliveries("foreign")
-assert deliveries() == [('job','chat','{"sourceUid":"source","slot":"research"}','Completed',None,None,None)]
+assert deliveries() == [('job','chat','{"sourceUid":"source","slot":"research"}','Completed',None,None,None,None)]
+# One eventual event on the writer, never a separate completion for its reviewer.
+db.execute("SAVEPOINT review")
+db.execute("INSERT INTO room_reviews VALUES('job','check')")
+db.execute("INSERT INTO room_orders VALUES('room','{}','reader','ask','check','pending')")
+assert not deliveries()
+db.execute("UPDATE room_orders SET state='cancelled' WHERE job='check'")
+assert len(deliveries())==1 and deliveries()[0][-1]=='check'
+db.execute("UPDATE room_orders SET state='accepted' WHERE job='check'")
+db.execute("INSERT INTO turns(thread,seq,role,body) VALUES('reader',1,'user','ask')")
+db.execute("INSERT INTO turn_runs VALUES('reader',1,'check','Running')")
+assert not deliveries()
+db.execute("UPDATE turn_runs SET status='Answered' WHERE job='check'")
+assert [(r[0],r[-1]) for r in deliveries()]==[('job','check')]
+db.execute("INSERT INTO room_seen VALUES('job','Completed')")
+assert not deliveries()
+db.execute("ROLLBACK TO review")
+db.execute("RELEASE review")
+print('PASS independent review pending, cancellation, parent-only event and acknowledgement')
 db.execute("UPDATE turn_runs SET status='Provider failed'")
 assert deliveries()[0][3]=='Provider failed'
 db.execute("UPDATE turn_runs SET status='Running'")

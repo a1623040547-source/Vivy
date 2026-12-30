@@ -262,6 +262,24 @@ final class NativeTools {
     }
   }
 
+  void offerReview() throws JSONException {
+    if(external && checkout && !planning && !noteOnly && !researchOnly)
+      add("task_review","Optional independent review of one local project file already saved by this task. Use only when a separate check matters. Supply its project-relative path. Finish the task without waiting or editing again. The original task receives the review after success.","{path:string}");
+  }
+
+  private String reviewPath;
+  void restrictReview(String path) throws JSONException {
+    if(!researchOnly || !external || path.isBlank())throw new JSONException("Invalid review");
+    reviewPath=path;
+    for(int i=definitions.length()-1;i>=0;i--){
+      JSONObject row=definitions.getJSONObject(i);
+      String name=row.getString("name");
+      if(!name.equals("project_read")){names.remove(name);definitions.remove(i);continue;}
+      row.put("description","Read the single assigned review file using its exact project-relative path.");
+      row.getJSONObject("inputSchema").put("properties",new JSONObject("{path:{type:string}}"));
+    }
+  }
+
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
     String description=citedDocument
@@ -323,6 +341,8 @@ final class NativeTools {
   }
 
   JSONObject action(String tool,JSONObject args) throws Exception {
+    if(reviewPath!=null && (!tool.equals("project_read") || args.length()!=1 || !reviewPath.equals(args.opt("path"))))
+      throw new ModelFailure("unsupported_tool");
     if(!permits(tool) || !names.contains(tool))throw new ModelFailure("unsupported_tool");
     for(int i=0;i<definitions.length();i++){
       JSONObject row=definitions.getJSONObject(i);

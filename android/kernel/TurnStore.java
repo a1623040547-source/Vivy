@@ -138,6 +138,7 @@ final class TurnStore {
           "localReviewJob",
           "roomForeground",
           "roomReceipt",
+          "reviewPath",
           "roomOwner",
           "roomOrigin",
           "roomTarget",

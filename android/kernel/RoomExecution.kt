@@ -38,7 +38,7 @@ internal object RoomExecution {
                 val epoch=rows.getLong(1)
                 val profile=rows.getString(2)
                 if(!a.access.full() || a.access.epoch()!=epoch) {
-                    orders.cancel(order.room,order.origin,order.job)
+                    if(orders.cancel(order.room,order.origin,order.job))RoomThreads.changed()
                     continue
                 }
                 if(a.gateway.ready() && a.gateway.canSchedule() && Schedules.matchesDestination(a.gateway,profile))
@@ -105,7 +105,9 @@ internal object RoomExecution {
         val orders=RoomOrders(a.versions.db)
         if(orders.successor(job)!=null)return false
         val order=orders.byJob(job) ?: return false
-        RoomOrders.research(order)==t.optBoolean("readOnly") &&
+        val source=JSONObject(order.source)
+        if(source.has("reviewOf") && source.getString("reviewPath")!=t.optString("reviewPath"))return false
+        RoomReview.eligible(orders,order) && RoomOrders.research(order)==t.optBoolean("readOnly") &&
             (!RoomOrders.research(order) || (!t.optBoolean("planMode") && a.space.resolveRoomTarget(JSONObject(order.target).getString("path"))?.toString()==order.target)) &&
             order.state=="accepted" && order.thread==t.getString("thread") &&
             order.origin==t.getString("roomOrigin") && order.room==t.getString("roomOwner") &&
@@ -115,11 +117,18 @@ internal object RoomExecution {
     }.getOrDefault(false)
 
     fun pending(a:Main,p:JobParameters):RoomOrders.Order? {
-        val o=RoomOrders(a.versions.db).byJob(p.extras.getString(KEY)) ?: return null
-        if(o.state!="pending" || !authorized(a,p))return null
+        val orders=RoomOrders(a.versions.db)
+        val o=orders.byJob(p.extras.getString(KEY)) ?: return null
+        if(o.state!="pending")return null
+        if(!authorized(a,p)){
+            if(orders.reviewer(o.job) && orders.cancel(o.room,o.origin,o.job))RoomThreads.changed()
+            return null
+        }
         val path=JSONObject(o.target).getString("path")
-        if(a.space.resolveRoomTarget(path)?.toString()!=o.target) {
-            RoomOrders(a.versions.db).cancel(o.room,o.origin,o.job)
+        val actual=try { a.space.resolveRoomTarget(path)?.toString() }
+            catch(e:Exception){ if(!orders.reviewer(o.job))throw e else null }
+        if(!RoomReview.eligible(orders,o) || actual!=o.target) {
+            if(orders.cancel(o.room,o.origin,o.job))RoomThreads.changed()
             return null
         }
         return o
@@ -131,6 +140,6 @@ internal object RoomExecution {
         !a.visible() && !a.isDestroyed && o.thread==a.thread && o.job==p.extras.getString(KEY) &&
             a.recoveryThread==o.thread && a.readyForRoom() && !mount.optBoolean("unavailable") &&
             listOf("id","path","revision").all { mount.getString(it)==target.getString(it) } &&
-            authorized(a,p)
+            RoomReview.eligible(RoomOrders(a.versions.db),o) && authorized(a,p)
     }.getOrDefault(false)
 }

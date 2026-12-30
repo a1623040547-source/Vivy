@@ -147,6 +147,26 @@ final class ProviderTest {
   }
 
   static void roomDiscovery() throws Exception {
+    NativeTools author=new NativeTools(true,true,false,null);
+    check(!author.definitions.toString().contains("task_review"));
+    author.offerReview();
+    check(author.action("task_review",new JSONObject("{path:'output.csv'}")).getString("op").equals("task_review"));
+    check(!author.definitions.toString().contains("task_delegate"));
+    NativeTools reviewer=new NativeTools(true,true,true,null);
+    reviewer.restrictResearch();
+    reviewer.restrictReview("output.csv");
+    reviewer.offerReview();
+    check(reviewer.definitions.length()==1 && reviewer.definitions.getJSONObject(0).getString("name").equals("project_read"));
+    check(reviewer.action("project_read",new JSONObject("{path:'output.csv'}")).getString("action").equals("read"));
+    for(String blocked:List.of("task_review","task_delegate","task_status","project_edit","project_search","project_list","exec_command","attachment_read","session_history")){
+      check(!reviewer.permits(blocked));
+      try{reviewer.action(blocked,new JSONObject("{path:'output.csv'}"));throw new AssertionError(blocked);}
+      catch(ModelFailure denied){}
+    }
+    for(String invalid:List.of("{path:'other.csv'}","{path:'output.csv',also:['other.csv']}","{path:'output.csv',offset:1}")){
+      try{reviewer.action("project_read",new JSONObject(invalid));throw new AssertionError(invalid);}
+      catch(ModelFailure denied){}
+    }
     JSONArray ext=new JSONArray("[{skill:web,action:search},{skill:web,action:fetch},{skill:skill_creator,action:search_public},{skill:skill_creator,action:discover},{skill:ui_preview,action:render},{skill:matsumoto,action:learn},{skill:matsumoto,action:work_refs}]");
     JSONObject ops=Operations.catalog();
     for(Iterator<String> keys=ops.keys();keys.hasNext();) {

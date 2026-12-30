@@ -36,16 +36,20 @@ final class Tasks {
       if ("Cancelled".equals(result) && a.task.optBoolean("replying")) a.dialogue.clear();
       if (!a.task.has("projectId")) a.scheduler.finish(result);
       a.task.put("status", result).put("result", a.evidence);
+      String review=null;
       a.versions.db.beginTransaction();
       try {
         Schedules.INSTANCE.result(a.versions.db,a.task,result);
         TurnStore.record(a.versions,a.thread,a.task,a.versions.get("draft",""));
         a.versions.put("task", a.task.toString());
         TaskGoals.save(a, result);
+        review=RoomReview.settle(a,result);
         a.versions.db.setTransactionSuccessful();
       } finally {
         a.versions.db.endTransaction();
       }
+      if(review!=null)try { RoomExecution.INSTANCE.restore(a,review); }
+      catch(Exception unavailable){ /* The committed lease is restored on restart. */ }
       if(a.task.has("roomOrigin") && !a.task.optBoolean("roomForeground"))RoomThreads.changed();
       int seq = TurnStore.seq(a.task);
       if (seq>0 && a.live!=null && a.thread.equals(a.task.optString("thread")))
@@ -543,6 +547,8 @@ final class Tasks {
           a.task.put("roomReceipt",a.agentReceipt);
         if (order!=null && RoomOrders.research(order)) {
           a.task.put("readOnly",true).put("installExcluded",true).put("planMode",false);
+          JSONObject binding=new JSONObject(order.source);
+          if(binding.has("reviewOf")) a.task.put("reviewPath",binding.getString("reviewPath"));
           a.task.put("effort",ResearchRoute.workerEffort(new JSONObject(order.source),
               a.task.getString("effort")));
         }
@@ -558,7 +564,7 @@ final class Tasks {
         }
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
         if (note) a.task.put("localReviewJob",a.task.getString("taskId"));
-        if(order!=null && RoomOrders.research(order) && !project.isEmpty() && !a.attachments.hasPending()
+        if(order!=null && RoomOrders.research(order) && !a.task.has("reviewPath") && !project.isEmpty() && !a.attachments.hasPending()
             && a.task.optString("effort").isEmpty())
           researchRoute=ResearchRoute.enabled(a.gateway.profileKey(),SystemClock.elapsedRealtime());
         if (!project.isEmpty()) a.task.put("projectId", project);
