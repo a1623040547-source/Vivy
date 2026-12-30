@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_alarm_title">设置 %1$s 的闹钟？</string>
+    <string name="vi_alarm_review">时钟应用可能立即创建或启用此闹钟。请在时钟中核对。</string>
+    <string name="vi_alarm_confirm">设置闹钟</string>
+</resources>

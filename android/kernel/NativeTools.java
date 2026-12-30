@@ -463,7 +463,8 @@ final class NativeTools {
     if(result.has("error") || !result.optBoolean("passed",true) || !result.optBoolean("ok",true))return "error";
     if(!"app_operation".equals(tool))return "ok";
     String state=result.optString("status");
-    if(state.matches("requested|pending") || (result.has("fixAvailable") &&
+    if(state.matches("requested|pending") ||
+        ("launch_requested".equals(state) && "check_clock".equals(result.optString("nextAction"))) || (result.has("fixAvailable") &&
         "pending".equals(result.optString("permissionState"))))return "waiting";
     if("executed".equals(state) && result.optInt("exit",-1)!=0)return "error";
     if(state.matches("task_access|auth_failed|host_changed|connection_failed|timeout|unknown_exit|transport_error|sftp_failed|transfer_failed|invalid_filename|invalid_upload|missing_path|not_regular|already_exists"))return "error";
@@ -671,7 +672,7 @@ final class NativeTools {
     }
   }
 
-  private static final String DELIVERY="Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. Check missing replies via media.receipts (optional user seq). The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
+  private static final String DELIVERY="Discover clock alarms via name=android.catalog, args={group:'alarm'}. Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. Check missing replies via media.receipts (optional user seq). The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
 
   enum RoomTools {
     ENTRY, DIRECTORY, FULL;

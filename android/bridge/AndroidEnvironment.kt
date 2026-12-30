@@ -24,6 +24,8 @@ internal object AndroidEnvironment {
         "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
+        "alarm.status" to "Check for a compatible clock. No alarm data or notification access.",
+        "alarm.draft" to "Only for a requested local clock alarm. Integer hour (0–23) and minute (0–59) only. Foreground confirmation may immediately enable it. Respect cancel. Never retry or claim saved.",
         "calendar.status" to "Check visible event editor and read permission separately. An unseen editor may still handle calendar.draft. No calendar access.",
         "calendar.draft" to "Only for a requested timed event. Foreground handoff to a calendar editor with title (1–256 characters), startMs and endMs (integer Unix milliseconds, end after start). User decides whether to save. Never report it saved or retry automatically.",
         "playback.status" to "State and temporary ref for the audio or video the user opened in this foreground Vivy chat. No other apps.",
@@ -194,6 +196,8 @@ internal object AndroidEnvironment {
             catch (_:SecurityException) { reject("workspace_access_changed") }
             catch (_:Exception) { reject("workspace_io_error").put("next","check_folder_and_list_before_retry") }
         }
+        if(key=="alarm.status")return AndroidAlarm.status(host)
+        if(key=="alarm.draft")return AndroidAlarm.request(host,scope,input)
         if(key=="calendar.draft") {
             return try {
                 onMain {

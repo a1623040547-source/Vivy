@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_alarm_title">Set alarm for %1$s?</string>
+    <string name="vi_alarm_review">Your clock app may immediately create or enable this alarm. Check it in Clock.</string>
+    <string name="vi_alarm_confirm">Set alarm</string>
+</resources>
