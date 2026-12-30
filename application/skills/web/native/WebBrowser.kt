@@ -88,6 +88,7 @@ class WebBrowserActivity : ComponentActivity() {
     private var back by mutableStateOf(false)
     private var forward by mutableStateOf(false)
     private var problem by mutableStateOf("")
+    private var transportFailure by mutableStateOf(false)
     private var clearing by mutableStateOf(false)
     private val ink = Color(0xff191919)
     private val chinese get()=resources.configuration.locales[0].language == "zh"
@@ -104,7 +105,21 @@ class WebBrowserActivity : ComponentActivity() {
         guided = intent.getBooleanExtra("guided", false)
         if (guided) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         brief = intent.getStringExtra("brief").orEmpty()
-        setContent { Browser() }
+        // This activity starts in a cold process. Let a platform view draw
+        // before initializing Compose and Chromium on the same main thread.
+        val opening = android.widget.TextView(this).apply {
+            text = t("Opening browser…", "正在打开浏览器…")
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xff191919.toInt())
+            setBackgroundColor(android.graphics.Color.WHITE)
+            textSize = 16f
+        }
+        setContentView(opening)
+        opening.postOnAnimation {
+            opening.post {
+                if (!isDestroyed && !isFinishing) setContent { Browser() }
+            }
+        }
     }
 
     // WebView initialization needs the main thread. Draw the browser controls first.
@@ -197,6 +212,7 @@ class WebBrowserActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                transportFailure = false
                 appLink.navigating()
                 loaded = false
                 if (!WebBrowser.allowed(url)) { view.stopLoading(); return }
@@ -225,8 +241,11 @@ class WebBrowserActivity : ComponentActivity() {
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame && problem.isEmpty())
-                    problem = WebFailure.label(WebFailure.transport(error.errorCode),0,chinese)
+                if (request.isForMainFrame) {
+                    transportFailure = true
+                    loaded = false
+                    if (problem.isEmpty()) problem = WebFailure.label(WebFailure.transport(error.errorCode),0,chinese)
+                }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -332,10 +351,14 @@ class WebBrowserActivity : ComponentActivity() {
                             fontSize = 14.sp, lineHeight = 19.sp, color = ink)
                         HorizontalDivider(color = ink.copy(alpha = .08f))
                     }
-                    if (problem.isNotBlank()) Text(problem, Modifier.padding(14.dp),
+                    if (!transportFailure && problem.isNotBlank()) Text(problem, Modifier.padding(14.dp),
                         color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                     val web = page
-                    if (web != null && !clearing)
+                    if (transportFailure && !clearing) {
+                        Box(Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) {
+                            Text(problem, color = ink, fontSize = 16.sp)
+                        }
+                    } else if (web != null && !clearing)
                         AndroidView({ web }, Modifier.fillMaxWidth().weight(1f).clipToBounds())
                     else Spacer(Modifier.weight(1f))
                     HorizontalDivider(color = ink.copy(alpha = .08f))
