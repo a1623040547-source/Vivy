@@ -22,20 +22,38 @@ internal object ResearchEvaluation {
     }
     val state = MutableStateFlow(State())
 
-    private fun file(context:Context, profile:String) =
-        AtomicFile(File(context.noBackupFilesDir, "research-v1/$profile.json"))
-
-    private fun read(context:Context, profile:String):JSONObject? {
-        val source = file(context,profile)
-        if (!source.baseFile.exists() && !File(source.baseFile.path+".bak").exists()) return null
-        return JSONObject(String(source.readFully(), Charsets.UTF_8))
+    // A fresh vault seal is normal when returning to the same saved connection.
+    // The binding stays encrypted; neither the key nor its digest becomes a filename.
+    private fun account(context:Context, revision:String):String {
+        val prefs=context.getSharedPreferences("vault",0)
+        check(prefs.getString("model","")==revision)
+        return Gateway.profileKey(prefs.getString("activeProfile",null) ?: revision)
     }
 
-    private fun save(context:Context, profile:String, run:JSONObject) {
-        val dest=file(context,profile)
+    private fun binding(gateway:Gateway, revision:String):String {
+        val cfg=gateway.open(revision)
+        val values=JSONArray()
+        for(field in listOf("url","pin","token","model","chatgpt","background")) values.put(cfg.optString(field))
+        return Gateway.hash(values.toString().toByteArray())
+    }
+
+    private fun file(context:Context, profile:String) =
+        AtomicFile(File(context.noBackupFilesDir, "research-pairs/$profile.json"))
+
+    private fun read(context:Context, revision:String):JSONObject? {
+        val source = file(context,account(context,revision))
+        if (!source.baseFile.exists() && !File(source.baseFile.path+".bak").exists()) return null
+        val gateway=Gateway(context)
+        val run=gateway.open(String(source.readFully(), Charsets.UTF_8))
+        return run.takeIf { it.optString("binding")==binding(gateway,revision) &&
+            it.optInt("suite")==1 && System.currentTimeMillis()-it.optLong("started") in 0L..600_000L }
+    }
+
+    private fun save(context:Context, revision:String, run:JSONObject) {
+        val dest=file(context,account(context,revision))
         val out=dest.startWrite()
         try {
-            out.write(run.toString().toByteArray())
+            out.write(Gateway(context).seal(run).toByteArray())
             dest.finishWrite(out)
         } catch(e:Exception) {
             dest.failWrite(out)
@@ -43,12 +61,13 @@ internal object ResearchEvaluation {
         }
     }
 
-    suspend fun restore(context:Context, profile:String) {
+    suspend fun restore(context:Context, revision:String) {
+        val profile=Gateway.profileKey(revision)
         if(state.value.profile==profile || state.value.busy)return
         val prior=state.value
         val restored=withContext(Dispatchers.IO) {
             try {
-                val run=read(context,profile)
+                val run=read(context,revision)
                 if(run==null) State(profile)
                 else State(profile,Stage.INTERRUPTED,candidate=run.getString("candidate"),
                     completed=run.getJSONArray("scores").length())
@@ -84,23 +103,30 @@ internal object ResearchEvaluation {
                 result=previous.copy(stage=Stage.READY,catalog=catalog,reason="")
                 if(candidate.isNotEmpty()) {
                     require(candidate in catalog.candidates())
-                    val run=if(resume) checkNotNull(read(app,profile)) else
+                    val run=if(resume) requireNotNull(read(app,revision)) else
                         JSONObject().put("id",UUID.randomUUID().toString()).put("candidate",candidate)
                             .put("current",catalog.current()).put("scores",JSONArray())
+                            .put("suite",1).put("started",System.currentTimeMillis()).put("binding",binding(gateway,revision))
                     check(run.getString("candidate")==candidate && run.getString("current")==catalog.current())
                     val scores=run.getJSONArray("scores")
-                    if(!resume)save(app,profile,run)
+                    if(!resume)save(app,revision,run)
                     state.value=State(profile,Stage.RUNNING,catalog,candidate,scores.length())
                     val proof=gateway.compareResearch(revision,catalog,candidate,::valid,scores) {
                         check(valid())
-                        save(app,profile,run)
+                        save(app,revision,run)
                         state.value=state.value.copy(completed=it.length())
                     }
                     check(valid())
-                    result=state.value.copy(stage=Stage.FINISHED,proof=proof)
+                    // Refreshing the price must not extend the lifetime of old measurements.
+                    val age=System.currentTimeMillis()-run.getLong("started")
+                    require(age in 0L..600_000L)
+                    val verified=proof.catalog()
+                    val checked=minOf(verified.checked(),android.os.SystemClock.elapsedRealtime()-age)
+                    val bounded=ResearchRoute.Catalog(profile,verified.current(),verified.candidates(),checked)
+                    result=state.value.copy(stage=Stage.FINISHED,proof=ResearchRoute.Evidence(bounded,proof.pair()))
                 }
             } catch(e:Exception) {
-                val failed=state.value
+                val failed=if(e is IllegalArgumentException)State(profile) else state.value
                 result=failed.copy(stage=if(gateway.cancelled) Stage.STOPPED else Stage.FAILED,
                     reason=when(e) {
                         is ModelFailure -> e.code
@@ -111,7 +137,7 @@ internal object ResearchEvaluation {
                 gateway.endTurn()
                 synchronized(this@ResearchEvaluation) {
                     worker=null
-                    state.value=result
+                    state.value=if(gateway.cancelled) state.value.copy(stage=Stage.STOPPED) else result
                 }
             }
         }

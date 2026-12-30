@@ -251,7 +251,7 @@ internal class Connections(private val host: Main) {
         val profile=remember(expected){Gateway.profileKey(expected)}
         val live by ResearchEvaluation.state.collectAsState()
         val job=live.takeIf { it.profile==profile } ?: ResearchEvaluation.State(profile)
-        LaunchedEffect(profile,live.busy){ResearchEvaluation.restore(host.applicationContext,profile)}
+        LaunchedEffect(profile,live.busy){ResearchEvaluation.restore(host.applicationContext,expected)}
         var expanded by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf("") }
         var resume by remember { mutableStateOf(false) }
@@ -315,8 +315,8 @@ internal class Connections(private val host: Main) {
             }){Text(t("Enable","开启"))}})
         if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},
             title={Text(if(resume)t("Resume comparison?","继续对照？") else t("Compare models?","对照测试模型？"))},
-            text={Text(selected+"\n\n"+t("Two sample projects test listing, reading and search. Up to 24 model requests. Completed samples are skipped on resume. Listed prices are zero, but quota or fees may apply. No private files or chats. Routing stays off.",
-                "在两个示例工程上测试列举、读取和搜索。最多 24 次请求，续测跳过已完成样本。目录标价为零，仍可能消耗额度或计费。不读取私人文件或聊天，不会自动开启。"))},
+            text={Text(selected+"\n\n"+t("Two sample projects test listing, reading and search. Up to 24 model requests. For ten minutes you can resume without repeating completed samples. An interrupted sample may restart. Listed prices are zero, but quota or fees may apply. No private files or chats. Routing stays off.",
+                "在两个示例工程上测试列举、读取和搜索。最多 24 次请求，十分钟内续测跳过已完成样本，中断的样本可能重新发起。目录标价为零，仍可能消耗额度或计费。不读取私人文件或聊天，不会自动开启。"))},
             dismissButton={TextButton(onClick={selected=""}){Text(t("Cancel","取消"))}},
             confirmButton={TextButton(enabled=free,onClick={
                 ResearchEvaluation.start(host.applicationContext,expected,selected,resume)
@@ -355,11 +355,13 @@ internal class Connections(private val host: Main) {
                             Text(t("Check available models","查询可用模型"))
                         }
                         job.catalog?.let { list ->
+                            var visible by remember(list){mutableIntStateOf(8)}
                             if(list.candidates().isEmpty())Text(t("No pair has confirmed text support and zero listed prices for input, output and requests.",
                                 "尚无模型对同时确认文本能力及输入、输出和请求零标价。"),fontSize=14.sp)
-                            list.candidates().take(8).forEach { id ->
+                            list.candidates().take(visible).forEach { id ->
                                 TextButton(enabled=free,onClick={resume=false;selected=id}){Text(t("Compare with ","对照模型 ")+id)}
                             }
+                            if(visible<list.candidates().size)TextButton(onClick={visible+=8}){Text(t("More models","更多模型"))}
                         }
                     }
                 }

@@ -88,8 +88,7 @@ private fun printStudy(night:Boolean):Bitmap {
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Text(if(photos==null)t("Dawn and dusk","晨曦与暮色") else t("Compare your photos","对照照片"),
             style=MaterialTheme.typography.headlineSmall)
-        if(pair!=null)key(pair){CompareImages(pair.first,pair.second,true,t("Drag the divider to compare.","拖动分界线对照两张图。"))}
-        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        key(photos){CompareImages(pair?.first,pair?.second,true,t("Drag the divider to compare.","拖动分界线对照两张图。"))}
         if(error.isNotEmpty()) Text(error,Modifier.semantics { liveRegion=LiveRegionMode.Polite },
             color=MaterialTheme.colorScheme.error)
         OutlinedButton(onClick={

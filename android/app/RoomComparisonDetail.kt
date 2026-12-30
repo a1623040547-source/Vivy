@@ -115,18 +115,19 @@ internal fun RoomComparisonDetail(host:Main,owner:String,id:String,revision:Stri
 }
 
 @Composable
-internal fun CompareImages(left:Bitmap,right:Bitmap,slideFirst:Boolean=false,hint:String="") {
+internal fun CompareImages(left:Bitmap?,right:Bitmap?,slideFirst:Boolean=false,hint:String="") {
     var split by rememberSaveable { mutableFloatStateOf(.5f) }
     var width by remember { mutableIntStateOf(1) }
     var overlay by rememberSaveable { mutableStateOf(slideFirst) }
-    val ratio=minOf(left.width.toFloat()/left.height,right.width.toFloat()/right.height)
+    val ratio=if(left==null || right==null)920f/800f else minOf(left.width.toFloat()/left.height,right.width.toFloat()/right.height)
     val aspect=(if(overlay)ratio else ratio*2).coerceIn(.75f,3.5f)
     val frame=Modifier.fillMaxWidth().heightIn(max=420.dp).aspectRatio(aspect)
     val shape=RoundedCornerShape(16.dp)
     val ground=MaterialTheme.colorScheme.onSurface.copy(alpha=.06f).compositeOver(MaterialTheme.colorScheme.surface)
     @Composable fun picture(bitmap:Bitmap,name:String,m:Modifier) =
         Image(bitmap.asImageBitmap(),name,m,contentScale=ContentScale.Fit)
-    if(!overlay) {
+    if(left==null || right==null) Surface(modifier=frame,shape=shape,color=ground) {}
+    else if(!overlay) {
         Row(frame,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             val half=Modifier.weight(1f).fillMaxHeight().clip(shape).background(ground)
             picture(left,"A",half)
@@ -154,7 +155,7 @@ internal fun CompareImages(left:Bitmap,right:Bitmap,slideFirst:Boolean=false,hin
     }
     Row(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement=Arrangement.Center) {
         listOf("Side by side","Slide").forEachIndexed{index,label->
-            FilterChip(colors=FilterChipDefaults.filterChipColors(selectedContainerColor=MaterialTheme.colorScheme.onSurface,selectedLabelColor=MaterialTheme.colorScheme.surface),selected=overlay==(index==1),onClick={overlay=index==1},label={Text(label)},modifier=Modifier.padding(horizontal=4.dp))
+            FilterChip(colors=FilterChipDefaults.filterChipColors(selectedContainerColor=MaterialTheme.colorScheme.onSurface,selectedLabelColor=MaterialTheme.colorScheme.surface),enabled=left!=null && right!=null,selected=overlay==(index==1),onClick={overlay=index==1},label={Text(label)},modifier=Modifier.padding(horizontal=4.dp))
         }
     }
     if(overlay && hint.isNotEmpty()) SkillNote(hint)
