@@ -81,18 +81,44 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                             value=if(bound())result else emptyList()
                             if(preview && bound())source=result.singleOrNull()?.text
                         }
+                        val reader=remember(page,attempt,preview){ PreviewReader() }
+                        val scope=rememberCoroutineScope()
+                        var reading by remember { mutableStateOf(false) }
+                        var snapshot by remember(reader){ mutableStateOf<String?>(null) }
                         val content=parts
                         val cite=content?.isNotEmpty()==true && room!=null && reply!=null
                         if(bound() && (cite || html && (content?.isNotEmpty()==true || !preview))) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
                                 if(cite && reply!=null && room!=null) TextButton({
-                                    if(page.isShowing && bound() && reply(room)) page.dismiss()
-                                }) { Text(if(zh)"在对话中引用" else "Reply in chat") }
-                                if(html) TextButton({ preview=!preview }) {
+                                    if(!reading && page.isShowing && bound()) {
+                                        reading=true
+                                        scope.launch {
+                                            try {
+                                                val value=if(preview) reader.result() else null
+                                                if(page.isShowing && bound()) {
+                                                    if(value!=null)snapshot=value
+                                                    else if(reply(room))page.dismiss()
+                                                }
+                                            } finally { reading=false }
+                                        }
+                                    }
+                                },enabled=!reading) { Text(if(zh)"在对话中引用" else "Reply in chat") }
+                                if(html) TextButton({ preview=!preview },enabled=!reading) {
                                     Text(if(preview) { if(zh)"阅读文字" else "Read text" }
                                         else if(zh)"返回预览" else "Back to preview")
                                 }
                             }
+                        }
+                        if(cite && room!=null && reply!=null) snapshot?.let { value ->
+                            fun attach(result:String) {
+                                snapshot=null
+                                if(page.isShowing && bound() && reply(room.copy(previewResult=result)))page.dismiss()
+                            }
+                            AlertDialog(onDismissRequest={snapshot=null},
+                                title={Text(if(zh)"将结果带入草稿？" else "Include this result in your draft?")},
+                                text={Text(value)},
+                                confirmButton={TextButton({attach(value)}){Text(if(zh)"附上结果" else "Include result")}},
+                                dismissButton={TextButton({attach("")}){Text(if(zh)"仅引用文件" else "File only")}})
                         }
                         when {
                             textOnlyEmpty -> Text(if(zh)"这个预览没有可提取的文字。" else "This preview has no readable text.")
@@ -105,7 +131,7 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                                 Text(if(zh)"无法读取此文档。" else "This document is unavailable.")
                                 TextButton({ attempt++ },enabled=bound()) { Text(if(zh)"重试" else "Retry") }
                             }
-                            preview -> source?.let { body -> LocalHtml(body,zh) }
+                            preview -> source?.let { body -> LocalHtml(body,zh,reader) }
                             else -> SelectionContainer {
                                 LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     items(content) { part ->

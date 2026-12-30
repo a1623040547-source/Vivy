@@ -34,7 +34,8 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         return JSONObject().put("replyToDelivery",JSONObject()
             .put("sourceUid",document.uid).put("job",document.job)
             .put("thread",document.thread).put("turn",document.seq)
-            .put("position",document.ref.position).put("version",document.ref.stored)).toString()
+            .put("position",document.ref.position).put("version",document.ref.stored)
+            .apply { if(document.previewResult.isNotEmpty()) put("untrustedPreviewData",document.previewResult) }).toString()
     }
     @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) =
         RoomSentAttachments(screen,scope(roomId),sourceUid,zh,pending)
@@ -353,7 +354,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         // Keep a display-only label in the user row. It conveys no future access.
         w.agentDelivery=delivery?.let {
             check(it.owner==owner && old==null && event==null)
-            it.ref.kind.substringAfter(" · ").take(240)
+            (it.ref.kind.substringAfter(" · ").take(240)+if(it.previewResult.isEmpty())"" else " · "+it.previewResult).take(240)
         }
         w.agentTarget=sendingTarget
         w.agentOrigin=sourceUid

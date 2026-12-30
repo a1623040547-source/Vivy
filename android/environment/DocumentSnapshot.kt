@@ -43,7 +43,9 @@ internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref,ro
 }
 
 // Resolve through the immutable room message. Never interpret a filename in generated prose.
-internal data class RoomDocument(val owner:String,val uid:String,val job:String,val thread:String,val seq:Int,val ref:Attachments.Ref,val delegated:Boolean=false) {
+internal data class RoomDocument(val owner:String,val uid:String,val job:String,val thread:String,val seq:Int,val ref:Attachments.Ref,val delegated:Boolean=false,
+    val previewResult:String="") {
+    init { require(previewResult.isEmpty() || (ref.stored.endsWith(".html") && PreviewResult.valid(previewResult))) }
     fun valid(host:Main):Boolean = if (delegated) {
         workerDocuments(host,owner,uid).any {
             it.job==job && it.thread==thread && it.seq==seq && it.ref.position==ref.position &&

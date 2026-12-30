@@ -10,11 +10,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 
+// Pull a bounded, reviewable snapshot only on a native gesture. No JS bridge.
+internal class PreviewReader {
+    var browser:WebView?=null
+    suspend fun result():String? {
+        val page=browser ?: return null
+        val raw=kotlinx.coroutines.withTimeoutOrNull(750) {
+            kotlinx.coroutines.suspendCancellableCoroutine<String?> { c ->
+                page.evaluateJavascript(PreviewResult.query) { value ->
+                    if(c.isActive)c.resumeWith(Result.success(value))
+                }
+            }
+        }
+        return if(browser===page)PreviewResult.decode(raw) else null
+    }
+}
+
 // Untrusted bytes stay in a sandboxed opaque frame. No file origin, native bridge,
 // navigation or ambient browser session is needed for a self-contained prototype.
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun LocalHtml(body:String,zh:Boolean) {
+internal fun LocalHtml(body:String,zh:Boolean,reader:PreviewReader) {
     var failed by remember(body){ mutableStateOf(false) }
     var attempt by remember(body){ mutableIntStateOf(0) }
     var ready by remember(body,attempt){ mutableStateOf(false) }
@@ -67,10 +83,12 @@ internal fun LocalHtml(body:String,zh:Boolean) {
                 // Keep the browser in a native parent with a bounded layout throughout page transitions.
                 FrameLayout(context).apply {
                     addView(view, FrameLayout.LayoutParams(-1,-1))
+                    reader.browser=view
                     view.loadUrl(address)
                 }
             },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? FrameLayout)?.let { parent ->
                 val browser = parent.getChildAt(0) as? WebView
+                if(reader.browser===browser)reader.browser=null
                 parent.removeAllViews()
                 browser?.destroy()
             } },update={})
