@@ -49,9 +49,7 @@ import org.json.JSONObject
                 status=it
                 nearby=false
             }
-            return@key
-        }
-        if(incoming) {
+        } else if(incoming) {
             var duplicate by remember { mutableStateOf(false) }
             OutlinedButton(enabled=title!=null,onClick={nearby=true;status=""}) {
                 Text(t("Allow nearby","允许附近传入"))
