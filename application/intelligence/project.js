@@ -88,13 +88,19 @@ function projectDecision(action) {
     case "list":
     case "plan":
     case "state":
-      return next({ project: p, instruction: "Read relevant files and address all requested changes." });
+      return next({ project: p, instruction: s.readOnly ? "Inspect relevant sources only." :
+        "Read relevant files and address all requested changes." });
     case "history":
       return next(historyPage(action));
     case "search":
       return next(projectCall({action: op, query: action.query}));
     case "read":
-      return next(action.paths !== undefined ? readGroup(action) : projectRead(action.path, action.offset));
+      if (action.paths === undefined) return next(projectRead(action.path, action.offset));
+      {
+        const group = readGroup(action);
+        if (group.files.some(row => row.next != null)) group.partial = true;
+        return next(group);
+      }
     case "batch":
     case "edit":
     case "patch":

@@ -1,0 +1,36 @@
+// Exercise the same project adapter and bounded reader used by a room worker.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const source = path => readFileSync(new URL('../application/'+path, import.meta.url), 'utf8');
+const files = {one:'first',two:'second',large:'x'.repeat(12001),bad:'changed'};
+const project = {id:'p',revision:'rev',files:Object.keys(files)};
+const session = {projectId:'p',readOnly:true,state:{project},seen:new Set()};
+let calls=0;
+const decide=runInNewContext(source('evolution/workspace.js')+'\n'+source('intelligence/project.js')+
+    '\nprojectDecision',{environment:{register(){}},session,next:x=>x,call:(name,{action,path})=>{
+  assert.equal(name,'project');
+  assert.equal(action,'read');
+  calls++;
+  if(!Object.hasOwn(files,path))return {error:'missing'};
+  return {path,body:files[path],revision:path==='bad'?'new':'rev'};
+}});
+assert.match(decide({op:'list'}).instruction,/Inspect/);
+const group=paths=>decide({op:'project',action:'read',paths});
+const result=group(['one','two','one']);
+assert.equal(calls,2);
+assert.equal(result.files.length,2);
+assert.equal(result.files[0].body,'first');
+assert.equal(result.files[1].body,'second');
+assert.equal(result.partial,undefined);
+session.seen.clear();
+for(const end of ['bad','missing']){
+  assert.throws(()=>group(['one',end]),/Revision changed|missing/);
+  assert.equal(session.seen.size,0);
+}
+const page=group(['large','one']);
+assert.equal(page.partial,true);
+assert.equal(page.files[0].next,12000);
+assert.equal(session.seen.has('large'),false);
+assert.throws(()=>decide({op:'write',path:'one',body:'replace'}),/inspection only/);
+console.log('Grouped read, deduplication, pagination, revision failure and read-only boundary passed.');

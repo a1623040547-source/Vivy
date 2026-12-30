@@ -1228,6 +1228,16 @@ final class ProviderTest {
       check(reader.bundledSkillConfig().isEmpty());
       reader.restrictResearch();
       check(reader.bundledSkillConfig().equals("[skills.bundled]\nenabled=false\n"));
+      if(app){
+        JSONObject groupRead=reader.action("project_read",new JSONObject("{path:first,also:[second,third]}"));
+        check(groupRead.getString("action").equals("read") && groupRead.getJSONArray("paths").length()==3);
+        check(reader.action("project_read",new JSONObject("{path:first,offset:2}")).getInt("offset")==2);
+        for(String invalid:List.of("{path:a,also:[]}","{path:a,also:[b],offset:0}",
+            "{path:a,also:[1]}","{path:a,also:[a,b,c,d,e,f,g,h]}")){
+          try{reader.action("project_read",new JSONObject(invalid));throw new AssertionError();}
+          catch(JSONException expected){}
+        }
+      }
       reader.detachedWorkspace(false);
       reader.delegation();
       check(reader.definitions.length()==3 && !reader.planning && !reader.checkout);

@@ -243,6 +243,12 @@ final class NativeTools {
     researchOnly=true;
     for(int i=definitions.length()-1;i>=0;i--){
       String tool=definitions.getJSONObject(i).getString("name");
+      if(tool.equals("project_read") && external){
+        JSONObject read=definitions.getJSONObject(i);
+        read.getJSONObject("inputSchema").getJSONObject("properties").put("also",new JSONObject(
+            "{type:array,minItems:1,maxItems:7,items:{type:string,minLength:1,maxLength:400}}"));
+        read.put("description","Read a project path. Include related small paths in also for one call returning files. For paging use path and offset alone.");
+      }
       if(!tool.matches(external?"project_list|project_read|project_search":"list|read|search")){
         names.remove(tool);
         definitions.remove(i);
@@ -351,6 +357,17 @@ final class NativeTools {
       call.put("op",extensions.get(tool));
       return new JSONObject().put("op","batch").put("actions",new JSONArray().put(call));
     }
+    if(researchOnly && tool.equals("project_read") && args.has("also")){
+      JSONArray extra=args.getJSONArray("also");
+      if(args.has("offset") || extra.length()<1 || extra.length()>7)throw new JSONException("Use 1-7 additional paths without offset");
+      JSONArray paths=new JSONArray().put(args.get("path"));
+      for(int i=0;i<extra.length();i++)paths.put(extra.get(i));
+      for(int i=0;i<paths.length();i++){
+        if(!(paths.get(i) instanceof String path) || path.isBlank() || path.length()>400)
+          throw new JSONException("Invalid project path");
+      }
+      return new JSONObject().put("op","project").put("action","read").put("paths",paths);
+    }
     if(tool.startsWith("project_"))return args.put("op","project").put("action",tool.substring(8));
     return args.put("op",tool);
   }
@@ -440,7 +457,7 @@ final class NativeTools {
       JSONObject copy=new JSONObject(tool.toString());
       copy.getJSONObject("parameters").getJSONObject("properties").put("handoff",
           new JSONObject().put("type","string").put("maxLength",480).put("description",
-          "Finish this turn on acceptance with this short message in the user's language. Use for a single background assignment. The result returns separately."));
+          "Sent verbatim to the user as a separate reply on acceptance. Include any open question in their language. Results follow."));
       tools.put(i,copy);
     }
   }
