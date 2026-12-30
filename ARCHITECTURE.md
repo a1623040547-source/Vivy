@@ -369,3 +369,5 @@ Only the original task may use `device.session`, `device.observe`, `device.act` 
 A delegated correction names the previous job in `revises`. Status returns the chain root, version and any successor. A correction keeps its own source and runs against the same project and mode. An active edit must settle first. Superseded jobs remain inspectable but no longer trigger completion notices.
 
 Notification access covers only background task outcomes. Its receipt separates dispatch from OS permission state. Android does not attest dialog visibility. A dismissed or blocked callback without rationale suppresses immediate cross-turn re-prompts for two minutes.
+
+Completed room replies copy the original plain source on tap. Partial selection uses the rendered text. A preview or a clipboard write alone cannot prove paste fidelity. Compare a synthetic reply in a separate editor before claiming end-to-end success.
