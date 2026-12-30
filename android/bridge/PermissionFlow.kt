@@ -26,7 +26,7 @@ internal object PermissionFlow {
 
     private fun owner(host:Main) = org.json.JSONArray().put(host.thread).put(host.task.optString("taskId")).toString()
 
-    class Attempt(val answer:JSONObject, val signal:CountDownLatch?=null)
+    class Attempt(val answer:JSONObject, val signal:CountDownLatch?=null, val failed:Boolean=false)
 
     fun inspect(host:Main, screen:ShellActivity?, kind:String, request:Boolean):Attempt {
         val c=screen ?: host
@@ -39,7 +39,8 @@ internal object PermissionFlow {
         val now=System.currentTimeMillis()
         val busy=kinds.any { prefs.getInt("$it.code",0)!=0 &&
             now-prefs.getLong("$it.at",0) in 0L..120000L }
-        val state=PermissionDecision.state(granted(c,kind),screen!=null,busy,previous,rationale,same)
+        val current=PermissionDecision.state(granted(c,kind),screen!=null,busy,previous,rationale,same)
+        val state=if(kind=="notifications") PermissionDecision.notificationState(current,previous,rationale,now-prefs.getLong("$kind.at",0)) else current
         answer.put("permissionState",state)
         if(!request || state !in listOf("first_request","retry_allowed")) return Attempt(answer)
         val window=checkNotNull(screen)
@@ -55,6 +56,7 @@ internal object PermissionFlow {
             window.requestPermissions(arrayOf(permission(kind)),code)
         } catch(_:RuntimeException) {
             complete(window,code,emptyArray(),intArrayOf())
+            return Attempt(answer,signal,failed=true)
         }
         return Attempt(JSONObject().put("status","requested").put("permissionState","pending"),signal)
     }

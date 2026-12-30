@@ -284,6 +284,7 @@ final class Commands {
           };
           if (!discovery && ("location.request".equals(params.optString("operation")) ||
               "location.current".equals(params.optString("operation")) ||
+              "notifications.request".equals(params.optString("operation")) ||
               "alarm.draft".equals(params.optString("operation")) ||
               "health.steps".equals(params.optString("operation"))))
             return (AgentWorker.DeviceWait) work::run;

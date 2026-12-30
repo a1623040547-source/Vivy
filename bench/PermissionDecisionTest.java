@@ -8,6 +8,14 @@ public final class PermissionDecisionTest {
 
   public static void main(String[] args) {
     var d = PermissionDecision.INSTANCE;
+    expect("status_only", d.dispatch(false,false,false));
+    expect("not_submitted", d.dispatch(true,false,false));
+    expect("submitted", d.dispatch(true,true,false));
+    expect("dispatch_failed", d.dispatch(true,true,true));
+    expect("dismissed_or_blocked", d.notificationState("retry_allowed","dismissed_or_blocked",false,10L));
+    expect("retry_allowed", d.notificationState("retry_allowed","dismissed_or_blocked",true,10L));
+    expect("granted", d.notificationState("granted","dismissed_or_blocked",false,10L));
+    expect("retry_allowed", d.notificationState("retry_allowed","dismissed_or_blocked",false,120001L));
     expect("first_request", d.state(false,true,false,"",false,false));
     expect("foreground_required", d.state(false,false,false,"",false,false));
     expect("pending", d.state(false,true,true,"",false,false));

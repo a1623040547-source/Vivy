@@ -272,8 +272,11 @@ internal object AndroidEnvironment {
             val attempt=inspect(request)
             val signal=attempt.signal
             if(kind=="notifications") {
-                return if(signal!=null && signal.await(30,java.util.concurrent.TimeUnit.SECONDS))
+                val answer=if(signal!=null && signal.await(30,java.util.concurrent.TimeUnit.SECONDS))
                     inspect(false).answer else attempt.answer
+                return answer.put("scope","background_task_outcomes")
+                    .put("permissionDispatch",PermissionDecision.dispatch(request,signal!=null,attempt.failed))
+                    .put("dialogVisibility","unknown")
             }
             if(signal!=null) {
                 val end=android.os.SystemClock.elapsedRealtime()+115_000L

@@ -28,11 +28,11 @@ fun main() {
     check(run(dispatch=AlarmDraft.blocked("no_handler")).getString("reason")=="no_handler")
     check(run(dispatch=AlarmDraft.unknown()).getString("saveStatus")=="unknown")
     check(launches==0)
-    for(result in listOf(run(),run(JSONObject("{hour:0,minute:0}"),expected="00:00"),
+    for(result in listOf(run(),run(JSONObject("{hour:16,minute:0}"),expected="16:00"),run(JSONObject("{hour:0,minute:0}"),expected="00:00"),
             run(JSONObject("{hour:23,minute:59}"),expected="23:59"))) {
         check(result.getString("status")=="launch_requested" && result.getString("saveStatus")=="unknown")
         check(!result.getBoolean("retryable") && !result.has("saved"))
     }
-    check(launches==3)
+    check(launches==4)
     println("Alarm draft: strict local times, missing clock, restrictions, review, cancellation, stale scope and unknown save passed")
 }

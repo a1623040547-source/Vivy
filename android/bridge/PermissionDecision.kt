@@ -31,6 +31,18 @@ internal object PermissionDecision {
         else -> "dismissed_or_blocked"
     }
 
+    // A negative callback alone cannot prove that Android showed a dialog.
+    fun notificationState(state:String, previous:String, rationale:Boolean, sinceRequestMs:Long) =
+        if(state=="retry_allowed" && previous=="dismissed_or_blocked" && !rationale && sinceRequestMs in 0L..120000L)
+            "dismissed_or_blocked" else state
+
+    fun dispatch(requested:Boolean, submitted:Boolean, failed:Boolean) = when {
+        !requested -> "status_only"
+        failed -> "dispatch_failed"
+        submitted -> "submitted"
+        else -> "not_submitted"
+    }
+
     fun state(granted:Boolean, visible:Boolean, busy:Boolean, previous:String, rationale:Boolean, same:Boolean) = when {
         granted -> "granted"
         !visible -> "foreground_required"
