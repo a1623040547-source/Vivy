@@ -1,6 +1,7 @@
 package app.vivy.android
 
 import android.view.View
+import java.lang.ref.WeakReference
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -11,6 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -35,6 +39,31 @@ internal class AppPages(private val host: Main) {
         private set
     fun invalidatePageReferences(){ generation++ }
     val top get()=stack.lastOrNull()
+
+    // Only the returning destination reserves space. Neither the toolbar nor the composer is covered.
+    private var calendarReturn by mutableStateOf<Pair<WeakReference<View>, Long>?>(null)
+    fun showCalendarReturn() {
+        val target = top?.view ?: host.live?.view ?: return
+        calendarReturn = WeakReference<View>(target) to generation
+    }
+    fun clearCalendarReturn() { calendarReturn = null }
+
+    @Composable
+    fun CalendarReturn(view: View, ink: Color) {
+        val notice = calendarReturn ?: return
+        if (notice.first.get() !== view || notice.second != generation) return
+        val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+            4000L, containsText = true) ?: 4000L
+        LaunchedEffect(notice) {
+            kotlinx.coroutines.delay(timeout)
+            if (calendarReturn === notice) clearCalendarReturn()
+        }
+        Text(stringResource(R.string.vi_calendar_handoff),
+            Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = PageGutter, vertical = 6.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            color = ink.copy(alpha = .78f), fontSize = 14.sp, lineHeight = 20.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 
     private fun clearInput() {
         host.currentFocus?.clearFocus()
@@ -179,6 +208,7 @@ internal class AppPages(private val host: Main) {
                             .semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    CalendarReturn(page.view, ink)
                     // Tab panes own their insets. The viewport still respects safe drawing and tablet width.
                     val inset = if (paged) 0.dp else PageGutter
                     Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()

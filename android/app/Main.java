@@ -980,7 +980,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       if (foregroundEpoch == visit + 1 && page == pages.getGeneration()
           && java.util.Objects.equals(origin, thread)
           && android.os.SystemClock.elapsedRealtime() - sent < 300000)
-        message(getString(R.string.vi_calendar_handoff));
+        pages.showCalendarReturn();
     };
   }
 
@@ -1003,6 +1003,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     standby.exit();
     foreground = false;
     foregroundEpoch++;
+    pages.clearCalendarReturn();
     if (openingExit != null) dismissOpening();
     Updates.unwatch(this);
 

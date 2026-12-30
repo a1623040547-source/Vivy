@@ -247,6 +247,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
         val stripLimit = ((free - extraLimit) / strips.coerceAtLeast(1)).coerceAtMost(218.dp)
         Column(Modifier.fillMaxSize()) {
             Toolbar(s, zh, openSidebar)
+            if (!s.trial) s.host.pages.CalendarReturn(s.view, Color(spec.ink))
             Strip(s,spec.top,"top",stripLimit)
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                 if (s.messages.length()==0 && s.arriving.isNotEmpty() && s.current()) {
