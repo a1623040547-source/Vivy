@@ -11,27 +11,44 @@ final class ResearchRoute {
       return profile.equals(live) && candidates.contains(id) && now>=checked && now-checked<TTL;
     }
   }
-  record Evidence(Catalog catalog,ResearchTrial.Pair pair) {
+  // Workers retain this exact object after their first price check. A revoked
+  // grant must never become active again, even if its score is still valid.
+  static final class Evidence {
+    private final Catalog catalog;
+    private final ResearchTrial.Pair pair;
+    private volatile boolean revoked;
+    Evidence(Catalog catalog,ResearchTrial.Pair pair) {
+      this.catalog=catalog;
+      this.pair=pair;
+    }
+    Catalog catalog(){return catalog;}
+    ResearchTrial.Pair pair(){return pair;}
+    boolean revoked(){return revoked;}
     boolean ready(String profile,long now) {
       return pair.qualified() && pair.alternative().correct()==ResearchTrial.TASKS &&
           catalog.current().equals(pair.current()) && catalog.accepts(pair.candidate(),profile,now);
     }
     boolean available(Catalog latest,String profile,long now) {
       // Refreshing can disqualify an old result, never extend its lifetime.
-      return ready(profile,now) && latest!=null && latest.current().equals(pair.current()) &&
+      return !revoked && ready(profile,now) && latest!=null && latest.current().equals(pair.current()) &&
           latest.accepts(pair.candidate(),profile,now);
     }
   }
   private static volatile Evidence active;
   static synchronized boolean enable(Evidence result,Catalog latest,String profile,long now){
     if(result==null || !result.available(latest,profile,now))return false;
+    if(active!=null && active!=result)active.revoked=true;
     active=result;
     return true;
   }
-  static synchronized void disable(Evidence expected){ if(active==expected)active=null; }
+  static synchronized void disable(Evidence expected){
+    if(expected==null)return;
+    expected.revoked=true;
+    if(active==expected)active=null;
+  }
   static Evidence enabled(String profile,long now){
     Evidence result=active;
-    return result!=null && result.ready(profile,now)?result:null;
+    return result!=null && !result.revoked && result.ready(profile,now)?result:null;
   }
 
   // A failed price/availability check has not generated anything. The original

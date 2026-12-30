@@ -98,9 +98,16 @@ internal object ResearchEvaluation {
             var result=previous
             try {
                 gateway.beginTurn()
+                // Only a check started after revocation may offer a new grant.
+                // Keep the original score clock and require fresh user approval.
+                val old=previous.proof
+                val renew=old?.revoked()==true
                 val catalog=gateway.researchModels(revision)
                 check(valid())
-                result=previous.copy(stage=Stage.READY,catalog=catalog,reason="")
+                val offer=if(renew && old!=null && old.ready(profile,catalog.checked()) &&
+                    old.pair().current()==catalog.current() && old.pair().candidate() in catalog.candidates())
+                    ResearchRoute.Evidence(old.catalog(),old.pair()) else old
+                result=previous.copy(stage=Stage.READY,catalog=catalog,proof=offer,reason="")
                 if(candidate.isNotEmpty()) {
                     require(candidate in catalog.candidates())
                     val run=if(resume) requireNotNull(read(app,revision)) else
