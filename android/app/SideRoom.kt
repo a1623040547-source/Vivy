@@ -397,18 +397,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 val db=host.versions.db
                 check(RoomThreads(db).notification(owner,event,w))
                 val receipt=BackgroundWork.status(host,RoomOrders(db),owner,event.getString("job"))
-                val text=receipt.optString("reply")
-                if(receipt.optString("mode")=="research" && receipt.optString("status")==event.getString("status")
-                    && text.isNotBlank() && text.length<=1200 && !receipt.optBoolean("truncated",true)){
-                    val data=JSONObject().put("job",receipt.getString("job")).put("status",receipt.getString("status"))
-                        .put("reply",text).put("taskVersion",receipt.getInt("taskVersion"))
-                        .put("requestedAt",receipt.opt("requestedAt")).put("replyAt",receipt.opt("replyAt"))
-                        .put("readPaths",receipt.optJSONArray("readPaths")).put("moreReads",receipt.opt("moreReads"))
-                    val assignment=receipt.getString("goal")
-                    if(assignment.length<=600)data.put("assignment",assignment)
-                    else data.put("assignmentOmitted",true)
-                    "\nBound result data: $data"
-                }else ""
+                RoomEvidence.bind(event,receipt)
             }
         }
         val files=if(shareId.isEmpty())emptyList() else withContext(Dispatchers.IO){

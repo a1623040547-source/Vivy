@@ -94,3 +94,5 @@ javac -d "$out" android/kernel/StreamPreview.java bench/StreamPreviewTest.java
 java -cp "$out" app.vivy.android.StreamPreviewTest
 javac -cp "$1" -d "$out" android/environment/PreviewResult.java bench/PreviewResultTest.java
 java -cp "$1:$out" app.vivy.android.PreviewResultTest
+javac -cp "$1" -d "$out" android/kernel/RoomEvidence.java bench/RoomEvidenceTest.java
+java -cp "$1:$out" app.vivy.android.RoomEvidenceTest
