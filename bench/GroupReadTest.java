@@ -5,6 +5,22 @@ import java.io.IOException;
 
 final class GroupReadTest {
   public static void main(String[] args)throws Exception{
+    // Reserve space for the actual controller.js repeat flag. Count JSON escaping, not body length.
+    JSONObject read=new JSONObject("{action:read,path:'f/a'}");
+    JSONObject data=new JSONObject().put("f/a","X");
+    int bodyLimit=10487-ProjectInspection.inspect("p","r","",data,read).toString().length();
+    String exact="X".repeat(bodyLimit-2)+"😀";
+    JSONObject row=ProjectInspection.inspect("p","r","",data.put("f/a",exact),read);
+    ProjectInspection.requireWholeReview(row);
+    if(row.put("repeat",true).toString().length()!=10500)throw new AssertionError();
+    for(String bad:new String[]{exact+"X","\"".repeat(6000),"X".repeat(48001)," ","z\ud800"}){
+      JSONObject oversized=ProjectInspection.inspect("p","r","",data.put("f/a",bad),read);
+      try{ProjectInspection.requireWholeReview(oversized);throw new AssertionError();}
+      catch(IOException expected){}
+    }
+    try{ProjectInspection.requireWholeReview(row.put("next",12).put("body","small"));throw new AssertionError();}
+    catch(IOException expected){}
+    System.out.println("PASS whole reviewer observation including escaped JSON, repeat, surrogate and next");
     JSONObject tree=new JSONObject().put("a/one","target").put("ab/two","target outside");
     for(boolean grouped:new boolean[]{false,true}){
       JSONObject scoped=new JSONObject("{action:search,query:target,revision:r}");

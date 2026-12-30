@@ -33,6 +33,16 @@ final class ProjectInspection {
     return files.getString(key);
   }
 
+  // A reviewer cannot fetch a second page or recover a partial observation.
+  // project_read is a project action: controller.js can append ,"repeat":true.
+  static void requireWholeReview(JSONObject row) throws IOException {
+    String wire=row.toString();
+    if (row.has("next") || row.has("partial") || !(row.opt("body") instanceof String body)
+        || body.isBlank() || wire==null || wire.length()>10500-",\"repeat\":true".length()
+        || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(wire))
+      throw new IOException("Review requires one complete file observation.");
+  }
+
   // Validate all pages against one snapshot before SharedSpace records any evidence.
   static JSONObject group(String revision,JSONObject files,JSONObject q,String root) throws Exception {
     if(!revision.equals(q.opt("revision")) || q.has("offset") || q.has("path"))

@@ -363,6 +363,7 @@ final class SharedSpace {
         reply=ProjectInspection.roomSearch(prior.rev,h.data(prior),q,path.root);
       }else reply = group ? ProjectInspection.group(prior.rev,h.data(prior),q,path.root) : ProjectFiles.run(h, prior, q);
       if(research){
+        if(a.task.has("reviewPath"))ProjectInspection.requireWholeReview(reply);
         JSONArray rows=group ? reply.getJSONArray("files") : new JSONArray().put(reply);
         RoomOrders orders=new RoomOrders(db);
         String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);

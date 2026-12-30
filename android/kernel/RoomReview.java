@@ -44,12 +44,15 @@ final class RoomReview {
         if(!c.moveToFirst())throw new IllegalStateException();
       }
       JSONObject saved=a.space.documents(target);
-      String text=ProjectInspection.load(saved,file);
+      JSONObject row=ProjectInspection.inspect(target.getString("id"),revision,"",saved,
+          new JSONObject().put("action","read").put("path",file));
+      ProjectInspection.requireWholeReview(row);
+      String text=row.getString("body");
       SpaceHistory history=new SpaceHistory(db,WorkspacePath.DEVICE);
       JSONObject before=history.data(history.find(base.getString("revision")));
       if(text.equals(before.opt(file)) || !saved.optString("AGENTS.md").equals(before.optString("AGENTS.md")))
         throw new IllegalStateException();
-      if(text.isBlank() || text.length()>48000 || orders.successor(job)!=null
+      if(orders.successor(job)!=null
           || !"Running".equals(orders.result(parent)))throw new IllegalStateException();
       JSONObject source=new JSONObject().put("mode","research").put("reviewOf",job)
           .put("reviewPath",file).put("installExcluded",true)

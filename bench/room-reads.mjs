@@ -51,3 +51,14 @@ assert.equal(session.seen.has('large'),false);
 session.readOnly=true;
 assert.throws(()=>decide({op:'write',path:'one',body:'replace'}),/inspection only/);
 console.log('Grouped read, deduplication, pagination, revision failure and read-only boundary passed.');
+// A review can only read this exact file once per request. Reserve the repeat flag.
+const pack=runInNewContext(source('intelligence/context.js')+'\npackObservation');
+const overhead=JSON.stringify({path:'one',body:'',revision:'rev',repeat:true}).length;
+for(const extra of [0,1]){
+  files.one='x'.repeat(10500-overhead+extra);
+  const read=decide({op:'project',action:'read',path:'one'});
+  const receipt=JSON.parse(pack({history:[{...read,repeat:true}],lastObservation:1,observations:new Map([[1,read]])},10500));
+  if(extra) assert.equal(receipt.partial,true);
+  else assert.equal(receipt.body,files.one);
+}
+console.log('PASS exact 10500 observation and one-unit overflow through projectRead + packObservation');

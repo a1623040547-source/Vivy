@@ -264,7 +264,7 @@ final class NativeTools {
 
   void offerReview() throws JSONException {
     if(external && checkout && !planning && !noteOnly && !researchOnly)
-      add("task_review","Optional independent review of one local project file already saved by this task. Use only when a separate check matters. Supply its project-relative path. Finish the task without waiting or editing again. The original task receives the review after success.","{path:string}");
+      add("task_review","Optional independent review of one short local text file already saved by this task. Its full JSON read must fit 10486 characters. Use only when a separate check matters. Supply its project-relative path. Finish the task without waiting or editing again. The original task receives the review after success.","{path:string}");
   }
 
   private String reviewPath;

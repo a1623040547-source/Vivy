@@ -1558,7 +1558,7 @@ final class NativeCodex {
               tools.action(tool,new JSONObject(args.toString()));
               JSONObject here=tools.workspace;
               if(tool.equals("task_review")){
-                problem="Review unavailable. Save one local text file in this job first, without pending edits.";
+                problem="Review unavailable. Save a short local text file in this job first, without pending edits. The full JSON read must fit 10486 characters.";
                 if(worker || !turnId.equals(p.optString("turnId")) || closed || delta().length()!=0)throw new IOException();
                 result=RoomReview.request(host,chat,task,args);
               }else if(delegation) {
