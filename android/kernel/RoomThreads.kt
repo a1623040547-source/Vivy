@@ -130,6 +130,7 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
             }
         }
         private val ticks=MutableStateFlow(0L)
+        val revisions: StateFlow<Long> = ticks.asStateFlow()
         @JvmStatic fun changed(){ ticks.update { it+1 } }
     }
 

@@ -11,14 +11,16 @@ internal fun RoomDocuments(screen:ChatScreen,port:RoomPort,owner:String,uid:Stri
     var failed by remember(owner,uid){ mutableStateOf(false) }
     val entries by produceState<List<RoomDocument>>(emptyList(),owner,uid,screen,attempt) {
         try {
-            value=withContext(Dispatchers.IO) { roomDocuments(host,owner,uid) }
+            RoomThreads.revisions.collect {
+                value=withContext(Dispatchers.IO) { roomDocuments(host,owner,uid) }
+            }
         } catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(_:Exception){failed=true}
+        catch(_:Exception){value=emptyList();failed=true}
     }
     if(failed) androidx.compose.material3.TextButton({ failed=false;attempt++ }) {
         androidx.compose.material3.Text(if(zh)"重新加载交付物" else "Retry loading deliveries")
     }
-    for (item in entries) key(item) {
+    for (item in entries) key(item.job,item.thread,item.seq,item.ref.position,item.ref.stored) {
         ReadingEntry(screen,item.thread,item.seq,zh,ref=item.ref,room=item,port=port)
     }
 }
