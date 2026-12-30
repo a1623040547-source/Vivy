@@ -162,7 +162,46 @@ public final class RoomMessagesTest {
       check(RoomWindow.earlier(db,room,"",live).getJSONObject(0).getString("reply").isEmpty());
       db.execSQL("UPDATE turns SET replyJob=NULL WHERE thread='legacy' AND seq=2");
       live.remove("in2");
-      check(RoomWindow.earlier(db,room,"",live).getJSONObject(0).getString("reply").isEmpty());
+      db.execSQL("UPDATE turns SET recordedAt='2025-03-02T03:10+08:00' WHERE thread='legacy' AND seq=4");
+      JSONArray gap=RoomWindow.earlier(db,room,"",live);
+      check(gap.length()==3 && gap.getJSONObject(1).getString("reply").isEmpty());
+      JSONObject fragment=gap.getJSONObject(0);
+      check(fragment.getBoolean("unbound") && fragment.getString("input").isEmpty());
+      check(fragment.getString("reply").equals("answer2") && fragment.getString("at").equals("2025-03-02T03:10+08:00"));
+      check(!fragment.has("citation") && !fragment.has("job") && !fragment.has("fileCount"));
+      check(RoomWindow.earlier(db,OWNER,fragment.getString("uid"),shown).length()==0);
+      check(RoomWindow.earlier(db,room,fragment.getString("uid"),live).getJSONObject(0).getString("uid").equals("in2"));
+      check(RoomWindow.earlier(db,room,"in2",live).length()==1);
+      db.execSQL("UPDATE turns SET replyJob='in2' WHERE thread='legacy' AND seq=4");
+      JSONArray exact=RoomWindow.earlier(db,room,"",live);
+      check(exact.length()==2 && !exact.getJSONObject(0).has("unbound") && exact.getJSONObject(0).getString("reply").equals("answer2"));
+      db.execSQL("UPDATE turns SET replyJob=NULL WHERE thread='legacy' AND seq=4");
+      java.util.Set<String> covered=new java.util.HashSet<>(live);
+      for(int n=3;n<=20;n++)covered.remove("in"+n);
+      java.util.Set<String> seen=new java.util.HashSet<>();
+      String keyBefore="";
+      for(int n=0;n<4;n++){
+        JSONArray mixed=RoomWindow.earlier(db,room,keyBefore,covered);
+        for(int j=0;j<Math.min(12,mixed.length());j++){
+          JSONObject archiveRow=mixed.getJSONObject(j);
+          check(seen.add(archiveRow.getString("uid")));
+          int seq=40-n*12-j;
+          if(seq==2)check(archiveRow.getString("reply").equals("answer1"));
+          else if(seq%2==0)check(archiveRow.optBoolean("unbound") && archiveRow.getString("reply").equals("answer"+seq/2));
+          else check(archiveRow.getString("uid").equals("in"+(seq+1)/2) && archiveRow.getString("reply").isEmpty());
+        }
+        if(mixed.length()<13)break;
+        keyBefore=mixed.getJSONObject(11).getString("uid");
+        if(n==0)db.execSQL("INSERT INTO turns(thread,seq,role,body) VALUES('legacy',131,'assistant','still live')");
+      }
+      check(seen.size()==39);
+      String internal="88290aa0-4181-4037-a103-111111111111";
+      String document="88290aa0-4181-4037-a103-222222222222";
+      db.execSQL("INSERT INTO room_orders(room,origin,job,state) VALUES(?,'legacy-test',?,'accepted')",new Object[]{room,internal});
+      db.execSQL("UPDATE turns SET body=? WHERE thread='legacy' AND seq=4",new Object[]{internal+" "+document});
+      check(RoomWindow.earlier(db,room,"",live).getJSONObject(0).getString("reply").equals("… "+document));
+      check(android.database.DatabaseUtils.stringForQuery(db,"SELECT body FROM turns WHERE thread='legacy' AND seq=4",null).equals(internal+" "+document));
+      System.out.println("Unbound legacy: independent identity, original time, exact binding, four pages, concurrent append, scope isolation passed");
       JSONArray batch=new JSONArray();
       for(int i=2;i<29;i++)batch.put(new JSONObject().put("uid",i==2?"in2":"local"+i)
           .put("reply","verified"+i).put("citation","source"+i));
@@ -179,7 +218,7 @@ public final class RoomMessagesTest {
       check(third.length()==4 && third.getJSONObject(2).getString("reply").equals("verified2"));
       check(third.getJSONObject(2).getString("citation").equals("source2"));
       check(third.getJSONObject(3).getString("reply").equals("answer1"));
-      check(android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM turns WHERE thread='legacy' AND role='assistant' AND replyJob IS NULL",null)==65);
+      check(android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM turns WHERE thread='legacy' AND role='assistant' AND seq<=130 AND replyJob IS NULL",null)==65);
       System.out.println("Display history passed: 63/64/65, legacy owner, ambiguous and wrong job, replay, mixed cursor, concurrent append and unchanged original rows");
       RoomWindow.clearDisplay(db,room);
       RoomWindow.retire(db,room,batch);

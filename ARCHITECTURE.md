@@ -85,6 +85,8 @@ Retry transient provider failures only before delivery. Bind the retry deadline 
 
 ## Observability and reading history
 
+Before display snapshots, a room can own an assistant reply without knowing its question. Read these records only from the archived prefix of a verified room lane. Preserve the source time and a separate cursor identity, without attaching files, actions or another turn’s citation. Keep the original rows unchanged.
+
 `session_history` reads the current chat by default. A foreground room may pass one `job` or `origin` to recall the original user row and its public reply in the same room and project. The host checks the caller, project binding and task provenance on every page. Ambiguous or unavailable records return `history_unavailable`. Message IDs use the job and sequence. New messages retain the local UTC offset at capture in `recordedAt`. Legacy rows without a timestamp stay undated. Foreground room requests include the current local time and zone.
 
 TurnStore owns task state and TaskTrace recent activity. A background SessionLog writer appends JSONL by project, chat, turn, and span. Sequence numbers support paging. Wall and monotonic clocks support analysis. The queue holds 8,192 events. Report drops on the next record. Flush a 64 KiB buffer every 200 ms, on errors, and at turn end. Keep up to 16 segments of about 1 MiB each. Repair a broken tail on restart. Abrupt power loss can discard unsynced events.

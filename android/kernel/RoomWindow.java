@@ -125,10 +125,6 @@ final class RoomWindow {
       }
       args.remove(args.size()-1);
       if(page.length()==13)return page;
-    }else{
-      omit+=" AND b.rowid<(SELECT rowid FROM room_turns WHERE scope=? AND origin=?)";
-      args.add(owner);
-      args.add(before);
     }
     String from=" FROM room_turns b "+
         "JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent') "+
@@ -141,17 +137,47 @@ final class RoomWindow {
         return c.moveToFirst()?page.put(true):page;
       }
     }
-    // Before replyJob, only the opening exchange has a provably unique possible
-    // request. Never infer the owner of an unbound late or interleaved answer.
-    try(Cursor c=db.rawQuery("SELECT b.origin,u.body,u.recordedAt,u.deliveryReply,f.body,b.thread,b.seq,b.job"+from+
+    // A lane identifies a room, not a particular request. Include only its
+    // pre-snapshot prefix. A later NULL reply might already be in the live UI
+    // or a display snapshot. Never guess its parent from the preceding user.
+    String hidden=visible.isEmpty()?"0":"b.origin IN ("+
+        String.join(",",java.util.Collections.nCopies(visible.size(),"?"))+")";
+    String index="WITH sources AS (SELECT b.origin,b.thread,b.seq,b.job,u.rowid AS pos,"+
+        "("+hidden+" OR EXISTS(SELECT 1 FROM room_display d WHERE d.scope=b.scope AND d.origin=b.origin)) AS covered,"+
+        "(b.seq=1 AND r.status IN ('Answered','Completed') AND NOT EXISTS("+
+        "SELECT 1 FROM room_turns other WHERE other.thread=b.thread AND other.seq=1 AND other.job<>b.job) "+
+        "AND NOT EXISTS(SELECT 1 FROM turns x WHERE x.thread=b.thread AND x.role='assistant' AND x.replyJob=b.job AND x.seq>1)) AS opening"+
+        from+"WHERE b.scope=?), "+
+        "lanes AS (SELECT thread,MIN(seq) AS first,MIN(CASE WHEN covered THEN seq END) AS stop,MAX(opening) AS paired "+
+        "FROM sources GROUP BY thread), "+
+        "entries AS (SELECT origin,thread,seq,job,pos,opening FROM sources WHERE NOT covered UNION ALL "+
+        "SELECT 'fragment:'||t.thread||':'||t.seq,t.thread,t.seq,NULL,t.rowid,0 "+
+        "FROM lanes l JOIN turns t ON t.thread=l.thread AND t.seq>l.first AND (l.stop IS NULL OR t.seq<l.stop) "+
+        "WHERE t.role='assistant' AND t.replyJob IS NULL AND NOT (t.seq=2 AND l.paired) AND trim(t.body)<>'') ";
+    args.clear();
+    args.addAll(visible);
+    args.add(owner);
+    // Seek by immutable source identity, not a numeric offset. Original turn
+    // insertion order survives clock corrections and missing legacy timestamps.
+    String seek="";
+    if(cursor==0){
+      seek="WHERE pos<(SELECT pos FROM entries WHERE origin=?) ";
+      args.add(before);
+    }
+    String pageKeys="SELECT * FROM entries "+seek+"ORDER BY pos DESC LIMIT "+(13-page.length());
+    try(Cursor c=db.rawQuery(index+"SELECT b.origin,u.body,u.recordedAt,u.deliveryReply,f.body,b.thread,b.seq,b.job "+
+        "FROM ("+pageKeys+") b JOIN turns u ON u.rowid=b.pos "+
         "LEFT JOIN turns f ON f.thread=b.thread AND f.role='assistant' AND f.seq=COALESCE("+
         "(SELECT MAX(t.seq) FROM turns t WHERE t.thread=b.thread AND t.seq>b.seq AND t.role='assistant' AND t.replyJob=b.job),"+
-        "CASE WHEN b.seq=1 AND r.status IN ('Answered','Completed') THEN 2 END) "+
-        "AND (f.replyJob=b.job OR (f.replyJob IS NULL AND b.seq=1 AND f.seq=2 "+
-        "AND NOT EXISTS(SELECT 1 FROM room_turns other WHERE other.thread=b.thread AND other.seq=1 AND other.job<>b.job)))"+
-        where+(13-page.length()),args.toArray(new String[0]))){
+        "CASE WHEN b.opening THEN 2 END) AND (f.replyJob=b.job OR (b.opening AND f.replyJob IS NULL)) "+
+        "ORDER BY b.pos DESC",args.toArray(new String[0]))){
       while(c.moveToNext()){
         String id=c.getString(0),body=c.getString(1);
+        if(c.isNull(7)){
+          page.put(new JSONObject().put("uid",id).put("unbound",true).put("input","")
+              .put("at",c.getString(2)).put("reply",fragmentText(db,owner,body)));
+          continue;
+        }
         StringBuilder text=new StringBuilder();
         String last=null;
         try(Cursor part=db.rawQuery("SELECT body FROM turn_public WHERE thread=? AND seq=? AND job=? "+
@@ -167,6 +193,23 @@ final class RoomWindow {
       }
     }
     return page;
+  }
+
+  // A standalone reply might be an old receipt. Mask only verified room
+  // identifiers in the display copy, leaving ordinary document UUIDs intact.
+  private static final java.util.regex.Pattern UUID_TEXT=java.util.regex.Pattern.compile(
+      "(?i)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");
+  private static String fragmentText(SQLiteDatabase db,String owner,String body) {
+    java.util.regex.Matcher match=UUID_TEXT.matcher(body);
+    StringBuffer result=new StringBuffer();
+    while(match.find()){
+      String id=match.group().toLowerCase(java.util.Locale.ROOT);
+      if(android.database.DatabaseUtils.longForQuery(db,
+          "SELECT EXISTS(SELECT 1 FROM room_turns WHERE scope=? AND (origin=? OR job=? OR thread=?) "+
+          "UNION ALL SELECT 1 FROM room_orders WHERE room=? AND (job=? OR thread=?))",
+          new String[]{owner,id,id,id,owner,id,id})!=0)match.appendReplacement(result,"…");
+    }
+    return match.appendTail(result).toString();
   }
 
   static String carry(SQLiteDatabase db, String chat, int seq, String nativeId, String project) throws Exception {
