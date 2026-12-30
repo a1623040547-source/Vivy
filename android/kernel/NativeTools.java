@@ -220,7 +220,7 @@ final class NativeTools {
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
     String description=citedDocument
-        ? "Delegate with goal and slot. mode=edit_reply gives the worker this turn's original document to read, revise and deliver. mode=research only inspects project files. Omit path for both. For a separate project specify its verified path without mode."
+        ? "Delegate with goal and slot. mode=edit_reply forwards this turn's user request and original file for revision and delivery. mode=research only inspects project files. Omit path for both. For a separate project specify its verified path without mode."
         : "Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.";
     add("task_delegate",description,"{path:string,goal:string,slot:string,mode:string,revises:string}");
     add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
@@ -238,7 +238,7 @@ final class NativeTools {
       if(name.equals("task_delegate") && key.equals("path")){
         spec.put("description",citedDocument ? "Separate project only. Use a path from workspace_list." : "Optional for research. Only use a path returned by workspace_list.");
       }
-      if(name.equals("task_delegate") && key.equals("goal"))spec.put("description","Task, constraints and evidence to return.");
+      if(name.equals("task_delegate") && key.equals("goal"))spec.put("description",citedDocument ? "Task for research or another project. Omit for edit_reply." : "Task, constraints and evidence to return.");
       if(name.equals("task_delegate") && key.equals("slot"))spec.put("description","Stable retry key.");
       if(name.equals("task_status") && key.equals("job"))spec.put("description","Optional. Copy from a previous task_status or task_delegate result for full details.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
@@ -247,7 +247,7 @@ final class NativeTools {
         spec.put("description","For a correction, copy the previous job UUID from task_status and supply the full revised goal.");
         continue;
       }
-      if(name.equals("task_delegate") && key.equals("path"))continue;
+      if(name.equals("task_delegate") && (key.equals("path") || citedDocument && key.equals("goal")))continue;
       if(name.equals("task_delegate") && key.equals("mode")){
         spec.put("enum",citedDocument ? new JSONArray().put("edit_reply").put("research") : new JSONArray().put("research"));
         continue;

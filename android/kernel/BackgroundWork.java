@@ -46,8 +46,8 @@ final class BackgroundWork {
       if(bound.isBlank())return error("invalid_document_target");
       args=new JSONObject(args.toString()).put("path",bound);
     }
-    String slot=args.getString("slot").trim(), path=NativeTools.assignmentPath(args), goal=args.getString("goal").trim();
-    if(slot.isEmpty() || slot.length()>128 || goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
+    String slot=args.getString("slot").trim(), path=NativeTools.assignmentPath(args), goal=args.optString("goal").trim();
+    if(slot.isEmpty() || slot.length()>128)return error("invalid_assignment");
     if(!a.gateway.ready() || !a.gateway.canSchedule())return error("background_unavailable");
     if(!a.gateway.profileKey().equals(t.optString("effortProfile")))return error("connection_changed");
     String profile=Schedules.INSTANCE.sealedDestination(a.gateway);
@@ -57,6 +57,19 @@ final class BackgroundWork {
     if(room && args.has("preference"))identity.put("preference",args.getString("preference"));
     if(args.has("revises"))identity.put("revises",args.getString("revises"));
     RoomOrders.Order old=orders.find(owner,origin);
+    if(editReply){
+      // Replay an accepted order unchanged. A new revision takes its instruction
+      // from the user turn, never from a model summary of an older attachment.
+      if(old==null){
+        goal=t.optString("requirement").trim();
+        identity.put("assignment","Read the cited version with attachment_read (ref=reply, mode=text). Return the edited file via media.deliver. Report a blocker if no file was attached.");
+      }else{
+        goal=old.goal;
+        String prior=new JSONObject(old.source).optString("assignment");
+        if(!prior.isEmpty())identity.put("assignment",prior);
+      }
+    }else if(!(args.opt("goal") instanceof String))return error("invalid_assignment");
+    if(goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
     // The foreground room can be mounted elsewhere than its private agent.
@@ -146,6 +159,9 @@ final class BackgroundWork {
     if(o.source!=null)result.put("requestedAt",RoomWindow.requestedAt(a.versions.db,owner,o.origin,new JSONObject(o.source)));
     if(RoomOrders.research(o))orders.attachReads(o,result);
     if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
+      JSONObject binding=new JSONObject(o.source);
+      if(binding.has("documentReply"))
+        result.put("documentDelivery",DocumentSnapshotKt.documentReceipt(a,owner,binding.getString("sourceUid"),o.job));
       try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000,recordedAt FROM turns "
           +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
         if(c.moveToFirst())result.put("replyAt",c.isNull(2)?null:c.getString(2)).put("reply",c.getString(0)).put("truncated",c.getInt(1)!=0);

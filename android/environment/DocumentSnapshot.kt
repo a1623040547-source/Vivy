@@ -116,6 +116,25 @@ internal fun RoomDocument.matchesMount(host:Main,target:String,result:Boolean):B
         it.moveToFirst() && (if(it.isNull(0)) !result else it.getString(0)==target)
     }
 
+// A worker answer can be text only. Use the same ownership and file checks as the reader.
+internal fun documentReceipt(host:Main, owner:String, uid:String, job:String):org.json.JSONObject {
+    val versions=org.json.JSONArray()
+    val documents=workerDocuments(host,owner,uid).filter { it.job==job }
+    for (doc in documents) {
+        try {
+            verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc)
+            versions.put(doc.ref.stored)
+        } catch (_: java.io.IOException) { continue }
+          catch (_: IllegalArgumentException) { continue }
+          catch (_: IllegalStateException) { continue }
+    }
+    return org.json.JSONObject().put("versions",versions).put("state",when {
+        documents.isEmpty() -> "no_current_attachment"
+        versions.length()==documents.size -> "attached"
+        else -> "unavailable"
+    })
+}
+
 // The slot comes from the active task, never from the requested path or an earlier chat.
 internal fun citedText(host:Main,thread:String,job:String,args:org.json.JSONObject):org.json.JSONObject {
     val task=host.task

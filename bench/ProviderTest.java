@@ -897,6 +897,7 @@ final class ProviderTest {
     check(cited.definitions.toString().contains("ref:'reply'"));
     for(int i=0;i<cited.definitions.length();i++){
       JSONObject tool=cited.definitions.getJSONObject(i);
+      if(tool.getString("name").equals("task_delegate"))check(!tool.getJSONObject("inputSchema").getJSONArray("required").toString().contains("goal"));
       if(tool.getString("name").equals("attachment_read")){
         check(tool.getJSONObject("inputSchema").getJSONObject("properties").getJSONObject("sha256")
             .getString("description").contains("Omit for ref='reply'"));
