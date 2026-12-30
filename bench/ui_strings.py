@@ -20,6 +20,7 @@ def entries(folder):
 
 
 default = entries(res / "values")
+chinese = entries(res / "values-zh")
 for folder in sorted(res.glob("values-*")):
     localized = entries(folder)
     for key, arguments in localized.items():
@@ -43,6 +44,12 @@ for owner, screens in owners.items():
     prefix = f"vi_{owner}_"
     refs = set(re.findall(r"R\.string\.(" + prefix + r"\w+)", code))
     owned = {key for key in default if key.startswith(prefix)}
+    if owner in {"activity", "turn", "question", "widget"}:
+        missing = owned - chinese.keys()
+        if missing:
+            raise ValueError(f"{owner}: lost Chinese copy {sorted(missing)}")
+        if re.search(r'\bt\(".*?",\s*"|if\s*\(zh\)\s*"[\u4e00-\u9fff]', code):
+            raise ValueError(f"{owner}: resolve bilingual labels from Android resources")
     if refs != owned:
         raise ValueError(f"{owner} key mismatch: {sorted(refs ^ owned)}")
     for key in owned:
