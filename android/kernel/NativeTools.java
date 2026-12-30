@@ -305,7 +305,7 @@ final class NativeTools {
     String description=citedDocument
         ? "Delegate with goal and slot. mode=edit_reply forwards this turn's user request and original file for revision and delivery. mode=research only inspects project files. Omit path for both. For a separate project specify its verified path without mode."
         : "Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.";
-    add("task_delegate",description,"{path:string,goal:string,slot:string,mode:string,revises:string}");
+    add("task_delegate",description,"{path:string,goal:string,slot:string,mode:string,revises:string,nextGoal:string}");
     add("task_cancel","Stop one queued or running assignment only when the user requests it. Copy its job UUID from task_status. Check the returned state before reporting a stop.","{job:string}");
     add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
   }
@@ -327,6 +327,10 @@ final class NativeTools {
       if(name.equals("task_status") && key.equals("job"))spec.put("description","Optional. Copy from a previous task_status or task_delegate result for full details.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
       properties.put(key,spec);
+      if(name.equals("task_delegate") && key.equals("nextGoal")){
+        spec.put("description","Optional room edit: preplan one authorized same-project follow-up after success, e.g. integration. No install or new permission.");
+        continue;
+      }
       if(name.equals("task_delegate") && key.equals("revises")){
         spec.put("description","For a correction, copy the previous job UUID from task_status and supply the full revised goal.");
         continue;
@@ -989,6 +993,11 @@ final class NativeTools {
   byte[] checked(byte[] stream) throws Exception {
     return checked(stream,"");
   }
+  static boolean receiptCall(String job,String tool,JSONObject args) {
+    return args.length()==1 && (("task_status".equals(tool) && job.equals(args.opt("job")))
+        || ("task_delegate".equals(tool) && job.equals(args.opt("revises"))));
+  }
+
   byte[] checked(byte[] stream,String receiptJob) throws Exception {
     if(receiptJob.isEmpty() && checkout && !planning && !noteOnly)return stream;
     JSONArray output=new JSONArray();
@@ -1005,8 +1014,7 @@ final class NativeTools {
         if(type.matches("message|reasoning"))continue;
         if(!"function_call".equals(type) || !item.isNull("namespace") || !permits(item.getString("name")))
           throw ModelFailure.rejected(ModelFailure.RejectedCall.SCOPE);
-        if(!receiptJob.isEmpty() && (!"task_status".equals(item.optString("name")) ||
-            !receiptJob.equals(new JSONObject(item.getString("arguments")).optString("job"))))
+        if(!receiptJob.isEmpty() && !receiptCall(receiptJob,item.optString("name"),new JSONObject(item.getString("arguments"))))
           throw ModelFailure.rejected(ModelFailure.RejectedCall.RECEIPT);
         if(planning && "skill_call".equals(item.optString("name")))
           requireResearch(new JSONObject(item.getString("arguments")));

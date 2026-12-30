@@ -587,6 +587,17 @@ final class NativeCodex {
           if("task_status".equals(spec.optString("name")) && "function".equals(spec.optString("type")))limited.put(spec);
         }
         check(limited.length()==1);
+        if(BackgroundWork.planned(host,roomOwner,receiptJob)!=null){
+          for(int i=0;i<offered.length();i++){
+            JSONObject spec=offered.getJSONObject(i);
+            if(!"task_delegate".equals(spec.optString("name")) || !"function".equals(spec.optString("type")))continue;
+            JSONObject param=new JSONObject().put("type","string").put("enum",new JSONArray().put(receiptJob));
+            limited.put(new JSONObject(spec.toString()).put("description",
+                "After task_status confirms prerequisites, start its saved nextGoal once if still needed. Stop for blockers or decisions.")
+                .put("parameters",new JSONObject().put("type","object").put("additionalProperties",false)
+                  .put("properties",new JSONObject().put("revises",param)).put("required",new JSONArray().put("revises"))));
+          }
+        }
         source.put("tools",limited);
       }
       if(!tools.noteOnly) {
@@ -1536,12 +1547,11 @@ final class NativeCodex {
           check(tools.permits(p.getString("tool")));
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
-          // An unsolicited completion turn may only read its own receipt.
-          if(!receiptJob.isEmpty() && (!tool.equals("task_status") ||
-              !receiptJob.equals(p.getJSONObject("arguments").optString("job")))){
+          // No model-selected path or goal on an unsolicited completion turn.
+          if(!receiptJob.isEmpty() && !NativeTools.receiptCall(receiptJob,tool,p.getJSONObject("arguments"))){
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
-                .put("type","inputText").put("text","Only task_status of the triggering job is available for a completion notice.")))));
+                .put("type","inputText").put("text","Use the triggering job only. Follow-up requires a saved step.")))));
             continue;
           }
           pendingAt=System.nanoTime();

@@ -6,6 +6,33 @@ import org.json.JSONObject;
 
 /** Native tools share the same durable orders, identities and Android leases as application rooms. */
 final class BackgroundWork {
+  // A receipt cannot confer authority. Only replay a step fixed by the originating user turn.
+  static JSONObject planned(Main a,String owner,String job) throws Exception {
+    RoomOrders orders=new RoomOrders(a.versions.db);
+    RoomOrders.Order before=orders.byJob(job);
+    if(before==null || !owner.equals(before.room) || !"accepted".equals(before.state)
+        || !"Completed".equals(orders.result(before)) || orders.successor(job)!=null
+        || RoomOrders.research(before) || orders.reviewer(job))return null;
+    JSONObject plan=new JSONObject(before.source);
+    if(plan.optString("nextGoal").isBlank() || !a.access.automatic())return null;
+    try(Cursor c=a.versions.db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k='task'",new String[]{before.thread})){
+      if(!c.moveToFirst())return null;
+      JSONObject state=new JSONObject(c.getString(0));
+      if(!job.equals(state.optString("taskId")) || state.optBoolean("userStopped")
+          || !RoomExecution.INSTANCE.resumable(a,state))return null;
+    }
+    // A more recent human instruction may pause or supersede the plan.
+    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.context,r.status FROM room_turns b LEFT JOIN turn_runs r "+
+        "ON b.thread=r.thread AND b.seq=r.seq AND b.job=r.job WHERE b.scope=? ORDER BY b.rowid DESC",new String[]{owner})){
+      while(c.moveToNext()){
+        if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1)))
+          return "Completed".equals(c.getString(3))?plan:null;
+        if(c.isNull(2) || !new JSONObject(c.getString(2)).has("roomReceipt"))return null;
+      }
+    }
+    return null;
+  }
+
   static JSONObject call(Main a,String thread,String job,String tool,JSONObject args,JSONObject workspace) throws Exception {
     JSONObject t=a.task;
     long epoch=a.access.epoch();
@@ -73,6 +100,16 @@ final class BackgroundWork {
       }
       return new JSONObject().put("jobs",rows);
     }
+    String trigger=t.optString("roomReceipt");
+    JSONObject step=null;
+    if(!trigger.isEmpty()){
+      if(!room || !NativeTools.receiptCall(trigger,tool,args))return error("receipt_scope");
+      step=planned(a,owner,trigger);
+      if(step==null)return error("follow_up_unavailable");
+      source=step.getString("sourceUid");
+      args=new JSONObject().put("slot","next-"+trigger).put("revises",trigger)
+          .put("path",new JSONObject(orders.byJob(trigger).target).getString("path")).put("goal",step.getString("nextGoal"));
+    }
     boolean research="research".equals(args.opt("mode"));
     boolean editReply="edit_reply".equals(args.opt("mode"));
     if(args.has("mode") && !research && !editReply)return error("invalid_mode");
@@ -96,12 +133,21 @@ final class BackgroundWork {
     String profile=Schedules.INSTANCE.sealedDestination(a.gateway);
     String origin=source+"/"+slot;
     JSONObject identity=new JSONObject().put("sourceUid",source).put("thread",thread).put("slot",slot).put("installExcluded",research || InstallScope.held(t));
+    if(args.has("nextGoal")){
+      if(!room || research || editReply || !(args.opt("nextGoal") instanceof String next) || next.isBlank() || next.length()>4000)
+        return error("invalid_follow_up");
+      identity.put("nextGoal",next);
+    }
+    if(step!=null){
+      identity.put("installExcluded",true).put("thread",step.getString("thread"))
+          .put("sourceMount",step.optJSONObject("sourceMount")).put("sourcePage",step.optJSONObject("sourcePage"));
+    }
     if(research)identity.put("mode","research");
     if(room && args.has("preference"))identity.put("preference",args.getString("preference"));
     if(args.has("revises"))identity.put("revises",args.getString("revises"));
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
-    identity.put("sourcePage",(old==null?t:new JSONObject(old.source)).optJSONObject("sourcePage"));
+    if(step==null)identity.put("sourcePage",(old==null?t:new JSONObject(old.source)).optJSONObject("sourcePage"));
     if(editReply){
       // Replay an accepted order unchanged. A new revision takes its instruction
       // from the user turn, never from a model summary of an older attachment.
@@ -171,6 +217,8 @@ final class BackgroundWork {
     RoomOrders.Order o;
     a.versions.db.beginTransactionNonExclusive();
     try {
+      if(step!=null && (planned(a,owner,trigger)==null || t.optBoolean("userStopped") || old!=null))
+        return error("follow_up_unavailable");
       // Allocate once inside the reservation transaction. An old slot must
       // retain its exact original JSON, including the absence of a clock.
       if(room){
@@ -207,6 +255,8 @@ final class BackgroundWork {
     RoomOrders.Order o=orders.byJob(id);
     if(o==null || !owner.equals(o.room) || orders.reviewer(id) || "forgotten".equals(o.state))return error("unknown_job");
     JSONObject result=receipt(orders,o).put("goal",o.goal);
+    if(o.source!=null && !result.has("supersededBy") && "Completed".equals(result.opt("status")))
+      result.put("nextGoal",new JSONObject(o.source).opt("nextGoal"));
     result.remove("goalTruncated");
     if(o.source!=null)result.put("sourcePage",new JSONObject(o.source).optJSONObject("sourcePage"));
     if(o.source!=null)result.put("requestedAt",RoomWindow.requestedAt(a.versions.db,owner,o.origin,new JSONObject(o.source)));
