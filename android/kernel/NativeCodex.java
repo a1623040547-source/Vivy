@@ -712,11 +712,12 @@ final class NativeCodex {
           if(researchRoute!=null){
             researchRoute=ResearchRoute.select(researchRoute,transport.profileKey(),android.os.SystemClock.elapsedRealtime(),
                 revision.equals(transport.defaultRevision()) && ResearchRoute.eligible(tools,effort,source,oneShot!=null),
-                verifiedResearch?null:()->transport.researchModels(revision));
+                verifiedResearch?null:()->transport.researchModels(revision,researchRoute.target().account()));
             if(closed || upstream!=transport || !task.equals(host.task.optString("taskId")))return;
             if(researchRoute==null)resumeDefault(transport);
             else if(!verifiedResearch){
-              host.tasks.cache=new PromptCache(transport.config().getString("url"),researchRoute.pair().candidate());
+              var target=researchRoute.target();
+              host.tasks.cache=new PromptCache(target.origin(),target.model());
               verifiedResearch=true;
               updates.accept(host.outcomes.chinese()?"只读调研已采用对照通过的模型。":"Using the verified model for read-only research.");
             }

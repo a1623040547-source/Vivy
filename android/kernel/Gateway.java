@@ -434,16 +434,21 @@ final class Gateway {
   int receivedNow(){ ModelAdapter.Transfer t=reading; return t==null?received:t.bytes; }
   int retainedNow(){ ModelAdapter.Transfer t=reading; return t==null?retained:t.chars; }
   ResearchRoute.Catalog researchModels(String expected) throws Exception {
+    return researchModels(expected,null);
+  }
+
+  ResearchRoute.Catalog researchModels(String expected,String account) throws Exception {
     if(cancelled || !expected.equals(defaultRevision()) || !expected.equals(modelRevision()))
       throw new ModelFailure("changed");
-    JSONObject cfg=config();
-    if(cfg.optBoolean("chatgpt") || !cfg.optString("url").startsWith("https://"))
-      throw new ModelFailure("unsupported");
-    ConnectionFolder.verify(this,cfg);
-    JSONObject rows=models(cfg);
+    ConnectionBook book=ConnectionFolder.routingBook(this,expected);
+    ResearchRoute.Catalog catalog=ResearchRoute.discover(profileKey(),book,cfg->{
+      if(cancelled || !expected.equals(defaultRevision()) || !expected.equals(modelRevision()))
+        throw new ModelFailure("changed");
+      return models(cfg,true);
+    },android.os.SystemClock.elapsedRealtime(),account);
     if(cancelled || !expected.equals(defaultRevision()) || !expected.equals(modelRevision()))
       throw new ModelFailure("changed");
-    return ResearchRoute.catalog(profileKey(),cfg,rows,android.os.SystemClock.elapsedRealtime());
+    return catalog;
   }
 
   ResearchRoute.Evidence compareResearch(String revision,ResearchRoute.Catalog catalog,String candidate,
@@ -453,14 +458,14 @@ final class Gateway {
       throw new ModelFailure("changed");
     JSONObject prior=completed.optJSONObject(completed.length()-1);
     if(prior!=null)catalog=catalog.retainWindows(candidate,prior.optLong("baseWindow"),prior.optLong("candidateWindow"));
-    ResearchRoute.Catalog refreshed=researchModels(revision);
+    ResearchRoute.Catalog refreshed=researchModels(revision,catalog.target(candidate).account());
     if(!refreshed.current().equals(catalog.current()) || !refreshed.accepts(candidate,profile,refreshed.checked()))
       throw new ModelFailure("changed");
     ResearchRoute.Catalog fresh=refreshed.retainWindows(candidate,catalog.window(catalog.current()),catalog.window(candidate));
     ResearchTrial.Pair result=ResearchTrial.compare(fresh.current(),candidate,(model,request,wire)->{
       if(cancelled || !present.getAsBoolean() || !revision.equals(defaultRevision()) ||
           !fresh.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()))throw new ModelFailure("changed");
-      return sendModel(request,revision,wire,null,null,sample->{},null,model);
+      return sendModel(request,revision,wire,null,null,sample->{},null,fresh.target(model));
     },completed,rows->{
       rows.getJSONObject(rows.length()-1).put("baseWindow",fresh.window(fresh.current()))
           .put("candidateWindow",fresh.window(candidate));
@@ -491,13 +496,14 @@ final class Gateway {
       return responses(request,revision,wire,image,progress,usage,trace);
     }
     try {
-      return sendModel(request,revision,wire,null,progress,usage,trace,approval.pair().candidate());
+      return sendModel(request,revision,approval.scopedWire(wire),null,progress,usage,trace,approval.target());
     } catch(Exception failure){
       ResearchRoute.disable(approval);
       // Only a rejection before generation may be retried here. A partial or
       // ambiguous response must use the ordinary provider recovery path.
       if(!cancelled && failure instanceof ModelFailure rejected && received==0 &&
-          (rejected.http==400 || rejected.http==404 || rejected.http==422) &&
+          (rejected.http==400 || rejected.http==404 || rejected.http==422 ||
+              rejected.code.equals("changed") || rejected.code.equals("plan_background")) &&
           revision.equals(defaultRevision()) && revision.equals(modelRevision())){
         fallback.run();
         return responses(request,revision,wire,image,progress,usage,trace);
@@ -506,16 +512,15 @@ final class Gateway {
     }
   }
 
-  // The sealed configuration remains intact for connection verification and authentication.
-  // Only the model sent in the request body and its runtime identity can differ.
+  // Resolve the approved account again on every request without changing the chat default.
   private byte[] sendModel(JSONObject request,String revision,ChatWire wire,Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
-      SessionLog.RoomAttempt trace,String target) throws Exception {
+      SessionLog.RoomAttempt trace,ResearchRoute.Target target) throws Exception {
     received=retained=responseStatus=0;
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
-    JSONObject cfg=config();
+    JSONObject cfg=target==null?config():target.resolve(ConnectionFolder.routingBook(this,revision));
     String url=cfg.getString("url");
-    String model=target==null?modelId(cfg):target;
+    String model=target==null?modelId(cfg):target.model();
     if (!url.startsWith("https://")) throw new ModelFailure("configuration");
     request=new JSONObject(request.toString());
     ChatWire.identity(request,new URL(url).getHost(),model);

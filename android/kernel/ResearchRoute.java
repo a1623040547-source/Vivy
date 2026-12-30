@@ -7,11 +7,27 @@ import org.json.*;
 final class ResearchRoute {
   private static final Set<String> READERS=Set.of("project_list","project_read","project_search");
   private static final long TTL=10*60*1000L;
-  record Catalog(String profile,String current,List<String> candidates,long checked,Map<String,Long> windows) {
-    Catalog(String profile,String current,List<String> candidates,long checked){
-      this(profile,current,candidates,checked,Map.of());
+  // The journal stores only the opaque candidate reference, never a provider config.
+  record Target(String account,String binding,String model,String label,String cost,String price,String origin) {
+    JSONObject resolve(ConnectionBook book)throws Exception {
+      JSONObject cfg=book.entries.optJSONObject(account);
+      if(cfg==null || !binding.equals(bind(account,cfg)))throw new ModelFailure("changed");
+      return cfg;
     }
-    Catalog checkedAt(long time){return new Catalog(profile,current,candidates,time,windows);}
+  }
+  record Catalog(String profile,String current,List<String> candidates,long checked,Map<String,Long> windows,
+      Map<String,Target> targets,int unavailable) {
+    Catalog(String profile,String current,List<String> candidates,long checked){
+      this(profile,current,candidates,checked,Map.of(),Map.of(),0);
+    }
+    Catalog checkedAt(long time){return new Catalog(profile,current,candidates,time,windows,targets,unavailable);}
+    String label(String id){return targets.containsKey(id)?targets.get(id).label():id.startsWith("@")?"":id;}
+    String cost(String id){return targets.containsKey(id)?targets.get(id).cost():"unknown";}
+    Target target(String id)throws ModelFailure {
+      Target target=targets.get(id);
+      if(target==null)throw new ModelFailure("changed");
+      return target;
+    }
     long window(String id){return windows.getOrDefault(id,0L);}
     // A known reduction invalidates an earlier comparison. Missing metadata
     // cannot tell us how many tokens the provider will accept.
@@ -28,7 +44,7 @@ final class ResearchRoute {
       Map<String,Long> merged=new HashMap<>(windows);
       if(base>0)merged.putIfAbsent(current,base);
       if(candidate>0)merged.putIfAbsent(id,candidate);
-      return new Catalog(profile,current,candidates,checked,Map.copyOf(merged));
+      return new Catalog(profile,current,candidates,checked,Map.copyOf(merged),targets,unavailable);
     }
     boolean accepts(String id,String live,long now) {
       return profile.equals(live) && candidates.contains(id) && now>=checked && now-checked<TTL;
@@ -40,6 +56,18 @@ final class ResearchRoute {
     private final Catalog catalog;
     private final ResearchTrial.Pair pair;
     private volatile boolean revoked;
+    private final String namespace=UUID.randomUUID()+"-";
+    Target target()throws ModelFailure {return catalog.target(pair.candidate());}
+
+    ChatWire scopedWire(ChatWire source){
+      ChatWire wire=new ChatWire();
+      ChatWire.Continuation store=source.state;
+      if(store!=null)wire.state=new ChatWire.Continuation(){
+        public String read(String id)throws Exception{return store.read(namespace+id);}
+        public void write(String id,String value)throws Exception{store.write(namespace+id,value);}
+      };
+      return wire;
+    }
     Evidence(Catalog catalog,ResearchTrial.Pair pair) {
       this.catalog=catalog;
       this.pair=pair;
@@ -165,37 +193,121 @@ final class ResearchRoute {
     return true;
   }
 
-  // Unknown, partial, duplicated or nonzero prices can never authorize a switch.
+  private static String digest(JSONArray fields)throws Exception {
+    return Gateway.hash(fields.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  private static String bind(String account,JSONObject cfg)throws Exception {
+    JSONArray fields=new JSONArray().put(account);
+    for(String field:List.of("url","pin","token","model","chatgpt","background"))
+      fields.put(cfg.optString(field));
+    return digest(fields);
+  }
+
+  interface Fetch { JSONObject models(JSONObject cfg)throws Exception; }
+
+  // Explicit discovery scans the book. A live worker refreshes only its approved pair.
+  static Catalog discover(String profile,ConnectionBook book,Fetch fetch,long now,String selectedAccount)throws Exception {
+    String active=book.active(),current=ConnectionBook.safe(book.selected(),"model");
+    Map<String,String> accounts=new LinkedHashMap<>();
+    accounts.put(active,ConnectionBook.label(book.selected()));
+    accounts.putAll(book.alternatives());
+    Map<String,Target> targets=new HashMap<>();
+    Map<String,Long> windows=new HashMap<>();
+    List<String> candidates=new ArrayList<>();
+    int unavailable=0;
+    for(var entry:accounts.entrySet()){
+      String id=entry.getKey();
+      if(selectedAccount!=null && !id.equals(active) && !id.equals(selectedAccount))continue;
+      JSONObject cfg=book.entries.getJSONObject(id);
+      Catalog local;
+      String origin;
+      try {
+        if(!cfg.optString("url").startsWith("https://") || cfg.optString("token").isEmpty())
+          throw new ModelFailure("unsupported");
+        java.net.URL endpoint=new java.net.URL(cfg.getString("url"));
+        if(endpoint.getHost().isEmpty() || endpoint.getUserInfo()!=null || endpoint.getQuery()!=null ||
+            endpoint.getRef()!=null)throw new ModelFailure("configuration");
+        origin="https://"+endpoint.getHost();
+        local=catalog(profile,cfg,fetch.models(cfg),now);
+      } catch(Exception failed) {
+        if(id.equals(active))throw failed;
+        unavailable++;
+        continue;
+      }
+      if(id.equals(active) && !local.targets.containsKey(current))throw new ModelFailure("unavailable");
+      if(local.targets.isEmpty())unavailable++;
+      String baseline=id.equals(active)?local.target(current).price:targets.get(current).price;
+      String binding=bind(id,cfg);
+      String name=entry.getValue();
+      for(String model:local.targets.keySet()){
+        Target info=local.target(model);
+        String label=name.isEmpty()||name.equals(model)?model:name+" · "+model;
+        Target target=new Target(id,binding,model,label,info.cost,info.price,origin);
+        if(id.equals(active) && model.equals(current)){
+          targets.put(current,target);
+          windows.put(current,local.window(model));
+          continue;
+        }
+        // Reusing a score or confirming a stale selection must never silently
+        // change the account, endpoint, credential, model, or published rates.
+        String ref="@"+digest(new JSONArray().put(binding).put(model).put(info.price).put(baseline));
+        targets.put(ref,target);
+        windows.put(ref,local.window(model));
+        candidates.add(ref);
+      }
+    }
+    return new Catalog(profile,current,List.copyOf(candidates),now,Map.copyOf(windows),Map.copyOf(targets),unavailable);
+  }
+
+  private static Target describe(String id,JSONObject prices,boolean plan)throws Exception {
+    if(plan)return new Target("","",id,id,"subscription","subscription","");
+    JSONArray values=new JSONArray();
+    boolean paid=false,complete=prices!=null && prices.has("prompt") && prices.has("completion") && prices.has("request");
+    if(prices!=null){
+      Set<String> keys=new TreeSet<>();
+      prices.keys().forEachRemaining(keys::add);
+      for(String key:keys){
+        String raw=prices.optString(key,"");
+        try {
+          var value=new java.math.BigDecimal(raw);
+          if(value.signum()<0)complete=false;
+          if(value.signum()>0)paid=true;
+          raw=value.stripTrailingZeros().toString();
+        } catch(NumberFormatException bad){complete=false;}
+        values.put(key).put(raw);
+      }
+    }
+    return new Target("","",id,id,paid?"paid":complete?"zero":"unknown",digest(values),"");
+  }
+
   static Catalog catalog(String profile,JSONObject cfg,JSONObject response,long now)throws Exception {
     String current=ConnectionBook.safe(cfg,"model");
-    Set<String> seen=new HashSet<>(),accepted=new LinkedHashSet<>();
+    Set<String> seen=new HashSet<>();
+    Map<String,Target> targets=new LinkedHashMap<>();
     Map<String,Long> windows=new HashMap<>();
     JSONArray rows=response.getJSONArray("data");
-    if(cfg.optBoolean("chatgpt") || response.optBoolean("has_more") || response.has("nextPageToken") ||
-        rows.length()>1000)throw new ModelFailure("unsupported");
+    if(response.optBoolean("has_more") || response.has("nextPageToken") || rows.length()>4096)
+      throw new ModelFailure("unsupported");
     for(int i=0;i<rows.length();i++){
       JSONObject row=rows.getJSONObject(i);
       String id=row.optString("id","");
-      if(!id.matches("[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,99}"))continue;
-      if(!seen.add(id)){accepted.remove(id);continue;}
+      if(!id.matches("[a-zA-Z0-9._:/-]{1,120}"))continue;
+      if(!seen.add(id)){targets.remove(id);continue;}
       if(id.contains(cfg.getString("token")) || (!cfg.optString("pin").isEmpty() && id.contains(cfg.optString("pin"))))continue;
-      JSONObject prices=row.optJSONObject("pricing");
-      if(prices==null || !prices.has("prompt") || !prices.has("completion") || !prices.has("request"))continue;
-      boolean free=true;
-      for(Iterator<String> it=prices.keys();it.hasNext();)
-        if(!prices.optString(it.next(),"").matches("0([.]0+)?"))free=false;
       JSONObject architecture=row.optJSONObject("architecture");
-      if(excludes(row.optJSONArray("supported_parameters"),"tools") ||
+      JSONArray modes=row.optJSONArray("input_modalities");
+      if(modes==null && architecture!=null)modes=architecture.optJSONArray("input_modalities");
+      if(excludes(modes,"text") || excludes(row.optJSONArray("supported_parameters"),"tools") ||
           excludes(row.optJSONArray("output_modalities"),"text") ||
           architecture!=null && excludes(architecture.optJSONArray("output_modalities"),"text"))continue;
       long context=row.optLong("context_window",row.optLong("context_length"));
       if(context>0)windows.put(id,context);
-      JSONArray modes=row.optJSONArray("input_modalities");
-      if(modes==null && architecture!=null)modes=architecture.optJSONArray("input_modalities");
-      for(int j=0;free && modes!=null && j<modes.length();j++)
-        if("text".equals(modes.opt(j)))accepted.add(id);
+      targets.put(id,describe(id,row.optJSONObject("pricing"),cfg.optBoolean("chatgpt")));
     }
+    List<String> accepted=new ArrayList<>(targets.keySet());
     if(!accepted.remove(current))accepted.clear();
-    return new Catalog(profile,current,List.copyOf(accepted),now,Map.copyOf(windows));
+    return new Catalog(profile,current,List.copyOf(accepted),now,Map.copyOf(windows),
+        Collections.unmodifiableMap(targets),0);
   }
 }

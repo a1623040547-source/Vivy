@@ -43,6 +43,77 @@ final class ResearchRouteTest {
     return new JSONObject("{pricing:{prompt:0,completion:'0.0',request:0},input_modalities:[text]}").put("id",id);
   }
 
+  static void savedConnections()throws Exception {
+    var book=new ConnectionBook(null);
+    var plan=new JSONObject("{model:'gpt-test',chatgpt:true,background:true,pin:'',token:'fixture-sub',displayName:'ChatGPT'}")
+        .put("url",PlanTransport.RESPONSES);
+    var api=new JSONObject("{model:'deepseek-chat',pin:'',token:'fixture-api',displayName:'DeepSeek'}")
+        .put("url",ConnectionBook.DEEPSEEK_URL);
+    book.update(plan,true,null);
+    String subscription=book.active();
+    book.update(new JSONObject("{model:'n/a',url:'https://offline.invalid',token:'fixture-off'}"),true,null);
+    book.update(api,true,null);
+    String original=book.active();
+    var planRows=PlanTransport.visible(new JSONObject("{models:[{slug:'gpt-test',visibility:'list'},{slug:'hidden',visibility:'hide'}]}"));
+    var apiRows=new JSONObject("{data:[{id:'deepseek-chat'},{id:'gpt-test'},{id:'deepseek-reasoner'},{id:'image',output_modalities:['image']}]}");
+    List<String> queries=new ArrayList<>();
+    ResearchRoute.Fetch fetch=cfg->{
+      queries.add(cfg.getString("url"));
+      if(cfg==plan)return new JSONObject().put("data",planRows);
+      if(cfg==api)return apiRows;
+      throw new java.io.IOException();
+    };
+    var all=ResearchRoute.discover("profile",book,fetch,10,null);
+    check(all.candidates().size()==3 && all.unavailable()==1 && queries.size()==3);
+    check(all.label(all.current()).equals("DeepSeek · deepseek-chat") && all.cost(all.current()).equals("unknown"));
+    String ref=all.candidates().stream().filter(k->all.cost(k).equals("subscription")).findFirst().orElseThrow();
+    check(all.label(ref).equals("ChatGPT · gpt-test"));
+    check(all.target(ref).resolve(book)==plan && all.target(ref).model().equals("gpt-test"));
+    check(!all.toString().contains("fixture-"));
+    String same=all.candidates().stream().filter(k->all.label(k).equals("DeepSeek · gpt-test")).findFirst().orElseThrow();
+    check(!same.equals(ref) && all.target(same).resolve(book)==api);
+    queries.clear();
+    var fresh=ResearchRoute.discover("profile",book,fetch,11,all.target(ref).account());
+    check(queries.equals(List.of(ConnectionBook.DEEPSEEK_URL,PlanTransport.RESPONSES)));
+    int[] sent={0,0};
+    var result=ResearchTrial.compare(all.current(),ref,(id,request,wire)->{
+      var target=fresh.target(id);
+      var cfg=target.resolve(book);
+      check(cfg==(id.equals(ref)?plan:api));
+      sent[cfg==api?0:1]++;
+      return control(cfg==api?"base":"candidate",request,wire);
+    });
+    check(sent[0]==12 && sent[1]==12 && book.active().equals(original));
+    var evidence=new ResearchRoute.Evidence(all,result);
+    check(ResearchRoute.enabled("profile",11)==null);
+    check(ResearchRoute.enable(evidence,fresh,"profile",12));
+    check(ResearchRoute.select(evidence,"profile",13,true,()->fresh).target().resolve(book)==plan);
+    var memory=new HashMap<String,String>();
+    var source=new ChatWire();
+    source.state=new ChatWire.Continuation(){
+      public String read(String id){return memory.get(id);}
+      public void write(String id,String text){memory.put(id,text);}
+    };
+    source.state.write("one","default");
+    check(evidence.scopedWire(source).state.read("one")==null);
+    evidence.scopedWire(source).state.write("one","candidate");
+    check(source.state.read("one").equals("default") && evidence.scopedWire(source).state.read("one").equals("candidate"));
+    apiRows.getJSONArray("data").getJSONObject(0).put("pricing",new JSONObject("{prompt:'0.01'}"));
+    var changed=ResearchRoute.discover("profile",book,fetch,14,subscription);
+    check(changed.cost(changed.current()).equals("paid") && !changed.candidates().contains(ref));
+    check(ResearchRoute.select(evidence,"profile",15,true,()->changed)==null && evidence.revoked());
+    apiRows.getJSONArray("data").getJSONObject(0).remove("pricing");
+    plan.put("token","fixture-rotated");
+    try{all.target(ref).resolve(book);throw new AssertionError();}catch(ModelFailure expected){}
+    check(!ResearchRoute.discover("profile",book,fetch,16,null).candidates().contains(ref));
+    book.update(null,false,subscription);
+    var reverse=ResearchRoute.discover("reverse",book,fetch,17,null);
+    check(reverse.cost(reverse.current()).equals("subscription"));
+    check(reverse.candidates().size()==3 && reverse.target(reverse.candidates().get(0)).resolve(book)==api);
+    check(book.active().equals(subscription));
+    requests=0;
+  }
+
   static void refreshedCapabilities(JSONObject cfg,ResearchTrial.Pair passed)throws Exception {
     JSONObject base=row("base").put("context_window",8192);
     JSONObject alt=row("candidate").put("context_length",8192);
@@ -152,6 +223,7 @@ final class ResearchRouteTest {
   }
 
   public static void main(String[] a)throws Exception{
+    savedConnections();
     delegation();
     JSONObject sample=new JSONObject().put("a/theme.xml","warm").put("b/theme.xml","cool");
     JSONObject search=new JSONObject().put("action","search").put("query","theme.xml");
@@ -245,9 +317,9 @@ final class ResearchRouteTest {
     ResearchRoute.disable(next);
     check(!ResearchRoute.enable(next,freeAgain,"A",7) && ResearchRoute.enabled("A",7)==null);
     rows.getJSONObject(1).getJSONObject("pricing").put("completion","0.01");
-    check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
+    check(ResearchRoute.catalog("A",cfg,raw,1).cost("candidate").equals("paid"));
     rows.getJSONObject(1).getJSONObject("pricing").remove("completion");
-    check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
+    check(ResearchRoute.catalog("A",cfg,raw,1).cost("candidate").equals("unknown"));
     rows.put(row("candidate"));
     check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
     check(!ResearchTrial.compare("candidate","base",ResearchRouteTest::control).qualified());

@@ -361,6 +361,12 @@ final class ConnectionFolder {
     return book;
   }
 
+  static synchronized ConnectionBook routingBook(Gateway g,String expected) throws Exception {
+    // Persist a stable profile ID on pre-book installations before taking the snapshot.
+    if(!g.context.getSharedPreferences("vault",0).contains("activeProfile"))verify(g,g.open(expected));
+    return checkedBook(g,expected);
+  }
+
   static synchronized List<ConnectionBook.DefaultModel> routingDefaults(Gateway g,String expected) throws Exception {
     return new ArrayList<>(checkedBook(g,expected).defaults().values());
   }
