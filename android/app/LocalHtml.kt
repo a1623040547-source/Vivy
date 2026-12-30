@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 
 // Untrusted bytes stay in a sandboxed opaque frame. No file origin, native bridge,
@@ -68,6 +69,6 @@ internal fun LocalHtml(body:String,zh:Boolean,read:()->Unit) {
             }
             view.loadUrl(address)
             view
-        },modifier=Modifier.fillMaxSize(),onRelease={ (it as? WebView)?.destroy() },update={})
+        },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? WebView)?.destroy() },update={})
     }
 }
