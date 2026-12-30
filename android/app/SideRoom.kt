@@ -101,14 +101,23 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         } finally { listeners.remove(token) }
     }
 
-    suspend fun sourceGoal(roomId:String,origin:String):String? {
+    suspend fun sourceGoal(roomId:String,event:JSONObject):String? {
         if (!attachedHere() || !host.access.full()) return null
         val owner=scope(roomId)
         val epoch=host.access.epoch()
         val goal=withContext(Dispatchers.IO) {
-            val project=host.space.projectInfo()
-            if(project.optBoolean("unavailable")) null else RoomThreads(host.versions.db)
-                .sourceGoal(owner,origin,SessionLog.id(project.getString("id")))
+            val db=host.versions.db
+            val orders=RoomOrders(db)
+            val order=orders.byJob(event.getString("job")) ?: return@withContext null
+            val origin=event.getString("sourceUid")
+            if(order.room!=owner || order.origin!=origin+"/"+event.getString("slot") ||
+                order.thread!=event.getString("thread") || orders.successor(order.job)!=null) return@withContext null
+            val source=JSONObject(order.source)
+            val submitted=source.optJSONObject("sourceMount") ?: return@withContext null
+            val mount=host.space.target()
+            if(mount.optBoolean("unavailable") || submitted.getString("id")!=mount.getString("id") ||
+                submitted.getString("path")!=mount.getString("path")) return@withContext null
+            RoomThreads(db).sourceGoal(owner,origin,source.getString("thread"))
         }
         return goal?.takeIf { attachedHere() && host.access.epoch()==epoch }
     }

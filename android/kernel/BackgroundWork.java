@@ -47,7 +47,6 @@ final class BackgroundWork {
     if(research)identity.put("mode","research");
     if(room && args.has("preference"))identity.put("preference",args.getString("preference"));
     if(args.has("revises"))identity.put("revises",args.getString("revises"));
-    String binding=identity.toString();
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
@@ -72,6 +71,13 @@ final class BackgroundWork {
     }
     // Naming the submitting project explicitly must not bypass its snapshot fence.
     JSONObject submitted=t.optJSONObject("roomTarget");
+    // A private agent's working tree is not necessarily the workspace that issued the request.
+    // Preserve the representation of already accepted slots across upgrades.
+    if(room && submitted!=null && (old==null || new JSONObject(old.source).has("sourceMount"))) {
+      identity.put("sourceMount",new JSONObject().put("id",submitted.getString("id"))
+          .put("path",submitted.getString("path")));
+    }
+    String binding=identity.toString();
     if(room && !implicitRoom && old==null && submitted!=null && path.equals(submitted.optString("path")))
       expected=submitted;
     boolean current=(!room && research && path.isEmpty()) ||

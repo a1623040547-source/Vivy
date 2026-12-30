@@ -295,3 +295,20 @@ with sqlite3.connect(":memory:") as turns:
         changed[i] += "2"
         assert turns.execute(binding,changed).fetchone() is None
 print("PASS exact room, origin, thread, job and sequence binding")
+
+goal = room_source.split("fun sourceGoal(",1)[1].split('"""')[1]
+work = sqlite3.connect(":memory:")
+work.executescript("""
+CREATE TABLE room_turns(scope,thread,seq,job,origin);
+CREATE TABLE room_agents(scope,thread);
+CREATE TABLE turns(thread,seq,role,body,startJob);
+INSERT INTO room_turns VALUES ('a','agent',1,'job','source');
+INSERT INTO room_agents VALUES ('a/concurrent','agent');
+INSERT INTO turns VALUES ('agent',1,'user','goal','job');
+""")
+def source(owner='a', origin='source', thread='agent'):
+    return work.execute(goal,(owner,origin,thread)).fetchone()
+assert source()==('goal',) and not source('b') and not source(origin='other') and not source(thread='external')
+work.execute("UPDATE turns SET startJob='replaced'")
+assert not source()
+print('PASS original message requires exact room, private agent, job and origin')

@@ -79,11 +79,11 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
     }
     // Only completed exchanges from this role, room and project. Never substitute
     // an adjacent reply or include commentary, progress, files or tool output.
-    fun sourceGoal(owner:String,origin:String,project:String):String? = db.rawQuery(
+    fun sourceGoal(owner:String,origin:String,sourceThread:String):String? = db.rawQuery(
         """SELECT u.body FROM room_turns b
             JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent')
             JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job
-            WHERE b.scope=? AND b.origin=? AND u.startProject=?""",arrayOf(owner,origin,project)
+            WHERE b.scope=? AND b.origin=? AND b.thread=?""",arrayOf(owner,origin,sourceThread)
     ).use { if(it.moveToFirst()) it.getString(0) else null }
 
     fun writingEvidence(owner:String,project:String,limit:Int):org.json.JSONArray {
