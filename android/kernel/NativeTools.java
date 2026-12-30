@@ -185,6 +185,12 @@ final class NativeTools {
   }
 
   boolean researchOnly;
+  // A research thread has only the three saved-project readers. The desktop
+  // catalog lives outside that mount. Keep local project Skills and AGENTS.md.
+  String bundledSkillConfig(){
+    return researchOnly ? "[skills.bundled]\nenabled=false\n" : "";
+  }
+
   void restrictResearch() throws JSONException {
     if(checkout || planning || workspaceRead || noteOnly)throw new JSONException("Conflicting research access");
     researchOnly=true;

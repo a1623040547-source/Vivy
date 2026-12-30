@@ -1092,7 +1092,9 @@ final class ProviderTest {
         parent.action("task_delegate",new JSONObject("{path:'',slot:s,goal:inspect,mode:research}"));
       }
       NativeTools reader=new NativeTools(true,app,true,null);
+      check(reader.bundledSkillConfig().isEmpty());
       reader.restrictResearch();
+      check(reader.bundledSkillConfig().equals("[skills.bundled]\nenabled=false\n"));
       reader.detachedWorkspace(false);
       reader.delegation();
       check(reader.definitions.length()==3 && !reader.planning && !reader.checkout);

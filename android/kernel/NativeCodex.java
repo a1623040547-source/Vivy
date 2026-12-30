@@ -1130,6 +1130,7 @@ final class NativeCodex {
     String cfg="model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
     // Vivy supplies its Skill catalog locally. The upstream curated marketplace otherwise
     // clones an unrelated repository for every CODEX_HOME. Respect existing plugin installs.
+    cfg+=tools.bundledSkillConfig();
     cfg+="[features]\n";
     if(!new File(store,"plugins").exists())cfg+="plugins=false\n";
     if(tools.checkout)cfg+="[features.multi_agent_v2]\nenabled=true\nmax_concurrent_threads_per_session=4\n";
