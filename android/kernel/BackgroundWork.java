@@ -57,6 +57,7 @@ final class BackgroundWork {
     if(room && args.has("preference"))identity.put("preference",args.getString("preference"));
     if(args.has("revises"))identity.put("revises",args.getString("revises"));
     RoomOrders.Order old=orders.find(owner,origin);
+    if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     if(editReply){
       // Replay an accepted order unchanged. A new revision takes its instruction
       // from the user turn, never from a model summary of an older attachment.
@@ -70,7 +71,6 @@ final class BackgroundWork {
       }
     }else if(!(args.opt("goal") instanceof String))return error("invalid_assignment");
     if(goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
-    if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
     if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
     // The foreground room can be mounted elsewhere than its private agent.
     // Retry an accepted slot exactly. A new revision retains the original
