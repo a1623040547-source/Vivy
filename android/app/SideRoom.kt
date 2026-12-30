@@ -121,6 +121,21 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     // Track actual subscriptions. A room without a collector must not promise a follow-up.
     private val listeners=java.util.concurrent.ConcurrentHashMap<Any,String>()
     fun receivesOrders(owner:String)=listeners.containsValue(owner)
+    fun orderTimes(roomId:String) = flow {
+        val owner=scope(roomId)
+        val mount=runCatching{host.space.target()}.getOrNull()?:return@flow
+        RoomThreads.revisions.collect {
+            val epoch=host.access.epoch()
+            val rows=if(!current() || !host.access.full())emptyList() else withContext(Dispatchers.IO){
+                try{
+                    RoomOrders(host.versions.db)
+                    RoomTiming.read(host.versions.db,owner,mount)
+                }catch(_:android.database.SQLException){emptyList()}
+            }
+            emit(if(current() && host.access.full() && epoch==host.access.epoch())rows else emptyList())
+        }
+    }
+
     fun orderEvents(roomId:String) = flow {
         val owner=scope(roomId)
         val token=Any()

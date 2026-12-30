@@ -749,6 +749,7 @@ final class Tasks {
           a.sessions.restore();
           return;
         }
+        RoomThreads.changed();
       } else if (!resume) a.live.event("begin", requirement);
       else a.live.event("resumed", true);
       TaskActivity.mark(a, interrupted ? "resume" : repair ? "repair" : "prepare");

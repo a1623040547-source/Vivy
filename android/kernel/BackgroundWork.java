@@ -102,7 +102,7 @@ final class BackgroundWork {
     if(room && !research && submitted!=null && submitted.getString("path").equals(path))
       identity.put("documentReply",t.optJSONObject("documentReply"));
     if(research)ResearchRoute.bindEffort(identity,t,old==null?null:old.source);
-    String binding=identity.toString();
+
     if(room && !implicitRoom && old==null && submitted!=null && path.equals(submitted.optString("path")))
       expected=submitted;
     boolean current=(!room && research && path.isEmpty()) ||
@@ -127,7 +127,15 @@ final class BackgroundWork {
     RoomOrders.Order o;
     a.versions.db.beginTransactionNonExclusive();
     try {
-      o=orders.reserve(owner,origin,binding,target.toString(),goal,
+      // Allocate once inside the reservation transaction. An old slot must
+      // retain its exact original JSON, including the absence of a clock.
+      if(room){
+        RoomOrders.Order prior=orders.find(owner,origin);
+        if(prior==null)identity.put("queuedAtMs",System.currentTimeMillis()/1000*1000);
+        else if(prior.source!=null && !prior.source.isEmpty())
+          identity.put("queuedAtMs",new JSONObject(prior.source).opt("queuedAtMs"));
+      }
+      o=orders.reserve(owner,origin,identity.toString(),target.toString(),goal,
           () -> a.access.automatic() && epoch==a.access.epoch() && t==a.task && thread.equals(a.thread));
       if("cancelled".equals(o.state))return error("cancelled");
       if(args.has("revises")){
