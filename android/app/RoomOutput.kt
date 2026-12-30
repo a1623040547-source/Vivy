@@ -61,12 +61,12 @@ internal object RoomReceipts {
           FROM room_receipt r JOIN turn_runs u ON u.thread=r.thread AND u.seq=r.seq AND u.job=r.job
           JOIN turns t ON t.thread=r.thread AND t.seq=r.seq AND t.role='user'
           WHERE r.thread=? AND r.seq=? AND r.job=? AND r.epoch=? AND r.token IS NOT NULL
-          AND r.base IS NOT NULL AND u.status IN ('Answered','Completed','Draft saved')""",
+          AND u.status IN ('Answered','Completed','Draft saved')""",
           arrayOf(thread,(start+1).toString(),job,a.access.epoch().toString())).use { c ->
             if(!c.moveToFirst() || c.getString(4)!=EnvironmentStore.hash(room+"\u0000"+c.getString(5))) null
             else if(c.isNull(3)) {
-                if(allowInspection) List(3){c.getString(it)} else null
-            } else List(4){c.getString(it)}
+                if(allowInspection) List(if(c.isNull(2)) 2 else 3){c.getString(it)} else null
+            } else if(c.isNull(2)) null else List(4){c.getString(it)}
         }
     }
     private class Target(val revision:String,val file:String,val doc:String,val instructions:String,val mount:String,val project:String,val scope:String,val priorInstructions:String)

@@ -119,7 +119,10 @@ final class RoomOrders {
     String later=successor(previous);
     if(later!=null)return later.equals(next.job)?null:"stale_task_version";
     org.json.JSONObject old=new org.json.JSONObject(before.target), target=new org.json.JSONObject(next.target);
-    if(research(before)!=research(next) || !old.getString("id").equals(target.getString("id"))
+    boolean probe=!research(before) && research(next) && "accepted".equals(before.state)
+        && "Completed".equals(result(before)) && previous.equals(new org.json.JSONObject(next.source).opt("continuedFrom"))
+        && old.getString("revision").equals(target.getString("revision"));
+    if((research(before)!=research(next) && !probe) || !old.getString("id").equals(target.getString("id"))
         || !old.getString("path").equals(target.getString("path")))return "task_target_changed";
     if(!research(before) && !"cancelled".equals(before.state) && !result(before).matches("Completed|Answered|Draft saved|Activated|Exported|Failed|Provider failed|Cancelled|Declined"))
       return "edit_still_active";

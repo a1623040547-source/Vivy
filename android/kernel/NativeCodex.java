@@ -599,12 +599,13 @@ final class NativeCodex {
             if(step==null)continue;
             if(step.has("review")){
               JSONArray choices=new JSONArray(), updates=step.getJSONObject("review").getJSONArray("updatesNewestFirst");
-              if(updates.length()==0)choices.put("continue");
+              if(updates.length()==0)choices.put(step.optBoolean("probe")?"inspect":"continue");
               else choices.put(updates.getJSONObject(0).getString("id"));
               props.put("reviewed",new JSONObject().put("type","string").put("enum",new JSONArray().put(step.getString("reviewKey"))))
                   .put("decision",new JSONObject().put("type","string").put("enum",choices));
               required.put("reviewed").put("decision");
-              description="Resume unfinished authorized work once. Choose continue for unchanged goals or the latest applicable correction ID. Never resume if complete, paused, cancelled, blocked or uncertain.";
+              description=step.optBoolean("probe")?"Inspect this unfinished assignment once, read only. Skip if complete, paused, cancelled, blocked or uncertain.":
+                  "Resume unfinished authorized work once. Choose continue for unchanged goals or the latest applicable correction ID. Never resume if complete, paused, cancelled, blocked or uncertain.";
             }
             limited.put(new JSONObject(spec.toString()).put("description",description)
                 .put("parameters",new JSONObject().put("type","object").put("additionalProperties",false)

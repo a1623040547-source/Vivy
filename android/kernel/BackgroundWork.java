@@ -6,7 +6,7 @@ import org.json.JSONObject;
 
 /** Native tools share the same durable orders, identities and Android leases as application rooms. */
 final class BackgroundWork {
-  // A receipt cannot confer authority. Only replay a step fixed by the originating user turn.
+  // A receipt cannot confer authority. Bind any follow-up to the current assignment and its live project.
   static JSONObject planned(Main a,String owner,String job) throws Exception {
     RoomOrders orders=new RoomOrders(a.versions.db);
     RoomOrders.Order before=orders.byJob(job);
@@ -27,9 +27,10 @@ final class BackgroundWork {
       if(!base.getString("path").startsWith("/local/") || plan.has("documentReply") || plan.optBoolean("note")
           || !plan.has("slot") || plan.has("assignment"))return null;
       java.util.List<String> saved=RoomReceipts.INSTANCE.evidence(a,before.thread,0,job,owner,true);
-      if(saved==null || !base.getString("id").equals(saved.get(1)) || !base.getString("revision").equals(saved.get(2))
+      if(saved==null || !base.getString("id").equals(saved.get(1)) || (saved.size()>2 && !base.getString("revision").equals(saved.get(2)))
           || (saved.size()==4 && saved.get(2).equals(saved.get(3))))return null;
-      String revision=saved.get(saved.size()-1);
+      String revision=saved.size()==2?base.getString("revision"):saved.get(saved.size()-1);
+      plan.put("probe",saved.size()==2);
       plan.put("inspectionOnly",saved.size()==3);
       JSONObject live=a.space.resolveRoomTarget(base.getString("path"));
       if(live==null || !saved.get(1).equals(live.opt("id")) || !revision.equals(live.opt("revision")))return null;
@@ -53,7 +54,7 @@ final class BackgroundWork {
         if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1))){
           if(!fixed || updates.length()>0){
             JSONObject review=new JSONObject().put("assignment",before.goal).put("updatesNewestFirst",updates)
-                .put(plan.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",plan.opt("progressRevision")).put("remaining",1);
+                .put(plan.optBoolean("probe")?"uninspectedRevision":plan.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",plan.opt("progressRevision")).put("remaining",1);
             plan.put("review",review).put("reviewKey",SessionLog.id(job+review.toString()));
           }
           return plan;
@@ -86,9 +87,10 @@ final class BackgroundWork {
         ordered.put(text);
       }
       correction=ordered.toString();
-    }else if(!"continue".equals(decision))return "";
+    }else if(!(step.optBoolean("probe")?"inspect":"continue").equals(decision))return "";
     if(step.has("nextGoal") && correction.isEmpty())return step.getString("nextGoal");
-    String goal="Inspect the saved project first. Finish and verify only missing work within this assignment. Do not repeat completed actions.\n"
+    String goal=(step.optBoolean("probe")?"Read only. Locate the remaining work and report a verified next step or blocker.\n":
+        "Inspect the saved project first. Finish and verify only missing work within this assignment. Do not repeat completed actions.\n")
         +review.getString("assignment")+(correction.isEmpty()?"":"\nUser corrections within scope, oldest first: "+correction);
     return goal.length()<=4000?goal:"";
   }
@@ -190,6 +192,7 @@ final class BackgroundWork {
       source=step.getString("sourceUid");
       args=new JSONObject().put("slot","next-"+trigger).put("revises",trigger)
           .put("path",new JSONObject(orders.byJob(trigger).target).getString("path")).put("goal",remaining);
+      if(step.optBoolean("probe"))args.put("mode","research");
     }
     boolean research="research".equals(args.opt("mode"));
     boolean editReply="edit_reply".equals(args.opt("mode"));
@@ -350,7 +353,7 @@ final class BackgroundWork {
             :"No eligible step. Check saved progress, current instructions and authorization.");
       }else if(step.has("review")){
         result.put("reviewed",step.getString("reviewKey")).put("updatesNewestFirst",step.getJSONObject("review").getJSONArray("updatesNewestFirst"))
-            .put(step.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",step.opt("progressRevision"));
+            .put(step.optBoolean("probe")?"uninspectedRevision":step.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",step.opt("progressRevision"));
       }
     }
     result.remove("goalTruncated");
