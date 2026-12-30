@@ -109,7 +109,43 @@ final class ResearchRoute {
       JSONObject tool=specs.getJSONObject(i);
       if(!"function".equals(tool.opt("type")) || !expected.remove(tool.optString("name")))return false;
     }
-    return expected.isEmpty();
+    return expected.isEmpty() && directLookup(request.optJSONArray("input"));
+  }
+
+  // The paired trial covers successful lookups. A miss or a partial receipt
+  // needs another retrieval decision. Keep the receipt for the default model
+  // without revoking the trial for unrelated tasks.
+  private static boolean directLookup(JSONArray input) {
+    if(input==null)return true;
+    int start=input.length();
+    while(start>0){
+      JSONObject row=input.optJSONObject(start-1);
+      if(row!=null && "user".equals(row.opt("role")))break;
+      start--;
+    }
+    Map<String,String> calls=new HashMap<>();
+    for(int i=start;i<input.length();i++){
+      JSONObject row=input.optJSONObject(i);
+      if(row==null)continue;
+      String id=row.optString("call_id");
+      if(id.isEmpty())continue;
+      if("function_call".equals(row.opt("type")))calls.put(id,row.optString("name"));
+      if(!"function_call_output".equals(row.opt("type")))continue;
+      String tool=calls.remove(id);
+      if(tool==null || !tool.startsWith("project_"))continue;
+      Object output=row.opt("output");
+      if(output instanceof JSONArray parts && parts.length()==1 && parts.optJSONObject(0)!=null)
+        output=parts.optJSONObject(0).opt("text");
+      if(!(output instanceof String text))return false;
+      try {
+        JSONObject receipt=new JSONObject(text);
+        if(receipt.has("error") || receipt.optBoolean("partial"))return false;
+        if("project_search".equals(tool) && (receipt.optBoolean("more") ||
+            receipt.getJSONArray("matches").length()==0))return false;
+        if("project_read".equals(tool) && !receipt.isNull("next"))return false;
+      }catch(JSONException incomplete){return false;}
+    }
+    return true;
   }
 
   // Optional declarations can rule out a text tool exchange. Missing or

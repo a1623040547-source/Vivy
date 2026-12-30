@@ -82,6 +82,39 @@ final class ResearchRouteTest {
     check(proof.revoked() && ResearchRoute.enabled("A",3)==null);
   }
 
+  static void lookupRecovery(NativeTools research,ResearchRoute.Evidence proof)throws Exception {
+    JSONObject files=new JSONObject().put("settings/prints.conf","ink=umber");
+    JSONObject query=new JSONObject("{action:search,query:'ink color'}");
+    JSONObject miss=ProjectInspection.inspect("prints","r51","Print",files,query);
+    JSONObject hit=ProjectInspection.inspect("prints","r51","Print",files,query.put("query","ink"));
+    JSONObject user=new JSONObject("{type:message,role:user,content:'Find the ink and cite its line'}");
+    JSONObject call=new JSONObject("{type:function_call,call_id:q,name:project_search}");
+    JSONObject result=new JSONObject("{type:function_call_output,call_id:q}");
+    JSONArray input=new JSONArray().put(user).put(call).put(result.put("output",miss.toString()));
+    JSONObject request=new JSONObject().put("tools",research.definitions).put("input",input);
+    String before=request.toString();
+    check(ResearchRoute.select(proof,"A",3,ResearchRoute.eligible(research,"",request,false),null)==null);
+    check(request.toString().equals(before) && ResearchRoute.enabled("A",3)==proof);
+    JSONObject part=new JSONObject().put("type","input_text").put("text",miss.toString());
+    result.put("output",new JSONArray().put(part));
+    check(!ResearchRoute.eligible(research,"",request,false));
+    part.put("text",hit.toString());
+    check(ResearchRoute.eligible(research,"",request,false));
+    part.put("text",hit.put("more",true).toString());
+    check(!ResearchRoute.eligible(research,"",request,false));
+    call.put("name","project_read");
+    for(String value:List.of("{error:'file missing'}","{partial:true}","{next:12000}")){
+      result.put("output",value);
+      check(!ResearchRoute.eligible(research,"",request,false));
+    }
+    result.put("output",new JSONObject().put("body",miss.toString()).toString());
+    check(ResearchRoute.eligible(research,"",request,false));
+    result.put("output",miss.toString());
+    call.put("name","project_search");
+    input.put(user);
+    check(ResearchRoute.eligible(research,"",request,false));
+  }
+
   static void delegation() throws Exception {
     JSONObject parent=new JSONObject().put("effort","high");
     JSONObject saved=new JSONObject(), replay=new JSONObject(), legacy=new JSONObject();
@@ -156,6 +189,7 @@ final class ResearchRouteTest {
     check(ResearchRoute.enabled("A",600001)==null);
     NativeTools research=new NativeTools(false,true,true,false,null);
     research.restrictResearch();
+    lookupRecovery(research,evidence);
     JSONObject input=new JSONObject().put("tools",research.definitions);
     check(ResearchRoute.eligible(research,"",input,false));
     var scoped=new JSONObject(input.toString());
