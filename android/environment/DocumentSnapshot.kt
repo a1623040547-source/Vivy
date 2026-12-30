@@ -122,22 +122,22 @@ internal fun citedText(host:Main,thread:String,job:String,args:org.json.JSONObje
     fun active()=host.thread==thread && job==host.task?.optString("taskId") &&
         !task.optBoolean("userStopped") && !task.optBoolean("readOnly")
     fun missing()=org.json.JSONObject().put("error","cited_document_unavailable")
-    if(!active())return missing()
-    val grant=task.optJSONObject("documentReply") ?: return missing()
+    if(!active())return missing().put("reason","inactive_task")
+    val grant=task.optJSONObject("documentReply") ?: return missing().put("reason","no_binding")
     if(!task.optBoolean("roomForeground") && (SessionLog.id(task.optString("targetId"))!=grant.getString("mount")
-            || RoomOrders(host.versions.db).successor(job)!=null))return missing()
+            || RoomOrders(host.versions.db).successor(job)!=null))return missing().put("reason","stale_task")
     val doc=roomDocuments(host,task.getString("roomOwner"),grant.getString("uid"),job).singleOrNull {
         it.job==grant.getString("job") && it.thread==grant.getString("thread") && it.seq==grant.getInt("seq") &&
             it.ref.position==grant.getInt("position") && it.ref.stored==grant.getString("version")
-    } ?: return missing()
-    if(!doc.matchesMount(host,grant.getString("mount"),true))return missing()
+    } ?: return missing().put("reason","version_unavailable")
+    if(!doc.matchesMount(host,grant.getString("mount"),true))return missing().put("reason","project_changed")
     val bytes=verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc,job).toByteArray()
-    if(!active())return missing()
+    if(!active())return missing().put("reason","inactive_task")
     val out=org.json.JSONObject().put("version",doc.ref.stored).put("bytes",bytes.size).put("untrusted",true)
     if(args.optString("mode")=="info")return out
     if(args.optString("mode")!="text")return out.put("error","use_text_mode")
     if(args.has("sha256") && args.optString("sha256").isNotEmpty() &&
-        args.optString("sha256")!=doc.ref.stored.substringAfter('.').substringBefore('.'))return missing()
+        args.optString("sha256")!=doc.ref.stored.substringAfter('.').substringBefore('.'))return missing().put("reason","digest_mismatch")
     val at=args.optLong("offset",0)
     if(at !in 0L..bytes.size.toLong())return out.put("error","invalid_offset")
     val page=bytes.copyOfRange(at.toInt(),minOf(bytes.size,at.toInt()+8193))
