@@ -41,7 +41,7 @@ function iterate(start) {
     if (start.interrupted || saved || start.manual || session.readOnly || state.project?.unavailable)
       return end(localText("Scheduled Routine interrupted. Verify before retrying.","计划例程中断。请核实后再重试。"),false,"Failed");
     const {name,digest}=start.scheduledRoutine;
-    session.scheduledRoutine=name;
+    session.scheduledRoutine={name,digest};
     try {
       return skillAction({namespace:"skill_creator",action:"run_routine",owner:"current",name,digest});
     } catch {

@@ -7,7 +7,7 @@ const js=['evolution/skills','intelligence/skills','intelligence/interruption','
   'intelligence/agent','intelligence/controller','intelligence/context'].map(f=>read(f+'.js')).join('\n');
 const skill=JSON.parse(read('skills/skill_creator/skill.json'));
 const ref={name:'trial',digest:'a'.repeat(64),owner:'current'};
-function run(status,flags={}){
+function run(status,flags={},override={}){
   let sent,terminal;
   const vm=runInNewContext(js+'\n({iterate,skillResult,skillState})',{
     waiting:true,
@@ -28,14 +28,24 @@ function run(status,flags={}){
     assert.equal(sent.owner,'current');assert.equal(sent.digest,ref.digest);
     assert.equal(sent.name,'trial');assert.equal(sent.action,'run_routine');
     const reply={namespace:'skill_creator',action:'run_routine',status:'executed',verified:true,
-      revision:ref.digest,proof:'b'.repeat(64),ok:status==='ok',code:status,data:{output:'local result'}};
+      revision:ref.digest,proof:'b'.repeat(64),ok:status==='ok',code:status,data:{name:ref.name,digest:ref.digest,status:'ok',output:'local result'},...override};
     vm.skillResult({...reply,callId:'wrong'});
     assert(!terminal);
     vm.skillResult({...reply,callId:'job'});
   }
-  assert.equal(terminal.status,status==='ok'?'Completed':'Failed');
-  assert.equal(terminal.summary.includes('local result'),status==='ok');
+  assert.equal(terminal.status,status==='ok'?'Completed':'Failed',status);
+  assert.equal(terminal.effect,status==='ok');
+  assert.equal(terminal.summary.includes('local result'),status==='ok' && !override.data);
   assert(!JSON.stringify(terminal.checkpoint).includes('local result'));
 }
 run('ok');run('stale');run('denied');run('failed',{interrupted:true});run('failed',{readOnly:true});
+const data={name:ref.name,digest:ref.digest,status:'ok',output:'local result'};
+run('ok',{}, {data:{...data,output:'local result'.repeat(7000)}});
+for(const [label,patch] of Object.entries({
+  changed:{revision:'f'.repeat(64)}, missing:{revision:undefined},
+  changedData:{data:{...data,digest:'f'.repeat(64)}}, absent:{data:undefined},
+  wrongName:{data:{...data,name:'different'}}, noOutput:{data:{...data,output:undefined}},
+  expired:{data:{...data,status:'timeout'}}
+}))run(label,{}, {ok:true,code:undefined,...patch});
+console.log('PASS version and execution identity checked');
 console.log('PASS direct pinned Routine, foreign callback ignored, stale, denied, no interrupted replay or model');

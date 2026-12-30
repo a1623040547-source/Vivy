@@ -134,9 +134,15 @@ function skillResult(payload) {
   const {key,namespace,action,inspection} = pending;
   let result = skillObservation(namespace,action,payload);
   if (session.scheduledRoutine) {
-    const name=session.scheduledRoutine;
+    const {name,digest}=session.scheduledRoutine;
     if (!result.ok || !result.verified || result.status!=="executed")
       return end(name+" · "+(result.code || "unconfirmed"),false,"Failed");
+    // Compare the native identity before projecting bounded output. Large results
+    // can lose their data field during projection, but never their identity here.
+    const data=payload.data;
+    if (result.revision!==digest || data?.digest!==digest || data?.name!==name ||
+        data?.status!=="ok" || typeof data.output!=="string")
+      return end(name+" · "+localText("Execution unconfirmed","执行结果未核实"),false,"Failed");
     session.completedTools.add(key);
     session.effect={tool:key};
     (session.skillReceipts ||= {})[key]=skillReceipt(namespace,action,result);
