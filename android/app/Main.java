@@ -164,6 +164,16 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     SessionLog.startup(getPackageName(),versions==null?0:versions.code,launchSpan,phase,status,screen!=null,
         SystemClock.elapsedRealtime()-launchStart);
   }
+  void layoutEvent(ChatScreen owner,String state,int count) {
+    String role=owner==live?"live":owner==preview?"probe":"visit";
+    String target=display!=null?"private":foreground?"window":"paused";
+    String code="layout_"+role+"_"+target;
+    android.util.Log.i("VivyRecovery",code+" "+state+" mounted="+count+
+        " instance="+System.identityHashCode(owner));
+    SessionLog.layout(getPackageName(),versions==null?0:versions.code,
+        launchSpan+"/"+System.identityHashCode(owner),code,state,count,
+        launchStart==0?0:SystemClock.elapsedRealtime()-launchStart);
+  }
   private void loading(String phase){
     launchPhase=phase;
     startupEvent(phase,"start");
@@ -852,7 +862,13 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         if (activation.failed(fault)) return;
         long safe = Long.parseLong(versions.get("healthy", "0"));
         if (safe != 0 && safe != versions.id) {
-          restore(safe, getString(R.string.vi_last_working));
+          if (screen == null) return;
+          if (launch == Launch.MOUNTED) dismissOpening();
+          String[] options = {getString(R.string.vi_recover_installed), getString(R.string.vi_last_working)};
+          DialogStyle.builder(this)
+              .setTitle(getString(R.string.vi_restore_title))
+              .setItems(options, (dialog, index) -> restore(index == 0 ? -1 : safe, options[index]))
+              .show();
         } else recover();
       } else if (live.checked && agent.checked() && live.fault.isEmpty() && agent.fault().isEmpty()) {
         startupEvent("worker","ok");

@@ -25,6 +25,7 @@ final class SessionLog {
   private static final java.util.regex.Pattern safeCode=java.util.regex.Pattern.compile(
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
       +"|crash_(?:linkage|memory|stack|permission|state|argument|io|null|runtime|other)"
+      +"|layout_(?:live|probe|visit)_(?:private|window|paused)"
       +"|room_(?:snapshot|pool|prepare|lease|spawn|initialized|thread|text|choice|multiple|event|option|question|routed|visible|context|handoff|submit|dispatch|wire|schema|first)"
       +"|location_(?:fix|timeout|stale|stale_or_inaccurate|invalid_time|invalid_accuracy|invalid_max_age|location_disabled|scope_changed|no_location_service|foreground_required|no_eligible_provider|provider_rejected|provider_restricted|permission_changed|system_restricted|interrupted|pending|first_request|retry_allowed|denied|dismissed_or_blocked|settings_required|already_requested|no_fix)|launch_(?:versions|scheduler|attachments|session|workspace|builder|mount|layout|worker|screen|presented)|schedule_registered|schedule_unconfirmed|schedule_triggered|notification_blocked|notification_posted|notification_failed|notification_opened|notification_navigation_requested|context_compaction|local_delivery|media_interrupted|superseded|child_exit|rpc_eof|rpc_invalid|rpc_rejected|rpc_unknown|rpc_connect|rpc_stream_connect|rpc_stream_lost|rpc_stream_exhausted|turn_failed|turn_interrupted|turn_invalid|turn_empty|rpc_json|empty_session|rpc_io|rpc_binding|reply_reused|list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|core_info|response_limit/(?:transport|json|payload|event|tool_name|tool_args)|source_permission_required|source_permission_not_granted|android_confirmation|input|output|repeat|search|load|verified|pending|active|apply_patch|disk_usage|disk_cleanup|schedule|session_log|session_history|task_delegate|task_status|task_review|workspace_list|workspace_read|workspace_open|workspace_create_android|project_export|project_install|agent_test|verify_live|check_build|export_apk|install_update|skill_call|app_operation|dynamic|completed|failed|paused|cancelled|waiting|interrupted|provider_failed"
       +"|tools_unsupported(?:/unsupported_parameter)?"
@@ -149,10 +150,13 @@ final class SessionLog {
     if(rule>0)event("platform",status,"schedule/"+rule,code,0,0,0,0);
   }
   static void startup(String name,long build,String span,String phase,String status,boolean window,long elapsed) {
+    layout(name,build,span,"launch_"+phase,status,window?1:0,elapsed);
+  }
+  static void layout(String name,long build,String span,String code,String status,int count,long elapsed) {
     SessionLog log=new SessionLog("","","");
     log.app=id(name);
     log.build=build;
-    log.event("startup",status,span,"launch_"+phase,0,window?1:0,0,elapsed);
+    log.event("startup",status,span,code,0,count,0,elapsed);
   }
   // The generated source UUID links the room outbox to the host turn. It
   // never becomes a session identity, and is never retained as plaintext.

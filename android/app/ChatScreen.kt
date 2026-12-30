@@ -177,7 +177,9 @@ internal class ChatScreen private constructor(
                 ensureActive()
                 check(rows.size==end-first+1)
                 Triple(History(first,rows) to host.attachments.refs(thread,first,end),groupPublic(TurnStore.publicPage(db,thread,first,end)),
-                    TurnStore.activityPage(db,thread,base,first,end))
+                    TurnStore.activityPage(db,thread,base,first,end).also { rowsByTurn ->
+                        rowsByTurn.forEach { (seq,row) -> InstallReceipts.present(db,thread,seq,row) }
+                    })
             }
             withContext(Dispatchers.Main.immediate) {
                 if (!current() || thread!=host.thread || id!=requestId) return@withContext
@@ -188,7 +190,7 @@ internal class ChatScreen private constructor(
                     loaded.forEach { (seq,items) ->
                         publicRows[seq]=(publicRows[seq].orEmpty()+items).distinctBy { it.key }
                     }
-                    activities.forEach { (seq,row) -> if (activity(seq)==null) bindActivity(seq,row) }
+                    if (base==host.versions.id) activities.forEach { (seq,row) -> if (activity(seq)==null) bindActivity(seq,row) }
                 }
                 failedPivot=if(page.isFailure) pivot else null
                 restoreFailed=initial && page.isFailure
@@ -198,20 +200,27 @@ internal class ChatScreen private constructor(
         }
     }
 
-    private fun loadPublic(first:Int,last:Int,initial:Boolean=false) {
+    private fun loadPublic(first:Int,last:Int,initial:Boolean=false,restoreRuns:Boolean=false) {
         if(trial || last<first)return
         if (initial) historyReady=false
         val thread=host.thread
         val db=host.versions.db
+        val base=host.versions.id
         reads.launch {
             val page = runCatching {
                 check(db.isOpen)
-                groupPublic(TurnStore.publicPage(db,thread,first,last)) to host.attachments.refs(thread,first,last)
+                // A recovery remount has already consumed the startup snapshot.
+                val runs=if (restoreRuns) TurnStore.activityPage(db,thread,base,first,last) else emptyMap()
+                runs.forEach { (seq,row) -> InstallReceipts.present(db,thread,seq,row) }
+                Triple(groupPublic(TurnStore.publicPage(db,thread,first,last)),host.attachments.refs(thread,first,last),runs)
             }
 
             withContext(Dispatchers.Main.immediate) {
                 if (!current() || thread!=host.thread) return@withContext
-                page.onSuccess { (rows,refs) ->
+                page.onSuccess { (rows,refs,runs) ->
+                    if (base==host.versions.id) runs.forEach { (seq,row) ->
+                        if (activity(seq)==null) bindActivity(seq,row)
+                    }
                     media.putAll(refs)
                     rows.forEach { (seq,items) ->
                         publicRows[seq]=(publicRows[seq].orEmpty()+items).distinctBy { it.key }
@@ -305,12 +314,24 @@ internal class ChatScreen private constructor(
         if (role != "notice") behavior.submit("message",role,text.take(16000))
     }
     fun created() = behavior.submit("new")
+    // Animation callbacks can run before Compose has placed any controls.
+    // The first placement wakes this check without polling or extending its deadline.
+    private var awaitingPlacement = false
+    private var deadlineElapsed = false
+    fun placed(id:String) {
+        rendered.add(id)
+        if (!awaitingPlacement || checked || !current()) return
+        awaitingPlacement = false
+        view.postOnAnimation { checkLayout(12) }
+    }
     private var remounted = false
     private var installLayoutPending = false
     // A stopped Activity cannot lay out the installation probe. Resume the same
     // probe on its next render target. UpgradeJournal still owns the deadline.
     private fun deferInstallLayout(): Boolean {
         if (visit != null || !trial || !loaded || !host.stoppedInstallProbe(this)) return false
+        if (!installLayoutPending) host.layoutEvent(this,"waiting",rendered.size)
+        awaitingPlacement = false
         installLayoutPending = true
         view.removeCallbacks(startupTimeout)
         return true
@@ -321,15 +342,29 @@ internal class ChatScreen private constructor(
         view.postDelayed(startupTimeout, 10000)
         view.postOnAnimation { checkLayout(12) }
     }
-    private val startupTimeout = Runnable {
+    private val startupTimeout: Runnable = Runnable {
         if(current() && !checked && !deferInstallLayout() && !retryStoppedLayout()) {
-            if (trial) failed("Startup timed out")
-            else host.startupEvent("screen","waiting")
+            // Placement may have completed just before this callback, with the
+            // next animation frame still queued. Decide from the current controls.
+            if (trial && loaded && rendered.isNotEmpty()) {
+                deadlineElapsed = true
+                checkLayout(0)
+            } else if (trial || awaitingPlacement) {
+                host.layoutEvent(this,"error",rendered.size)
+                failed("Startup timed out")
+            }
+            else {
+                deadlineElapsed = true
+                host.startupEvent("screen","waiting")
+            }
         }
     }
     private fun retryStoppedLayout(): Boolean {
         if (!loaded || trial || visit != null || remounted || !host.mountStoppedCheck(this)) return false
         remounted = true
+        deadlineElapsed = false
+        awaitingPlacement = false
+        host.layoutEvent(this,"start",rendered.size)
         view.removeCallbacks(startupTimeout)
         view.postDelayed(startupTimeout, 10000)
         view.postOnAnimation { checkLayout(12) }
@@ -363,11 +398,15 @@ internal class ChatScreen private constructor(
             val n = host.sessions.count()
             val first=n-messages.length()+1
             val saved=host.sessions.reading(host.thread)?.key()?.substringBefore('/')?.toIntOrNull()
-            host.sessions.takeTurns()?.forEach { (seq,row) -> bindActivity(seq,row) }
+            val initialRuns=host.sessions.takeTurns()
+            initialRuns?.forEach { (seq,row) -> bindActivity(seq,row) }
             val target=host.sessions.openingWidget
+            // The saved page can be far from the live tail. Returning to latest
+            // cancels the page read, so the tail must have its own bounded read.
+            val earlier=saved!=null && saved in 1 until first
+            loadPublic(first,n,initial=target==null && !earlier,restoreRuns=initialRuns==null)
             if (target!=null) focusWidget(target)
-            else if (saved!=null && saved in 1 until first) loadPage(saved,initial=true)
-            else loadPublic(first,n,initial=true)
+            else if (earlier) loadPage(requireNotNull(saved),initial=true)
         }
         if (visit != null) {
             visit.mount(this)
@@ -414,13 +453,19 @@ internal class ChatScreen private constructor(
             if (deferInstallLayout()) return
             if (remaining>0) view.postOnAnimation { checkLayout(remaining-1) }
             else if (!retryStoppedLayout()) {
-                android.util.Log.w("VivyRecovery","Missing startup control; mounted="+rendered.size)
+                if (rendered.isEmpty() && visit == null && !deadlineElapsed) {
+                    awaitingPlacement = true
+                    host.layoutEvent(this,"waiting",0)
+                    return
+                }
+                host.layoutEvent(this,"error",rendered.size)
                 failed("Missing Compose control $missing")
             }
             return
         }
         checked=true
         view.removeCallbacks(startupTimeout)
+        host.layoutEvent(this,"ok",rendered.size)
         if (visit != null) visit.ready(this) else host.health(trial,true,"")
     }
     fun failed(reason:String) {

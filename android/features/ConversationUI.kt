@@ -38,7 +38,7 @@ import org.json.JSONObject
 internal fun Modifier.control(s:ChatScreen, id:String): Modifier = composed {
     DisposableEffect(id) { onDispose { s.rendered.remove(id) } }
     this.onGloballyPositioned {
-        if (it.size.width > 0 && it.size.height > 0) s.rendered.add(id)
+        if (it.size.width > 0 && it.size.height > 0) s.placed(id)
         else s.rendered.remove(id)
     }
         .semantics { testTag = id }
