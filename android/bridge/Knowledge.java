@@ -13,6 +13,7 @@ import org.json.*;
 final class Knowledge {
   private final Main a;
   private final Map<String, JSONObject> recent = new LinkedHashMap<>();
+  private final PublicSource.Backoff backoff = new PublicSource.Backoff();
   private int generation = -1;
   private Socket pending;
   private Consumer<JSONObject> reply;
@@ -28,6 +29,7 @@ final class Knowledge {
     reply = null;
     generation = -1;
     recent.clear();
+    backoff.clear();
   }
 
   void request(JSONObject q) throws Exception {
@@ -80,6 +82,11 @@ final class Knowledge {
                 if (reply == deliver) finish(g,result);
               });
             });
+            return;
+          }
+          JSONObject wait = backoff.check(target, android.os.SystemClock.elapsedRealtime());
+          if (wait != null) {
+            finish(g, wait);
             return;
           }
           recent.remove(key);
@@ -149,6 +156,7 @@ final class Knowledge {
               () -> {
                 if (!active(g) || pending != sock) return;
                 pending = null;
+                backoff.record(uri, result, android.os.SystemClock.elapsedRealtime());
                 if (result.optBoolean("ok") && result.optLong("ttlMs") > 0) {
                   if (recent.size() >= 4) recent.remove(recent.keySet().iterator().next());
                   recent.put(key, result);

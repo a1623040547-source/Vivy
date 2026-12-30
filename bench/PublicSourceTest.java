@@ -95,6 +95,22 @@ public final class PublicSourceTest {
     check(throttle.getLong("retryAfterSeconds")==87 && !throttle.toString().contains("omit-me"));
     check(parse(url,503,"retry-after: Sun, 06 Nov 1994 08:49:37 GMT","").getLong("retryAfterSeconds")==0);
     check(!parse(url,429,"Retry-After: invalid","").has("retryAfterSeconds"));
+    PublicSource.Backoff gate = new PublicSource.Backoff();
+    URI firstUri = PublicSource.destination(url);
+    URI second = PublicSource.destination("https://EXAMPLE.org:443/page?offset=3");
+    gate.record(firstUri,throttle,1000);
+    check(gate.check(second,2001).getLong("retryAfterSeconds")==86);
+    check(gate.check(PublicSource.destination("https://other.example.org/"),2001)==null);
+    check(gate.check(firstUri,87999).getInt("http")==429 && gate.check(second,88000)==null);
+    gate.record(firstUri,parse(url,503,"Retry-After: 12",""),90000);
+    check(gate.check(second,91000).getInt("http")==503);
+    gate.clear();
+    check(gate.check(firstUri,91000)==null);
+    gate.record(firstUri,parse(url,429,"Retry-After: invalid",""),100000);
+    check(gate.check(firstUri,100000).getLong("retryAfterSeconds")==30);
+    check(gate.check(firstUri,130000)==null);
+    gate.record(firstUri,parse(url,403,html,""),140000);
+    check(gate.check(firstUri,140001)==null);
     for (int status : new int[]{202,301,403,404,429,503}) {
       JSONObject failed = parse(url,status,html,"private response");
       check(!failed.getBoolean("ok") && failed.getInt("http")==status && !failed.has("text"));

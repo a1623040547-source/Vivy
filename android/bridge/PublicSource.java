@@ -38,6 +38,47 @@ final class PublicSource {
     return destination("https://" + mode + ".wikipedia.org/w/rest.php/v1/search/page?limit=12&q=" + q);
   }
 
+  // Owned by one task on the main thread. Store no query text or response body.
+  static final class Backoff {
+    private static final class Delay {
+      final int http;
+      final long until;
+      Delay(int http, long until) { this.http = http; this.until = until; }
+    }
+
+    private final Map<String, Delay> clocks = new LinkedHashMap<>();
+
+    void clear() { clocks.clear(); }
+
+    private static String key(URI uri) {
+      return uri.getHost().toLowerCase(Locale.ROOT);
+    }
+
+    void record(URI uri, JSONObject result, long now) {
+      int http = result.optInt("http");
+      if (http != 429 && http != 503) return;
+      long seconds = result.optLong("retryAfterSeconds", http == 429 ? 30 : 0);
+      if (seconds <= 0) return;
+      String host = key(uri);
+      clocks.values().removeIf(delay -> delay.until <= now);
+      if (clocks.size() >= 16 && !clocks.containsKey(host))
+        clocks.remove(clocks.keySet().iterator().next());
+      clocks.put(host, new Delay(http, now + Math.min(seconds, 9999999999L) * 1000L));
+    }
+
+    JSONObject check(URI uri, long now) {
+      Delay delay = clocks.get(key(uri));
+      if (delay == null || delay.until <= now) return null;
+      long remaining = delay.until - now;
+      try {
+        return error(delay.http == 429 ? "rate_limit" : "api",
+            "No request sent. Keep the task and wait before retrying this host.")
+            .put("http", delay.http).put("stage", "backoff")
+            .put("retryAfterSeconds", (remaining + 999) / 1000);
+      } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+  }
+
   static boolean fresh(JSONObject result, long now) {
     long age = now - result.optLong("fetchedAt");
     return age >= 0 && age < result.optLong("ttlMs");
