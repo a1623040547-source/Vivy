@@ -967,9 +967,26 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     return false;
   }
 
+  private Runnable calendarReturn;
+
+  void calendarLaunched() {
+    String origin = thread;
+    long page = pages.getGeneration();
+    long visit = foregroundEpoch;
+    long sent = android.os.SystemClock.elapsedRealtime();
+    calendarReturn = () -> {
+      if (foregroundEpoch == visit + 1 && page == pages.getGeneration()
+          && java.util.Objects.equals(origin, thread)
+          && android.os.SystemClock.elapsedRealtime() - sent < 300000)
+        message(getString(R.string.vi_calendar_handoff));
+    };
+  }
+
   protected void onResume() {
 
     foreground = true;
+    Runnable returned = calendarReturn;
+    calendarReturn = null;
     bindLaunch();
     restoreWindow();
     if (preview != null) preview.resumeInstallLayout();
@@ -977,6 +994,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
+    if (returned != null) returned.run();
   }
 
   protected void onPause() {

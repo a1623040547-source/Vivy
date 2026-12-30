@@ -162,6 +162,7 @@ internal object AndroidEnvironment {
                     CalendarDraft.request(input) { title, start, end ->
                         val target=scope.current() ?: return@request false
                         CalendarDraft.open(target,title,start,end)
+                        target.calendarLaunched()
                         true
                     }
                 }
