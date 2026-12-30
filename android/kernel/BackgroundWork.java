@@ -17,6 +17,44 @@ final class BackgroundWork {
     String source=room?t.getString("roomOrigin"):job;
     if(source.isBlank() || owner.isBlank())return error("missing_source");
     RoomOrders orders=new RoomOrders(a.versions.db);
+    if(tool.equals("task_cancel")){
+      String id=args.optString("job");
+      if(id.isBlank() || id.length()>128 || args.length()!=1)return error("exact_job_required");
+      RoomOrders.Order order=orders.byJob(id);
+      if(order==null || !owner.equals(order.room) || orders.reviewer(id) || "forgotten".equals(order.state))
+        return error("unknown_job");
+      // A stale request must not cancel the next owner of the execution slot.
+      java.util.concurrent.FutureTask<String> stop=new java.util.concurrent.FutureTask<>(()->{
+        Main main=a.deviceWindow();
+        if(main==null || a.isDestroyed() || !a.running || t!=a.task || !thread.equals(a.thread)
+            || !a.access.automatic() || a.access.epoch()!=epoch || t.optBoolean("userStopped")
+            || !t.optString("roomReceipt").isEmpty())return "inactive_source";
+        if("pending".equals(order.state) && orders.cancel(owner,order.origin,id)){
+          RoomThreads.changed();
+          return "removed_from_queue";
+        }
+        Main worker=main.roomWorker(order.thread,id);
+        if(worker==null || !worker.running)return "no_active_lease";
+        if(!order.thread.equals(worker.thread) || !id.equals(worker.task.optString("taskId"))
+            || !owner.equals(worker.task.optString("roomOwner"))
+            || !order.origin.equals(worker.task.optString("roomOrigin")))return "lease_changed";
+        worker.tasks.cancel();
+        return "stop_requested";
+      });
+      a.runOnUiThread(stop);
+      String disposition;
+      try { disposition=stop.get(5,java.util.concurrent.TimeUnit.SECONDS); }
+      catch(java.util.concurrent.TimeoutException timeout){
+        stop.cancel(false);
+        return error("stop_unconfirmed").put("job",id).put("verifyWith","task_status");
+      }
+      RoomOrders.Order current=orders.byJob(id);
+      if(current==null || !owner.equals(current.room) || "forgotten".equals(current.state))return error("unknown_job");
+      JSONObject result=receipt(orders,current).put("operation",disposition);
+      if(!"cancelled".equalsIgnoreCase(result.optString("status")))
+        result.put("error","stop_unconfirmed").put("verifyWith","task_status");
+      return result;
+    }
     if(tool.equals("task_status")){
       String id=args.optString("job");
       if(!id.isBlank()){

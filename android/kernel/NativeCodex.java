@@ -1546,7 +1546,7 @@ final class NativeCodex {
           }
           pendingAt=System.nanoTime();
           pendingLog=log;
-          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|task_delegate|task_status|task_review|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|skill_search|app_operation")?tool:"dynamic";
+          pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|task_delegate|task_status|task_cancel|task_review|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|skill_search|app_operation")?tool:"dynamic";
           if(tools.skillOf(tool)!=null){
             pendingTool="skill_call";
             pendingLog=log.skill(tools.skillOf(tool));
@@ -1554,7 +1554,7 @@ final class NativeCodex {
           if(tool.equals("skill_search"))pendingLog=log.skill("skill_creator");
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
-          boolean delegation=tool.equals("task_delegate") || tool.equals("task_status") || tool.equals("task_review");
+          boolean delegation=tool.equals("task_cancel") || tool.equals("task_delegate") || tool.equals("task_status") || tool.equals("task_review");
           boolean creating=tool.equals("workspace_create_android");
           if(delegation||creating||tool.equals("workspace_read")||tool.equals("workspace_list")||tool.equals("workspace_open")) {
             JSONObject result;

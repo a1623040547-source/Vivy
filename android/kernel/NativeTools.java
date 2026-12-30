@@ -306,6 +306,7 @@ final class NativeTools {
         ? "Delegate with goal and slot. mode=edit_reply forwards this turn's user request and original file for revision and delivery. mode=research only inspects project files. Omit path for both. For a separate project specify its verified path without mode."
         : "Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.";
     add("task_delegate",description,"{path:string,goal:string,slot:string,mode:string,revises:string}");
+    add("task_cancel","Stop one queued or running assignment only when the user requests it. Copy its job UUID from task_status. Check the returned state before reporting a stop.","{job:string}");
     add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
   }
 
@@ -805,6 +806,7 @@ final class NativeTools {
           tool=new JSONObject(tool.toString());
           tool.getJSONObject("parameters").getJSONObject("properties").remove("revises");
         }
+        if(name.equals("task_cancel") && !known && !hasWorkReferences(input))continue;
         if(name.equals("task_status") && !known && !hasWorkReferences(input)){
           tool=new JSONObject(tool.toString()).put("description",
               "Find previous work before correcting or continuing it. Returns recent goals, progress and job IDs to use with task_delegate.revises.");
@@ -814,7 +816,7 @@ final class NativeTools {
           visible.put(new JSONObject(tool.toString()).put("description",index+DELIVERY));
           continue;
         }
-        if((!shortcut.isEmpty() && name.equals(shortcut)) || name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
+        if((!shortcut.isEmpty() && name.equals(shortcut)) || name.matches("core_info|attachment_read|view_image|task_delegate|task_status|task_cancel") || this==DIRECTORY &&
             name.matches("session_history|session_log|workspace_list|schedule|skill_call|skill_search|app_operation"))
           visible.put(tool);
       }
