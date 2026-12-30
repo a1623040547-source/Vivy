@@ -20,7 +20,7 @@ java -cp "$1:$out" app.vivy.android.VerificationRunsTest "$out"
   sed -n '/^  static JSONObject catalog()/,/^  }/p' android/bridge/Operations.java
   echo '}'
 } > "$out/Operations.java"
-javac -cp "$1" -d "$out" "$out/Gateway.java" "$out/Operations.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java android/kernel/PlanTransport.java bench/ProviderTest.java
+javac -cp "$1" -d "$out" "$out/Gateway.java" "$out/Operations.java" android/mobile/DraftExport.java android/features/ModelAdapter.java android/kernel/NativeTools.java android/kernel/RoomScratch.java android/kernel/PlanHandoff.java android/kernel/ChatHistory.java android/kernel/ChatWire.java android/kernel/ModelFailure.java android/kernel/PlanTransport.java bench/ProviderTest.java
 java -cp "$1:$out" app.vivy.android.ProviderTest
 javac -cp "$1:$out" -d "$out" android/kernel/ImageGeneration.java android/kernel/ConnectionCapabilities.java bench/ConnectionCapabilitiesTest.java
 java -cp "$1:$out" app.vivy.android.ConnectionCapabilitiesTest

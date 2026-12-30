@@ -17,6 +17,7 @@ final class NativeCodex {
   private final PromptCache originalCache;
   private final String replyLanguage;
   private final File home, binary;
+  private File roomScratch;
   private File store;
   private volatile Thread proxyThread;
   private final String route = "/" + UUID.randomUUID() + "/v1";
@@ -403,7 +404,11 @@ final class NativeCodex {
       } catch(Exception ignored) {
       } finally {
         if(p!=null && p.isAlive())p.destroyForcibly();
-        try { if(lease!=null)lease.close(); } catch(IOException ignored) {}
+        try {
+          if(roomScratch!=null && (p==null || !p.isAlive()))clean(roomScratch);
+        } finally {
+          try { if(lease!=null)lease.close(); } catch(IOException ignored) {}
+        }
         clean(home);
       }
     });
@@ -1167,12 +1172,14 @@ final class NativeCodex {
     }
     pb.environment().put("SHELL","/system/bin/sh");
     pb.redirectError(new File(home,"stderr"));
-    Process launched=pb.start();
+    Process launched;
     synchronized(this) {
-      if(closed) {
-        launched.destroyForcibly();
-        throw new EOFException();
+      if(closed)throw new EOFException();
+      if(roomWindow || !receiptJob.isEmpty()){
+        roomScratch=RoomScratch.create(home.getParentFile(),store.getCanonicalPath());
+        if(roomScratch!=null)pb.environment().put("TMPDIR",roomScratch.getPath());
       }
+      launched=pb.start();
       child=launched;
       writer=new PrintWriter(launched.getOutputStream(),true);
       reader=new BufferedReader(new InputStreamReader(launched.getInputStream(),"UTF-8"));

@@ -632,6 +632,20 @@ final class ProviderTest {
   }
 
   public static void main(String[] ignored) throws Exception {
+    {
+      File cache=java.nio.file.Files.createTempDirectory("room-scratch").toFile();
+      File first=RoomScratch.create(cache,"thread/a");
+      File second=RoomScratch.create(cache,"thread/b");
+      check(first.isDirectory() && second.isDirectory() && !first.equals(second));
+      File survivor=new File(first,"output");
+      check(survivor.createNewFile() && RoomScratch.create(cache,"thread/a")==null && survivor.exists());
+      check(survivor.delete() && first.delete());
+      java.nio.file.Files.createSymbolicLink(first.toPath(),second.toPath());
+      check(RoomScratch.create(cache,"thread/a")==null && second.isDirectory() && first.delete());
+      File next=RoomScratch.create(cache,"thread/a");
+      check(first.equals(next) && next.list().length==0);
+      check(next.delete() && second.delete() && cache.delete());
+    }
     for(String msg: new String[]{"This model does not support image input.", "This model only supports text input.",
         "Invalid content type. 'image_url' is only supported by certain models.", "Images are not supported by this model."}){
       String body=new JSONObject().put("error",new JSONObject().put("message",msg)).toString();
