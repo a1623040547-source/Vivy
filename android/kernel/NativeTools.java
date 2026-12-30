@@ -243,6 +243,12 @@ final class NativeTools {
     researchOnly=true;
     for(int i=definitions.length()-1;i>=0;i--){
       String tool=definitions.getJSONObject(i).getString("name");
+      if(tool.equals("project_search") && external){
+        JSONObject search=definitions.getJSONObject(i);
+        search.getJSONObject("inputSchema").getJSONObject("properties").put("also",new JSONObject(
+            "{type:array,minItems:1,maxItems:7,items:{type:string,minLength:1,maxLength:150}}"));
+        search.put("description","Search case-sensitive literals. Include related terms in also for one call. Matches cite lines; paths are filename hints. Read files for evidence.");
+      }
       if(tool.equals("project_read") && external){
         JSONObject read=definitions.getJSONObject(i);
         read.getJSONObject("inputSchema").getJSONObject("properties").put("also",new JSONObject(

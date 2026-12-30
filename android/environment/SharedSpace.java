@@ -350,7 +350,11 @@ final class SharedSpace {
       }
       boolean research=command && "read".equals(q.optString("action")) && a.task.optBoolean("readOnly") && a.task.has("roomOwner");
       boolean group=research && q.has("paths");
-      reply = group ? ProjectInspection.group(prior.rev,h.data(prior),q,path.root) : ProjectFiles.run(h, prior, q);
+      if("search".equals(q.optString("action")) && q.has("also")){
+        if(!command || !a.task.optBoolean("readOnly") || !a.task.has("roomOwner"))
+          throw new IOException("Grouped searches require room research.");
+        reply=ProjectInspection.searchGroup(prior.rev,h.data(prior),q);
+      }else reply = group ? ProjectInspection.group(prior.rev,h.data(prior),q,path.root) : ProjectFiles.run(h, prior, q);
       if(research){
         JSONArray rows=group ? reply.getJSONArray("files") : new JSONArray().put(reply);
         RoomOrders orders=new RoomOrders(db);

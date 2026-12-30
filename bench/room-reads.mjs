@@ -8,8 +8,9 @@ const project = {id:'p',revision:'rev',files:Object.keys(files)};
 const session = {projectId:'p',researchOnly:true,readOnly:true,state:{project},seen:new Set()};
 let calls=0;
 const decide=runInNewContext(source('evolution/workspace.js')+'\n'+source('intelligence/project.js')+
-    '\nprojectDecision',{environment:{register(){}},session,next:x=>x,call:(name,{action,path,paths,revision})=>{
+    '\nprojectDecision',{environment:{register(){}},session,next:x=>x,call:(name,{action,path,paths,revision,also,query})=>{
   assert.equal(name,'project');
+  if(action==='search')return {query,also,revision};
   assert.equal(action,'read');
   if(paths){
     assert.equal(revision,'rev');
@@ -26,7 +27,12 @@ assert.equal(bound.files[0].path,'one');
 assert.equal(bound.partial,true);
 assert.equal(session.seen.size,0);
 assert.throws(()=>decide({op:'write',path:'one',body:'replace'}),/inspection only/);
+const search=()=>decide({op:'project',action:'search',query:'open',also:['close']});
+assert.equal(search().revision,'rev');
+assert.equal(search().also[0],'close');
+assert.equal(session.seen.size,0);
 session.researchOnly=false;
+assert.equal(search().also,undefined);
 const result=group(['one','two','one']);
 assert.equal(calls,2);
 assert.equal(result.files.length,2);

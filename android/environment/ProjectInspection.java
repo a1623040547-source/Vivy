@@ -61,6 +61,46 @@ final class ProjectInspection {
     return result;
   }
 
+  // Preserve single-query matching and limits. Share identical cited lines across literals.
+  static JSONObject searchGroup(String revision,JSONObject files,JSONObject q) throws Exception {
+    JSONArray extra=q.optJSONArray("also");
+    if(!revision.equals(q.opt("revision")) || extra==null || extra.length()<1 || extra.length()>7)
+      throw new IOException("Use current revision and 1-7 additional literals.");
+    Set<String> terms=new LinkedHashSet<>();
+    for(int i=-1;i<extra.length();i++){
+      Object item=i<0?q.opt("query"):extra.opt(i);
+      if(!(item instanceof String term) || term.isBlank() || term.length()>150)
+        throw new IOException("Expected short literal terms.");
+      terms.add(term);
+    }
+    JSONArray rows=new JSONArray(),misses=new JSONArray(),names=new JSONArray();
+    JSONObject result=new JSONObject().put("revision",revision).put("matches",rows).put("misses",misses);
+    Map<List<Object>,JSONArray> citations=new LinkedHashMap<>();
+    for(String term:terms){
+      JSONObject part=inspect("",revision,"",files,new JSONObject().put("action","search").put("query",term));
+      if(part.has("more") || part.has("morePaths"))throw new IOException("Narrow the search or query one term.");
+      if(part.has("paths"))names.put(new JSONObject().put("term",term).put("paths",part.getJSONArray("paths")));
+      JSONArray hits=part.getJSONArray("matches");
+      if(hits.length()==0 && !part.has("paths"))misses.put(term);
+      for(int i=0;i<hits.length();i++){
+        JSONObject hit=hits.getJSONObject(i);
+        List<Object> key=List.of(hit.get("path"),hit.get("line"),hit.get("text"));
+        JSONArray found=citations.get(key);
+        if(found==null){
+          found=new JSONArray();
+          citations.put(key,found);
+          rows.put(hit.put("terms",found));
+        }
+        found.put(term);
+      }
+    }
+    if(names.length()>0)result.put("filenameHints",names);
+    String wire=result.toString();
+    if(wire.length()>10486 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(wire))
+      throw new IOException("Use fewer or narrower search terms.");
+    return result;
+  }
+
   static JSONObject inspect(String project,String revision,String title,JSONObject files,JSONObject q) throws Exception {
     JSONObject out=new JSONObject().put("revision", revision);
     switch (q.getString("action")) {

@@ -5,6 +5,24 @@ import java.io.IOException;
 
 final class GroupReadTest {
   public static void main(String[] args)throws Exception{
+    JSONObject demo=new JSONObject().put("board.kt","Open the board\nTap to add").put("nav.xml","menu");
+    JSONObject query=new JSONObject("{query:'Open',also:['board','Tap','nav','tap','Tap'],revision:'r'}");
+    JSONObject result=ProjectInspection.searchGroup("r",demo,query);
+    JSONArray hits=result.getJSONArray("matches");
+    if(hits.length()!=2 || hits.getJSONObject(0).getJSONArray("terms").length()!=2 ||
+        hits.getJSONObject(1).getInt("line")!=2 || !result.getJSONArray("misses").getString(0).equals("tap") ||
+        result.getJSONArray("filenameHints").length()!=2)throw new AssertionError(result);
+    for(String bad:new String[]{"[]","[' ']","[1]","[a,b,c,d,e,f,g,h]"}){
+      try{ProjectInspection.searchGroup("r",demo,query.put("also",new JSONArray(bad)));throw new AssertionError();}
+      catch(IOException expected){}
+    }
+    query.put("also",new JSONArray().put("Tap"));
+    try{ProjectInspection.searchGroup("changed",demo,query);throw new AssertionError();}
+    catch(IOException expected){}
+    try{ProjectInspection.searchGroup("r",demo.put("many","Tap\n".repeat(31)),query);throw new AssertionError();}
+    catch(IOException expected){}
+    try{ProjectInspection.searchGroup("r",demo.put("many",("Tap"+"x".repeat(400)+"\n").repeat(27)),query);throw new AssertionError();}
+    catch(IOException expected){}
     JSONObject files=new JSONObject().put("f/a","a").put("f/b","b").put("other","x");
     String size="A".repeat(8191)+"😀";
     for(int i=0;i<4;i++)files.put("f/"+i,size);

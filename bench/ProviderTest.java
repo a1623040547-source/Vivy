@@ -1229,6 +1229,8 @@ final class ProviderTest {
       reader.restrictResearch();
       check(reader.bundledSkillConfig().equals("[skills.bundled]\nenabled=false\n"));
       if(app){
+        JSONObject search=reader.action("project_search",new JSONObject("{query:first,also:[second]}"));
+        check(search.getString("action").equals("search") && search.getJSONArray("also").getString(0).equals("second"));
         JSONObject groupRead=reader.action("project_read",new JSONObject("{path:first,also:[second,third]}"));
         check(groupRead.getString("action").equals("read") && groupRead.getJSONArray("paths").length()==3);
         check(reader.action("project_read",new JSONObject("{path:first,offset:2}")).getInt("offset")==2);

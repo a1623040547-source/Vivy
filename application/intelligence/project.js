@@ -93,6 +93,8 @@ function projectDecision(action) {
     case "history":
       return next(historyPage(action));
     case "search":
+      if (s.researchOnly && s.readOnly && action.also !== undefined)
+        return next(projectCall({action:op, query:action.query, also:action.also, revision:p.revision}));
       return next(projectCall({action: op, query: action.query}));
     case "read":
       if (s.researchOnly && s.readOnly && action.paths !== undefined)
