@@ -353,6 +353,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                     && text.isNotBlank() && text.length<=1200 && !receipt.optBoolean("truncated",true)){
                     val data=JSONObject().put("job",receipt.getString("job")).put("status",receipt.getString("status"))
                         .put("reply",text).put("taskVersion",receipt.getInt("taskVersion"))
+                        .put("requestedAt",receipt.opt("requestedAt")).put("replyAt",receipt.opt("replyAt"))
                         .put("readPaths",receipt.optJSONArray("readPaths")).put("moreReads",receipt.opt("moreReads"))
                     val assignment=receipt.getString("goal")
                     if(assignment.length<=600)data.put("assignment",assignment)

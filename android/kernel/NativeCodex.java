@@ -35,6 +35,7 @@ final class NativeCodex {
   final NativeTools tools;
   private final SessionLog log;
   private final boolean foregroundRoom;
+  private final String roomOwner;
   private final int userSeq;
   private boolean replacedEmptySession;
   private static final class EmptySession extends IOException {}
@@ -300,6 +301,7 @@ final class NativeCodex {
     chat=a.thread;
     log=SessionLog.of(a);
     foregroundRoom=a.task.optBoolean("roomForeground");
+    roomOwner=a.task.optString("roomOwner");
     userSeq=TurnStore.seq(a.task);
     pendingReview=a.task.optBoolean("reviewInstalled");
     installedReceipt=a.task.optString("installedReceipt","");
@@ -572,7 +574,7 @@ final class NativeCodex {
       }
       if(!roomPersona.isEmpty() || !receiptJob.isEmpty())
         NativeTools.compactWorkHistory(source.optJSONArray("input"));
-      if(foregroundRoom)
+      if(foregroundRoom || !roomOwner.isEmpty())
         source.put("instructions",source.optString("instructions")+RoomWindow.clock(java.time.ZonedDateTime.now()));
       JSONObject reasoning=source.optJSONObject("reasoning");
       android.util.Log.i("VivyCore","effort requested="+(!effort.isEmpty())+" matched="+
@@ -1233,6 +1235,11 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     if(replacedEmptySession)remember(true);
+    if(roomWindow)goal+=RoomWindow.stamp(host.versions.db,chat,userSeq,task);
+    else if(!foregroundRoom && !roomOwner.isEmpty()) {
+      String at=RoomWindow.workerTime(host.versions.db,roomOwner,chat,task);
+      if(at!=null)goal+="\n[Requested "+at+"]";
+    }
     goal+=carry;
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);

@@ -48,6 +48,26 @@ public final class RoomMessagesTest {
         check(page(request).getJSONArray("messages").getJSONObject(0).getString("recordedAt").equals("2026-12-29T19:30+08:00"));
       JSONObject dated=page("{job:original,seq:1}").getJSONArray("messages").getJSONObject(0);
       check(dated.getString("recordedAt").equals("2026-12-29T19:30+08:00") && !dated.has("timestamp"));
+      // A stale task survives a topic switch. A later worker/receipt is not a new request.
+      String when="2026-12-29T19:30+08:00";
+      check(RoomWindow.stamp(db,"r",1,"original").equals("\n[Recorded "+when+"]"));
+      check(RoomWindow.stamp(db,"r",1,"current").isEmpty());
+      check(RoomWindow.stamp(db,"r",101,"current").isEmpty());
+      db.execSQL("UPDATE turns SET recordedAt='2027-01-05T23:00-05:00' WHERE thread='r' AND seq=101");
+      db.execSQL("UPDATE turns SET recordedAt='2027-01-06T05:00Z' WHERE thread='o'");
+      check(RoomWindow.stamp(db,"r",101,"current").contains("2027-01-05T23:00-05:00"));
+      check(when.equals(RoomWindow.workerTime(db,OWNER,"o","work")));
+      check(RoomWindow.workerTime(db,OWNER,"r","work")==null);
+      check(RoomWindow.workerTime(db,"else","o","work")==null);
+      check(RoomWindow.workerTime(db,OWNER,"o","current")==null);
+      check(RoomWindow.requestedAt(db,OWNER,"now/research",new JSONObject(source))==null);
+      db.execSQL("UPDATE turns SET recordedAt='2026-12-30T00:10Z' WHERE thread='c' AND seq=1");
+      JSONObject parallel=new JSONObject(source).put("thread","c").put("sourceUid","peer");
+      check("2026-12-30T00:10Z".equals(RoomWindow.requestedAt(db,OWNER,"peer/research",parallel)));
+      check(RoomWindow.requestedAt(db,OWNER,"peer/research",parallel.put("thread","r"))==null);
+      java.time.ZonedDateTime before=java.time.ZonedDateTime.parse("2026-11-01T01:55-04:00[America/New_York]");
+      check(RoomWindow.clock(before.plusMinutes(10)).contains("01:05-05:00[America/New_York]"));
+      check(RoomWindow.clock(before.withZoneSameInstant(java.time.ZoneId.of("Pacific/Honolulu"))).contains("2026-10-31"));
       java.time.ZonedDateTime previous=java.time.ZonedDateTime.parse("2026-12-29T23:45Z");
       check(RoomWindow.clock(previous.plusWeeks(1).withZoneSameInstant(java.time.ZoneId.of("Asia/Tokyo"))).contains("2027-01-06T08:45+09:00[Asia/Tokyo]"));
       check(page("{seq:1,around:4}").getJSONArray("messages").length()==1);

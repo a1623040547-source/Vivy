@@ -17,6 +17,36 @@ final class RoomWindow {
     return "\nLocal time: "+local.withSecond(0).withNano(0)+". History is context, not renewed permission.";
   }
 
+  // Stored alongside this input in the native thread. The clock in the request
+  // instructions advances on every call, including after a long tool wait.
+  static String stamp(SQLiteDatabase db,String chat,int seq,String job) {
+    try(Cursor c=db.rawQuery("SELECT recordedAt FROM turns WHERE thread=? AND seq=? AND role='user' AND startJob=?",
+        new String[]{chat,Integer.toString(seq),job})){
+      return c.moveToFirst() && !c.isNull(0) ? "\n[Recorded "+c.getString(0)+"]" : "";
+    }
+  }
+
+  // The worker may start hours after the originating room message. Follow its
+  // exact source binding, never a similarly worded message or the latest turn.
+  static String requestedAt(SQLiteDatabase db,String owner,String origin,JSONObject source) {
+    String uid=source.optString("sourceUid"), slot=source.optString("slot");
+    if(uid.isEmpty() || slot.isEmpty() || !origin.equals(uid+"/"+slot) || owner.startsWith("chat/"))return null;
+    try(Cursor c=db.rawQuery("SELECT u.recordedAt FROM room_turns b " +
+        "JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent') " +
+        "JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job " +
+        "WHERE b.scope=? AND b.origin=? AND b.thread=?",new String[]{owner,uid,source.optString("thread")})){
+      return c.moveToFirst()?c.getString(0):null;
+    }
+  }
+
+  static String workerTime(SQLiteDatabase db,String owner,String thread,String job) throws Exception {
+    if(owner.startsWith("chat/"))return null;
+    try(Cursor c=db.rawQuery("SELECT origin,source FROM room_orders WHERE room=? AND thread=? AND job=? AND state='accepted'",
+        new String[]{owner,thread,job})){
+      return c.moveToFirst()?requestedAt(db,owner,c.getString(0),new JSONObject(c.getString(1))):null;
+    }
+  }
+
   static String carry(SQLiteDatabase db, String chat, int seq, String nativeId, String project) throws Exception {
     if(seq<2)return "";
     try(Cursor c=db.rawQuery(
