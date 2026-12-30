@@ -21,7 +21,8 @@ internal object AndroidEnvironment {
         "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
-        "calendar.status" to "Read permission only.",
+        "calendar.status" to "Calendar read permission only. Independent of calendar.draft.",
+        "calendar.draft" to "Only for a requested timed event. Foreground handoff to a calendar editor with title (1–256 characters), startMs and endMs (integer Unix milliseconds, end after start). User decides whether to save. Never report it saved or retry automatically.",
         "media.status" to "User-driven picker capabilities.",
         "media.probe" to "Local media metadata only. All media tools take path: current chat attachment, checkout file or earlier output. Results stay in this workspace.",
         "media.frame" to "Nearest video frame as JPEG. path, atMs (default 0), width 64–1280. Use view_image on the returned path.",
@@ -155,6 +156,21 @@ internal object AndroidEnvironment {
         val input=args.optJSONObject("inputs") ?: JSONObject()
         if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)
         if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
+        if(key=="calendar.draft") {
+            return try {
+                onMain {
+                    CalendarDraft.request(input) { title, start, end ->
+                        val target=scope.current() ?: return@request false
+                        CalendarDraft.open(target,title,start,end)
+                        true
+                    }
+                }
+            } catch (_: java.util.concurrent.TimeoutException) {
+                reject("launch_unknown")
+            } catch (_: java.util.concurrent.ExecutionException) {
+                reject("launch_unknown")
+            }
+        }
         val locate=key=="location.current" && input.opt("requestPermission")==true
         if(key=="notifications.status" || key=="notifications.request" || key=="location.request" || locate){
             val kind=key.substringBefore('.')
