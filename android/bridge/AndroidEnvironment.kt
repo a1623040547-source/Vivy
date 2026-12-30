@@ -162,10 +162,6 @@ internal object AndroidEnvironment {
                     CalendarDraft.request(input) { title, start, end ->
                         val target=scope.current() ?: return@request false
                         CalendarDraft.open(target,title,start,end)
-                        runCatching {
-                            android.widget.Toast.makeText(target, R.string.vi_calendar_handoff,
-                                android.widget.Toast.LENGTH_LONG).show()
-                        }
                         true
                     }
                 }

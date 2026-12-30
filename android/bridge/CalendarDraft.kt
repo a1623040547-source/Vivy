@@ -25,7 +25,7 @@ internal object CalendarDraft {
         return try {
             if (!open(title,start,end)) reject("foreground_required")
             else JSONObject().put("status","launch_requested").put("requiresUserAction",true)
-                .put("saveStatus","unknown")
+                .put("saveStatus","unknown").put("nextAction","review_and_save_in_calendar")
         } catch (_: ActivityNotFoundException) {
             reject("no_handler")
         } catch (_: SecurityException) {
@@ -45,10 +45,17 @@ internal object CalendarDraft {
     }
 
     fun open(target: Context, title: String, start: Long, end: Long) {
-        target.startActivity(editor()
+        val draft = editor()
             .putExtra(CalendarContract.Events.TITLE, title)
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Keep a default editor and the real no-handler error. A system chooser owns
+        // its own title so no app overlay can obscure the choice.
+        val handler = draft.resolveActivity(target.packageManager)
+        val launch = if (handler?.packageName == "android" &&
+            target.packageManager.queryIntentActivities(draft, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY).size > 1)
+            Intent.createChooser(draft, target.getText(R.string.vi_calendar_handoff))
+        else draft
+        target.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
