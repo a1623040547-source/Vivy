@@ -610,6 +610,10 @@ final class ProviderTest {
       check(!new ModelFailure.Retry().schedule(error.afterPost(true),1));
       check(!error.afterPost(true).reconnectable());
     }
+    for(String cause:new String[]{"truncated","refusal","response_limit"}) {
+      ModelFailure terminal=new ModelFailure(cause);
+      check(terminal.afterPost(true)==terminal && !terminal.temporary());
+    }
     for(int status:new int[]{200,408,500,502,503,504})check(!ModelFailure.rejectedBeforeGeneration(status));
     check(ModelFailure.rejectedBeforeGeneration(429));
     check(new ModelFailure.Retry().schedule(ModelFailure.service(429,"","5").afterPost(false),1));

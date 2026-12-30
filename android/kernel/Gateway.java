@@ -682,11 +682,12 @@ final class Gateway {
       // A reasoning request can wait minutes before its first event. Metadata probes remain short.
       if (obj != null) h.setReadTimeout(300000);
       if (obj != null) {
-        int size;
+        byte[] payload=obj.toString().getBytes("UTF-8");
+        int size=payload.length;
+        // A buffered POST can be replayed by the HTTP stack below our retry policy.
+        if (modelWrite != null) h.setFixedLengthStreamingMode(size);
         try (OutputStream out = h.getOutputStream()) {
           if (cancelled) throw new InterruptedIOException();
-          byte[] payload=obj.toString().getBytes("UTF-8");
-          size=payload.length;
           if (modelWrite != null) {
             modelWrite.beforeWrite();
             pendingPost=true;

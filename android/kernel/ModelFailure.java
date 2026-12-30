@@ -188,7 +188,8 @@ final class ModelFailure extends IOException {
   }
 
   ModelFailure afterPost(boolean pending) {
-    if (!pending) return this;
+    if (!pending || (http==200 && !temporary()) ||
+        code.matches("truncated|refusal|response_limit|empty|unsupported_tool|context_limit|quota")) return this;
     return new ModelFailure("delivery_unknown",http,0);
   }
 

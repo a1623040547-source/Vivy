@@ -18,7 +18,7 @@ final class TaskTrace {
   private static final Pattern CODES = Pattern.compile(
       "continuation|tool_pair|core_start|core_receipt|core_request|core_response|core_event|image_input_unsupported|model_unavailable|tools_unsupported|tool_format|reasoning_only|core_timeout|core_closed|auth|timeout|context_limit|plan_limit|plan_background|plan_unavailable|quota|rate_limit|unavailable|service|network|tls|io|protocol|configuration"
           + "|rpc_binding|rpc_rejected|rpc_unknown|rpc_connect|rpc_stream_connect|rpc_stream_lost|rpc_stream_exhausted|turn_failed|turn_interrupted|turn_invalid|turn_empty|invalid_decision|truncated|empty|empty_plan|unsupported_tool|changed|incomplete_stream|response_limit"
-          + "|refusal|unconfirmed|partial|declined|skipped|invalid|unsupported|stale|api|failed|interrupted"
+          + "|refusal|delivery_unknown|unconfirmed|partial|declined|skipped|invalid|unsupported|stale|api|failed|interrupted"
           + "|check_failed|operation_failed|question_review|blocker_review|stalled|budget|repeated"
           + "|failures|dispatch|diagnostic|blocked|cancelled|paused|waiting|completed|provider_failed|unknown");
   private static final Pattern ACTIONS = Pattern.compile(
