@@ -153,6 +153,23 @@ final class ProviderTest {
       String key=keys.next();
       if(!key.startsWith("attachment."))ext.put(new JSONObject().put("operation",key).put("help",ops.getString(key)));
     }
+    // A single scoped entry is a projection of the registered action.
+    JSONObject shortcutSpec=new JSONObject("{name:compare_paths,member:sample,action:assess,description:Compare,inputSchema:{type:object,properties:{need:{type:string}}}}");
+    for (int mode=0;mode<5;mode++) {
+      NativeTools n=new NativeTools(true,false,mode==1,mode==2,
+          mode==3?null:new JSONArray("[{skill:sample,action:assess}]"));
+      n.bindRoomAction(mode==4?new JSONObject(shortcutSpec.toString()).put("name","core_info"):shortcutSpec);
+      if(mode!=0){check(n.roomActionName().isEmpty());continue;}
+      n.bindRoomAction(shortcutSpec);
+      JSONObject request=new JSONObject().put("tools",new JSONArray(n.definitions.toString()));
+      NativeTools.RoomTools.ENTRY.project(request,n.roomActionName());
+      check(request.toString().contains("compare_paths"));
+      JSONObject direct=n.action("compare_paths",new JSONObject("{need:sample}"));
+      JSONObject generic=n.action("skill_call",new JSONObject("{namespace:sample,action:assess,args:{need:sample}}"));
+      check(direct.toString().equals(generic.toString()));
+      try{n.action("compare_paths",new JSONObject("{namespace:other}"));throw new AssertionError();}
+      catch(JSONException expected){}
+    }
     NativeTools room=new NativeTools(true,false,false,ext);
     room.detachedWorkspace(true);
     room.delegation();

@@ -213,7 +213,18 @@ final class ChatRequests {
     if(a.task.has("documentReply")) c.tools.documentReply();
     if(a.task.has("roomOwner")) c.tools.detachedWorkspace(a.task.optBoolean("roomForeground"));
     if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
-    if(a.task.optBoolean("roomForeground"))TaskPreferences.describe(a,a.task.optString("roomOwner"),c.tools.definitions);
+    if(a.task.optBoolean("roomForeground")){
+      String owner=a.task.optString("roomOwner");
+      TaskPreferences.describe(a,owner,c.tools.definitions);
+      int slash=owner.indexOf('/');
+      if(slash>0 && a.task.optString("roomReceipt").isEmpty() && !a.task.has("scheduledBy") &&
+          !a.task.has("executionPlanSeq") && !a.task.optString("roomPersona").isEmpty() && a.skills.module(owner.substring(0,slash)) instanceof SideRoom room &&
+          a.skills.module(room.getEntryMember()) instanceof RoomActionSource member){
+        JSONObject spec=member.entryAction();
+        if(member.getId().equals(spec.optString("member")) && member.getActions().contains(spec.optString("action")))
+          c.tools.bindRoomAction(spec);
+      }
+    }
     if(c.tools.checkout && !c.tools.external)c.tools.gitReview=a.task.optJSONObject("gitReview");
     if(!a.task.has("projectId")) c.tools.buildContext=Delivery.describe(a,a.builder.capabilities(),null)
         .put("draftChanges",a.versions.changes().length()).toString();

@@ -13,6 +13,10 @@ internal interface SkillModule {
     fun onResult(host: Main, code: Int, result: Int) = false
 }
 
+internal interface RoomActionSource : SkillModule {
+    fun entryAction(): JSONObject
+}
+
 internal interface MessageSource : SkillModule {
     val types:Set<String>
     companion object {

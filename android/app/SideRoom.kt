@@ -14,6 +14,8 @@ import org.json.JSONObject
 
 /** Optional destination implemented by an installed native application. */
 internal interface SideRoom {
+    // One optional shortcut to an already registered action. No new execution authority.
+    val entryMember:String get()=""
     val supportsComparisons:Boolean get()=false
     val acceptsShares:Boolean get()=false
     @Composable fun Content(host: Main, port: RoomPort, zh: Boolean)

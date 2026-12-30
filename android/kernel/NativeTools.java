@@ -170,6 +170,27 @@ final class NativeTools {
     }
   }
 
+  private String roomAction="", roomMember, roomOperation;
+  String roomActionName(){return roomAction;}
+  String skillOf(String tool){return tool.equals(roomAction)?roomMember:null;}
+
+  void bindRoomAction(JSONObject spec) throws JSONException {
+    if(spec==null || !roomAction.isEmpty() || planning || noteOnly || !checkout ||
+        researchOnly || !names.contains("skill_call"))return;
+    String name=spec.optString("name"), member=spec.optString("member"), action=spec.optString("action");
+    if(!name.matches("[a-z][a-z0-9_]{1,47}") || names.contains(name) ||
+        !member.matches("[a-z][a-z0-9_]{0,47}") || !action.matches("[a-z][a-z0-9_]{0,47}") ||
+        !calls.containsKey(member+"."+action+"."))return;
+    JSONObject schema=spec.optJSONObject("inputSchema");
+    if(schema==null || schema.optJSONObject("properties")==null || spec.optString("description").isBlank())return;
+    definitions.put(new JSONObject().put("type","function").put("name",name)
+        .put("description",spec.getString("description")).put("inputSchema",schema));
+    names.add(name);
+    roomMember=member;
+    roomOperation=action;
+    roomAction=name;
+  }
+
   private boolean citedDocument;
   boolean hasCitation(){return citedDocument;}
   void documentReply() throws JSONException {
@@ -286,6 +307,9 @@ final class NativeTools {
       JSONObject keys=row.getJSONObject("inputSchema").getJSONObject("properties");
       for(Iterator<String> it=args.keys();it.hasNext();)if(!keys.has(it.next()))throw new JSONException("Unknown argument");
     }
+    if(tool.equals(roomAction))
+      return action("skill_call",new JSONObject().put("namespace",roomMember)
+          .put("action",roomOperation).put("args",args));
     if(tool.equals("verify_live"))return args.put("op","verify").put("run",true);
     if(tool.equals("check_build")) {
       String criterion=args.getString("criterion").trim();
@@ -667,7 +691,8 @@ final class NativeTools {
       return false;
     }
 
-    void project(JSONObject request) throws JSONException {
+    void project(JSONObject request) throws JSONException { project(request,""); }
+    void project(JSONObject request,String shortcut) throws JSONException {
       if(this==FULL)return;
       JSONArray offered=request.getJSONArray("tools"), visible=new JSONArray();
       boolean directory=false;
@@ -694,7 +719,7 @@ final class NativeTools {
           visible.put(new JSONObject(tool.toString()).put("description",DELIVERY));
           continue;
         }
-        if(name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
+        if((!shortcut.isEmpty() && name.equals(shortcut)) || name.matches("core_info|attachment_read|view_image|task_delegate|task_status") || this==DIRECTORY &&
             name.matches("session_history|session_log|workspace_list|schedule|skill_call|skill_search|app_operation"))
           visible.put(tool);
       }

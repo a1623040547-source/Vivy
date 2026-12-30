@@ -556,7 +556,7 @@ final class NativeCodex {
         if(!roomPersona.isEmpty()) {
           // Reconstruct disclosure from the current turn, including after process replacement.
           JSONArray input=source.getJSONArray("input");
-          roomTools.updateAndGet(stage->stage.recover(input)).project(source);
+          roomTools.updateAndGet(stage->stage.recover(input)).project(source,tools.roomActionName());
           if(subscribed())NativeTools.offerHandoff(source);
         }
       }
@@ -1512,6 +1512,10 @@ final class NativeCodex {
           pendingAt=System.nanoTime();
           pendingLog=log;
           pendingTool=tool.matches("list|read|search|patch|write|android_shell|project_list|project_read|project_search|project_edit|task_delegate|task_status|workspace_list|workspace_read|workspace_create_android|project_export|project_install|workspace_open|disk_usage|disk_cleanup|schedule|session_log|session_history|agent_test|verify_live|check_build|export_apk|install_update|skill_call|skill_search|app_operation")?tool:"dynamic";
+          if(tools.skillOf(tool)!=null){
+            pendingTool="skill_call";
+            pendingLog=log.skill(tools.skillOf(tool));
+          }
           if(tool.equals("skill_search"))pendingLog=log.skill("skill_creator");
           if(tool.equals("skill_call"))pendingLog=log.skill(p.getJSONObject("arguments").optString("namespace"));
           if(!tool.equals("core_info"))pendingLog.event("tool","start",p.getString("callId"),pendingTool,0,0,0,0);
