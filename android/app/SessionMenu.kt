@@ -5,6 +5,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -312,8 +314,13 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
             onDismissRequest = { linking = null }, containerColor = Color(s.spec.paper),
             title = { Text(if (zh) "引用到当前会话？" else "Reference in this chat?", fontSize = 20.sp) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(chat.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ChatIdentity(chat, muted)
+                    groups.values.asSequence().flatten().firstOrNull { it.id == s.host.thread }?.let { target ->
+                        HorizontalDivider()
+                        Text(if (zh) "引用到" else "Share with", color = muted, fontSize = 13.sp)
+                        ChatIdentity(target, muted)
+                    }
                     Text(if (zh) "当前会话的模型可以查阅这份会话的标题和现有文字。附件和后续消息保持私密。可在此菜单取消引用，已发给模型的内容无法撤回。"
                          else "The model in this chat can look up the title and existing messages. Attachments and future messages stay private. Unlink here to stop further access. Material already sent to the model cannot be recalled.")
                 }
@@ -357,7 +364,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         AlertDialog(
             onDismissRequest = { deleting = null }, containerColor = Color(s.spec.paper),
             title = { Text(if (zh) "删除会话？" else "Delete chat?", fontSize = 20.sp) },
-            text = { Text(chat.title, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { ChatIdentity(chat, muted) } },
             dismissButton = { TextButton({ deleting = null }) { Text(if (zh) "取消" else "Cancel") } },
             confirmButton = {
                 TextButton({
@@ -408,6 +415,18 @@ private fun MenuRow(icon: String?, text: String, ink: Color, artwork: String? = 
         if (icon != null) Glyph(icon, ink, Modifier.size(22.dp))
         else SkillIcon(artwork, text, Modifier.size(22.dp))
         Text(text, color = ink, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+    }
+}
+
+private fun ChatRow.identityLine() =
+    listOf(excerpt.ifBlank { project }, clock, distinction).filter { it.isNotBlank() }.joinToString(" · ")
+
+@Composable
+private fun ChatIdentity(chat: ChatRow, muted: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(chat.title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        val details = chat.identityLine()
+        if (details.isNotBlank()) Text(details, color = muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -478,7 +497,7 @@ private fun ChatItem(
                 val pinned=remember(chat.id) { chat.pinned }
                 Column(Modifier.widthIn(max=244.dp).padding(horizontal=16.dp,vertical=8.dp)){
                     Text(chat.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
-                    Text(listOf(chat.excerpt.ifBlank{chat.project},chat.clock,chat.distinction).filter { it.isNotBlank() }.joinToString(" · "),maxLines=2,overflow=TextOverflow.Ellipsis,
+                    Text(chat.identityLine(),maxLines=2,overflow=TextOverflow.Ellipsis,
                         color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
                 }
                 HorizontalDivider()
