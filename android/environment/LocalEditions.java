@@ -161,6 +161,18 @@ final class LocalEditions {
     JSONObject line=lines.optJSONObject(name);
     if(line==null || !remove&&!line.has(version))return failure("not_found","Read editions for available versions.");
     JSONObject set=members(digest);
+    if(!set.has(name)){
+      for(String tag:(Iterable<String>)line::keys){
+        if(!line.getJSONObject(tag).has("adaptedFrom"))continue;
+        // An ambiguous or subsequently edited installation is not absent.
+        for(String id:InstalledModules.pinned(working).keySet()){
+          String path=SkillAssembly.path(working.keys(),id);
+          if(name.equals(SkillImport.historyName(new JSONObject(working.getString(path)).getString("name"))))
+            return failure("stale","Check the installed edition before changing it.");
+        }
+        break;
+      }
+    }
     if(remove && !set.has(name) && !states.has(digest))
       return failure("stale","Contribution not verified in this tree. Inspect versions_diff before adapting.");
     if(remove&&!set.has(name) || !remove&&version.equals(set.optString(name)))return ok();
@@ -176,9 +188,14 @@ final class LocalEditions {
     }
     if(!remove){
       JSONObject add=line.getJSONObject(version);
+      JSONObject reviewed=tree(add.getString("after"));
+      if(!InstalledModules.matchesReview(add,next,reviewed))
+        return failure("stale","The interface changed. Review the saved installation again.");
       JSONObject result=repo.merge(add.getString("before"),ours,add.getString("after"));
       if(result.getJSONArray("conflicts").length()>0)return conflict(result,add);
       next=result.getJSONObject("source");
+      if(!InstalledModules.matchesReview(add,next,reviewed))
+        return failure("stale","The saved interface no longer matches.");
       set.put(name,version);
     }
     JSONObject edits=new JSONObject();
@@ -354,6 +371,15 @@ final class LocalEditions {
       for(InstalledChanges.Adaptation change:prior.adaptations){
         JSONObject line=e.lines.getJSONObject(change.name);
         JSONObject original=line.getJSONObject(change.original);
+        String existing=selection.optString(change.name);
+        JSONObject priorPair=line.optJSONObject(existing);
+        if(priorPair!=null && change.original.equals(priorPair.optString("adaptedFrom"))){
+          JSONObject inverse=e.repo.merge(e.tree(priorPair.getString("after")),change.after,
+              e.tree(priorPair.getString("before")));
+          if(inverse.getJSONArray("conflicts").length()==0 &&
+              EnvironmentStore.same(inverse.getJSONObject("source"),change.before))continue;
+          return false;
+        }
         String hash=UpgradeJournal.digest(change.after);
         String tag=change.version+"+local."+hash.substring(0,12);
         if(e.states.has(e.digest) && !tag.equals(selection.optString(change.name)))return false;
