@@ -75,6 +75,33 @@ public final class RoomMessagesTest {
     } finally {db.endTransaction();}
   }
 
+  private static void temporal(SQLiteDatabase db)throws Exception{
+    String start="2026-11-01T01:30-04:00", end="2026-11-01T01:30-05:00";
+    String[] times={null,start,"2026-11-01T05:31:00Z","2026-11-01T15:29:59+09:00",end};
+    for(int i=0;i<times.length;i++)
+      db.execSQL("INSERT INTO turns(thread,seq,role,body,recordedAt) VALUES('ordinary',?,?,?,?)",
+          new Object[]{i+1,i==2?"assistant":"user",i==3?"slot"+"a".repeat(4100):"slot",times[i]});
+    // A full page of newer material must not mask a time match.
+    for(int i=6;i<60;i++)
+      db.execSQL("INSERT INTO turns(thread,seq,role,body,recordedAt) VALUES('ordinary',?,'user','slot',?)",new Object[]{i,end});
+    ConversationHistory local=new ConversationHistory(db,"ordinary",59);
+    JSONObject q=new JSONObject().put("since",start).put("until",end).put("query","slot").put("speaker","user").put("limit",1);
+    JSONObject recent=local.currentMessages(q);
+    JSONObject row=recent.getJSONArray("messages").getJSONObject(0);
+    check(row.getInt("seq")==4 && row.getInt("next")==800 && recent.getBoolean("more"));
+    JSONObject older=local.currentMessages(q.put("before",recent.getInt("before")));
+    check(!older.getBoolean("more") && older.getJSONArray("messages").getJSONObject(0).getInt("seq")==2);
+    check(local.currentMessages(new JSONObject("{until:'2026-11-01T05:30Z'}")).getJSONArray("messages").length()==0);
+    check(local.currentMessages(new JSONObject("{seq:1}")).getJSONArray("messages").length()==1);
+    check(local.currentMessages(new JSONObject("{seq:4,offset:800}")).getJSONArray("messages").getJSONObject(0).getString("text").length()==3304);
+    for(String invalid:new String[]{"{since:'2026-03-01'}","{since:'2026-02-30T05:30Z'}","{seq:1,until:'2026-12-31T00:00Z'}",
+        "{since:'2026-01-01T09:00Z',until:'2026-01-01T10:00+01:00'}","{until:42}"}){
+      try{local.currentMessages(new JSONObject(invalid)); throw new AssertionError(invalid);}
+      catch(IllegalArgumentException expected){}
+    }
+    System.out.println("PASS time search: DST fold, lower/upper boundaries, legacy lookup, speaker, pagination and bounded recall");
+  }
+
   public static void main(String[] args)throws Exception{
     try(SQLiteDatabase db=SQLiteDatabase.create(null)){
       db.execSQL("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,startJob TEXT,startProject TEXT,replyJob TEXT,PRIMARY KEY(thread,seq))");
@@ -103,6 +130,11 @@ public final class RoomMessagesTest {
         check(page(request).getJSONArray("messages").getJSONObject(0).getString("recordedAt").equals("2026-12-29T19:30+08:00"));
       JSONObject dated=page("{job:original,seq:1}").getJSONArray("messages").getJSONObject(0);
       check(dated.getString("recordedAt").equals("2026-12-29T19:30+08:00") && !dated.has("timestamp"));
+      temporal(db);
+      check(page("{since:'2026-12-29T11:30Z',until:'2026-12-29T11:31Z'}").getJSONArray("messages").length()==1);
+      check(page("{since:'2026-12-29T11:30:01Z'}").getJSONArray("messages").length()==0);
+      try{page("{job:original,since:'2026-12-29T11:30Z'}");throw new AssertionError();}
+      catch(IllegalArgumentException expected){}
       // A stale task survives a topic switch. A later worker/receipt is not a new request.
       String when="2026-12-29T19:30+08:00";
       check(RoomWindow.stamp(db,"r",1,"original").equals("\n[Recorded "+when+"]"));

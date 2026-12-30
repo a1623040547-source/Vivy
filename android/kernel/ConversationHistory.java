@@ -151,6 +151,7 @@ final class ConversationHistory {
       String key = keys.next();
       Object value = q.get(key);
       if (!single && key.equals("speaker") && ("user".equals(value) || "assistant".equals(value))) continue;
+      if (!single && (key.equals("since") || key.equals("until")) && value instanceof String) continue;
       if (!single && key.equals("query") && value instanceof String) continue;
       if (!key.matches(single ? "seq|around|length|offset" : "before|limit")
           || !(value instanceof Integer) || (int)value < (key.matches("around|offset") ? 0 : 1))
@@ -204,6 +205,7 @@ final class ConversationHistory {
     JSONObject q=new JSONObject(request.toString());
     Object key=q.remove(selector);
     validate(q);
+    if(key!=null && (q.has("since") || q.has("until")))throw new IllegalArgumentException();
     String target=task.optString("targetId");
     if(scope==null || scope.isEmpty() || !task.optBoolean("roomForeground")
         || !scope.equals(task.optString("roomOwner")) || target.isEmpty()
@@ -378,7 +380,21 @@ final class ConversationHistory {
     return search(q,source,upto,new RoomFilter(null));
   }
 
+  // Message stamps have second precision. Require an explicit offset so a later
+  // change of the phone's time zone cannot move a historical boundary.
+  private static java.time.Instant boundary(JSONObject q,String key) throws JSONException {
+    if(!q.has(key))return null;
+    String value=q.getString(key);
+    if(!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})"))
+      throw new IllegalArgumentException();
+    try { return java.time.OffsetDateTime.parse(value).toInstant(); }
+    catch(java.time.DateTimeException invalid){throw new IllegalArgumentException(invalid);}
+  }
+
   private JSONObject search(JSONObject q,String source,int upto,RoomFilter filter) throws JSONException {
+    java.time.Instant since=boundary(q,"since"), until=boundary(q,"until");
+    if(since!=null && until!=null && !since.isBefore(until))throw new IllegalArgumentException();
+    boolean timed=since!=null || until!=null;
     int before = Math.max(1, Math.min(upto + 1, q.optInt("before", upto + 1)));
     int limit = Math.max(1, Math.min(20, q.optInt("limit", 8)));
     String query = q.optString("query", "").trim();
@@ -390,12 +406,27 @@ final class ConversationHistory {
       case "assistant" -> " AND role='assistant'";
       default -> "";
     };
+    String range="";
+    java.util.ArrayList<String> args=new java.util.ArrayList<>();
+    args.add(query);
+    args.add(source);
+    args.add(""+before);
+    if(since!=null){
+      range+=" AND julianday(recordedAt)>=julianday(?)";
+      args.add(since.toString());
+    }
+    if(until!=null){
+      range+=" AND julianday(recordedAt)<julianday(?)";
+      args.add(until.toString());
+    }
+    args.add(query);
+    args.add(""+(limit+17));
     try (Cursor c =
         filter.query(db,
             "SELECT seq,role,body,instr(lower(body),lower(?)),recordedAt FROM "+filter.relation()
-                + " WHERE thread=? AND seq<? AND role!='notice'" + speaker + " AND instr(lower(body),lower(?))>0"
+                + " WHERE thread=? AND seq<? AND role!='notice'" + speaker + range + " AND instr(lower(body),lower(?))>0"
                 + " ORDER BY seq DESC LIMIT ?",
-            new String[] {query, source, "" + before, query, "" + (limit + 17)})) {
+            args.toArray(new String[0]))) {
       while (c.moveToNext()) {
         if (++scanned == limit + 17) {
           next = c.getInt(0) + 1;
@@ -404,7 +435,7 @@ final class ConversationHistory {
         String body = c.getString(2);
         if (notice(c.getString(1), body)) continue;
         int match = body.offsetByCodePoints(0, c.getInt(3) - 1);
-        int length = q.has("action") && !query.isEmpty() ? 800 : 6000;
+        int length = timed || (q.has("action") && !query.isEmpty()) ? 800 : 6000;
         int from = Math.max(0, Math.min(body.length() - length, match - length / 2));
         JSONObject row = excerpt(c, from, length);
         if (!query.isEmpty()) row.put("match", match);
