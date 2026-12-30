@@ -30,23 +30,21 @@ import org.json.JSONObject
         val outgoing=remember(body) { body.takeIf { it.length<=400 }?.trim()?.takeIf(PeerDraft::valid)?.let(PeerDraft::create) }
         var incoming by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("") }
-        SkillNote(t("No paired connection. Choose an app to share text, then use Environment → Receive on the other device to paste the whole message.",
-            "没有配对连接。选择应用分享文字，再到另一台设备的环境页选择“接收”，粘贴完整消息。"))
         Row {
             FilterChip(!incoming,{ incoming=false;status="" },{ Text(t("Share","发送")) })
             Spacer(Modifier.width(8.dp))
             FilterChip(incoming,{ incoming=true;status="" },{ Text(t("Receive","接收")) })
         }
-        SkillField(t("Chat","会话"),title?.ifEmpty { t("New chat","新会话") } ?: "…")
-        SkillField(t("Project","工程"),target.getString("projectName")+
-            target.optString("distinguish").let { if(it.isEmpty()) "" else " · $it" })
         if(incoming) {
+            SkillField(t("Chat","会话"),title?.ifEmpty { t("New chat","新会话") } ?: "…")
+            SkillField(t("Project","工程"),target.getString("projectName")+
+                target.optString("distinguish").let { if(it.isEmpty()) "" else " · $it" })
             var wire by remember { mutableStateOf("") }
             OutlinedTextField(wire,{ wire=it.take(500);status="" },Modifier.fillMaxWidth(),
-                label={ Text(t("Paste shared text","粘贴分享的文字")) },maxLines=4)
+                label={ Text(t("Paste the full shared message","粘贴分享的文字")) },maxLines=4)
             val note=PeerDraft.parse(wire)
             if(note!=null) {
-                SkillNote(t("Sender unverified. Review before adding to this chat. Nothing runs until you send.",
+                SkillNote(t("Unverified sender. Review this draft before sending.",
                     "来源未经验证。请核对内容后再放入当前会话，只有你发送后才会执行。"))
                 Text(note.text())
                 Button(onClick={
@@ -61,8 +59,8 @@ import org.json.JSONObject
                 },enabled=title!=null) { Text(t("Add to composer","放入输入框")) }
             } else if(wire.isNotEmpty()) SkillNote(t("Paste the full Vivy draft including its ID.","请粘贴含编号的完整 Vivy 草稿。"))
         } else {
-            SkillNote(t("Only this line and a random ID are shared. Leave out private details.",
-                "只分享这一行文字和随机编号，请勿填写隐私信息。"))
+            SkillNote(t("Leave out private details. On the other device, paste the full message under Environment → Receive.",
+                "请勿填写隐私信息。在另一台设备的环境页选择“接收”，粘贴完整消息。"))
             OutlinedTextField(body,{ body=it.take(401);status="" },Modifier.fillMaxWidth(),
                 label={Text(t("Task summary · up to 400 characters","任务摘要 · 最多 400 字符"))},singleLine=true)
             if(body.isNotEmpty() && outgoing==null) SkillNote(t("Use one short line of plain text.","请使用一行简短的纯文本。"))
@@ -73,7 +71,7 @@ import org.json.JSONObject
                     val share=Intent(Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(Intent.EXTRA_TEXT,requireNotNull(note).wire())
                     requireNotNull(host.permissionWindow()).startActivity(Intent.createChooser(share,null))
-                    t("Share sheet opened. Delivery is unknown.","已打开分享面板，无法确认是否送达。")
+                    t("Delivery unconfirmed.","已打开分享面板，无法确认是否送达。")
                 }.getOrElse { t("Could not open sharing. Check the current chat.","无法打开分享，请检查当前会话。") }
             }) { Text(t("Choose app…","选择应用…")) }
         }
