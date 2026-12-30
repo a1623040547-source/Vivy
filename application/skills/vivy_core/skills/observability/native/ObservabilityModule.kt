@@ -1,5 +1,12 @@
 package app.vivy.android
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.graphics.Color
@@ -139,7 +146,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     }
                 }
             }
-            Disclosure(t("Detailed statistics","详细统计")){
+            Section(t("Detailed statistics","详细统计"),rememberSaveable{mutableStateOf(false)}){
                 val requests=m.optInt("modelRequests")
                 SkillField(t("Model requests","模型请求"),requests.toString())
                 val cancelled=m.optInt("cancelledModels")
@@ -261,7 +268,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 }
             }
             if(days.size>1){
-                Disclosure(t("Daily breakdown","按日查看"),remember(m){mutableStateOf(false)}){
+                Section(t("Daily breakdown","按日查看"),remember(m){mutableStateOf(false)}){
                     Column{
                         var limit by remember {mutableIntStateOf(7)}
                         val brief=listOf(t("Done","完成"),t("Failed","失败"),t("Cancelled","取消"))
@@ -353,7 +360,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             val extra=rows.size-shown
             if(extra>0){
                 val label=if(zh)"其他技能 · $extra 项" else if(extra==1)"1 more skill" else "$extra more skills"
-                Disclosure(label,remember(m){mutableStateOf(false)}){
+                Section(label,remember(m){mutableStateOf(false)}){
                     Column { for(i in shown until rows.size) skillRow(rows[i]) }
                 }
             }
@@ -473,6 +480,41 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         }
         SkillNote(if(zh)"按每项任务的最新评价统计，不含进行中与已取消。"
             else "Latest evaluation per task. Active and cancelled tasks are excluded.")
+    }
+
+    // Reveal only the start of a newly opened section, never the full table.
+    // The tab retains its own scroll state. Restoration and data updates must not scroll it.
+    @Composable private fun Section(label:String,open:MutableState<Boolean>,content:@Composable ()->Unit){
+        val anchor=remember { BringIntoViewRequester() }
+        var node by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var height by remember { mutableIntStateOf(0) }
+        var target by remember { mutableIntStateOf(0) }
+        var previous by remember { mutableStateOf(open.value) }
+        val preview=with(LocalDensity.current){112.dp.roundToPx()}
+        LaunchedEffect(open.value){
+            val opening=open.value && !previous
+            previous=open.value
+            if(!opening) return@LaunchedEffect
+            val row=node?.takeIf { it.isAttached } ?: return@LaunchedEffect
+            val origin=row.positionInRoot()
+            // Wait for the animated container to have enough scroll range. An early re-tap
+            // or dragging the page takes precedence, including a horizontal tab swipe.
+            val bottom=snapshotFlow { if(height>=target) target else 0 }.first { it>0 }
+            if(row.isAttached && row.positionInRoot()==origin)
+                anchor.bringIntoView(Rect(0f,0f,row.size.width.toFloat(),bottom.toFloat()))
+        }
+        Box(Modifier.fillMaxWidth().bringIntoViewRequester(anchor)
+            .onGloballyPositioned { node=it; height=it.size.height }){
+            Disclosure(label,open){
+                Column(Modifier.fillMaxWidth().onGloballyPositioned { child ->
+                    val row=node
+                    if(open.value && row!=null && row.isAttached){
+                        val header=(child.positionInRoot().y-row.positionInRoot().y).toInt()
+                        target=header+minOf(preview,child.size.height)
+                    }
+                },verticalArrangement=Arrangement.spacedBy(8.dp)) { content() }
+            }
+        }
     }
 
     @Composable private fun DiagnosticsLink(host:Main,label:String,summary:String,navigate:()->Unit) {
