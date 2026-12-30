@@ -210,6 +210,7 @@ final class ChatRequests {
     c.tools.noteOnly=c.tools.external && c.tools.checkout && !c.tools.planning &&
         !c.taskId.isEmpty() && c.taskId.equals(a.task.optString("localReviewJob"));
     if(a.task.has("roomOwner") && a.task.optBoolean("readOnly")) c.tools.restrictResearch();
+    if(a.task.has("documentReply")) c.tools.documentReply();
     if(a.task.has("roomOwner")) c.tools.detachedWorkspace(a.task.optBoolean("roomForeground"));
     if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
     if(a.task.optBoolean("roomForeground"))TaskPreferences.describe(a,a.task.optString("roomOwner"),c.tools.definitions);

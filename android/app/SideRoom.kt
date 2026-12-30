@@ -371,6 +371,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             check(it.owner==owner && old==null && event==null)
             (it.ref.kind.substringAfter(" · ").take(240)+if(it.previewResult.isEmpty())"" else " · "+it.previewResult).take(240)
         }
+        // Native gesture only. Never reconstruct a grant from model or message text.
+        w.agentReply=delivery?.let {
+            JSONObject().put("uid",it.uid).put("version",it.ref.stored).put("position",it.ref.position)
+                .put("job",it.job).put("thread",it.thread).put("seq",it.seq)
+                .put("mount",SessionLog.id(requireNotNull(sendingTarget).getString("id")))
+        }
         w.agentTarget=sendingTarget
         w.agentOrigin=sourceUid
         w.agentReceipt=event?.getString("job")
@@ -381,7 +387,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         } catch(e:Exception){
             android.util.Log.w("VivyShare","submit "+e.javaClass.simpleName+" "+e.stackTrace.firstOrNull()?.lineNumber)
             throw e
-        } finally {w.agentDelivery=null;w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
+        } finally {w.agentReply=null;w.agentDelivery=null;w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
         if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)
         return receipt ?:error("Core did not accept this turn")

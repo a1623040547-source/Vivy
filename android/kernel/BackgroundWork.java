@@ -77,6 +77,8 @@ final class BackgroundWork {
       identity.put("sourceMount",new JSONObject().put("id",submitted.getString("id"))
           .put("path",submitted.getString("path")));
     }
+    if(room && !research && submitted!=null && submitted.getString("path").equals(path))
+      identity.put("documentReply",t.optJSONObject("documentReply"));
     if(research)ResearchRoute.bindEffort(identity,t,old==null?null:old.source);
     String binding=identity.toString();
     if(room && !implicitRoom && old==null && submitted!=null && path.equals(submitted.optString("path")))

@@ -527,7 +527,7 @@ final class Tasks {
                 .put("actions", new JSONArray());
         if (a.agentScope!=null && a.agentOrigin!=null && order==null)
           a.task.put("roomForeground",true).put("roomOwner",a.agentScope)
-              .put("roomTarget",a.agentTarget)
+              .put("roomTarget",a.agentTarget).put("documentReply",a.agentReply)
               .put("roomPersona",a.agentPersona).put("roomOrigin",a.agentOrigin).put("roomEpoch",a.access.epoch())
               .put("roomProfile",Schedules.INSTANCE.foregroundProfile(a.gateway));
         if(a.agentReceipt!=null && a.task.optBoolean("roomForeground"))
@@ -539,6 +539,14 @@ final class Tasks {
         }
         if (order!=null) a.task.put("roomOwner",order.room)
             .put("roomOrigin",order.origin);
+        if(order!=null && !RoomOrders.research(order)){
+          JSONObject binding=new JSONObject(order.source);
+          JSONObject mount=binding.optJSONObject("sourceMount");
+          JSONObject target=new JSONObject(order.target);
+          if(mount!=null && mount.getString("id").equals(target.getString("id"))
+              && mount.getString("path").equals(target.getString("path")))
+            a.task.put("documentReply",binding.optJSONObject("documentReply"));
+        }
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
         if (note) a.task.put("localReviewJob",a.task.getString("taskId"));
         if(order!=null && RoomOrders.research(order) && !project.isEmpty() && !a.attachments.hasPending()

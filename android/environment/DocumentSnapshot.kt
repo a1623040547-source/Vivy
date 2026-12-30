@@ -112,3 +112,29 @@ internal fun RoomDocument.matchesMount(host:Main,target:String,result:Boolean):B
         WHERE b.scope=? AND b.origin=?""",arrayOf(owner,uid)).use {
         it.moveToFirst() && (if(it.isNull(0)) !result else it.getString(0)==target)
     }
+
+// The slot comes from the active task, never from the requested path or an earlier chat.
+internal fun citedText(host:Main,thread:String,job:String,args:org.json.JSONObject):org.json.JSONObject {
+    val task=host.task
+    fun active()=host.thread==thread && job==host.task?.optString("taskId") &&
+        !task.optBoolean("userStopped") && !task.optBoolean("readOnly")
+    fun missing()=org.json.JSONObject().put("error","cited_document_unavailable")
+    if(!active())return missing()
+    val grant=task.optJSONObject("documentReply") ?: return missing()
+    val doc=roomDocuments(host,task.getString("roomOwner"),grant.getString("uid")).singleOrNull {
+        it.job==grant.getString("job") && it.thread==grant.getString("thread") && it.seq==grant.getInt("seq") &&
+            it.ref.position==grant.getInt("position") && it.ref.stored==grant.getString("version")
+    } ?: return missing()
+    if(!doc.matchesMount(host,grant.getString("mount"),true))return missing()
+    val bytes=verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc).toByteArray()
+    if(!active())return missing()
+    val out=org.json.JSONObject().put("version",doc.ref.stored).put("bytes",bytes.size).put("untrusted",true)
+    if(args.optString("mode")=="info")return out
+    if(args.optString("mode")!="text")return out.put("error","use_text_mode")
+    val at=args.optLong("offset",0)
+    if(at !in 0L..bytes.size.toLong())return out.put("error","invalid_offset")
+    val page=bytes.copyOfRange(at.toInt(),minOf(bytes.size,at.toInt()+8193))
+    val end=utf8PageEnd(page)
+    if(end<page.size)out.put("next",at+end)
+    return out.put("text",Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(page,0,end)).toString())
+}

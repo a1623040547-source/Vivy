@@ -248,6 +248,7 @@ internal class AttachmentFiles(private val host:Main) {
     }
 
     fun access(thread:String,args:JSONObject,seq:Int,job:String,present:(Images.Attachment)->Unit):JSONObject {
+        if(args.optString("ref")=="reply")return citedText(host,thread,job,args)
         val sha=args.getString("sha256")
         require(sha.matches(Regex("[0-9a-f]{64}")))
         val missing=JSONObject().put("error","not_attached")

@@ -170,6 +170,15 @@ final class NativeTools {
     }
   }
 
+  void documentReply() throws JSONException {
+    for(int i=0;i<definitions.length();i++){
+      JSONObject row=definitions.getJSONObject(i);
+      if(!row.getString("name").equals("attachment_read"))continue;
+      row.put("description","Read the original document cited this turn with {ref:'reply',mode:'text'} (no sha256). Follow next via offset. Same-project edit tasks inherit this reference. "+row.getString("description"));
+      row.getJSONObject("inputSchema").put("required",new JSONArray().put("mode"));
+    }
+  }
+
   void detachedWorkspace(boolean foreground) throws JSONException {
     // A detached worker cannot navigate the user's mounted chat.
     for(int i=definitions.length()-1;i>=0;i--){
