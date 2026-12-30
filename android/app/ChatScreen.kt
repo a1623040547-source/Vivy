@@ -108,7 +108,11 @@ internal class ChatScreen private constructor(
         private set
     var paging by mutableStateOf(false)
         private set
-    var pageError by mutableStateOf(false)
+    var pagePivot by mutableStateOf(0)
+        private set
+    var failedPivot by mutableStateOf<Int?>(null)
+        private set
+    var restoreFailed by mutableStateOf(false)
         private set
     var switchingChat by mutableStateOf(false)
     var historyReady by mutableStateOf(true)
@@ -139,7 +143,8 @@ internal class ChatScreen private constructor(
         pageRead?.cancel()
         history=null
         paging=false
-        pageError=false
+        failedPivot=null
+        restoreFailed=false
         historyReady=true
         trimHistory(Int.MAX_VALUE,0)
     }
@@ -161,8 +166,10 @@ internal class ChatScreen private constructor(
         val end=minOf(last,first+95)
         val id=++requestId
         if (initial) historyReady=false
+        pagePivot=pivot
         paging=true
-        pageError=false
+        failedPivot=null
+        restoreFailed=false
         pageRead=reads.launch {
             val page=runCatching {
                 val rows=TurnStore.transcript(db,thread,first,end)
@@ -182,7 +189,8 @@ internal class ChatScreen private constructor(
                     }
                     activities.forEach { (seq,row) -> if (activity(seq)==null) bindActivity(seq,row) }
                 }
-                pageError=page.isFailure
+                failedPivot=if(page.isFailure) pivot else null
+                restoreFailed=initial && page.isFailure
                 paging=false
                 historyReady=true
             }

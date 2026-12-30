@@ -256,6 +256,17 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                                 fontWeight=FontWeight.SemiBold)
                         } else Component(s,id)
                     }
+                } else if (s.restoreFailed) {
+                    Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+                        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                            TextButton({ s.failedPivot?.let { s.loadPage(it,initial=true) } }) {
+                                Text(if(zh) "重试加载上次阅读的位置" else "Retry loading saved position")
+                            }
+                            TextButton({ s.host.sessions.rememberReading(s.host.thread,null,0); s.latest() }) {
+                                Text(if(zh) "查看最新消息" else "Go to latest")
+                            }
+                        }
+                    }
                 } else if (s.historyReady) Thread(s, extensions)
                 // Cover the outgoing transcript while the drawer slides away. Keep
                 // its reading anchor mounted in case the gesture is cancelled.
@@ -586,6 +597,17 @@ internal fun effortLabel(level:String,zh:Boolean):String {
     }
 }
 
+@Composable
+private fun HistoryEdge(s:ChatScreen,pivot:Int,zh:Boolean) {
+    Box(Modifier.fillMaxWidth().heightIn(min=1.dp),contentAlignment=Alignment.Center) {
+        if (s.failedPivot==pivot) TextButton({ s.loadPage(pivot) }) {
+            Text(if(zh) "消息加载失败，重试" else "Couldn’t load messages. Retry")
+        } else if (s.paging && s.pagePivot==pivot) {
+            CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
+        }
+    }
+}
+
 // Retain one sequence for actions and history, but only lay out visible portions
 // of a long answer. Never split a fenced code block across different renderers.
 private data class MessagePart(val seq:Int, val role:String, val original:String,
@@ -716,8 +738,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     LaunchedEffect(follow, state) {
         if (follow) snapshotFlow { state.layoutInfo }.collect { pinEnd() }
     }
-    LaunchedEffect(state,start,end,follow,s.paging,s.pageError) {
-        if (follow || s.paging || s.pageError || s.trial) return@LaunchedEffect
+    LaunchedEffect(state,start,end,follow,s.paging,s.failedPivot) {
+        if (follow || s.paging || s.failedPivot!=null || s.trial) return@LaunchedEffect
         snapshotFlow {
             val visible=state.layoutInfo.visibleItemsInfo
             val ids=visible.mapNotNull { it.key.toString().substringBefore('/').toIntOrNull() }
@@ -727,7 +749,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 !atLive && ids.last()>=end-5 -> end
                 else -> null
             }
-        }.collect { pivot -> if (pivot!=null && !s.paging && !s.pageError) s.loadPage(pivot) }
+        }.collect { pivot -> if (pivot!=null && !s.paging && s.failedPivot==null) s.loadPage(pivot) }
     }
     LazyColumn(Modifier.fillMaxSize().control(s,"messages").drawWithContent {
         drawContent()
@@ -741,11 +763,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             bottom=(18-spec.spacing).coerceAtLeast(0).dp),
         verticalArrangement=Arrangement.spacedBy(spec.spacing.dp)) {
         if (more) item(key="earlier") {
-            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-                TextButton(onClick={ follow=false; s.loadPage(start) },enabled=!s.paging) {
-                    Text(if(s.pageError) { if(zh) "重试" else "Retry" } else if(zh) "更早消息" else "Earlier messages",fontSize=14.sp)
-                }
-            }
+            HistoryEdge(s,start,zh)
         }
         items(rows, key={it.key}, contentType={ if(it.role=="live") "assistant" else it.role }) { part ->
           when (part.role) {
@@ -808,9 +826,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
         }
         item(key="end") {
             if (atLive) Spacer(Modifier.height(1.dp))
-            else TextButton(onClick={ s.loadPage(end) },enabled=!s.paging) {
-                Text(if(zh) "较新消息" else "Newer messages")
-            }
+            else HistoryEdge(s,end,zh)
         }
 
     }
