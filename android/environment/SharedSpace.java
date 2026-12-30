@@ -405,6 +405,9 @@ final class SharedSpace {
             orders.recordRead(a.task.optString("taskId"),a.thread,h.scope+"/"+pkg+suffix,path.path,prior.rev,file);
         }
       }
+      if(command && !research && "read".equals(q.opt("action")) && q.optInt("offset")==0
+          && prior.rev.equals(reply.opt("revision")) && reply.has("body") && !reply.has("error"))
+        RoomReceipts.inspected(a,h,path,prior.rev);
       if(command && reply.optBoolean("saved"))
         RoomReceipts.saved(a,h,path,prior.rev,reply.getString("revision"));
       db.setTransactionSuccessful();

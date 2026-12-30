@@ -26,12 +26,14 @@ final class BackgroundWork {
     if(!fixed){
       if(!base.getString("path").startsWith("/local/") || plan.has("documentReply") || plan.optBoolean("note")
           || !plan.has("slot") || plan.has("assignment"))return null;
-      java.util.List<String> saved=RoomReceipts.INSTANCE.resolve(a,before.thread,0,job,owner);
+      java.util.List<String> saved=RoomReceipts.INSTANCE.evidence(a,before.thread,0,job,owner,true);
       if(saved==null || !base.getString("id").equals(saved.get(1)) || !base.getString("revision").equals(saved.get(2))
-          || saved.get(2).equals(saved.get(3)))return null;
+          || (saved.size()==4 && saved.get(2).equals(saved.get(3))))return null;
+      String revision=saved.get(saved.size()-1);
+      plan.put("inspectionOnly",saved.size()==3);
       JSONObject live=a.space.resolveRoomTarget(base.getString("path"));
-      if(live==null || !saved.get(1).equals(live.opt("id")) || !saved.get(3).equals(live.opt("revision")))return null;
-      plan.put("progressRevision",saved.get(3));
+      if(live==null || !saved.get(1).equals(live.opt("id")) || !revision.equals(live.opt("revision")))return null;
+      plan.put("progressRevision",revision);
     }
     // Bind recent input to the original role and sending mount. Never infer permission from a worker's prose.
     JSONObject mount=plan.optJSONObject("sourceMount");
@@ -51,7 +53,7 @@ final class BackgroundWork {
         if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1))){
           if(!fixed || updates.length()>0){
             JSONObject review=new JSONObject().put("assignment",before.goal).put("updatesNewestFirst",updates)
-                .put("savedRevision",plan.opt("progressRevision")).put("remaining",1);
+                .put(plan.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",plan.opt("progressRevision")).put("remaining",1);
             plan.put("review",review).put("reviewKey",SessionLog.id(job+review.toString()));
           }
           return plan;
@@ -348,7 +350,7 @@ final class BackgroundWork {
             :"No eligible step. Check saved progress, current instructions and authorization.");
       }else if(step.has("review")){
         result.put("reviewed",step.getString("reviewKey")).put("updatesNewestFirst",step.getJSONObject("review").getJSONArray("updatesNewestFirst"))
-            .put("savedRevision",step.opt("progressRevision"));
+            .put(step.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",step.opt("progressRevision"));
       }
     }
     result.remove("goalTruncated");

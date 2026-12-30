@@ -37,22 +37,36 @@ internal object RoomReceipts {
         val db=a.versions.db
         init(db)
         db.execSQL("""UPDATE room_receipt SET base=coalesce(base,?),revision=?,
-            token=CASE WHEN revision IS NULL OR revision=? THEN token ELSE NULL END
+            token=CASE WHEN base IS NULL OR coalesce(revision,base)=? THEN token ELSE NULL END
             WHERE thread=? AND job=? AND seq=? AND project=? AND epoch=?""",
             arrayOf(prior,revision,prior,a.thread,task.optString("taskId"),TurnStore.seq(task),
                 h.scope+"/"+path.project,a.access.epoch()))
     }
-    fun resolve(a:Main,thread:String,start:Int,job:String,room:String):List<String>? {
+    // A read can justify inspecting a remaining assignment, never a saved output.
+    @JvmStatic fun inspected(a:Main,h:SpaceHistory,path:WorkspacePath,revision:String) {
+        val task=a.task
+        if(task.optString("roomOwner").isEmpty() || !a.access.automatic() || task.optBoolean("readOnly"))return
+        val db=a.versions.db
+        init(db)
+        db.execSQL("""UPDATE room_receipt SET base=? WHERE thread=? AND job=? AND seq=?
+            AND project=? AND epoch=? AND base IS NULL AND revision IS NULL""",
+            arrayOf(revision,a.thread,task.optString("taskId"),TurnStore.seq(task),h.scope+"/"+path.project,a.access.epoch()))
+    }
+    fun resolve(a:Main,thread:String,start:Int,job:String,room:String) =
+        evidence(a,thread,start,job,room,false)
+    fun evidence(a:Main,thread:String,start:Int,job:String,room:String,allowInspection:Boolean):List<String>? {
         val db=a.versions.db
         init(db)
         return db.rawQuery("""SELECT r.token,r.project,r.base,r.revision,r.goal,t.body
           FROM room_receipt r JOIN turn_runs u ON u.thread=r.thread AND u.seq=r.seq AND u.job=r.job
           JOIN turns t ON t.thread=r.thread AND t.seq=r.seq AND t.role='user'
           WHERE r.thread=? AND r.seq=? AND r.job=? AND r.epoch=? AND r.token IS NOT NULL
-          AND r.revision IS NOT NULL AND u.status IN ('Answered','Completed','Draft saved')""",
+          AND r.base IS NOT NULL AND u.status IN ('Answered','Completed','Draft saved')""",
           arrayOf(thread,(start+1).toString(),job,a.access.epoch().toString())).use { c ->
             if(!c.moveToFirst() || c.getString(4)!=EnvironmentStore.hash(room+"\u0000"+c.getString(5))) null
-            else List(4){c.getString(it)}
+            else if(c.isNull(3)) {
+                if(allowInspection) List(3){c.getString(it)} else null
+            } else List(4){c.getString(it)}
         }
     }
     private class Target(val revision:String,val file:String,val doc:String,val instructions:String,val mount:String,val project:String,val scope:String,val priorInstructions:String)
