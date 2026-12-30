@@ -45,7 +45,7 @@ def capture(args):
     settings['actions'] = [dict(target=t,after=a) for t,a in (args.action or [(args.target,args.after)])]
     process = subprocess.run(['node', str(Path(__file__).with_name('preview_capture.cjs').resolve())],
                              cwd=destination, check=True, capture_output=True, timeout=90,
-                             input=json.dumps(dict(settings, html=data.decode())).encode())
+                             input=json.dumps(dict(settings, html=data.decode(), minTarget=args.min_target)).encode())
     report = json.loads(process.stdout)
     report.update(visual_review_required=True, source_sha256=hashlib.sha256(data).hexdigest(),
                   settings=settings, minimum=args.minimum, min_target=args.min_target)
@@ -65,7 +65,7 @@ def capture(args):
                 return np.max(abs(first[region] - image[region]), axis=2) > 12
             row['paint_pixels'] = int((diff(masked) & ~diff(restored)).sum())
         row['review'] = (bool(row['omitted']) or not row['paint_pixels'] or
-                         any(not c['expected'] or min(c['spans']) < args.min_target for c in row['controls']) or
+                         any(c['gap'] is not None or not c['expected'] or min(c['spans']) < args.min_target for c in row['controls']) or
                          row['fraction'] is None or row['fraction'] < args.minimum or
                          not row['changed'] or not row['stable'] or bool(row['blocked'] or row['errors']) or
                          any(not all(c['hits']) or not c['enabled'] or not c['visible'] or

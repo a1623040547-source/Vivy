@@ -92,6 +92,34 @@ class PreviewTests(unittest.TestCase):
         </script>""")
         self.assertIn('button#more',row['omitted'])
 
+    def test_unassigned_listener(self):
+        row = self.audit('', 1, extra_html="""<div id="more">Details</div>
+            <script>document.querySelector('#more').addEventListener('click',
+                e=>e.target.textContent='Opened')</script>""")
+        self.assertIn('div#more', row['omitted'])
+
+    def test_after_tap_listener(self):
+        row = self.audit('', 1, extra_html="""<div id="next">Next</div>
+            <script>document.querySelector('button').addEventListener('click',()=>{
+              document.querySelector('#next').addEventListener('pointerup',()=>{})
+            })</script>""")
+        self.assertIn('div#next', row['omitted'])
+
+    def test_off_axis_interceptor(self):
+        row = self.audit('#shield {display:block;left:34px;top:34px;width:12px;height:12px}', 1)
+        self.assertTrue(row['changed'])
+        self.assertTrue(all(row['controls'][0]['hits']))
+        self.assertGreaterEqual(min(row['controls'][0]['spans']), 44)
+        self.assertIsNotNone(row['controls'][0]['gap'])
+
+    def test_round_control_with_label(self):
+        row = self.audit('button {border-radius:50%}', 0, extra_html="""<script>
+          const button=document.querySelector('button');
+          button.innerHTML='<span>Show</span>';
+          button.addEventListener('click',()=>button.classList.add('active'));
+        </script>""")
+        self.assertIsNone(row['controls'][0]['gap'])
+
     def test_clip(self):
         row = self.audit('button {left:-3px}', 1)
         self.assertFalse(row['controls'][0]['visible'])

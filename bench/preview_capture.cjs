@@ -15,7 +15,27 @@ function inventory({target, original}) {
   ).map(n=>n.localName+'#'+n.id);
 }
 
-function measure({selectors:{target, subject, occluder}, actions}) {
+// Read direct handlers through Chrome without replacing the fixture's EventTarget methods.
+// Delegated document handlers and canvas subregions still need explicit action fixtures.
+function listeners(target) {
+  const events = /^(click|dblclick|pointerdown|pointerup|touchstart|touchend|mousedown|mouseup)$/;
+  return [...document.querySelectorAll('*')].filter(n =>
+    !n.matches(target) && n.getClientRects().length && n.checkVisibility({visibilityProperty:true}) &&
+    Object.keys(getEventListeners(n)).some(name => events.test(name))
+  ).map(n => n.localName+'#'+n.id);
+}
+
+async function inspectActions(page, cdp, args) {
+  const omitted = await page.evaluate(inventory, args);
+  const {result, exceptionDetails} = await cdp.send('Runtime.evaluate', {
+    expression: '('+listeners.toString()+')('+JSON.stringify(args.target)+')',
+    includeCommandLineAPI:true, returnByValue:true
+  });
+  if (exceptionDetails || !Array.isArray(result.value)) throw Error('Listener inventory unavailable');
+  return [...new Set([...omitted, ...result.value])];
+}
+
+function measure({selectors:{target, subject, occluder}, actions, minTarget}) {
   const items = [...document.querySelectorAll(target)];
   const layers = [subject, occluder].map(s => [...document.querySelectorAll(s)]);
   if (!items.length || layers.some(l => !l.length)) throw Error('Missing target or layer');
@@ -41,8 +61,22 @@ function measure({selectors:{target, subject, occluder}, actions}) {
       }
       return span*scale;
     });
+    // A clear cross can hide a hole anywhere off axis. Check a circular contact
+    // patch to admit round buttons, recording the first miss in viewport CSS pixels.
+    const radius = Math.min(minTarget, r.width*scale, r.height*scale)/2;
+    let gap = null;
+    scan: for (let dy=.5-radius; dy<radius; dy++) {
+      for (let dx=.5-radius; dx<radius; dx++) {
+        if (dx*dx + dy*dy >= radius*radius) continue;
+        const x = r.left+r.width/2+dx/scale, y = r.top+r.height/2+dy/scale;
+        if (!n.contains(document.elementFromPoint(x,y))) {
+          gap = [x,y];
+          break scan;
+        }
+      }
+    }
     const rules = actions.filter(rule => n.matches(rule.target));
-    return {spans,expected:rules.length===1 ? rules[0].after : null,size:[r.width*scale,r.height*scale], hits, visible,
+    return {spans,gap,expected:rules.length===1 ? rules[0].after : null,size:[r.width*scale,r.height*scale], hits, visible,
       enabled:!n.closest(':disabled,[inert],[aria-disabled=true]')};
   });
   return controls;
@@ -68,11 +102,12 @@ async function inspect(browser, width, height, index) {
     await page.goto(entry);
     await page.evaluate(() => document.fonts.ready);
     const prefix = width+'x'+height+(index ? '-'+index : '');
-    const controls = await page.evaluate(measure, {selectors:config.selectors,actions:config.actions});
+    const controls = await page.evaluate(measure, {selectors:config.selectors,actions:config.actions,minTarget:config.minTarget});
     const original = await page.evaluateHandle(selector => new WeakSet(document.querySelectorAll(selector)),
                                                config.selectors.target);
     const inventoryArgs = {target:config.selectors.target,original};
-    const omitted = await page.evaluate(inventory,inventoryArgs);
+    const cdp = await context.newCDPSession(page);
+    const omitted = await inspectActions(page,cdp,inventoryArgs);
     const control = controls[index];
     if (!control) throw Error('Control inventory changed');
     const target = page.locator(config.selectors.target).nth(index);
@@ -94,7 +129,7 @@ async function inspect(browser, width, height, index) {
     // Wait for the mobile tap highlight to fade before capturing settled layers.
     await page.waitForTimeout(Math.max(400, config.settle));
     const changed = !!active && await active.first().isVisible();
-    const unmapped = await page.evaluate(inventory,inventoryArgs);
+    const unmapped = await inspectActions(page,cdp,inventoryArgs);
     for (const id of unmapped) if (!omitted.includes(id)) omitted.push(id);
     // Freeze the same live DOM for all four exposures. Opacity preserves layout.
     await page.evaluate(() => document.getAnimations().forEach(a => a.pause()));
