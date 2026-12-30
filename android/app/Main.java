@@ -184,18 +184,26 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     Main main=instance;
     return main!=null && main.visible() && id.equals(main.thread);
   }
-  private String noticeThread;
+  private Intent pendingOutcome;
   void outcomeIntent(Intent intent){
-    String destination=TaskNotifications.consume(this,intent);
-    if(destination!=null){noticeThread=destination;openOutcome();}
+    if(TaskNotifications.destination(this,intent)==null)return;
+    pendingOutcome=intent;
+    openOutcome();
   }
   private void openOutcome(){
-    if(noticeThread==null || !foreground || !readyForQueue || live==null || !live.checked)return;
-    String destination=noticeThread;
-    noticeThread=null;
-    if(RoomOutcome.open(this,destination) || !sessions.exists(destination))return;
-    pages.clear();
-    sessions.open(destination);
+    if(pendingOutcome==null || !foreground || !readyForQueue || live==null || !live.checked)return;
+    Intent intent=pendingOutcome;
+    pendingOutcome=null;
+    String destination=TaskNotifications.destination(this,intent);
+    if(destination==null)return;
+    Boolean room=RoomOutcome.open(this,destination);
+    boolean opened=Boolean.TRUE.equals(room);
+    if(room==null && sessions.exists(destination)){
+      pages.clear();
+      sessions.open(destination);
+      opened=true;
+    }
+    TaskNotifications.finish(this,intent,opened);
   }
   ShellActivity permissionWindow(){return visible() && !isFinishing() ? screen : null;}
   Window getWindow(){return screen.getWindow();}
@@ -437,6 +445,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
   void save(Bundle state) {
+    if(pendingOutcome!=null)state.putParcelable("outcome.pending",pendingOutcome);
     if(awaitingLogDestination)state.putString("diagnostic",logTicket);
     if (gateway != null) state.putString("modelWait", requests.recreation());
   }
@@ -445,6 +454,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     releaseFrame();
     screen=owner;
     setBaseContext(owner);
+    if(state!=null && pendingOutcome==null)pendingOutcome=state.getParcelable("outcome.pending");
     getWindow().setBackgroundDrawableResource(R.drawable.vi_window);
     SessionLog.start(getNoBackupFilesDir(),getPackageName(),
         () -> app.getPackageManager().getPackageInfo(app.getPackageName(),0).getLongVersionCode());
@@ -827,7 +837,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           catch (Exception unavailable) { /* Keep the original lease for the next mount. */ }
         }
         if(recoveryThread!=null)sessions.changed();
-        if(noticeThread!=null) openOutcome();
+        if(pendingOutcome!=null) openOutcome();
         else if(foreground && !running && !busy) sessions.restoreVisit();
         if(idleAfterMount)ui.post(this::releaseIdle);
       }

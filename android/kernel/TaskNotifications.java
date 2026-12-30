@@ -103,17 +103,23 @@ final class TaskNotifications {
     saved.apply();
   }
 
-  static synchronized String consume(Context c, Intent intent) {
+  static synchronized String destination(Context c, Intent intent) {
     if (intent == null || !ACTION.equals(intent.getAction()) || intent.getData() == null) return null;
     String thread = intent.getData().getLastPathSegment();
     if (thread == null || thread.isEmpty()) return null;
     SharedPreferences routes = c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
     String token = routes.getString("ticket:" + thread, null);
     if (!TaskNotice.matches(token, intent.getStringExtra("ticket"))) return null;
-    String job=routes.getString("last:"+thread,"").split("/",2)[0];
-    new SessionLog("",thread,job).scheduled("ok","notification_opened",routes.getInt("rule:"+thread,0));
-    routes.edit().remove("ticket:" + thread).remove("rule:"+thread).apply();
     return thread;
+  }
+
+  static synchronized void finish(Context c, Intent intent, boolean opened) {
+    String thread=destination(c,intent);
+    if(thread==null)return; // A newer receipt may already own the slot.
+    SharedPreferences routes=c.getSharedPreferences(CHANNEL,Context.MODE_PRIVATE);
+    String job=routes.getString("last:"+thread,"").split("/",2)[0];
+    if(opened)new SessionLog("",thread,job).scheduled("ok","notification_opened",routes.getInt("rule:"+thread,0));
+    routes.edit().remove("ticket:" + thread).remove("rule:"+thread).apply();
   }
 
   static synchronized void forget(Context c, String thread) {

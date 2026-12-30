@@ -668,13 +668,14 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
 }
 
 internal object RoomOutcome {
-    @JvmStatic fun open(host:Main,thread:String):Boolean {
-        val owner=RoomThreads(host.versions.db).ownerOf(thread) ?: return false
+    // null denotes an ordinary conversation. A missing room must never fall through to chat.
+    @JvmStatic fun open(host:Main,thread:String):Boolean? {
+        val owner=RoomThreads(host.versions.db).ownerOf(thread) ?: return null
         val id=owner.substringBefore('/')
         val entry=host.skills.library.installed().singleOrNull {
             it.id==id && it.visible && it.application && !it.portable
-        } ?:return true
-        val target=host.skills.module(id) as? SideRoom ?:return true
+        } ?:return false
+        val target=host.skills.module(id) as? SideRoom ?:return false
         val port=RoomPort(host.live,id)
         host.pages.clear()
         host.pages.open(entry.name,scroll=false){ port.attach(it);target.Content(host,port,host.outcomes.chinese()) }
