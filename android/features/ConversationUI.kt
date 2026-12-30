@@ -295,7 +295,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                 TextExtensionResult(extensions, 0, s.draft)
             }
             if (!s.trial && !s.working) s.host.buildTip.Status(Color(spec.ink))
-            if(!s.trial) QueuedMessages(s,zh,(this@BoxWithConstraints.maxHeight*.38f).coerceAtLeast(52.dp))
+            if(!s.trial) QueuedMessages(s,(this@BoxWithConstraints.maxHeight*.38f).coerceAtLeast(52.dp))
             Composer(s,compact,extraLimit,hasPending,extensions,zh)
         }
     }
@@ -796,8 +796,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                 if(part.seq==total && s.current()) PlanActions(s,part.seq,zh)
             }
             "render" -> key(part.body) { RenderEvidence(s,part.body,zh) }
-            "steer" -> SteeringReceipt(part.body,zh,Color(spec.ink))
-            "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body,zh)
+            "steer" -> SteeringReceipt(part.body,Color(spec.ink))
+            "question" -> InlineQuestion(s,part.key.substringAfter("/public/"),part.body)
             "public" -> Text(part.body,color=Color(spec.ink),fontSize=16.sp,lineHeight=24.sp,
                 modifier=Modifier.fillMaxWidth().semantics { testTag="publicCommentary" })
             "live" -> LiveText(s, streaming)
@@ -1006,7 +1006,7 @@ private fun Composer(
                         ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
                         Spacer(Modifier.width(6.dp))
                     }
-                    if(followUp) RunningSend(s,zh,hasPending)
+                    if(followUp) RunningSend(s,hasPending)
                     Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
                         .semantics { contentDescription=if (stopping) (if (zh) "停止" else "Stop") else if (zh) "发送" else s.label("run") }
                         .clickable(enabled=ready,role=Role.Button) {

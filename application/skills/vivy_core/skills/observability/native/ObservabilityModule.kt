@@ -93,7 +93,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 status=="Failed"->t("Task failed","任务失败")
                 status=="Completed"->t("Completed","已完成")
                 status=="Answered"->t("Answered","已回复")
-                else->taskStatusLabel(status,zh,t("Status unknown","状态未知"))
+                else->taskStatusLabel(status,host,t("Status unknown","状态未知"))
             }
             if(running || failed || status.isNotBlank()){
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){

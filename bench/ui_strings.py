@@ -32,6 +32,10 @@ owners = {
     "connection": ["Connections"],
     "workspace": ["WorkspacePanel", "SessionMenu", "../environment/SharedSpace.java"],
     "schedule": ["SchedulePanel", "../features/ConversationUI"],
+    "activity": ["../features/ActivityTimeline"],
+    "turn": ["../features/TurnActions"],
+    "question": ["../features/InlineQuestion"],
+    "widget": ["TaskWidget"],
     "peer": ["PeerTransfer", "PeerNearby"],
 }
 for owner, screens in owners.items():

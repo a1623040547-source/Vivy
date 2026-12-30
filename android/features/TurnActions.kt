@@ -25,12 +25,13 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.UUID
 
-@Composable internal fun SteeringReceipt(text:String,zh:Boolean,ink:Color) {
+@Composable internal fun SteeringReceipt(text:String,ink:Color) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val data=remember(text){JSONObject(text)}
     val title=when(data.optString("status")){
-        "accepted" -> if(zh)"已引导本轮" else "Sent to current turn"
-        "rejected" -> if(zh)"本轮未接收" else "Not accepted"
-        else -> if(zh)"未确认送达，未重发" else "Delivery unknown · not resent"
+        "accepted" -> ctx.getString(R.string.vi_turn_accepted)
+        "rejected" -> ctx.getString(R.string.vi_turn_rejected)
+        else -> ctx.getString(R.string.vi_turn_uncertain)
     }
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End){
         Text(title,style=MaterialTheme.typography.labelMedium,color=ink.copy(alpha=.7f))
@@ -38,13 +39,13 @@ import java.util.UUID
     }
 }
 
-@Composable internal fun RunningSend(s:ChatScreen,zh:Boolean,files:Boolean) {
+@Composable internal fun RunningSend(s:ChatScreen,files:Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val host=s.host
     val queue=host.tasks.queue
     var choosing by remember(s){mutableStateOf(false)}
     var sending by remember(s){mutableStateOf(false)}
     val ink=Color(s.spec.ink)
-    fun t(en:String,cn:String)=if(zh)cn else en
     var target by remember(s){ mutableStateOf("") }
     var predecessor by remember(s){ mutableStateOf("") }
     Box {
@@ -53,18 +54,18 @@ import java.util.UUID
             predecessor=host.task.optString("taskId")
             choosing=true
         },enabled=!sending && !queue.saving,modifier=Modifier.width(84.dp).heightIn(min=48.dp)
-            .semantics {contentDescription=t("Send options","发送选项")},contentPadding=PaddingValues(0.dp)) {
-            Text(if(sending)t("Sending…","发送中…") else t("Send to","发送到"),color=ink,maxLines=1)
+            .semantics {contentDescription=ctx.getString(R.string.vi_turn_options)},contentPadding=PaddingValues(0.dp)) {
+            Text(if(sending)ctx.getString(R.string.vi_turn_sending) else ctx.getString(R.string.vi_turn_send_to),color=ink,maxLines=1)
             if(!sending) Glyph("arrow",ink,Modifier.size(16.dp))
         }
         ActionMenu(choosing,{choosing=false},Color(s.spec.paper),282){
             val allowed=!files && target.isNotBlank() && host.requests.canSteer()
             Column(Modifier.fillMaxWidth()){
-                ListItem(leadingContent={Glyph("steer",if(allowed)ink else ink.copy(alpha=.5f),Modifier.size(21.dp))},headlineContent={Text(t("Steer this turn","引导本轮"),fontWeight=FontWeight.Medium)},
+                ListItem(leadingContent={Glyph("steer",if(allowed)ink else ink.copy(alpha=.5f),Modifier.size(21.dp))},headlineContent={Text(ctx.getString(R.string.vi_turn_steer),fontWeight=FontWeight.Medium)},
                     supportingContent={Text(when {
-                        files -> t("Files can be queued for a new turn.","附件可加入下一轮。")
-                        !allowed -> t("This turn cannot accept input now.","当前步骤暂时无法接收补充。")
-                        else -> t("Send a correction while the task is running.","把补充交给正在执行的任务。")
+                        files -> ctx.getString(R.string.vi_turn_files)
+                        !allowed -> ctx.getString(R.string.vi_turn_blocked)
+                        else -> ctx.getString(R.string.vi_turn_correction)
                     })},modifier=Modifier.clickable(enabled=allowed,role=Role.Button){
                         choosing=false
                         val draft=s.draft
@@ -76,32 +77,32 @@ import java.util.UUID
                                 if(s.current() && s.draft==draft && status=="accepted")s.draft=""
                             }){
                             sending=false
-                            host.message(t("Turn ended. Draft kept.","本轮已结束，草稿已保留。"))
+                            host.message(ctx.getString(R.string.vi_turn_ended))
                         }
                     },colors=ListItemDefaults.colors(containerColor=Color.Transparent,
                         headlineColor=if(allowed)ink else ink.copy(alpha=.48f)))
-                ListItem(leadingContent={Glyph("queue",ink,Modifier.size(21.dp))},headlineContent={Text(t("Add to queue","加入队列"),fontWeight=FontWeight.Medium)},
-                    supportingContent={Text(t("Start after this task finishes.","当前任务完成后按顺序开始。"))},
+                ListItem(leadingContent={Glyph("queue",ink,Modifier.size(21.dp))},headlineContent={Text(ctx.getString(R.string.vi_turn_enqueue),fontWeight=FontWeight.Medium)},
+                    supportingContent={Text(ctx.getString(R.string.vi_turn_after))},
                     modifier=Modifier.clickable(role=Role.Button){
                         choosing=false
                         if(s.current() && predecessor==host.task.optString("taskId") && queue.add(s.draft.trim()))s.draft=""
-                        else if(s.current())host.message(t("Could not queue. Draft kept.","未能加入队列，草稿已保留。"))
+                        else if(s.current())host.message(ctx.getString(R.string.vi_turn_failed))
                     },colors=ListItemDefaults.colors(containerColor=Color.Transparent,headlineColor=ink))
             }
         }
     }
 }
 
-@Composable internal fun QueuedMessages(s:ChatScreen,zh:Boolean,maxHeight:Dp){
+@Composable internal fun QueuedMessages(s:ChatScreen,maxHeight:Dp){
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val q=s.host.tasks.queue
     val entries=q.entries()
     if(entries.isEmpty())return
     var open by remember(s){mutableStateOf(false)}
     var editor by remember(s){mutableStateOf<String?>(null)}
     val edit=entries.firstOrNull{ it.id==editor }
-    fun t(en:String,cn:String)=if(zh)cn else en
     val ink=Color(s.spec.ink)
-    val title=(if(s.working)t("Queued","排队中") else t("Queue paused","队列已暂停"))+" · "+entries.size
+    val title=(if(s.working)ctx.getString(R.string.vi_turn_queued) else ctx.getString(R.string.vi_turn_paused))+" · "+entries.size
     // Keep the editor reachable even when the IME leaves little vertical space.
     Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).heightIn(max=maxHeight).animateContentSize(tween(150))){
         HorizontalDivider()
@@ -112,13 +113,13 @@ import java.util.UUID
             BackHandler { editor=null }
             Column(Modifier.verticalScroll(rememberScrollState())){
                 OutlinedTextField(text,{if(it.length<=4000)text=it},maxLines=4,
-                    shape=RoundedCornerShape(14.dp),label={Text(t("Edit queued message","修改队列消息"))},
+                    shape=RoundedCornerShape(14.dp),label={Text(ctx.getString(R.string.vi_turn_edit_message))},
                     modifier=Modifier.fillMaxWidth().focusRequester(focus))
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    TextButton({editor=null}) { Text(t("Cancel","取消")) }
+                    TextButton({editor=null}) { Text(ctx.getString(R.string.vi_turn_cancel)) }
                     Spacer(Modifier.weight(1f))
                     Button({if(q.edit(edit.id,text.trim()))editor=null},enabled=!q.saving&&text.isNotBlank()) {
-                        Text(t("Save","保存"))
+                        Text(ctx.getString(R.string.vi_turn_save))
                     }
                 }
             }
@@ -137,7 +138,7 @@ import java.util.UUID
                 BackHandler { open=false }
                 LazyColumn(Modifier.fillMaxWidth()){
                     if(!s.working)item{
-                        TextButton({q.start();open=false},enabled=!q.saving){Text(t("Continue queue","继续队列"))}
+                        TextButton({q.start();open=false},enabled=!q.saving){Text(ctx.getString(R.string.vi_turn_resume))}
                     }
                     itemsIndexed(entries,key={_,item->item.id}) { i,item->
                         var menu by remember{ mutableStateOf(false) }
@@ -146,19 +147,19 @@ import java.util.UUID
                             Column(Modifier.weight(1f)){
                                 Text(item.text,color=ink,fontSize=15.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
                                 if(item.plan || item.effort.isNotBlank())Text(
-                                    listOfNotNull(if(item.plan)t("Plan","计划") else null,item.effort.takeIf{it.isNotBlank()}).joinToString(" · "),
+                                    listOfNotNull(if(item.plan)ctx.getString(R.string.vi_turn_plan) else null,item.effort.takeIf{it.isNotBlank()}).joinToString(" · "),
                                     style=MaterialTheme.typography.labelMedium,color=ink.copy(alpha=.7f))
                                 for(file in item.files)Text(file,style=MaterialTheme.typography.bodySmall)
                             }
                             Box {
                                 IconButton({menu=true},enabled=!q.saving,modifier=Modifier.semantics{
-                                    contentDescription=t("Manage queued message ","管理队列消息 ")+(i+1)
+                                    contentDescription=ctx.getString(R.string.vi_turn_manage, i+1)
                                 }) {Glyph("options",ink,Modifier.size(20.dp))}
                                 ActionMenu(menu,{menu=false},Color(s.spec.paper),180){
-                                    DropdownMenuItem({Text(t("Edit","编辑"))},{menu=false;editor=item.id})
-                                    if(i>0)DropdownMenuItem({Text(t("Move up","上移"))},{menu=false;q.move(item.id,-1)})
-                                    if(i<entries.lastIndex)DropdownMenuItem({Text(t("Move down","下移"))},{menu=false;q.move(item.id,1)})
-                                    DropdownMenuItem({Text(t("Remove","撤回"))},{menu=false;q.remove(item.id)})
+                                    DropdownMenuItem({Text(ctx.getString(R.string.vi_turn_edit))},{menu=false;editor=item.id})
+                                    if(i>0)DropdownMenuItem({Text(ctx.getString(R.string.vi_turn_up))},{menu=false;q.move(item.id,-1)})
+                                    if(i<entries.lastIndex)DropdownMenuItem({Text(ctx.getString(R.string.vi_turn_down))},{menu=false;q.move(item.id,1)})
+                                    DropdownMenuItem({Text(ctx.getString(R.string.vi_turn_remove))},{menu=false;q.remove(item.id)})
                                 }
                             }
                         }

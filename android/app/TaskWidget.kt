@@ -57,11 +57,11 @@ internal class TaskWidget : AppWidgetProvider() {
             return PendingIntent.getActivity(c,if(edit) -id else id,intent,PendingIntent.FLAG_IMMUTABLE or flags)
         }
 
-        private fun label(state:String,zh:Boolean) = when(state) {
-            "Running" -> if(zh) "进行中" else "In progress"
-            "Answered" -> if(zh) "已回复" else "Reply ready"
-            "Completed" -> if(zh) "本轮结束" else "Turn finished"
-            else -> taskStatusLabel(state,zh,if(zh) "查看任务" else "View task")
+        private fun label(state:String,c:Context) = when(state) {
+            "Running" -> c.getString(R.string.vi_widget_running)
+            "Answered" -> c.getString(R.string.vi_widget_answered)
+            "Completed" -> c.getString(R.string.vi_widget_finished)
+            else -> taskStatusLabel(state,c,c.getString(R.string.vi_widget_view))
         }
 
         // Main thread only. Refresh keeps the ticket. A rebind invalidates both old actions.
@@ -74,13 +74,12 @@ internal class TaskWidget : AppWidgetProvider() {
                 val row=JSONObject().put("thread",t.thread()).put("job",t.job()).put("seq",t.seq()).put("ticket",t.ticket())
                 saved.edit().putString("$id",row.toString()).putString("s$id",if(t.seq()==0) "" else state).apply()
             }
-            val zh=c.resources.configuration.locales[0].language=="zh"
             val views=RemoteViews(c.packageName,R.layout.vi_task_widget)
             val flags=if(changed) PendingIntent.FLAG_CANCEL_CURRENT else 0
             val choose=tap(c,id,true,t.ticket(),flags)
             val bound=t.seq()>0
             views.setTextViewText(R.id.vi_task_label,c.getString(R.string.vi_task_widget)+(if(bound)" · "+t.seq() else ""))
-            views.setTextViewText(R.id.vi_task_state,if(bound)label(state,zh) else c.getString(R.string.vi_task_choose))
+            views.setTextViewText(R.id.vi_task_state,if(bound)label(state,c) else c.getString(R.string.vi_task_choose))
             views.setViewVisibility(R.id.vi_task_change,if(bound)View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.vi_task_change,choose)
             views.setOnClickPendingIntent(R.id.vi_task_open,if(bound)tap(c,id,false,t.ticket(),flags) else choose)
@@ -144,10 +143,10 @@ internal class TaskWidget : AppWidgetProvider() {
             }
             val list=rows
             if(list==null) { CircularProgressIndicator();return }
-            if(list.isEmpty())Text(if(zh)"暂无可选任务" else "No tasks available")
+            if(list.isEmpty())Text(a.getString(R.string.vi_widget_empty))
             key(before) {
                 LazyColumn(Modifier.fillMaxWidth()) {
-                    if(cursors.size>1)item { TextButton({if(cursors.size>1)cursors.removeAt(cursors.lastIndex)}) { Text(if(zh)"上一页" else "Previous") } }
+                    if(cursors.size>1)item { TextButton({if(cursors.size>1)cursors.removeAt(cursors.lastIndex)}) { Text(a.getString(R.string.vi_widget_previous)) } }
                     items(list.take(40)) { item ->
                         val t=item.target
                         Column(Modifier.fillMaxWidth().clickable {
@@ -167,14 +166,14 @@ internal class TaskWidget : AppWidgetProvider() {
                             val title=item.title.trim()
                             val body=item.text.trim()
                             val summary=if(title.isNotEmpty() && !body.startsWith(title))title
-                                else if(zh)"会话更新于 $date" else "Chat updated $date"
+                                else a.getString(R.string.vi_widget_updated, date)
                             Text(summary+" · "+t.seq(),style=MaterialTheme.typography.labelLarge,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(body.ifEmpty { title },style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                         HorizontalDivider()
                     }
-                    if(list.size>40)item { TextButton({if(before==cursors.last())cursors.add(list[39].row)}) { Text(if(zh)"下一页" else "Next") } }
+                    if(list.size>40)item { TextButton({if(before==cursors.last())cursors.add(list[39].row)}) { Text(a.getString(R.string.vi_widget_next)) } }
                 }
             }
         }

@@ -28,8 +28,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The live RPC owns the draft. Persisted answers are read-only transcript items. */
-@Composable internal fun InlineQuestion(s: ChatScreen, key: String, body: String, zh: Boolean) {
-    fun t(en:String,cn:String)=if(zh)cn else en
+@Composable internal fun InlineQuestion(s: ChatScreen, key: String, body: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val message=remember(body){ JSONObject(body) }
     val questions=message.getJSONArray("questions")
     val live=s.host.requests.question(key)
@@ -42,10 +42,10 @@ import org.json.JSONObject
         HorizontalDivider(Modifier.padding(bottom=6.dp))
         if(live==null){
             val state=when(message.optString("state")){
-                "answered" -> t("Answered","已回答")
-                "skipped" -> t("Skipped","已跳过")
-                "cancelled" -> t("Cancelled","已取消")
-                else -> t("Request no longer active","请求已失效")
+                "answered" -> ctx.getString(R.string.vi_question_answered)
+                "skipped" -> ctx.getString(R.string.vi_question_skipped)
+                "cancelled" -> ctx.getString(R.string.vi_question_cancelled)
+                else -> ctx.getString(R.string.vi_question_expired)
             }
             Text(state,style=MaterialTheme.typography.labelLarge,color=muted)
             repeat(count) { i ->
@@ -84,7 +84,7 @@ import org.json.JSONObject
             submitted=live.reply.complete(result)
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text(t("Awaiting answer","待回答"),Modifier.weight(1f),color=muted,fontSize=14.sp)
+            Text(ctx.getString(R.string.vi_question_waiting),Modifier.weight(1f),color=muted,fontSize=14.sp)
             if(count>1)Text("${index+1} / $count",color=muted,fontSize=14.sp)
         }
         Text(q.getString("question"),fontWeight=FontWeight.SemiBold,fontSize=18.sp,lineHeight=26.sp)
@@ -116,7 +116,7 @@ import org.json.JSONObject
             OutlinedTextField(answer,{select(it,true)},modifier=Modifier.fillMaxWidth().focusRequester(focus),
                 enabled=!submitted,label={
                     val subject=q.optString("header").trim()
-                    Text(listOf(subject,t("Your reply","自己回答")).filter { it.isNotBlank() }.joinToString(" · "),
+                    Text(listOf(subject,ctx.getString(R.string.vi_question_reply)).filter { it.isNotBlank() }.joinToString(" · "),
                         maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 },maxLines=5,shape=RoundedCornerShape(14.dp),
                 keyboardOptions=if(q.optBoolean("isSecret"))KeyboardOptions(keyboardType=KeyboardType.Password)
@@ -127,7 +127,7 @@ import org.json.JSONObject
             TextButton({select("",true)},enabled=!submitted){
                 Glyph("edit",ink,Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(t("Write my own answer","自己回答"),color=ink)
+                Text(ctx.getString(R.string.vi_question_custom),color=ink)
             }
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
@@ -135,9 +135,9 @@ import org.json.JSONObject
                 modifier=Modifier.weight(1f,fill=false),contentPadding=PaddingValues(horizontal=4.dp)){
                 if(index>0)Glyph("prev",ink,Modifier.size(17.dp))
                 Text(when{
-                    index>0->t("Previous","上一题")
-                    count>1->t("Skip all","跳过本组")
-                    else->t("Skip","跳过")
+                    index>0->ctx.getString(R.string.vi_question_previous)
+                    count>1->ctx.getString(R.string.vi_question_skip_all)
+                    else->ctx.getString(R.string.vi_question_skip)
                 },color=ink)
             }
             Button({if(index<count-1)page(index+1)else finish(false)}, enabled=!submitted && answer.isNotBlank(),
@@ -146,9 +146,9 @@ import org.json.JSONObject
                 colors=ButtonDefaults.buttonColors(containerColor=ink,disabledContainerColor=Color(0xffeff0f2),
                     disabledContentColor=Color(0xff666b72))){
                 Text(when{
-                    index<count-1->t("Next","下一题")
-                    count>1->t("Submit $count answers","提交 ${count} 项回答")
-                    else->t("Submit answer","提交回答")
+                    index<count-1->ctx.getString(R.string.vi_question_next)
+                    count>1->ctx.getString(R.string.vi_question_submit_many, count)
+                    else->ctx.getString(R.string.vi_question_submit)
                 })
             }
         }

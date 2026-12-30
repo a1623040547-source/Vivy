@@ -28,102 +28,100 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun JSONObject.label(zh: Boolean, active: Boolean, streaming: Boolean = false): String {
-    fun t(en: String, cn: String) = if (zh) cn else en
+private fun JSONObject.label(ctx: android.content.Context, active: Boolean, streaming: Boolean = false): String {
     return when (optString("kind")) {
-        "end" -> t("Stopped", "已停止")
+        "end" -> ctx.getString(R.string.vi_activity_stopped)
         "note" -> optString("note")
         "model" -> when {
-            !active -> t("Model request", "请求模型")
-            streaming -> t("Responding", "正在回复")
-            else -> t("Waiting for model", "等待模型回复")
+            !active -> ctx.getString(R.string.vi_activity_request)
+            streaming -> ctx.getString(R.string.vi_activity_responding)
+            else -> ctx.getString(R.string.vi_activity_waiting_model)
         }
-        "prepare" -> t("Preparing context", "整理上下文")
-        "resume" -> t("Resuming work", "从中断处继续")
+        "prepare" -> ctx.getString(R.string.vi_activity_prepare)
+        "resume" -> ctx.getString(R.string.vi_activity_resume_work)
         "retry" -> {
             val seconds=(optLong("delayMs")+999)/1000
-            t("Retrying after $seconds s", "${seconds} 秒后重试")
+            ctx.getString(R.string.vi_activity_retry_after, seconds)
         }
-        "compress" -> t("Condensing context", "精简上下文")
-        "inspect" -> t("Inspecting project", "检查项目结构")
-        "edit" -> t("Updating draft", "更新草稿")
-        "test" -> t("Running checks", "运行验证")
-        "repair" -> t("Investigating a problem", "定位问题")
-        "observe" -> t("Checking coverage", "检查验证范围")
-        "query" -> t("Reading remote data", "读取远端数据")
-        "request" -> t("Sending remote request", "提交远端请求")
-        "repositories" -> t("Finding writable repositories", "查找可写入的仓库")
-        "compare" -> t("Comparing project files", "对比项目文件")
-        "publish" -> t("Publishing changes", "正在发布改动")
-        "review" -> t("Reviewing results", "复核结果")
-        "build" -> t("Building update", "构建更新")
-        "package" -> t("Checking exported build", "核验导出的安装包")
-        "install" -> t("Submitting installation", "提交安装")
+        "compress" -> ctx.getString(R.string.vi_activity_compress)
+        "inspect" -> ctx.getString(R.string.vi_activity_inspect)
+        "edit" -> ctx.getString(R.string.vi_activity_update_draft)
+        "test" -> ctx.getString(R.string.vi_activity_checks)
+        "repair" -> ctx.getString(R.string.vi_activity_investigate)
+        "observe" -> ctx.getString(R.string.vi_activity_coverage)
+        "query" -> ctx.getString(R.string.vi_activity_remote_read)
+        "request" -> ctx.getString(R.string.vi_activity_remote_request)
+        "repositories" -> ctx.getString(R.string.vi_activity_repositories)
+        "compare" -> ctx.getString(R.string.vi_activity_compare_files)
+        "publish" -> ctx.getString(R.string.vi_activity_publish)
+        "review" -> ctx.getString(R.string.vi_activity_review)
+        "build" -> ctx.getString(R.string.vi_activity_build)
+        "package" -> ctx.getString(R.string.vi_activity_verify_export)
+        "install" -> ctx.getString(R.string.vi_activity_install)
         "tool" -> when (optString("op")) {
-            "answer", "chat", "clarify", "blocked", "finish" -> t("Preparing reply", "整理回复")
-            "goal", "plan" -> t("Planning the work", "制订计划")
-            "history" -> t("Looking up history", "查阅历史")
-            "android_shell" -> t("Running Android command", "运行 Android 命令")
-            "read", "list", "inspect", "tree", "paths", "stat" -> t("Reading project files", "读取项目文件")
-            "search", "grep", "find" -> t("Searching project", "搜索项目")
+            "answer", "chat", "clarify", "blocked", "finish" -> ctx.getString(R.string.vi_activity_reply)
+            "goal", "plan" -> ctx.getString(R.string.vi_activity_planning)
+            "history" -> ctx.getString(R.string.vi_activity_history)
+            "android_shell" -> ctx.getString(R.string.vi_activity_shell)
+            "read", "list", "inspect", "tree", "paths", "stat" -> ctx.getString(R.string.vi_activity_read)
+            "search", "grep", "find" -> ctx.getString(R.string.vi_activity_search)
             "git_grep" -> "Git grep"
-            "git_diff", "diff" -> t("Comparing changes", "对比改动")
-            "skill" -> t("Using a skill", "调用技能")
-            "project" -> t("Using the workspace", "操作工作空间")
-            "batch" -> t("Running tools", "批量执行工具")
-            "write", "edit", "patch", "apply", "remove", "move" -> t("Editing draft", "修改草稿")
-            "run" -> t("Running a local task", "执行本地任务")
-            "verify", "execute", "agent_test" -> t("Running checks", "运行验证")
-            "ui_inspect", "outline" -> t("Inspecting the interface", "查看界面结构")
-            "knowledge" -> t("Looking up sources", "查阅资料")
-            "provider", "config" -> t("Checking settings", "查看配置")
-            "document", "image" -> t("Handling an attachment", "处理附件")
-            "screenshot" -> t("Capturing the interface", "截取应用界面")
-            "state", "capabilities", "discover", "prompt_trace" -> t("Inspecting capabilities", "检查可用工具")
-            "acceptance" -> t("Reviewing checks", "查阅验收结果")
-            "memory" -> t("Checking preferences", "查看偏好")
-            "resume" -> t("Loading draft", "加载草稿")
-            "recover" -> t("Opening recovery", "打开版本恢复")
-            "invoke" -> t("Using an app feature", "调用应用功能")
-            "install_update" -> t("Checking update request", "检查更新请求")
-            "export_apk" -> t("Preparing APK export", "准备导出 APK")
-            "apply_patch" -> t("Applying patch", "应用补丁")
-            "build", "deliver" -> t("Preparing a build", "准备构建")
-            else -> if (optString("op").startsWith("skill.")) t("Using a skill", "调用技能")
-                else t("Using a tool", "调用工具")
+            "git_diff", "diff" -> ctx.getString(R.string.vi_activity_diff)
+            "skill" -> ctx.getString(R.string.vi_activity_skill)
+            "project" -> ctx.getString(R.string.vi_activity_workspace)
+            "batch" -> ctx.getString(R.string.vi_activity_tools)
+            "write", "edit", "patch", "apply", "remove", "move" -> ctx.getString(R.string.vi_activity_edit_draft)
+            "run" -> ctx.getString(R.string.vi_activity_local_run)
+            "verify", "execute", "agent_test" -> ctx.getString(R.string.vi_activity_checks)
+            "ui_inspect", "outline" -> ctx.getString(R.string.vi_activity_inspect_ui)
+            "knowledge" -> ctx.getString(R.string.vi_activity_sources)
+            "provider", "config" -> ctx.getString(R.string.vi_activity_settings)
+            "document", "image" -> ctx.getString(R.string.vi_activity_attachment)
+            "screenshot" -> ctx.getString(R.string.vi_activity_screenshot)
+            "state", "capabilities", "discover", "prompt_trace" -> ctx.getString(R.string.vi_activity_capabilities)
+            "acceptance" -> ctx.getString(R.string.vi_activity_review_checks)
+            "memory" -> ctx.getString(R.string.vi_activity_preferences)
+            "resume" -> ctx.getString(R.string.vi_activity_load_draft)
+            "recover" -> ctx.getString(R.string.vi_activity_recovery)
+            "invoke" -> ctx.getString(R.string.vi_activity_app_feature)
+            "install_update" -> ctx.getString(R.string.vi_activity_check_install)
+            "export_apk" -> ctx.getString(R.string.vi_activity_prepare_export)
+            "apply_patch" -> ctx.getString(R.string.vi_activity_patch)
+            "build", "deliver" -> ctx.getString(R.string.vi_activity_prepare_build)
+            else -> if (optString("op").startsWith("skill.")) ctx.getString(R.string.vi_activity_skill)
+                else ctx.getString(R.string.vi_activity_tool)
         }
-        else -> t("Working", "处理中")
+        else -> ctx.getString(R.string.vi_activity_working)
     } + listOf("file","range","count").map { optString(it) }
         .filter { it.isNotBlank() }.distinct().joinToString(" · ").let { if (it.isEmpty()) "" else " · $it" }
 }
 
-internal fun taskStatusLabel(status: String, zh: Boolean, fallback: String? = null): String {
-    fun t(en: String, cn: String) = if (zh) cn else en
+internal fun taskStatusLabel(status: String, ctx: android.content.Context, fallback: String? = null): String {
     return when (status) {
-        "Transferred" -> t("Switched chat", "已切换会话")
-        "Interrupted" -> t("Interrupted", "已中断")
-        "Cancelled", "Declined" -> t("Stopped", "已停止")
-        "Paused" -> t("Paused", "已暂停")
-        "Failed", "Provider failed" -> t("Not completed", "未完成")
-        "Draft saved" -> t("Draft saved", "草稿已保存")
-        "Review required" -> t("Ready for review", "待审核")
-        "Activated" -> t("Update verified", "更新验证通过")
-        "Exported" -> t("Exported", "已导出")
-        "Awaiting evidence" -> t("Awaiting verification", "待实测")
-        "Awaiting install" -> t("Awaiting install", "等待安装")
-        "Installing" -> t("Installing", "正在安装")
-        "Checking update" -> t("Checking update", "验证更新")
-        "Waiting" -> t("Awaiting your reply", "等待回复")
-        else -> fallback ?: t("Activity", "执行记录")
+        "Transferred" -> ctx.getString(R.string.vi_activity_transferred)
+        "Interrupted" -> ctx.getString(R.string.vi_activity_interrupted)
+        "Cancelled", "Declined" -> ctx.getString(R.string.vi_activity_stopped)
+        "Paused" -> ctx.getString(R.string.vi_activity_paused)
+        "Failed", "Provider failed" -> ctx.getString(R.string.vi_activity_failed)
+        "Draft saved" -> ctx.getString(R.string.vi_activity_draft_saved)
+        "Review required" -> ctx.getString(R.string.vi_activity_review_required)
+        "Activated" -> ctx.getString(R.string.vi_activity_verified)
+        "Exported" -> ctx.getString(R.string.vi_activity_exported)
+        "Awaiting evidence" -> ctx.getString(R.string.vi_activity_awaiting_verification)
+        "Awaiting install" -> ctx.getString(R.string.vi_activity_awaiting_install)
+        "Installing" -> ctx.getString(R.string.vi_activity_installing)
+        "Checking update" -> ctx.getString(R.string.vi_activity_checking)
+        "Waiting" -> ctx.getString(R.string.vi_activity_waiting_user)
+        else -> fallback ?: ctx.getString(R.string.vi_activity_activity)
     }
 }
 
-internal fun Long.activityTime(zh: Boolean): String {
+internal fun Long.activityTime(ctx: android.content.Context): String {
     val sec = coerceAtLeast(0L) / 1000L
     return when {
-        sec < 1L -> if (zh) "不足 1 秒" else "<1 s"
-        sec < 60L -> if (zh) "$sec 秒" else "$sec s"
-        else -> if (zh) "${sec / 60} 分 ${sec % 60} 秒" else "${sec / 60}m ${sec % 60}s"
+        sec < 1L -> ctx.getString(R.string.vi_activity_subsecond)
+        sec < 60L -> ctx.getString(R.string.vi_activity_seconds, sec)
+        else -> ctx.getString(R.string.vi_activity_minutes, sec / 60, sec % 60)
     }
 }
 
@@ -134,21 +132,21 @@ internal fun JSONObject.activityDuration(now: Long, active: Boolean): Long {
 
 @Composable
 private fun ActivityStep(
-    row: JSONObject, active: Boolean, last: Boolean, now: Long, zh: Boolean, ink: Color, count: Int = 1, streaming: Boolean = false
+    row: JSONObject, active: Boolean, last: Boolean, now: Long, ctx: android.content.Context, ink: Color, count: Int = 1, streaming: Boolean = false
 ) {
     val note = row.optString("kind") == "note"
     val accent = if (active || note) ink else ink.copy(alpha = .68f)
     val attempt = row.optInt("attempt")
     val detail = when {
-        row.optString("code") == "operation_failed" -> if (zh) "未完成" else "Did not complete"
+        row.optString("code") == "operation_failed" -> ctx.getString(R.string.vi_activity_incomplete)
         count > 1 -> null
-        row.has("sameAs") -> if (zh) "与第 ${row.optInt("sameAs")} 步内容相同" else "Unchanged since step ${row.optInt("sameAs")}"
-        row.has("savedFiles") -> if (zh) "已保存 ${row.optInt("savedFiles")} 个文件" else "Saved ${row.optInt("savedFiles")} files"
-        row.has("sourceChars") -> if (zh) "已读取 ${row.optInt("sourceChars")} 个字符" else "Read ${row.optInt("sourceChars")} characters"
-        row.has("matched") -> if (zh) "匹配 ${row.optInt("matched")} 项" else "${row.optInt("matched")} matches"
+        row.has("sameAs") -> ctx.getString(R.string.vi_activity_unchanged, row.optInt("sameAs"))
+        row.has("savedFiles") -> ctx.getString(R.string.vi_activity_saved_files, row.optInt("savedFiles"))
+        row.has("sourceChars") -> ctx.getString(R.string.vi_activity_characters, row.optInt("sourceChars"))
+        row.has("matched") -> ctx.getString(R.string.vi_activity_matches, row.optInt("matched"))
         row.has("code") && row.optString("kind") == "model" -> null
-        row.optString("code") == "truncated" -> if (zh) "只收到了部分结果" else "Received a partial result"
-        attempt > 1 -> if (zh) "第 $attempt 次请求" else "Attempt $attempt"
+        row.optString("code") == "truncated" -> ctx.getString(R.string.vi_activity_partial)
+        attempt > 1 -> ctx.getString(R.string.vi_activity_attempt, attempt)
         else -> null
     }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics(mergeDescendants = true) {},
@@ -161,13 +159,13 @@ private fun ActivityStep(
         }
         Column(Modifier.weight(1f).padding(bottom = if (last) 4.dp else 11.dp)) {
             val repeat = if (count > 1) "  ×$count" else ""
-            Text(row.label(zh, active, streaming) + repeat, color = accent,
+            Text(row.label(ctx, active, streaming) + repeat, color = accent,
                 fontSize = if (note) 15.sp else 14.sp, lineHeight = if (note) 23.sp else 21.sp)
             if (detail != null) Text(detail, color = ink.copy(alpha = .58f), fontSize = 12.sp,
                 lineHeight = 17.sp)
         }
         val time = row.activityDuration(now, active)
-        if (count == 1 && time >= 1000) Text(time.activityTime(zh), color = ink.copy(alpha = .58f),
+        if (count == 1 && time >= 1000) Text(time.activityTime(ctx), color = ink.copy(alpha = .58f),
             fontSize = 12.sp, lineHeight = 21.sp)
     }
 }
@@ -176,6 +174,7 @@ private fun ActivityStep(
 internal fun ActivityTimeline(
     s: ChatScreen, zh: Boolean, turn: JSONObject?, follow: Boolean, onExpanded: (Boolean) -> Unit = {}
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val running = turn == null || turn.optString("status") == "Running"
     val taskId = turn?.optString("taskId").orEmpty()
     val asking = running && !s.trial && s.publicRows.values.any { items ->
@@ -219,9 +218,9 @@ internal fun ActivityTimeline(
     }
     val streaming = running && s.streamingSeq > 0 && (turn == null || taskId == s.host.task.optString("taskId"))
     val title = when {
-        expanded || waiting -> if (zh) "执行记录" else "Activity"
-        running -> current?.label(zh, true, streaming)?.substringBefore(" · ") ?: (if (zh) "处理中" else "Working")
-        else -> taskStatusLabel(turn?.optString("status").orEmpty(), zh)
+        expanded || waiting -> ctx.getString(R.string.vi_activity_activity)
+        running -> current?.label(ctx, true, streaming)?.substringBefore(" · ") ?: (ctx.getString(R.string.vi_activity_working))
+        else -> taskStatusLabel(turn?.optString("status").orEmpty(), ctx)
     }
     val recent = remember(steps, current, running, zh, failure) {
         val groups = mutableListOf<Pair<JSONObject, Int>>()
@@ -231,7 +230,7 @@ internal fun ActivityTimeline(
             if (step === current || step.optString("op").startsWith("skill.") && !step.has("code")) continue
             if (!step.has("code") && step.optString("kind") in setOf("model", "prepare", "progress")) continue
             val last = groups.lastOrNull()
-            if (last != null && last.first.optString("op")==step.optString("op") && last.first.label(zh, false) == step.label(zh, false)) {
+            if (last != null && last.first.optString("op")==step.optString("op") && last.first.label(ctx, false) == step.label(ctx, false)) {
                 groups[groups.lastIndex] = last.first to last.second + 1
             } else if (groups.size < 2) groups.add(step to 1)
             else break
@@ -242,8 +241,8 @@ internal fun ActivityTimeline(
     val elapsed = if (totals?.has("elapsedMs") == true) {
         totals.optLong("elapsedMs") + (current?.activityDuration(now, true) ?: 0L)
     } else steps.sumOf { it.activityDuration(now, it === current) }
-    val close = if (zh) "收起" else "Close"
-    val open = if (zh) "展开执行记录" else "Show activity"
+    val close = ctx.getString(R.string.vi_activity_close)
+    val open = ctx.getString(R.string.vi_activity_open)
     val expandable = steps.isNotEmpty()
     LaunchedEffect(expanded, note, follow, diagnostic, if (running && follow && !expanded) recent.size else -1) {
         if (reveal || ((running || diagnostic) && !waiting && follow && !expanded)) {
@@ -259,8 +258,8 @@ internal fun ActivityTimeline(
                 .semantics {
                     testTag = "turnActivity"
                     contentDescription = if (expanded) close else title
-                    stateDescription = if (expanded) (if (zh) "已展开" else "Expanded")
-                        else (if (zh) "已收起" else "Collapsed")
+                    stateDescription = if (expanded) (ctx.getString(R.string.vi_activity_expanded))
+                        else (ctx.getString(R.string.vi_activity_collapsed))
                 }
                 .clickable(enabled = expandable, role = Role.Button, onClickLabel = if (expanded) close else open) {
                     expanded = !expanded
@@ -276,7 +275,7 @@ internal fun ActivityTimeline(
                 Text(title, Modifier.weight(1f, fill = false), color = if (running) ink else muted,
                     fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!waiting && elapsed > 0 && (!running || elapsed >= 1000)) {
-                    Text((if (zh) "  ·  总计 " else "  ·  Total ") + elapsed.activityTime(zh), color = muted, fontSize = 13.sp, maxLines = 1)
+                    Text("  ·  " + ctx.getString(R.string.vi_activity_total, elapsed.activityTime(ctx)), color = muted, fontSize = 13.sp, maxLines = 1)
                 }
                 if (expandable) {
                     Spacer(Modifier.width(4.dp))
@@ -286,7 +285,7 @@ internal fun ActivityTimeline(
             }
             if (diagnostic && failure?.optString("code")=="plan_limit") {
                 TextButton(onClick={if(s.current())s.host.connections.manageUsage()}) {
-                    Text(if(zh)"管理用量" else "Manage usage")
+                    Text(ctx.getString(R.string.vi_activity_manage_usage))
                 }
             } else if (resume) TextButton(enabled = !s.working, onClick = {
                 if (!s.trial && s.current() && !s.working) {
@@ -296,8 +295,8 @@ internal fun ActivityTimeline(
             }, modifier = Modifier.semantics { testTag = "resumeTurn" }) {
                 val label = if (retryEffort != null) {
                     val level = effortLabel(retryEffort, zh)
-                    if (zh) "重试 · $level" else "Retry · $level"
-                } else if (zh) "继续" else "Resume"
+                    ctx.getString(R.string.vi_activity_retry, level)
+                } else ctx.getString(R.string.vi_activity_resume)
                 Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -333,17 +332,17 @@ internal fun ActivityTimeline(
                         Glyph(if(linked==true) "steer" else "new", Color(s.spec.paper), Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(when(linked) {
-                            true -> if(zh) "打开修复会话" else "Open repair chat"
-                            false -> if(zh) "新建修复会话" else "Start a repair chat"
-                            null -> if(zh) "修复会话" else "Repair chat"
+                            true -> ctx.getString(R.string.vi_activity_open_repair)
+                            false -> ctx.getString(R.string.vi_activity_start_repair)
+                            null -> ctx.getString(R.string.vi_activity_repair)
                         }, fontWeight=FontWeight.SemiBold)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top=4.dp), verticalAlignment=Alignment.CenterVertically) {
                     val busy=s.host.skills.exportBusy.value
-                    Text(if(busy)(if(zh)"导出中…" else "Exporting…") else if(zh)"本会话日志" else "Chat log", Modifier.weight(1f),color=muted,fontSize=14.sp)
-                    val save=if(zh)"保存日志" else "Save log"
-                    val share=if(zh)"分享日志" else "Share log"
+                    Text(if(busy)(ctx.getString(R.string.vi_activity_exporting)) else ctx.getString(R.string.vi_activity_log), Modifier.weight(1f),color=muted,fontSize=14.sp)
+                    val save=ctx.getString(R.string.vi_activity_save_log)
+                    val share=ctx.getString(R.string.vi_activity_share_log)
                     IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,false) },
                         modifier=Modifier.semantics { contentDescription=save }) { Glyph("save",ink,Modifier.size(20.dp)) }
                     IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,true) },
@@ -358,10 +357,10 @@ internal fun ActivityTimeline(
           Column(Modifier.fillMaxWidth()) {
           if (showAll) {
             if (steps.size > expandedCount) TextButton(onClick = { expandedCount += 12 }) {
-                Text(if (zh) "查看更早步骤" else "Show earlier steps", fontSize = 13.sp)
+                Text(ctx.getString(R.string.vi_activity_earlier), fontSize = 13.sp)
             }
             for (step in steps.takeLast(expandedCount))
-                ActivityStep(step, step === current, step === steps.last(), now, zh, ink, streaming = streaming)
+                ActivityStep(step, step === current, step === steps.last(), now, ctx, ink, streaming = streaming)
         } else {
             if (running && !waiting && note.isNotBlank()) Text(note, Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 .semantics {
@@ -370,7 +369,7 @@ internal fun ActivityTimeline(
                 },
                 color = ink, fontSize = 16.sp, lineHeight = 24.sp)
             if (running && !waiting && note.isBlank()) for ((step, count) in recent)
-                ActivityStep(step, false, step === recent.last().first, now, zh, ink, count)
+                ActivityStep(step, false, step === recent.last().first, now, ctx, ink, count)
           }
           }
         }
