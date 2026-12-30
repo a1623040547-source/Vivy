@@ -112,6 +112,33 @@ public final class SkillRepository {
 
   static final Catalog SEARCH=new Catalog();
   static final class Catalog {
+    // Keep repository owners and partial Latin words out of capability matching.
+    private static final Pattern WORD=Pattern.compile("[\\p{IsHan}]+|[\\p{L}\\p{N}&&[^\\p{IsHan}]]+");
+    private static final Set<String> GENERIC=new HashSet<>(Arrays.asList(
+        "vivy","skill","skills","app","apps","application","android","tool","tools","extension",
+        "an","as","at","by","in","it","me","of","on","or","to","is","my","the","and","with","for",
+        "from","this","that","find","can","please","want","use","how","安卓","应用","工具","扩展","技能"));
+    private static Set<String> keywords(String text) {
+      Set<String> result=new HashSet<>();
+      Matcher words=WORD.matcher(text.toLowerCase(Locale.ROOT));
+      while(words.find()) {
+        String word=words.group();
+        if(Character.UnicodeScript.of(word.codePointAt(0))==Character.UnicodeScript.HAN) {
+          // Adjacent pairs remain searchable inside unsegmented sentences.
+          for(int i=0;i<word.length();) {
+            int next=word.offsetByCodePoints(i,1);
+            if(next<word.length())result.add(word.substring(i,word.offsetByCodePoints(next,1)));
+            i=next;
+          }
+        } else if(word.length()>=2) {
+          if(word.matches("[a-z]{4,}s") && !word.endsWith("ss"))word=word.substring(0,word.length()-1);
+          result.add(word);
+        }
+      }
+      result.removeAll(GENERIC);
+      return result;
+    }
+
     private final Map<Integer,String> pages=new HashMap<>();
     private long expires, retryAt;
     private SkillImport.Conflict limited;
@@ -148,8 +175,16 @@ public final class SkillRepository {
           if(!name.matches(REPO) || row.optBoolean("private",true) || row.optBoolean("disabled")
               || row.optBoolean("archived"))continue;
           String desc=row.isNull("description")?"":row.optString("description");
-          compact.put(new JSONObject().put("url","https://github.com/"+name)
-              .put("description",desc.substring(0,Math.min(180,desc.length()))));
+          JSONObject lead=new JSONObject().put("url","https://github.com/"+name)
+              .put("description",desc.substring(0,Math.min(180,desc.length())));
+          JSONArray topics=row.optJSONArray("topics"), tags=new JSONArray();
+          if(topics!=null)for(int t=0;t<topics.length() && tags.length()<12;t++) {
+            String tag=topics.optString(t);
+            if(tag.matches("[a-z0-9][a-z0-9-]{0,49}") && !tag.equals("vivy") && !tag.equals("vivy-skill"))
+              tags.put(tag);
+          }
+          if(tags.length()>0)lead.put("topics",tags);
+          compact.put(lead);
         }
         checkCurrent(current);
         JSONObject page=new JSONObject().put("candidates",compact).put("untrusted",true)
@@ -160,12 +195,29 @@ public final class SkillRepository {
       }
       JSONObject page=new JSONObject(pages.get(offset)).put("cached",cached);
       JSONArray rows=page.getJSONArray("candidates"), hits=new JSONArray();
-      String[] terms=query.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+");
-      for(int i=0;i<rows.length();i++){
+      Set<String> terms=keywords(query);
+      TreeMap<Integer,List<JSONObject>> ranked=new TreeMap<>(Collections.reverseOrder());
+      for(int i=0;i<rows.length();i++) {
         JSONObject item=rows.getJSONObject(i);
-        String text=(item.getString("url").substring("https://github.com/".length())+" "+item.getString("description")).toLowerCase(Locale.ROOT);
-        for(String term:terms)if(!term.isEmpty() && text.contains(term)){hits.put(item);break;}
+        String url=item.getString("url");
+        String name=url.substring(url.lastIndexOf('/')+1);
+        Set<String> identity=keywords(name);
+        Set<String> about=keywords(item.getString("description")+" "+item.optString("topics",""));
+        int score=0;
+        boolean named=false, han=false;
+        for(String token:terms) {
+          if(identity.contains(token)) { score+=3; named=true; }
+          else if(about.contains(token) || (token.length()>=4 && about.contains(token+"ing"))) {
+            score++;
+            if(Character.UnicodeScript.of(token.codePointAt(0))==Character.UnicodeScript.HAN)han=true;
+          }
+        }
+        // A single word in a longer sentence can describe an unrelated task.
+        // Han pairs overlap, so coverage by pair count is not comparable.
+        if(!named && !han && terms.size()>1 && score<2)continue;
+        if(score>0)ranked.computeIfAbsent(score,k->new ArrayList<>()).add(item);
       }
+      for(List<JSONObject> group:ranked.values())for(JSONObject lead:group)hits.put(lead);
       // A translated request may not share any literal words with the publisher's copy.
       boolean fallback=hits.length()==0;
       if(fallback)hits=rows;
