@@ -6,6 +6,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +18,7 @@ import org.json.JSONObject
 
 @Composable internal fun RoutineShelf(host:Main,zh:Boolean) {
     fun t(en:String,cn:String)=if(zh) cn else en
-    var owners by remember { mutableStateOf(listOf<String>()) }
+    var owners by remember { mutableStateOf(emptyMap<String, String>()) }
     var owner by remember { mutableStateOf("") }
     var offset by remember { mutableIntStateOf(0) }
     var generation by remember { mutableIntStateOf(0) }
@@ -26,15 +30,29 @@ import org.json.JSONObject
     var change by remember { mutableStateOf("") }
     val retry=t("The file or workspace changed, or access failed. Refresh and review the current version.",
         "文件或工作空间已改变，或访问失败。请刷新并核对当前版本。")
-    LaunchedEffect(generation) {
-        owners=runCatching { host.skills.workspace.routineOwners() }.getOrDefault(listOf("root"))
-        if(owner !in owners) owner=owners.first()
+    LaunchedEffect(generation, zh) {
+        val ids=runCatching { host.skills.workspace.routineOwners() }.getOrDefault(listOf("root"))
+        val skills=host.skills.library.installed().associate { "skill/"+it.id to it.name }
+        val target=if(ids.any { it.startsWith("/") }) host.skills.target() else null
+        val names=ids.associateWith { id ->
+            when {
+                id=="root" -> t("Shared workspace","共享工作空间")
+                id.startsWith("skill/") -> skills[id] ?: id.removePrefix("skill/")
+                else -> listOfNotNull(target?.optString("projectName"),target?.optString("distinguish"))
+                    .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { id }
+            }
+        }
+        val counts=names.values.groupingBy { it.lowercase() }.eachCount()
+        owners=names.mapValues { (id,name) ->
+            if(counts[name.lowercase()]==1) name else "$name · ${id.removePrefix("skill/")}"
+        }
+        if(owner !in owners) {
+            offset=0
+            owner=ids.first()
+        }
         any=withContext(Dispatchers.IO){ RoutineApprovals.hasAny(host) }
     }
-    fun label(id:String)=when(id) {
-        "root" -> t("Shared workspace","共享工作空间")
-        else -> id.removePrefix("skill/")
-    }
+    fun label(id:String)=owners[id] ?: id
     val page by produceState<Result<JSONObject>?>(null,owner,offset,generation) {
         value=null
         if(owner.isNotEmpty()) value=withContext(Dispatchers.IO) {
@@ -44,12 +62,26 @@ import org.json.JSONObject
     SkillTitle(t("Routines","工作流程"))
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
         Box(Modifier.weight(1f)) {
-            OutlinedButton({menu=true},enabled=owner.isNotEmpty()) { Text(label(owner)+" ▾") }
-            DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                owners.forEach { id ->
-                    DropdownMenuItem(text={Text(label(id))},onClick={
-                        menu=false; offset=0; owner=id; message=""; generation++
-                    })
+            val selector=t("Routine owner","工作流程归属")
+            OutlinedButton({menu=true}, enabled=owner.isNotEmpty(),
+                modifier=Modifier.heightIn(min=48.dp).semantics {
+                    contentDescription=selector
+                    stateDescription=label(owner)
+                }) {
+                Text(label(owner), Modifier.weight(1f,fill=false))
+                Spacer(Modifier.width(8.dp))
+                Glyph("arrow", MaterialTheme.colorScheme.onSurfaceVariant,
+                    Modifier.size(18.dp).disclosureRotation(menu))
+            }
+            AnchoredMenu(menu,{menu=false},Modifier.widthIn(min=200.dp,max=304.dp).heightIn(max=320.dp)) {
+                owners.forEach { (id,name) ->
+                    DropdownMenuItem(text={Text(name)},
+                        modifier=Modifier.semantics { this.selected=id==owner },
+                        trailingIcon={ if(id==owner) Glyph("check",MaterialTheme.colorScheme.onSurface,Modifier.size(18.dp)) },
+                        onClick={
+                            menu=false
+                            if(id!=owner) { offset=0; owner=id; message="" }
+                        })
                 }
             }
         }
@@ -74,7 +106,8 @@ import org.json.JSONObject
                 row.optBoolean("script")->"Android shell"
                 else->t("Instructions","指令")
             }
-            SourceLink(name,kind+" · "+row.optString("description").take(100),
+            val detail=row.optString("description").trim().take(100)
+            SourceLink(name,if(detail.isEmpty()) kind else "$kind · $detail",
                 enabled=!row.optBoolean("invalid")){selected=name}
         }
         Row {

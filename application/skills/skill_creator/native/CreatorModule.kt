@@ -89,6 +89,6 @@ internal class CreatorModule : SkillModule, SkillPages {
             Text(label, style = MaterialTheme.typography.titleMedium)
             if (note.isNotEmpty()) SkillNote(note)
         }
-        Glyph("arrow", colors.onSurfaceVariant, Modifier.size(20.dp).rotate(if (rtl) 90f else -90f))
+        if (enabled) Glyph("arrow", colors.onSurfaceVariant, Modifier.size(20.dp).rotate(if (rtl) 90f else -90f))
     }
 }
