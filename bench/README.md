@@ -18,6 +18,22 @@ Desktop native checks also need Python 3 and an installed Codex CLI. Each run st
 - `resume` terminates after a side effect, resumes the same thread, and checks inputs, receipts, and effect count. Both use synthetic providers.
 - Terminal and search test Worker behavior. verifyAgent runs packaged replays separately.
 
+## Interaction design handoff
+
+For a layered HTML preview, run the desktop check with the designer's existing Android surface contract before independent review. Use a trusted, self-contained synthetic fixture and a fresh private output directory outside the repository. Requires Python with Pillow and NumPy, Node with playwright-core (or set PW_CORE to its absolute path), and Chrome.
+
+    export DESIGN_SURFACE_CHECK="$TEAM/roles/design/surface_check.py"
+    python3 -B bench/test_preview_layers.py
+    python3 bench/preview_layers.py --html "$FIXTURE" --output "$NEW_DIR" \
+      --target button --after .scene.active --subject .art --occluder .foreground \
+      --viewport 320x430 --viewport 412x760 --viewport 640x288 --settle 1200 \
+      --delta 90 --minimum .95 --min-target 44 \
+      --surface-check "$DESIGN_SURFACE_CHECK" "$CONTRACT" "$ANDROID_CAPTURES"
+
+Pick thresholds and independent layer selectors for the design. All selected controls get a five-point hit and size check in screen pixels at scale 1. Only the first is tapped. Its post-tap selector must be absent at entry and visible after. Repeat for other actions. The checker masks layers in the settled scene and checks restoration at the same channel threshold. Review intentionally masked areas, transitions and actual Android behavior separately.
+
+Keep result.json and its images for the reviewer. Exit 1 flags a check, 2 indicates incomplete evidence or setup failure. Exit 0 covers only declared rules. Omitting --surface-check runs desktop checks alone. Neither path grants visual approval.
+
 ## Device and model evidence
 
 Install the candidate on an isolated AVD. From chat, test Skill requests, read-only operations, Plan changes, and follow-ups. Only in fully synthetic environments, save the trusted fixture’s Chat Completions request bodies as chronological `*.req` files in one directory per chat. Never capture headers or personal data.
