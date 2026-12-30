@@ -12,6 +12,15 @@ final class ResearchTrial {
   record Sample(String name,JSONObject args,String prompt,String answer) {}
 
   static Pair compare(String current,String candidate,Send send)throws Exception {
+    return compare(current,candidate,send,new JSONArray(),rows->{});
+  }
+
+  // Commit one whole model/tool/answer sample at a time. A partial exchange
+  // is never counted, and no prompt or provider response enters the journal.
+  interface Commit { void save(JSONArray completed)throws Exception; }
+  static Pair compare(String current,String candidate,Send send,JSONArray completed,Commit commit)throws Exception {
+    if(completed.length()>TASKS*2)throw new IllegalArgumentException();
+    int step=0;
     NativeTools tools=new NativeTools(false,true,true,false,null);
     tools.restrictResearch();
     JSONArray specs=new JSONArray();
@@ -38,9 +47,17 @@ final class ResearchTrial {
       int before=correct[0];
       for(int i=0;i<cases.length;i++)for(int turn=0;turn<2;turn++){
         int side=(i+turn+round)%2;
-        long start=System.nanoTime();
-        if(run(side==0?current:candidate,tools,specs,files,rev,cases[i],send))correct[side]++;
-        time[side]+=System.nanoTime()-start;
+        if(step==completed.length()){
+          long start=System.nanoTime();
+          boolean passed=run(side==0?current:candidate,tools,specs,files,rev,cases[i],send);
+          completed.put(new JSONObject().put("nanos",System.nanoTime()-start).put("passed",passed));
+          commit.save(completed);
+        }
+        JSONObject row=completed.getJSONObject(step++);
+        long duration=row.getLong("nanos");
+        if(duration<0 || duration>600_000_000_000L)throw new IllegalArgumentException();
+        if(row.getBoolean("passed"))correct[side]++;
+        time[side]+=duration;
       }
       for(int i=0;i<2;i++)elapsed[i]+=time[i];
       // Compare speed only when both finished all tasks. Both rounds must agree.

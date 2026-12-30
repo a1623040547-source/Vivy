@@ -247,194 +247,138 @@ internal class Connections(private val host: Main) {
             fontSize=14.sp,lineHeight=21.sp)
     }
 
-    @Composable private fun ResearchModels(expected:String,enabled:Boolean,running:Boolean,
-        setRunning:(Boolean)->Unit,finished:(ResearchRoute.Evidence?)->Unit) {
-        val scope=rememberCoroutineScope()
-        var catalog by remember { mutableStateOf<ResearchRoute.Catalog?>(null) }
-        var selected by remember { mutableStateOf("") }
-        var active by remember { mutableStateOf<Gateway?>(null) }
-        var status by remember { mutableStateOf("") }
-        var progress by remember { mutableIntStateOf(0) }
-        fun stop(){
-            active?.let { connection ->
-                connection.cancelled=true
-                connection.connection?.let { socket -> host.io.execute { socket.disconnect() } }
-            }
-        }
-        DisposableEffect(enabled){ onDispose { stop() } }
-        fun run(candidate:String){
-            if(active!=null || running || !enabled)return
-            val transport=Gateway(host)
-            val epoch=host.foregroundEpoch
-            val models=catalog
-            active=transport
-            selected=""
-            finished(null)
-            setRunning(true)
-            status=""
-            progress=0
-            scope.launch {
-                try{
-                    val result=withContext(Dispatchers.IO){
-                        transport.beginTurn()
-                        fun present()=isActive && host.visible() && epoch==host.foregroundEpoch && !transport.cancelled &&
-                            expected==transport.defaultRevision() && expected==transport.modelRevision()
-                        try {
-                            check(present())
-                            if(candidate.isEmpty())transport.researchModels(expected)
-                            else transport.compareResearch(expected,checkNotNull(models),candidate,::present){ count ->
-                                host.runOnUiThread { if(active===transport)progress=count }
-                            }
-                        } finally { transport.endTurn() }
-                    }
-                    check(!transport.cancelled && epoch==host.foregroundEpoch && expected==host.gateway.defaultRevision())
-                    if(result is ResearchRoute.Catalog){
-                        catalog=result
-                        if(result.candidates().isEmpty())status=t("No pair with text support and verified zero list prices for input, output and requests.",
-                            "未找到两个均支持文本且目录明确列出输入、输出和请求均为零价的模型。")
-                    }else{
-                        val evidence=result as ResearchRoute.Evidence
-                        val pair=evidence.pair()
-                        fun row(id:String,score:ResearchTrial.Score)="$id · "+score.correct()+"/"+ResearchTrial.TASKS+" · "+score.millis()+" ms"
-                        status=row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative())+"\n"+
-                            if(pair.qualified())t("Both rounds passed. Review the routing switch above.","两轮均通过，可在上方选择是否开启路由。")
-                            else t("No verified improvement across both rounds. Routing stays off.","两轮未同时满足切换条件，路由保持关闭。")
-                        finished(evidence)
-                    }
-                }catch(cancel:CancellationException){throw cancel}
-                catch(_:Exception){
-                    catalog=null
-                    status=if(transport.cancelled)t("Comparison stopped.","对照已停止。")
-                        else t("Couldn’t verify this pair. Check the provider’s model list and try again.","无法验证模型组合，请检查服务商模型目录后重试。")
-                }finally{active=null;setRunning(false)}
-            }
-        }
-        Text(t("Read-only project research","只读工程调研"),fontSize=15.sp,fontWeight=FontWeight.Medium)
-        Text(t("Check this provider’s model list and prices. No inference during discovery.",
-            "向当前服务商查询模型目录和价格，查询本身不发起推理。"),fontSize=14.sp)
-        TextButton(enabled=enabled && !running,onClick={run("")}){ Text(t("Check available pairs","查询可对照模型")) }
-        if(active==null)catalog?.let { list ->
-            list.candidates().forEach { id ->
-                TextButton(enabled=enabled && !running,onClick={selected=id}){
-                    Text(t("Compare with ","对照模型 ")+id)
-                }
-            }
-        }
-        if(active!=null){
-            Text(if(progress==0)t("Checking prices…","正在核价…") else t("Model request ","模型请求 ")+progress+"/24")
-            TextButton(onClick={stop()}){Text(t("Stop","停止"))}
-        }
-        if(status.isNotEmpty())Text(status,Modifier.semantics { liveRegion=LiveRegionMode.Polite },fontSize=14.sp)
-        if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},
-            title={Text(t("Compare models?","对照测试模型？"))},
-            text={Text(catalog?.current()+" ↔ "+selected+"\n\n"+t(
-                "Two sample projects test listing, reading and search. Up to 24 model requests, 12 per model. Listed prices are zero, but quota or fees may apply even if stopped. No personal files or chat history. Routing stays off.",
-                "用两个示例工程测试列举、读取和搜索。每个模型最多 12 次推理，共最多 24 次。目录标价为零，仍可能消耗额度或计费，停止无法撤回已发请求。不使用个人文件或会话。测试不会开启路由。"))},
-            dismissButton={TextButton(onClick={selected=""}){Text(t("Cancel","取消"))}},
-            confirmButton={TextButton(enabled=enabled && !running,onClick={if(selected.isNotEmpty())run(selected)}){Text(t("Start comparison","开始对照"))}})
-    }
-
     @Composable private fun Routing(expected:String,enabled:Boolean) {
-        val scope=rememberCoroutineScope()
+        val profile=remember(expected){Gateway.profileKey(expected)}
+        val live by ResearchEvaluation.state.collectAsState()
+        val job=live.takeIf { it.profile==profile } ?: ResearchEvaluation.State(profile)
+        LaunchedEffect(profile,live.busy){ResearchEvaluation.restore(host.applicationContext,profile)}
+        var expanded by remember { mutableStateOf(false) }
+        var selected by remember { mutableStateOf("") }
+        var resume by remember { mutableStateOf(false) }
         var testing by remember { mutableStateOf(false) }
-        var pending by remember { mutableStateOf(false) }
         var review by remember { mutableStateOf<RoutingReview?>(null) }
         var failed by remember { mutableStateOf(false) }
+        var confirm by remember { mutableStateOf(false) }
         val muted=MaterialTheme.colorScheme.onSurfaceVariant
-        val profile=remember(expected){ Gateway.profileKey(expected) }
         fun now()=android.os.SystemClock.elapsedRealtime()
         var active by remember { mutableStateOf(ResearchRoute.enabled(profile,now())) }
-        var proof by remember { mutableStateOf(active) }
-        var confirm by remember { mutableStateOf(false) }
-        LaunchedEffect(proof,active){
-            while(proof!=null){
+        val proof=job.proof
+        var ready by remember(proof){mutableStateOf(proof?.ready(profile,now())==true)}
+        LaunchedEffect(active,proof){
+            while(active!=null || ready){
                 delay(1000)
-                if(active!=null && active!==ResearchRoute.enabled(profile,now()) || proof?.ready(profile,now())!=true){
-                    active=null
-                    proof=null
-                    confirm=false
-                }
+                active=ResearchRoute.enabled(profile,now())
+                ready=proof?.ready(profile,now())==true
+                if(!ready)confirm=false
             }
         }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            Text(t("Smart routing","智能路由"),Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
-            Switch(checked=active!=null,onCheckedChange={ on ->
-                if(on)confirm=true
-                else {ResearchRoute.disable(active);active=null;proof=null}
-            },enabled=active!=null || enabled && !testing && proof?.ready(profile,now())==true,
-                modifier=Modifier.semantics { contentDescription=if(active==null)t("Smart routing off","智能路由已关闭")
-                    else t("Smart routing on","智能路由已开启") })
+        val free=enabled && !testing && !live.busy
+        val total=ResearchTrial.TASKS*2
+        val canResume=job.candidate.isNotEmpty() && proof==null && !job.busy
+        val summary=when {
+            active!=null -> t("On · Delegated read-only research","已开启 · 委派的只读调研")
+            job.stage==ResearchEvaluation.Stage.DISCOVERY -> t("Checking available models…","正在查询可用模型…")
+            job.busy -> t("Testing research tasks","正在测试调研任务")+" · "+job.completed+" / "+total
+            job.stage==ResearchEvaluation.Stage.FAILED -> t("Check failed · Review options","检查失败 · 查看处理方式")
+            canResume && job.completed==total -> t("Results saved · Recheck availability","已保存结果 · 重新核实可用性")
+            canResume -> t("Paused","已暂停")+" · "+job.completed+" / "+total
+            ready -> t("Ready for read-only research","可用于只读调研")
+            proof!=null && proof.pair().qualified() -> t("Off · Review expired results","已关闭 · 结果已过期")
+            proof!=null -> t("Off · No verified improvement","已关闭 · 未验证到改善")
+            job.catalog!=null -> t("Off · Review available models","已关闭 · 查看可用模型")
+            else -> t("Off · Set up read-only research","已关闭 · 设置只读调研")
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.weight(1f).clickable(role=Role.Button){expanded=!expanded}.padding(vertical=12.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Glyph("adjust",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp))
+                Column(Modifier.weight(1f)){
+                    Text(t("Smart routing","智能路由"),fontSize=16.sp,fontWeight=FontWeight.Medium)
+                    Text(summary,color=muted,fontSize=14.sp)
+                }
+                Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(expanded))
+            }
+            if(active!=null || ready)Switch(checked=active!=null,onCheckedChange={ on ->
+                if(on)confirm=true else {ResearchRoute.disable(active);active=null}
+            },enabled=active!=null || free,modifier=Modifier.semantics {
+                contentDescription=if(active==null)t("Smart routing off","智能路由已关闭") else t("Smart routing on","智能路由已开启")
+            })
         }
         if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(t("Route research?","启用调研路由？"))},
             text={Text(proof?.pair()?.candidate()+"\n\n"+t(
-                "Allow this model on the same provider to receive new delegated read-only project tasks and file excerpts for up to 10 minutes from the price check. May use quota. Chats and edits keep your default. Turning off stops future routed requests.",
-                "允许同一服务商的此模型接收新委派的只读工程调研任务和文件摘录。有效期自核价起最多十分钟，可能消耗额度。对话和修改仍用默认模型。关闭后停止后续路由请求。"))},
+                "This model can receive new delegated read-only tasks and project excerpts for up to ten minutes from the price check. This may use quota. Chats, edits and manual choices stay unchanged.",
+                "自核价起最多十分钟，此模型可接收新委派的只读任务和工程片段，可能消耗额度。聊天、编辑与手动选择不变。"))},
             dismissButton={TextButton(onClick={confirm=false}){Text(t("Cancel","取消"))}},
-            confirmButton={TextButton(onClick={
-                if(confirm && expected==host.gateway.defaultRevision() && ResearchRoute.enable(proof,profile,now()))active=proof
+            confirmButton={TextButton(enabled=free && ready,onClick={
+                if(expected==host.gateway.defaultRevision() && ResearchRoute.enable(proof,profile,now()))active=proof
                 confirm=false
             }){Text(t("Enable","开启"))}})
-        if(active!=null){
-            Text(t("Delegated read-only research only · ","仅委派的只读调研 · ")+active?.pair()?.candidate(),fontSize=14.sp)
-            return
-        }
-        Text(t("Manual selection takes priority. Local initialization checks saved models and cached capabilities offline.",
-            "手动选择优先。本地初始化仅离线检查已保存的模型和能力记录。"),color=muted,fontSize=14.sp)
-        TextButton(enabled=enabled && !pending && !testing,onClick={
-            failed=false
-            pending=true
-            review=null
-            proof=null
-            scope.launch {
-                try {
-                    val report=withContext(Dispatchers.IO) {
-                        val models=ConnectionFolder.routingDefaults(host.gateway,expected)
-                        RoutingReview(models,host.providers.routingCatalog(expected))
-                    }
-                    check(host.gateway.defaultRevision()==expected)
-                    review=report
-                } catch(cancel:CancellationException){ throw cancel }
-                catch(_:Exception){ failed=true }
-                finally { pending=false }
-            }
-        }) { Text(when {
-            pending -> t("Checking…","检查中…")
-            review!=null -> t("Recheck models","重新检查模型")
-            else -> t("Initialize locally","本地初始化")
-        }) }
-        if(failed) Text(t("Couldn’t check connections. Reopen settings and try again.","无法检查连接，请重新打开设置后再试。"),
-            color=MaterialTheme.colorScheme.error)
-        review?.let { report ->
-            val gap=when(report.gap){
-                RoutingReview.Gap.CURRENT_DEFAULT -> t("Choose a default model for the current connection first.","请先为当前连接选择默认模型。")
-                RoutingReview.Gap.ALTERNATIVE -> t("No second model found for comparison.","本地未找到可供比较的第二个模型。")
-                RoutingReview.Gap.TEXT_INPUT -> t("Text support is unconfirmed for a model pair.","本地尚未确认两个模型均支持文本输入。")
-                else -> t("No paired results for the same tasks.","缺少同一任务的成对实测结果。")
-            }
-            if(proof?.ready(profile,now())!=true) Text(t("Routing stays off. ","路由保持关闭。")+gap,Modifier.semantics { liveRegion=LiveRegionMode.Polite },
-                fontSize=15.sp,fontWeight=FontWeight.Medium)
-            if(proof?.ready(profile,now())!=true)Text(t("Switching requires verified task outcomes, latency and cost.","开启前还需核对任务结果、耗时与费用。"),
-                color=muted,fontSize=14.sp)
-            report.rows.forEach { row ->
-                Text(row.label().ifBlank { t("Unnamed connection","未命名连接") },
-                    Modifier.padding(top=10.dp),fontSize=15.sp,fontWeight=FontWeight.Medium)
-                val input=when(row.input()){
-                    RoutingReview.Input.TEXT -> t("Text input declared","已声明支持文本")
-                    RoutingReview.Input.NON_TEXT -> t("Text input not listed","未列出文本输入")
-                    RoutingReview.Input.NO_DEFAULT -> t("No usable default","无可用默认模型")
-                    else -> t("Input support unknown","输入能力待确认")
+        if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},
+            title={Text(if(resume)t("Resume comparison?","继续对照？") else t("Compare models?","对照测试模型？"))},
+            text={Text(selected+"\n\n"+t("Two sample projects test listing, reading and search. Up to 24 model requests. Completed samples are skipped on resume. Listed prices are zero, but quota or fees may apply. No private files or chats. Routing stays off.",
+                "在两个示例工程上测试列举、读取和搜索。最多 24 次请求，续测跳过已完成样本。目录标价为零，仍可能消耗额度或计费。不读取私人文件或聊天，不会自动开启。"))},
+            dismissButton={TextButton(onClick={selected=""}){Text(t("Cancel","取消"))}},
+            confirmButton={TextButton(enabled=free,onClick={
+                ResearchEvaluation.start(host.applicationContext,expected,selected,resume)
+                selected=""
+            }){Text(if(resume)t("Resume","继续") else t("Start comparison","开始对照"))}})
+        CollapseBody(expanded) {
+            Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
+                LaunchedEffect(expected){
+                    try {
+                        review=withContext(Dispatchers.IO) {
+                            RoutingReview(ConnectionFolder.routingDefaults(host.gateway,expected),host.providers.routingCatalog(expected))
+                        }
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){failed=true}
                 }
-                Text((if(row.current())t("Current · ","当前 · ") else "")+input,color=muted,fontSize=14.sp)
-            }
-            if(report.additional.isNotEmpty()){
-                Text(t("Other text models on this connection","此连接的其他文本模型"),Modifier.padding(top=10.dp),fontSize=14.sp)
-                Text(report.additional.take(4).joinToString(" · ")+
-                    (if(report.additional.size>4)" +${report.additional.size-4}" else ""),color=muted,fontSize=14.sp)
-            }
-            report.rows.firstOrNull { it.current() && it.input()!=RoutingReview.Input.NO_DEFAULT &&
-                it.input()!=RoutingReview.Input.NON_TEXT }?.let { row ->
-                Trial(expected,row.label(),enabled,testing){ testing=it }
-                ResearchModels(expected,enabled,testing,{testing=it}){proof=it}
+                if(job.busy){
+                    Text(t("You can leave this page. Completed samples are saved.","可以离开此页，已完成的样本会保存。"),fontSize=14.sp,color=muted)
+                    TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(t("Stop","停止"))}
+                }else {
+                    proof?.pair()?.let { pair ->
+                        fun row(id:String,s:ResearchTrial.Score)="$id · "+s.correct()+"/"+ResearchTrial.TASKS+" · "+s.millis()+" ms"
+                        Text(row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative()),fontSize=14.sp)
+                    }
+                    if(active==null){
+                        if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
+                            "unsupported" -> t("This provider has no supported price catalog. Your default stays in use.","此连接暂不支持核价，继续使用默认模型。")
+                            "changed" -> t("This pair is no longer available at verified prices. Check models again.","无法确认此组合的价格，请重新查询。")
+                            else -> t("Couldn’t verify the comparison. Check your connection and retry.","未能完成对照，请检查连接后重试。")
+                        },fontSize=14.sp,color=MaterialTheme.colorScheme.error)
+                        if(canResume)TextButton(enabled=free,onClick={resume=true;selected=job.candidate}){
+                            Text(t("Continue with ","继续验证 ")+job.candidate)
+                        }
+                        Text(t("Compare the current model with alternatives on the same connection. Checking prices uses no inference.",
+                            "对照当前连接下的模型。查询价格不会发起推理。"),fontSize=14.sp,color=muted)
+                        TextButton(enabled=free,onClick={ResearchEvaluation.start(host.applicationContext,expected)}){
+                            Text(t("Check available models","查询可用模型"))
+                        }
+                        job.catalog?.let { list ->
+                            if(list.candidates().isEmpty())Text(t("No pair has confirmed text support and zero listed prices for input, output and requests.",
+                                "尚无模型对同时确认文本能力及输入、输出和请求零标价。"),fontSize=14.sp)
+                            list.candidates().take(8).forEach { id ->
+                                TextButton(enabled=free,onClick={resume=false;selected=id}){Text(t("Compare with ","对照模型 ")+id)}
+                            }
+                        }
+                    }
+                }
+                if(failed)Text(t("Saved models unavailable. Reopen settings to retry.","无法读取已保存模型，请重新打开设置。"))
+                review?.let { report ->
+                    Text(t("Saved connections","已保存连接"),fontSize=14.sp,fontWeight=FontWeight.Medium)
+                    report.rows.forEach { row ->
+                        Text(row.label()+" · "+when(row.input()){
+                            RoutingReview.Input.TEXT -> t("Text declared","已声明文本能力")
+                            RoutingReview.Input.NON_TEXT -> t("Text not listed","未列出文本能力")
+                            RoutingReview.Input.NO_DEFAULT -> t("No default","未选默认模型")
+                            else -> t("Unverified","尚未验证")
+                        },color=muted,fontSize=14.sp)
+                    }
+                    report.rows.firstOrNull { it.current() && it.input()!=RoutingReview.Input.NO_DEFAULT &&
+                        it.input()!=RoutingReview.Input.NON_TEXT }?.let { row ->
+                        Trial(expected,row.label(),enabled && !live.busy,testing){testing=it}
+                    }
+                }
             }
         }
     }
@@ -689,6 +633,7 @@ internal class Connections(private val host: Main) {
                 Text(t("Settings","设置"),fontSize=14.sp,color=muted,fontWeight=FontWeight.Medium)
                 val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
                 key(expected) {
+                    Routing(expected,!switching)
                     var models by remember { mutableStateOf(openModels) }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .clickable(enabled=!switching,role=Role.Button){models=!models}
@@ -696,8 +641,8 @@ internal class Connections(private val host: Main) {
                         horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
                         Column(Modifier.weight(1f).padding(vertical=10.dp)) {
-                            Text(t("Models and routing","模型与路由"),fontSize=16.sp,fontWeight=FontWeight.Medium)
-                            Text(t("Smart routing · Image, video, audio, 3D","智能路由 · 图像、视频、音频、3D"),
+                            Text(t("Media models","媒体模型"),fontSize=16.sp,fontWeight=FontWeight.Medium)
+                            Text(t("Image, video, audio, 3D","图像、视频、音频、3D"),
                                 fontSize=13.sp,color=muted)
                         }
                         Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(models))
@@ -710,7 +655,6 @@ internal class Connections(private val host: Main) {
                                 }
                             }
                             if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
-                            Routing(expected,!switching)
                             HorizontalDivider(Modifier.padding(vertical=14.dp))
                             Text(if (services.isEmpty()) t("Image, video, audio and 3D","图像、视频、音频和 3D")
                                 else t("Video, audio and 3D","视频、音频和 3D"),fontSize=15.sp,fontWeight=FontWeight.Medium)

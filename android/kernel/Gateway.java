@@ -442,18 +442,16 @@ final class Gateway {
   }
 
   ResearchRoute.Evidence compareResearch(String revision,ResearchRoute.Catalog catalog,String candidate,
-      java.util.function.BooleanSupplier present,java.util.function.IntConsumer progress)throws Exception {
+      java.util.function.BooleanSupplier present,JSONArray completed,ResearchTrial.Commit commit)throws Exception {
     String profile=profileKey();
     if(!catalog.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()) || !present.getAsBoolean())
       throw new ModelFailure("changed");
     ResearchRoute.Catalog fresh=researchModels(revision);
-    int[] sent={0};
     ResearchTrial.Pair result=ResearchTrial.compare(fresh.current(),candidate,(model,request,wire)->{
       if(cancelled || !present.getAsBoolean() || !revision.equals(defaultRevision()) ||
           !fresh.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()))throw new ModelFailure("changed");
-      progress.accept(++sent[0]);
       return sendModel(request,revision,wire,null,null,sample->{},null,model);
-    });
+    },completed,commit);
     return new ResearchRoute.Evidence(fresh,result);
   }
 

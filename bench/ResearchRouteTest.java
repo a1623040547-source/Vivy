@@ -49,6 +49,18 @@ final class ResearchRouteTest {
     check(ResearchRoute.enabled("A",2)==null);
     ResearchTrial.Pair result=ResearchTrial.compare("base","candidate",ResearchRouteTest::control);
     check(requests==24 && result.qualified() && result.baseline().correct()==0 && result.alternative().correct()==6);
+    JSONArray saved=new JSONArray();
+    int prior=requests;
+    try {
+      ResearchTrial.compare("base","candidate",ResearchRouteTest::control,saved,steps->{
+        if(steps.length()==5)throw new InterruptedException();
+      });
+      throw new AssertionError();
+    } catch (InterruptedException expected) {}
+    check(saved.length()==5 && !saved.toString().contains("content"));
+    var resumed=ResearchTrial.compare("base","candidate",ResearchRouteTest::control,new JSONArray(saved.toString()),steps->{});
+    check(requests-prior==prior && resumed.alternative().correct()==result.alternative().correct());
+    requests=prior;
     ResearchRoute.Evidence evidence=new ResearchRoute.Evidence(list,result);
     check(ResearchRoute.enabled("A",2)==null);
     check(!ResearchRoute.enable(evidence,"B",2) && ResearchRoute.enable(evidence,"A",2));
