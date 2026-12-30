@@ -13,4 +13,5 @@
     <string name="vi_chat_plan_mode">计划模式</string>
     <string name="vi_chat_add_attachments">添加附件</string>
     <string name="vi_calendar_handoff">请在日历中确认是否已保存。</string>
+    <string name="vi_chat_camera_wait">等待相机返回</string>
 </resources>

@@ -57,7 +57,7 @@ internal class Attachments(private val host: Main) {
     private val zh get() = host.resources.configuration.locales[0].language == "zh"
     var progress by mutableStateOf("")
         private set
-    fun cancelImport(){ if(loading!=null)detach() }
+    fun cancelImport(){ if(loading!=null || picker?.camera != null)detach() }
     private val db get() = host.versions.db
 
     fun open() {
@@ -331,6 +331,7 @@ internal class Attachments(private val host: Main) {
         val token = Picker(thread, host.generation, true, "camera", screen)
         picker = token
         owner = token
+        progress = host.getString(R.string.vi_chat_camera_wait)
         copies.execute {
             val draft = runCatching { CameraDraft.restore(screen.applicationContext, key) }.getOrNull()
             host.runOnUiThread {

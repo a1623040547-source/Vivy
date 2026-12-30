@@ -13,4 +13,5 @@
     <string name="vi_chat_plan_mode">Plan mode</string>
     <string name="vi_chat_add_attachments">Add attachments</string>
     <string name="vi_calendar_handoff">Calendar handles saving. Check there to confirm.</string>
+    <string name="vi_chat_camera_wait">Waiting for camera</string>
 </resources>
