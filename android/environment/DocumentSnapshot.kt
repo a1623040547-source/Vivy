@@ -105,3 +105,10 @@ private fun workerDocuments(host:Main,owner:String,uid:String):List<RoomDocument
         }
     }
 }
+
+internal fun RoomDocument.matchesMount(host:Main,target:String,result:Boolean):Boolean =
+    host.versions.db.rawQuery("""SELECT u.startMount FROM room_turns b
+        JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.startJob=b.job AND u.role='user'
+        WHERE b.scope=? AND b.origin=?""",arrayOf(owner,uid)).use {
+        it.moveToFirst() && (if(it.isNull(0)) !result else it.getString(0)==target)
+    }
