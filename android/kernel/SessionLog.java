@@ -443,10 +443,51 @@ final class SessionLog {
   }
   private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate) throws Exception {
     try(Inputs inputs=new Inputs()){
-      return scan(args,export,aggregate,inputs);
+      return scan(args,export,aggregate,inputs,null);
     }
   }
-  private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate,Inputs inputs) throws Exception {
+  // Only the already-authorized, frozen link may request this projection.
+  JSONObject repairSummary(String job,long through) throws Exception {
+    if(job.isEmpty() || through<=0)throw new IllegalArgumentException();
+    try(Inputs inputs=new Inputs()){
+      JSONObject filter=new JSONObject().put("_through",through).put("subtree",job);
+      return scan(filter,null,false,inputs,new FailureWindow());
+    }
+  }
+
+  private static final class FailureWindow {
+    final ArrayDeque<JSONObject> errors=new ArrayDeque<>();
+    JSONObject latest;
+    int count;
+
+    void accept(JSONObject row) throws Exception {
+      latest=row;
+      if(!"error".equals(row.optString("status")))return;
+      count++;
+      if(errors.size()==3)errors.removeFirst();
+      errors.addLast(row);
+    }
+
+    JSONObject finish(int retained,boolean rolled) throws Exception {
+      JSONArray rows=new JSONArray();
+      if(latest!=null && latest!=errors.peekLast())errors.addLast(latest);
+      for(JSONObject event:errors){
+        JSONObject item=new JSONObject();
+        for(String key:new String[]{"seq","build","kind","status","code","http","exitCode","ms"}){
+          if(!event.has(key))continue;
+          if("http".equals(key) && event.optInt(key)==0)continue;
+          item.put(key,event.get(key));
+        }
+        rows.put(item);
+      }
+      JSONObject result=new JSONObject().put("rows",rows).put("view","recent_errors_and_last_event")
+          .put("retainedEvents",retained).put("retainedErrors",count).put("segmentsExpired",rolled);
+      if(retained==0)result.put("error","no_retained_events");
+      return result;
+    }
+  }
+
+  private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate,Inputs inputs,FailureWindow failure) throws Exception {
     Metrics metrics=args.optBoolean("metrics")?new Metrics():null;
     String selected=args.optString("skill");
     long buildFilter=args.optLong("build",-1);
@@ -458,7 +499,7 @@ final class SessionLog {
     // retaining the exact field checks below for matches and escaped input.
     boolean scopedId=!subtree.equals(chat) && subtree.matches("[0-9a-f-]{36}");
     JSONArray rows=new JSONArray();long cursor=after;int total=0;
-    Map<File,Long> retained=snapshot(export!=null||metrics!=null?inputs:null);
+    Map<File,Long> retained=snapshot(export!=null||metrics!=null||failure!=null?inputs:null);
     boolean rolled=!retained.isEmpty()&&!retained.keySet().iterator().next().getName().equals("0000000000000000001.jsonl");
     // File names encode the first sequence in each retained segment.
     long floor=Math.max(after == Long.MAX_VALUE ? after : after+1, single);
@@ -486,6 +527,10 @@ final class SessionLog {
           if(!subtree.isEmpty()&&!subtree.equals(row.getString("turn"))&&!subtree.equals(row.getString("span"))&&!subtree.equals(chat))continue;
           if(!selected.isEmpty()&&!selected.equals(row.optString("skill")))continue;
           if(buildFilter>=0&&buildFilter!=row.optLong("build",-1))continue;
+          if(failure!=null){
+            if(subtree.equals(row.optString("turn"))){failure.accept(row);total++;}
+            continue;
+          }
           if(metrics!=null)metrics.add(row);
           if(export!=null)export.write((line+"\n").getBytes(StandardCharsets.UTF_8));
           else if(metrics!=null){total++;cursor=n;continue;}
@@ -495,6 +540,7 @@ final class SessionLog {
         }
       }
     }
+    if(failure!=null)return failure.finish(total,rolled);
     return new JSONObject().put("rows",rows).put("count",total).put("metrics",metrics==null?null:metrics.result().put("segmentsExpired",rolled));
   }
 }

@@ -655,7 +655,7 @@ final class NativeCodex {
       String readLog=discovery?"Discover session diagnostics via core_info only if needed.":"Use session_log for correlated tool results.";
       if(replacedEmptySession)source.put("instructions",source.optString("instructions")+
           "\nThe local session file was empty. "+(discovery?"Find history via core_info.":"Use session_history to check prior context.")+" Only act on the new request.");
-      if(!linkedFailure.isEmpty())source.put("instructions",source.optString("instructions")+"\n"+(discovery?"Discover session diagnostics via core_info for linked ref ":"Read the linked failure with session_log ref ")+linkedFailure+". The reference is read-only and does not authorize replaying the original task.");
+      if(!linkedFailure.isEmpty())source.put("instructions",source.optString("instructions")+"\n"+(discovery?"Discover session diagnostics via core_info for linked ref ":"Inspect the failure with session_log using only ref ")+linkedFailure+". The reference is read-only and does not authorize replaying the original task.");
       if(previous==null)try {previous=log.previousFailure();} catch(Exception unavailable){previous="";}
       if(!previous.isEmpty())source.put("instructions",source.optString("instructions")+"\nPrevious turn terminal event (diagnostic metadata): "+previous+". "+readLog);
       if(recovery!=null && !recovery.equals(checkpoint)) {
