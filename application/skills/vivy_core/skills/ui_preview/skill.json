@@ -17,6 +17,7 @@
     ]
   },
   "minApi": 30,
+  "resources": {"html_review": "resources/html_review.json"},
   "actions": [
     "render",
     "check",
@@ -83,6 +84,6 @@
       }
     }
   },
-  "agentGuide": "Trusted code only (app UID). Paths relative to active folder. Root uses project libraries. Supply qualified top-level Boolean test or Compose function taking no args or JSONObject. Optional data._verification:{sample:true,faults:[{kind:network}]} for scripted test doubles. Or pass scenario=name with files and entry: files/verification/name.json (Vivy: application/verification/name.json), schema:1, matching function/component, optional data, steps, width/height dp, font, baseline:{passed:true} for check or {visible:[{tag:sent}]} for render. Optional baseline.maxWallMs needs sample. Observe sends one frame once. Assert outcomes and near misses. Trace one gesture via timeline:{surface:compose,tag:testTag,phase:stay|enter|exit,maxJumpDp:8,frames:60,images:true}. Timing affected. Bounds do not prove opacity. System UI needs device tests. Inconclusive never passes. Read runs by run_id.",
+  "agentGuide": "For HTML, read html_review via resource. Trusted code only (app UID). Paths relative to active folder. Root uses project libraries. Supply qualified top-level Boolean test or Compose function taking no args or JSONObject. Optional data._verification:{sample:true,faults:[{kind:network}]} for scripted test doubles. Or pass scenario=name with files and entry: files/verification/name.json (Vivy: application/verification/name.json), schema:1, matching function/component, optional data, steps, width/height dp, font, baseline:{passed:true} for check or {visible:[{tag:sent}]} for render. Optional baseline.maxWallMs needs sample. Observe sends one frame once. Assert outcomes and near misses. Trace one gesture via timeline:{surface:compose,tag:testTag,phase:stay|enter|exit,maxJumpDp:8,frames:60,images:true}. Timing affected. Bounds do not prove opacity. System UI needs device tests. Inconclusive never passes. Read runs by run_id.",
   "scope": "host"
 }

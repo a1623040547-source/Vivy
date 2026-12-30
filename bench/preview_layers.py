@@ -42,6 +42,7 @@ def capture(args):
     data = args.html.read_bytes()
     settings = dict(selectors={key: vars(args)[key] for key in ('target', 'subject', 'occluder', 'after')},
                     views=args.viewport or [(320, 430), (367, 657), (640, 288)], settle=args.settle)
+    settings['actions'] = [dict(target=t,after=a) for t,a in (args.action or [(args.target,args.after)])]
     process = subprocess.run(['node', str(Path(__file__).with_name('preview_capture.cjs').resolve())],
                              cwd=destination, check=True, capture_output=True, timeout=90,
                              input=json.dumps(dict(settings, html=data.decode())).encode())
@@ -50,7 +51,22 @@ def capture(args):
                   settings=settings, minimum=args.minimum, min_target=args.min_target)
     for row in report['screens']:
         row.update(visibility(destination / row['frame'], args.delta, verify_restore=True))
-        row['review'] = (row['fraction'] is None or row['fraction'] < args.minimum or
+        prefix = row['frame'].removesuffix('-tap.png')
+        def crop(name):
+            with Image.open(destination / (prefix + '-' + name + '.png')) as im:
+                return np.asarray(im.convert('RGB'), dtype=np.int16)
+        first, masked, restored = map(crop, ('start','masked','restored'))
+        box = row['box']
+        row['paint_pixels'] = 0
+        if box:
+            x,y,w,h = (box[k] for k in ('x','y','width','height'))
+            region = np.s_[max(0,int(y)):max(0,int(y+h)),max(0,int(x)):max(0,int(x+w))]
+            def diff(image):
+                return np.max(abs(first[region] - image[region]), axis=2) > 12
+            row['paint_pixels'] = int((diff(masked) & ~diff(restored)).sum())
+        row['review'] = (bool(row['omitted']) or not row['paint_pixels'] or
+                         any(not c['expected'] or min(c['spans']) < args.min_target for c in row['controls']) or
+                         row['fraction'] is None or row['fraction'] < args.minimum or
                          not row['changed'] or not row['stable'] or bool(row['blocked'] or row['errors']) or
                          any(not all(c['hits']) or not c['enabled'] or not c['visible'] or
                              min(c['size']) < args.min_target for c in row['controls']))
@@ -86,6 +102,8 @@ if __name__ == "__main__":
     parser.add_argument('--output', type=Path, help='New private capture directory')
     for name in ('target', 'subject', 'occluder', 'after'):
         parser.add_argument('--' + name, help='CSS selector')
+    parser.add_argument('--action', nargs=2, action='append', metavar=('TARGET','AFTER'),
+                        help='Distinct action and expected state, repeat for each variant in --target')
     parser.add_argument('--viewport', action='append', type=viewport, help='WIDTHxHEIGHT')
     parser.add_argument('--min-target', type=float, default=44, help='Screen pixels at device scale 1')
     parser.add_argument('--settle', type=int, default=800, help='Milliseconds after the selected state appears (floor 400)')
@@ -95,8 +113,8 @@ if __name__ == "__main__":
     if not 0 <= args.delta < 255 or not 0 < args.minimum <= 1:
         parser.error("Use delta 0..254 and minimum in (0,1]")
     if args.html:
-        if args.frames or not all((args.output, args.target, args.subject, args.occluder, args.after)):
-            parser.error('HTML mode requires --output, --target, --subject, --occluder and --after without frames')
+        if args.frames or not all((args.output, args.target, args.subject, args.occluder, args.after or args.action)):
+            parser.error('HTML mode requires --output, --target, --subject, --occluder and --after or --action without frames')
         if not (0 < args.min_target <= 2048 and 0 <= args.settle <= 10000):
             parser.error('Invalid target size or settle time')
         if args.viewport and len(set(args.viewport)) != len(args.viewport):

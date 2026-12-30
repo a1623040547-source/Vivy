@@ -140,6 +140,8 @@ public final class CompositionTest {
     check(git.has("actionSpecs") && git.getJSONArray("operations").length()>0);
     JSONObject preview=catalog.query(new JSONObject("{member:ui_preview}"),tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
     check(preview.getJSONObject("actionSpecs").has("render"));
+    check(preview.getJSONObject("resources").has("html_review"));
+    check(!preview.toString().contains("preview_layers.py"));
     JSONObject src=new JSONObject().put(".skill/skills.json","{editor:'1',web:false}")
         .put("android/.skill/skills.json","{editor:'2',web:'1',local:'1'}");
     SkillScope root=new SkillScope(src,""), nested=new SkillScope(src,"android/app/");

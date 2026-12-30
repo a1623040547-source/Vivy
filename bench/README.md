@@ -30,6 +30,10 @@ For a layered HTML preview, run the desktop check with the designer's existing A
       --delta 90 --minimum .95 --min-target 44 \
       --surface-check "$DESIGN_SURFACE_CHECK" "$CONTRACT" "$ANDROID_CAPTURES"
 
+Each matched target starts in a fresh browser context. Use a shared `--after` only for equivalent actions. For different outcomes use e.g. `--target button --action '#left' '.scene.left' --action '#right' '.scene.right'` instead of `--after`. The expected selector must be absent before the tap and visible after settling. Check the actual resulting text and room receipt separately.
+
+Review any unassigned controls. The DOM scan covers standard controls, common interactive roles, tab stops and click properties. Supply explicit selectors for custom listeners and separate state fixtures for new actions. Canvas, shadow roots, keyboard flow and device overlays require separate checks. Sampled centre spans and painted pixels catch thin interceptors and fully covered controls but cannot certify legibility. The mobile Verification resource `html_review` describes the procedure. Browser capture runs on the desktop only.
+
 Pick thresholds and independent layer selectors for the design. All selected controls get a five-point hit and size check in screen pixels at scale 1. Only the first is tapped. Its post-tap selector must be absent at entry and visible after. Repeat for other actions. The checker masks layers in the settled scene and checks restoration at the same channel threshold. Review intentionally masked areas, transitions and actual Android behavior separately.
 
 Keep result.json and its images for the reviewer. Exit 1 flags a check, 2 indicates incomplete evidence or setup failure. Exit 0 covers only declared rules. Omitting --surface-check runs desktop checks alone. Neither path grants visual approval.

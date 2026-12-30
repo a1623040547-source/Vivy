@@ -54,6 +54,11 @@ function prompt(frame){
     case 'skill':
       if(q.action==='fingerprint')value={ok:true,id:'0'.repeat(32)};
       else if(q.action==='assets')value={ok:true,assets,source:{}};
+      else if(q.action==='resource'){
+        sent=q;
+        const ref=input.entries.find(e=>e.id===q.namespace).resources[q.name];
+        value={ok:true,resource:JSON.parse(read('skills/vivy_core/skills/ui_preview/'+ref))};
+      }
       else {sent=q;value=true;}
       break;
     default:throw Error('Unexpected bridge call '+q.op);
@@ -68,6 +73,12 @@ for(const action of input.actions||[]){
   const {testReply,...decision}=action;
   receive('decision',decision);
   if(action.action==='run')assert.match(latest.observation,/"length":6/);
+  else if(action.action==='resource'){
+    assert.equal(sent.scope,'active');
+    assert.equal(sent.namespace,'ui_preview');
+    assert.equal(sent.name,'html_review');
+    assert.match(latest.observation,/preview_layers[.]py/);
+  }
   else if(['routine','save_routine','run_routine'].includes(action.action)){
     assert.equal(sent.namespace,'skill_creator');
     assert.equal(sent.action,action.action);

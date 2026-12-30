@@ -1,0 +1,9 @@
+{
+  "description": "Review a layered HTML delivery before handing it over",
+  "entries": [
+    {"title":"Actions","text":"Pair each visible action with its own expected result. Start each trial from the same state. Check centre and edge hits inside the reader viewport. Treat omitted and newly revealed actions as untested until exercised."},
+    {"title":"Paint","text":"Use the actual reader dimensions, including short, tall and landscape. Compare visible text and foreground layers before and after a tap. For overlapping artwork hide each layer separately and then both. Compare the subject pixels and restore the original to rule out drift."},
+    {"title":"Device","text":"Open the delivered version in its room. Compare the visible answer with the review, draft and received value. Test cancellation, file-only, covered output, a second action and reopen. An obscured answer cannot be trusted."},
+    {"title":"Execution","text":"The render action tests Compose. For trusted synthetic HTML with a desktop checkout use bench/preview_layers.py as described in bench/README.md. Without browser or device evidence report those checks as unverified."}
+  ]
+}

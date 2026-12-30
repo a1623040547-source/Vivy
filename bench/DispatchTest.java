@@ -81,6 +81,7 @@ final class DispatchTest {
     }
     JSONObject preview=installed("ui_preview");
     JSONObject script=new JSONObject("{id:formatter,version:'1.0.0',scripts:[report],tools:[count]}");
+    String review="{namespace:ui_preview,action:resource,args:{name:html_review}}";
     String render="{namespace:ui_preview,action:render,args:{component:'test.Header',files:['android/app/Header.kt']}}";
     String run="{namespace:formatter,action:run,args:{name:report,args:{text:'pinned'}}}";
     for(boolean external:new boolean[]{false,true}){
@@ -96,6 +97,7 @@ final class DispatchTest {
         if(root.isEmpty()){
           JSONArray calls=new JSONArray().put(tools.action("skill_call",new JSONObject(run)))
               .put(tools.action("skill_call",new JSONObject(render)));
+          worker(external,entries,new JSONArray().put(tools.action("skill_call",new JSONObject(review))));
           worker(external,entries,calls);
           reject(tools,run.replace("report","unknown"));
           reject(new NativeTools(true,external,true,rows),render);
@@ -104,7 +106,7 @@ final class DispatchTest {
           reject(tools,run);
         } else {
           reject(tools,run);
-          if(root.equals("android/"))reject(tools,render);
+          if(root.equals("android/")){reject(tools,render);reject(tools,review);}
         }
       }
     }
