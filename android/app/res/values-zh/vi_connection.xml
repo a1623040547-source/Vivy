@@ -78,7 +78,8 @@
     <string name="vi_connection_no_alternative_help">未发现可比较的模型，请检查已保存连接。</string>
     <string name="vi_connection_compare_model">选择模型进行对照</string>
     <string name="vi_connection_refresh">刷新</string>
-    <string name="vi_connection_more_models">更多模型</string>
+    <string name="vi_connection_refresh_failed">刷新失败，仍显示上次的结果。</string>
+    <string name="vi_connection_available_count">%1$d 个可用模型</string>
     <string name="vi_connection_test_model">测试当前模型…</string>
     <string name="vi_connection_stop_test">停止测试</string>
     <string name="vi_connection_test_title">测试工具调用？</string>

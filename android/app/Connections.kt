@@ -11,6 +11,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -229,6 +234,26 @@ internal class Connections(private val host: Main) {
         }
     }
 
+    @Composable private fun RefreshModels(expected:String) {
+        val state by ResearchEvaluation.state.collectAsState()
+        val label=host.getString(R.string.vi_connection_refresh)
+        val loading=state.stage==ResearchEvaluation.Stage.DISCOVERY
+        val ink=MaterialTheme.colorScheme.onSurface
+        IconButton(enabled=!state.busy && expected==host.gateway.defaultRevision(),
+            onClick={ ResearchEvaluation.start(host,expected) },
+            modifier=Modifier.size(48.dp).semantics { contentDescription=label }) {
+            if(loading) CircularProgressIndicator(Modifier.size(19.dp),color=ink,strokeWidth=2.dp)
+            else Canvas(Modifier.size(18.dp)){
+                val w=size.width
+                val stroke=2.dp.toPx()
+                drawArc(ink,12f,298f,false,style=Stroke(stroke))
+                val tip=Offset(w*.84f,w*.13f)
+                drawLine(ink,tip,tip+Offset(-w*.31f,0f),stroke)
+                drawLine(ink,tip,tip+Offset(0f,-w*.16f),stroke)
+            }
+        }
+    }
+
     @Composable private fun Routing(expected:String,enabled:Boolean,model:String,visible:Boolean,depth:Int=0) {
         val profile=remember(expected){Gateway.profileKey(expected)}
         val live by ResearchEvaluation.state.collectAsState()
@@ -272,13 +297,20 @@ internal class Connections(private val host: Main) {
         val title=host.getString(R.string.vi_connection_routing)
         val status=host.getString(if(opted)R.string.vi_connection_on else R.string.vi_connection_off)
         fun open(next:Int,heading:String) {
-            host.pages.open(heading,privateInput=true){page -> Routing(expected,true,model,page.active,next)}
+            host.pages.open(heading,scroll=next!=2,privateInput=true,
+                action=if(next==2) { _ -> RefreshModels(expected) } else null){page -> Routing(expected,true,model,page.active,next)}
         }
         if(depth==0){
             Destination(title,"adjust",status,enabled){open(1,title)}
             return
         }
-        val catalog=job.catalog ?: proof?.catalog()
+        // Only the displayed rows survive discovery. Never use a cached row for a grant.
+        var displayed by remember(profile){mutableStateOf<ResearchRoute.Catalog?>(null)}
+        SideEffect { job.catalog?.let { displayed=it } }
+        val discovery=job.stage==ResearchEvaluation.Stage.DISCOVERY
+        val failed=job.stage==ResearchEvaluation.Stage.FAILED
+        val listData=job.catalog ?: displayed.takeIf { discovery || failed || job.stage==ResearchEvaluation.Stage.STOPPED }
+        val catalog=listData ?: proof?.catalog()
         fun providerName(raw:String)=when {
             raw.startsWith("ChatGPT ·") -> "ChatGPT"
             raw.matches(Regex("[0-9a-f]{8}")) -> host.getString(R.string.vi_connection_api_key)
@@ -307,7 +339,7 @@ internal class Connections(private val host: Main) {
             job.catalog?.candidates()?.isEmpty()==true -> host.getString(R.string.vi_connection_no_alternative)
             else -> ""
         }
-        fun cost(id:String)=when(job.catalog?.cost(id)){
+        fun cost(id:String)=when(listData?.cost(id)){
             "subscription" -> host.getString(R.string.vi_connection_quota)
             "paid" -> host.getString(R.string.vi_connection_metered)
             "zero" -> host.getString(R.string.vi_connection_free)
@@ -365,11 +397,17 @@ internal class Connections(private val host: Main) {
                 ResearchEvaluation.start(host,expected,selected,resume)
                 selected=""
             }){Text(if(resume)host.getString(R.string.vi_connection_resume) else host.getString(R.string.vi_connection_compare))}})
-        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                if(job.busy){
-                    Text(progress,fontWeight=FontWeight.Medium)
+        val offers=listData?.candidates().orEmpty().filterNot { ready && proof?.pair()?.candidate()==it }
+        val running=job.stage==ResearchEvaluation.Stage.RUNNING
+        LazyColumn(Modifier.fillMaxSize()) {
+            item(key="heading") {
+              Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                if(running) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text(progress,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                        TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(host.getString(R.string.vi_connection_stop))}
+                    }
                     Text(host.getString(R.string.vi_connection_sample_progress),fontSize=14.sp,color=muted)
-                    TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(host.getString(R.string.vi_connection_stop))}
                 }else {
                     if(proof!=null){
                         val pair=proof.pair()
@@ -394,7 +432,7 @@ internal class Connections(private val host: Main) {
                         }
                     }
                     if(active==null){
-                        if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
+                        if(failed && listData==null)Text(when(job.reason){
                             "foreground","plan_background" -> host.getString(R.string.vi_connection_resume_help)
                             "auth","configuration" -> host.getString(R.string.vi_connection_check_settings)
                             "storage" -> host.getString(R.string.vi_connection_unreadable)
@@ -405,15 +443,24 @@ internal class Connections(private val host: Main) {
                         },fontSize=15.sp,color=MaterialTheme.colorScheme.error)
                         if(canResume && job.catalog?.candidates()?.contains(job.candidate)==true)
                             Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(if(job.completed==total)host.getString(R.string.vi_connection_recheck_saved) else host.getString(R.string.vi_connection_resume_compare))}
-                        if(job.catalog==null){
-                            Button(modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=free,onClick={ResearchEvaluation.start(host,expected)}){
-                                Text(host.getString(R.string.vi_connection_eligibility))
-                            }
-                            Text(host.getString(R.string.vi_connection_eligibility_help),color=muted,fontSize=14.sp)
+                        if(proof==null){
+                            Text(host.getString(R.string.vi_connection_default),color=muted,fontSize=14.sp)
+                            Text(listData?.let { label(it.current()) } ?: model,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                            listData?.let { Text(cost(it.current()),color=muted) }
+                            HorizontalDivider()
                         }
-                        job.catalog?.let { list ->
-                            var visible by remember(list){mutableIntStateOf(8)}
-                            if(proof==null)Text(host.getString(R.string.vi_connection_default)+" · "+label(list.current())+" · "+cost(list.current()),fontSize=15.sp)
+                        Text(host.getString(R.string.vi_connection_compare_model),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                        if(discovery) {
+                            Text(host.getString(R.string.vi_connection_route_loading),color=muted)
+                            if(listData==null) repeat(3){
+                                LinearProgressIndicator(progress={0f},modifier=Modifier.fillMaxWidth(.6f))
+                            }
+                        } else if(failed && listData!=null) {
+                            Text(host.getString(R.string.vi_connection_refresh_failed),color=muted)
+                        } else if(listData!=null && offers.isNotEmpty()) {
+                            Text(host.getString(R.string.vi_connection_available_count,offers.size),color=muted)
+                        }
+                        listData?.let { list ->
                             list.issues().forEach { (name,reason) ->
                                 val advice=when(reason){
                                     "incompatible","unsupported" -> host.getString(R.string.vi_connection_incompatible)
@@ -423,18 +470,17 @@ internal class Connections(private val host: Main) {
                                 }
                                 Text("${providerName(name)} · $advice",color=muted)
                             }
-                            val offers=list.candidates().filterNot { ready && proof?.pair()?.candidate()==it }
-                            if(offers.isEmpty() && ready)Text(host.getString(R.string.vi_connection_no_alternative))
-                            else if(offers.isEmpty())Text(host.getString(R.string.vi_connection_no_alternative_help))
-                            else Text(host.getString(R.string.vi_connection_compare_model),fontWeight=FontWeight.Medium)
-                            offers.take(visible).forEach { id ->
-                                Action(label(id),"",cost(id),enabled=free){resume=false;selected=id}
-                            }
-                            TextButton(enabled=free,onClick={ResearchEvaluation.start(host,expected)}){Text(host.getString(R.string.vi_connection_refresh))}
-                            if(visible<offers.size)TextButton(onClick={visible+=8}){Text(host.getString(R.string.vi_connection_more_models))}
+                            if(offers.isEmpty() && !discovery && !failed) Text(host.getString(
+                                if(ready)R.string.vi_connection_no_alternative else R.string.vi_connection_no_alternative_help))
                         }
                     }
                 }
+              }
+            }
+            if(!running && active==null) items(offers,key={ "model:$it" }) { id ->
+                Action(label(id),"",cost(id),enabled=free && job.catalog!=null && !failed){resume=false;selected=id}
+                HorizontalDivider()
+            }
         }
     }
 

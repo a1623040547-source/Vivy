@@ -78,7 +78,8 @@
     <string name="vi_connection_no_alternative_help">No alternative found. Check your saved connections.</string>
     <string name="vi_connection_compare_model">Choose a model to compare</string>
     <string name="vi_connection_refresh">Refresh</string>
-    <string name="vi_connection_more_models">More models</string>
+    <string name="vi_connection_refresh_failed">Refresh failed. Showing saved results.</string>
+    <string name="vi_connection_available_count">%1$d available</string>
     <string name="vi_connection_test_model">Test current model…</string>
     <string name="vi_connection_stop_test">Stop test</string>
     <string name="vi_connection_test_title">Test tool use?</string>
