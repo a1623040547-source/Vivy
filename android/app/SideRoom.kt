@@ -263,6 +263,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 active.task.optString("taskId")!=latest.getString("job"))))latest.put("status","Interrupted")
             return latest
         }
+        // Ephemeral UI evidence. A stored Running row alone cannot own typing.
+        if(receipt.optString("status")=="Running" && agent?.running==true &&
+            agent.task.optString("roomOwner")==owner && agent.task.optString("roomOrigin")==sourceUid &&
+            agent.task.optString("taskId")==receipt.getString("job") &&
+            !agent.task.optBoolean("userStopped") && agent.task.optString("roomReceipt").isEmpty())
+            receipt.put("foregroundActive",true)
         return receipt
     }
 

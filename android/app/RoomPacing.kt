@@ -59,7 +59,7 @@ internal class ReplyClock {
 // Keep this call mounted from pending through final. History and reduced motion skip playback.
 @Composable
 internal fun RoomPort.PacedReply(text:String, id:String, running:Boolean, placeholder:@Composable ()->Unit = {}) {
-    var instant by remember(id) { mutableStateOf(!running || !ValueAnimator.areAnimatorsEnabled()) }
+    var instant by remember(id) { mutableStateOf(!running || text.isNotBlank() || !ValueAnimator.areAnimatorsEnabled()) }
     var visible by remember(id) { mutableStateOf("") }
     if (!instant) {
         val latest by rememberUpdatedState(text)
@@ -79,6 +79,6 @@ internal fun RoomPort.PacedReply(text:String, id:String, running:Boolean, placeh
     }
     val shown = if (instant || !text.startsWith(visible)) text else visible
     Box(if (!instant && shown.length < text.length) Modifier.clickable { instant = true } else Modifier) {
-        if (shown.isEmpty()) placeholder() else AssistantReply(shown)
+        if (shown.isEmpty() && running && text.isBlank()) placeholder() else AssistantReply(shown)
     }
 }
