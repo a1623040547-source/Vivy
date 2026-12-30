@@ -19,7 +19,9 @@ internal object RoutineDevice {
         val pkg=app.component.packageName
         val pm=host.packageManager
         val info=pm.queryIntentServices(Intent(ACTION).setPackage(pkg),android.content.pm.PackageManager.GET_META_DATA).singleOrNull()?.serviceInfo ?:return null
-        if(info.packageName!=pkg || !info.enabled || !info.exported ||
+        // Resolution excludes disabled components. ServiceInfo.enabled is the manifest
+        // default and can remain false after the owner explicitly enables a service.
+        if(info.packageName!=pkg || !info.exported ||
             info.flags and ServiceInfo.FLAG_ISOLATED_PROCESS==0 ||
             info.flags and ServiceInfo.FLAG_EXTERNAL_SERVICE!=0 || !DeviceStatus.sameInstallation(host,app))return null
         return info
