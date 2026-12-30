@@ -61,7 +61,7 @@ class AgentJob : JobService() {
                             // A previous turn can be finishing normally. Keep this lease briefly
                             // instead of counting ordinary contention as a failed Android job.
                             // pending() rechecks the target, access and cancellation on each wake.
-                            if(a.peerActive()){
+                            if(!a.canMountRoom(o)){
                                 // A live, claimed room job is still making use of its lease.
                                 // Only count unowned contention towards scheduler backoff.
                                 if(active.values.any { it !== this && it.a === a && it.claimed && it.worker?.running == true })

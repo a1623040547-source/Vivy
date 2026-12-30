@@ -12,7 +12,13 @@ import org.json.*;
 
 public class Main extends MutableContextWrapper implements androidx.lifecycle.LifecycleOwner {
   private static Main instance;
-  private Main peer, peerOwner;
+  private Main peer, secondPeer, peerOwner;
+  private String roomMount;
+  private Main recoveryFor(String id){
+    if(peer!=null && !peer.destroyed && peer.recoveryThread.equals(id))return peer;
+    if(secondPeer!=null && !secondPeer.destroyed && secondPeer.recoveryThread.equals(id))return secondPeer;
+    return null;
+  }
   // A side application owns a persistent Core conversation distinct from both
   // the selected chat and any detached execution lease.
   private final Main[] foregroundAgents=new Main[2];
@@ -51,33 +57,58 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   boolean agentReady(){return !destroyed && readyForQueue && agentScope!=null && recoveryThread.equals(thread);}
 
   String recoveryThread;
-  boolean recovering(String id){return peer!=null && !peer.destroyed && peer.recoveryThread.equals(id);}
-  boolean ownsRecovery(Main owner,String id){return peer==owner && recovering(id);}
+  boolean recovering(String id){return recoveryFor(id)!=null;}
+  boolean ownsRecovery(Main owner,String id){return owner!=null && recoveryFor(id)==owner;}
   // A restored conversation uses the same workspace engine, but never borrows
   // the Activity or exchanges the open chat's keys with its own.
   void viewRecovery(String id){
-    if(recovering(id))ConversationUIKt.showRecovery(this,peer,id);
+    Main w=recoveryFor(id);
+    if(w!=null)ConversationUIKt.showRecovery(this,w,id);
   }
   private String visitTask;
   private String roomLease;
   private boolean roomMountPending;
   Main roomWorker(String id,String job) {
-    return recovering(id) && job.equals(peer.roomLease) ? peer : null;
+    Main w=recoveryFor(id);
+    return w!=null && job.equals(w.roomLease) ? w : null;
   }
   boolean readyForRoom(){return !destroyed && readyForQueue && roomLease!=null;}
+  // A subdirectory still shares the revision and write boundary of its project.
+  private static String independentMount(RoomOrders.Order o) throws Exception {
+    WorkspacePath path=WorkspacePath.resolve(new JSONObject(o.target).getString("path"));
+    return path.local()?path.mount:null;
+  }
+  boolean canMountRoom(RoomOrders.Order o) throws Exception {
+    if(!peerActive())return true;
+    if(secondPeer!=null || peer.roomMount==null || recovering(o.thread))return false;
+    String mount=independentMount(o);
+    if(mount==null || mount.equals(peer.roomMount))return false;
+    android.app.ActivityManager manager=getSystemService(android.app.ActivityManager.class);
+    if(manager==null || manager.isLowRamDevice())return false;
+    android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+    manager.getMemoryInfo(info);
+    return !info.lowMemory && info.availMem>info.threshold;
+  }
   boolean mountRoom(RoomOrders.Order o) throws Exception {
-    if(peer!=null || !sessions.bindRoom(o))return false;
-    peer=new Main(app);
-    peer.peerOwner=this;
-    peer.recoveryThread=o.thread;
-    peer.roomLease=o.job;
-    peer.roomMountPending=true;
-    peer.visitTask=o.job;
-    try {peer.runDetached();return true;}
-    catch(Exception e){peer.shutdown();peer=null;throw e;}
+    if(!canMountRoom(o) || !sessions.bindRoom(o))return false;
+    Main w=new Main(app);
+    w.peerOwner=this;
+    w.recoveryThread=o.thread;
+    w.roomLease=o.job;
+    w.roomMount=independentMount(o);
+    w.roomMountPending=true;
+    w.visitTask=o.job;
+    if(peer==null)peer=w;else secondPeer=w;
+    try {w.runDetached();return true;}
+    catch(Exception e){
+      if(peer==w)peer=null;else secondPeer=null;
+      w.peerOwner=null;
+      w.shutdown();
+      throw e;
+    }
   }
   void releaseRoom(Main owner){
-    if(peer==owner && owner!=null){
+    if(owner!=null && (peer==owner || secondPeer==owner)){
       // Android may stop observing while a tool is still active. Keep its
       // cancellation identity, but do not pin an idle peer forever.
       owner.roomMountPending=false;
@@ -121,7 +152,14 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
   }
   boolean peerActive(){
-    if(peer==null)return false;
+    if(secondPeer!=null && !keepPeer(secondPeer))secondPeer=null;
+    if(peer!=null && !keepPeer(peer)){
+      peer=secondPeer;
+      secondPeer=null;
+    }
+    return peer!=null;
+  }
+  private boolean keepPeer(Main peer){
     if(!peer.destroyed && (peer.roomMountPending || !peer.readyForQueue || peer.running || peer.busy || peer.requests.hasWork() || peer.tasks.queue.getDispatchPending()))return true;
     String id=peer.recoveryThread;
     if(peer.readyForQueue) {
@@ -142,7 +180,6 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
     peer.peerOwner=null;
     peer.shutdown();
-    peer=null;
     sessions.changed();
     return false;
   }
@@ -1095,8 +1132,8 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     // queue still belongs to the original host, never a replacement peer.
     Main owner=peerOwner;
     peerOwner=null;
-    if(owner!=null && owner.peer==this && !owner.destroyed)
-      ui.post(()->{if(owner.peer==this && !owner.destroyed)owner.peerActive();});
+    if(owner!=null && (owner.peer==this || owner.secondPeer==this) && !owner.destroyed)
+      ui.post(()->{if((owner.peer==this || owner.secondPeer==this) && !owner.destroyed)owner.peerActive();});
     for(int i=0;i<foregroundAgents.length;i++){
       Main w=foregroundAgents[i];foregroundAgents[i]=null;if(w!=null)w.shutdown();
     }
