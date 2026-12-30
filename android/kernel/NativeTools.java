@@ -541,7 +541,7 @@ final class NativeTools {
     }
   }
 
-  private static final String DELIVERY="Attach to this chat: name=android.run, args={operation:'media.deliver',inputs:{filename,content}} for new self-contained .html (inline JS) or .md documents up to 256 KiB. Use inputs={path} instead for existing files, including images, video and audio.";
+  private static final String DELIVERY="Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
 
   enum RoomTools {
     ENTRY, DIRECTORY, FULL;

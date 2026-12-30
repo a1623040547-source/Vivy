@@ -49,10 +49,11 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             .put("sourceUid",document.uid).put("job",document.job)
             .put("thread",document.thread).put("turn",document.seq)
             .put("position",document.ref.position).put("version",document.ref.stored)
-            .apply { if(document.previewResult.isNotEmpty()) {
-                put("resultElement","output[data-vivy-result]")
-                put("untrustedPreviewData",document.previewResult)
-            } }).toString()
+            .apply {
+                if (readable && document.ref.stored.endsWith(".html"))
+                    put("reader",JSONObject().put("action","Reply in chat").put("resultElement","output[data-vivy-result]"))
+                if (document.previewResult.isNotEmpty()) put("untrustedPreviewData",document.previewResult)
+            }).toString()
     }
     @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) =
         RoomSentAttachments(screen,scope(roomId),sourceUid,zh,pending)

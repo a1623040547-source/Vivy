@@ -282,6 +282,8 @@ final class ProviderTest {
     Set<String> direct=new HashSet<>();
     for(int i=0;i<entry.length();i++)direct.add(entry.getJSONObject(i).getString("name"));
     check(entry.toString().contains("media.deliver") && entry.toString().contains("filename,content"));
+    // File-only replies and new documents have no previous result to describe the native action.
+    check(entry.toString().contains("Reply in chat") && entry.toString().contains("output data-vivy-result"));
     check(direct.equals(Set.of("app_operation","core_info","view_image","attachment_read","task_delegate","task_status")));
     check(entry.length()==direct.size());
     // A fresh room has no job identifier. Lookup must still work with no arguments.
