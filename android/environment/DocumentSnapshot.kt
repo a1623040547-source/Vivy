@@ -10,7 +10,7 @@ internal fun Attachments.Ref.isDocument() = source=="delivery" &&
     (stored.endsWith(".md") || stored.endsWith(".html"))
 
 internal data class DocumentText(val body:String,val headingMarker:String?=null)
-internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref):DocumentText {
+internal fun verifiedDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref):String {
     require(ref.isDocument())
     val files=AttachmentFiles(host)
     val file=files.resolve(thread,seq,ref)
@@ -23,6 +23,10 @@ internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref):D
     }
     val text=DeliveredDocument.verified(bytes,thread,seq,ref.stored)
     check(files.resolve(thread,seq,ref)==file)
+    return text
+}
+internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref):DocumentText {
+    val text=verifiedDocument(host,thread,seq,ref)
     if(ref.stored.endsWith(".md")) return DocumentText(text)
     val heading=java.util.UUID.randomUUID().toString()
     val plain=PublicSource.stripMarkup(text,true,heading).replace("\n","<br>")

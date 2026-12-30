@@ -41,7 +41,9 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
 }
 
 @Composable internal fun ReadingEntry(s:ChatScreen,thread:String,seq:Int,zh:Boolean,
-                                     plan:String?=null,ref:Attachments.Ref?=null) {
+                                     plan:String?=null,ref:Attachments.Ref?=null,room:RoomDocument?=null,port:RoomPort?=null) {
+    fun bound()=s.current() && (if(room==null) s.host.thread==thread else port?.current()==true)
+    val html=ref?.stored?.endsWith(".html")==true
     require((plan!=null) != (ref!=null))
     val ink=Color(s.spec.ink)
     val title=if(ref!=null) ref.kind.substringAfter(" · ") else
@@ -49,29 +51,45 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
     val format=when {
         ref==null -> if(zh)"计划" else "Plan"
         ref.stored.endsWith(".md") -> "Markdown"
-        else -> if(zh)"HTML · 阅读模式" else "HTML · Reader"
+        else -> if(zh)"HTML · 本地预览" else "HTML · Local preview"
     }
     Surface(color=ink.copy(alpha=.05f),shape=MaterialTheme.shapes.large) {
         Row(Modifier.fillMaxWidth().semantics { testTag=if(ref==null)"readPlan" else "readDocument" }
             .clickable(role=Role.Button) {
                 val host=s.host
-                if(s.current() && !host.pages.active && host.thread==thread) {
+                if(bound() && (if(room!=null) port?.attachedHere()==true else !host.pages.active)) {
                     host.pages.open(if(plan==null)title else format,scroll=false,privateInput=true) { page ->
-                        val parts by produceState<List<ReadingBlock>?>(null,page) {
+                        var attempt by remember { mutableIntStateOf(0) }
+                        var preview by remember { mutableStateOf(html) }
+                        var source by remember { mutableStateOf<String?>(null) }
+                        val parts by produceState<List<ReadingBlock>?>(null,page,attempt,preview) {
+                            value=null
+                            source=null
                             val result=try {
                                 withContext(Dispatchers.IO) {
+                                    check(room==null || room.valid(host))
+                                    if(preview) return@withContext listOf(ReadingBlock(
+                                        verifiedDocument(host,thread,seq,requireNotNull(ref)),true))
                                     val doc=plan?.let{DocumentText(it)} ?: readDocument(host,thread,seq,requireNotNull(ref))
                                     readingBlocks(doc.body,doc.headingMarker)
                                 }
                             } catch(cancel:CancellationException) { throw cancel }
                             catch(_:Exception) { emptyList() }
-                            value=if(s.current() && host.thread==thread)result else emptyList()
+                            value=if(bound())result else emptyList()
+                            if(preview && bound())source=result.singleOrNull()?.text
                         }
                         val content=parts
                         when {
-                            content==null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                            content.isEmpty() || !s.current() || host.thread!=thread ->
+                            content==null -> {
+                                var waiting by remember { mutableStateOf(false) }
+                                LaunchedEffect(Unit){delay(200);waiting=true}
+                                if(waiting) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                            content.isEmpty() || !bound() -> {
                                 Text(if(zh)"无法读取此文档。" else "This document is unavailable.")
+                                TextButton({ attempt++ },enabled=bound()) { Text(if(zh)"重试" else "Retry") }
+                            }
+                            preview -> source?.let { body -> LocalHtml(body,zh) { preview=false } }
                             else -> SelectionContainer {
                                 LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     items(content) { part ->

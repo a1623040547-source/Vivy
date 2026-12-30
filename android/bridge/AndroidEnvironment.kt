@@ -28,7 +28,7 @@ internal object AndroidEnvironment {
         "media.sheet" to "JPEG contact sheet. path, optional startMs/endMs and count 2–24, or timesMs array for up to 24 event times. Optional minChange 0–1 filters by mean RGB change. Labels are requested times, not measured frame PTS.",
         "media.clip" to "Remux local video and optional audio to MP4. path, startMs/endMs. Starts at preceding sync frame, reports actual sample times. Up to 120 seconds and 64 MiB.",
         "media.audio" to "Extract an audio track. path, optional startMs/endMs, format m4a (default) or wav. Up to 120 seconds and 64 MiB.",
-        "media.deliver" to "Attach a finished local image, video or audio (64 MiB), or UTF-8 Markdown/HTML document (256 KiB, static reader) to this conversation. path only. Use for requested deliverables, not intermediate observations. No external sharing.",
+        "media.deliver" to "Attach a finished local image, video or audio (64 MiB), or UTF-8 Markdown/HTML document (256 KiB, self-contained HTML with inline JS, no external resources) to this conversation. path only. Use for requested deliverables, not intermediate observations. No external sharing.",
         "camera.status" to "Camera hardware and capture availability.",
         "health.status" to "Health Connect steps permission only.",
         "bluetooth.status" to "Adapter and connect permission. No scan.",
