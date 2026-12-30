@@ -40,6 +40,17 @@ final class InstalledModules {
     return line.optJSONObject(version);
   }
 
+  static boolean matchesReview(JSONObject pair,JSONObject source,JSONObject after) throws JSONException {
+    if(!pair.has("adaptedFrom"))return true;
+    JSONArray paths=pair.optJSONArray("retained");
+    if(paths==null || paths.length()==0)return false;
+    for(int i=0;i<paths.length();i++){
+      String path=paths.getString(i);
+      if(!after.has(path) || !Objects.equals(source.opt(path),after.opt(path)))return false;
+    }
+    return true;
+  }
+
   static void withdrawals(JSONObject limits,JSONObject before,JSONObject next,long row) throws JSONException {
     for(String id:pinned(before).keySet())if(SkillAssembly.path(next.keys(),id)==null)limits.put(id,row);
   }

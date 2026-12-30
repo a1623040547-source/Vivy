@@ -128,6 +128,18 @@ public final class SkillImportTest {
     String revisionKey="1.0.0+"+"c".repeat(40);
     JSONObject editionLine=new JSONObject().put("1.0.0",new JSONObject().put("tree","A"));
     check(InstalledModules.edition(editionLine,null,"Theme","1.0.0").getString("tree").equals("A"));
+    String localTag="1.0.0+local.123456789abc";
+    editionLine.put(localTag,new JSONObject().put("adaptedFrom","1.0.0").put("tree","C"));
+    check(InstalledModules.edition(editionLine,null,"Theme","1.0.0").getString("tree").equals("A"));
+    check(InstalledModules.edition(editionLine,new JSONObject().put("Theme",localTag),"Theme","1.0.0")
+        .getString("tree").equals("C"));
+    JSONObject adapted=editionLine.getJSONObject(localTag);
+    JSONObject hostC=new JSONObject().put("screen","C");
+    check(!InstalledModules.matchesReview(adapted,hostC,hostC));
+    adapted.put("retained",new JSONArray().put("screen"));
+    check(InstalledModules.matchesReview(adapted,new JSONObject().put("screen","C").put("other","X"),hostC));
+    check(!InstalledModules.matchesReview(adapted,new JSONObject().put("screen","B"),hostC));
+    check(!InstalledModules.matchesReview(adapted,new JSONObject(),hostC));
     editionLine.put(revisionKey,new JSONObject().put("tree","B"));
     JSONObject selectedRevision=new JSONObject().put("Theme",revisionKey);
     check(InstalledModules.edition(editionLine,selectedRevision,"Theme","1.0.0").getString("tree").equals("B"));

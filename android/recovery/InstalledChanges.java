@@ -12,7 +12,9 @@ final class InstalledChanges {
   static final class Adaptation {
     final String name, version, original;
     final JSONObject before, after;
-    Adaptation(String name,String version,String original,JSONObject before,JSONObject after) {
+    final Set<String> paths;
+    Adaptation(String name,String version,String original,JSONObject before,JSONObject after,Set<String> paths) {
+      this.paths=Collections.unmodifiableSet(paths);
       this.name=name;this.version=version;this.original=original;this.before=before;this.after=after;
     }
   }
@@ -83,7 +85,7 @@ final class InstalledChanges {
             JSONObject list=lines==null?null:lines.optJSONObject(name);
             JSONObject pair=InstalledModules.edition(list,members,name,version);
             JSONObject stepBase=next;
-            boolean adapted=false;
+            Set<String> kept=new TreeSet<>();
             if(pair!=null) {
               JSONObject before=v.store.history.read(pair.getString("before"));
               JSONObject after=v.store.history.read(pair.getString("after"));
@@ -103,6 +105,10 @@ final class InstalledChanges {
               JSONObject result=v.store.history.merge(before,next,after);
               JSONArray conflicts=result.getJSONArray("conflicts");
               next=result.getJSONObject("source");
+              if(!InstalledModules.matchesReview(pair,now,after)){
+                JSONArray prior=pair.getJSONArray("retained");
+                for(int j=0;j<prior.length();j++)conflicts.put(prior.getString(j));
+              }
               for(int i=0;i<conflicts.length();i++) {
                 String path=conflicts.getString(i);
                 // A review may omit a saved presentation edit, never replace host code.
@@ -111,7 +117,7 @@ final class InstalledChanges {
                   throw new SkillImport.Conflict("conflict");
                 if(!Objects.equals(stepBase.opt(path),now.opt(path)))
                   throw new SkillImport.Conflict("conflict");
-                adapted=true;
+                kept.add(path);
                 retained.add(path);
                 next.put(path,now.getString(path));
               }
@@ -130,9 +136,9 @@ final class InstalledChanges {
             for(Map.Entry<String,String> file:module.entrySet())next.put(file.getKey(),file.getValue());
             pins.put(id,version);
             next.put(SkillScope.FILE,pins.toString()+"\n");
-            if(adapted) {
+            if(!kept.isEmpty()) {
               String original=members==null?version:members.optString(name,version);
-              adaptations.add(new Adaptation(name,version,original,stepBase,EnvironmentStore.copy(next)));
+              adaptations.add(new Adaptation(name,version,original,stepBase,EnvironmentStore.copy(next),kept));
             }
           }
           for(SkillImport item:modules)shelf.plan(item,next,null);

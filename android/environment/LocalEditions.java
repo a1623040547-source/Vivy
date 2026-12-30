@@ -54,16 +54,26 @@ final class LocalEditions {
     for(String name:(Iterable<String>)lines::keys){
       JSONObject line=lines.getJSONObject(name);
       JSONArray tags=line.names();
+      String match=null;
+      boolean adapted=false, hasReviews=false;
+      for(int i=0;i<line.length();i++)
+        if(line.getJSONObject(tags.getString(i)).has("adaptedFrom")){hasReviews=true;break;}
       for(int i=line.length()-1;i>=0;i--){
         String tag=tags.getString(i);
         JSONObject pair=line.getJSONObject(tag);
-        JSONObject result=repo.merge(tree(pair.getString("before")),src,tree(pair.getString("after")));
+        JSONObject after=tree(pair.getString("after"));
+        // Files kept during review have no delta. A merge alone cannot
+        // distinguish them from the original edition on an unrelated tree.
+        if(!InstalledModules.matchesReview(pair,src,after))continue;
+        JSONObject result=repo.merge(tree(pair.getString("before")),src,after);
         if(result.getJSONArray("conflicts").length()==0 &&
             EnvironmentStore.same(result.getJSONObject("source"),src)){
-          found.put(name,tag);
-          break;
+          if(!hasReviews){match=tag;break;}
+          if(match!=null && (adapted || pair.has("adaptedFrom"))){match=null;break;}
+          if(match==null){match=tag;adapted=pair.has("adaptedFrom");}
         }
       }
+      if(match!=null)found.put(name,match);
     }
     return found;
   }
@@ -237,7 +247,9 @@ final class LocalEditions {
         !version.equals(e.members(e.digest).optString(name)))return null;
     return new JSONObject().put("id",id).put("name",name).put("version",spec.getString("version"))
         .put("digest",recorded.substring(prefix.length())).put("installed",true)
-        .put("sameRevision",true).put("staged",false);
+        .put("sameRevision",!line.getJSONObject(version).has("adaptedFrom"))
+        .put("localVersion",version).put("adapted",line.getJSONObject(version).has("adaptedFrom"))
+        .put("staged",false);
   }
 
   static synchronized void checkRelease(Main host,JSONObject draft,SkillImport item) throws Exception {
@@ -344,6 +356,7 @@ final class LocalEditions {
         JSONObject original=line.getJSONObject(change.original);
         String hash=UpgradeJournal.digest(change.after);
         String tag=change.version+"+local."+hash.substring(0,12);
+        if(e.states.has(e.digest) && !tag.equals(selection.optString(change.name)))return false;
         if(line.has(tag)){
           JSONObject saved=line.getJSONObject(tag);
           if(!change.original.equals(saved.optString("adaptedFrom")) ||
@@ -354,7 +367,7 @@ final class LocalEditions {
           String head=e.repo.commit("state/bases",change.after,"Adapt "+change.name);
           line.put(tag,new JSONObject().put("before",base).put("after",head)
               .put("origin",original.optString("origin")).put("digest",hash)
-              .put("adaptedFrom",change.original));
+              .put("adaptedFrom",change.original).put("retained",new JSONArray(change.paths)));
         }
         selection.put(change.name,tag);
       }
