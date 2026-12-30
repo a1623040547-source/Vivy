@@ -298,6 +298,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }.getOrNull() else null
         if(delivery!=null && resumeJob.isEmpty())
             check(delivery.owner==owner && canCite(delivery,delivery.previewResult.isNotEmpty(),sendingTarget))
+        val readable=delivery?.takeIf { resumeJob.isEmpty() && canCite(it,true,sendingTarget) }
         val bound=agentTurn(roomId,sourceUid)
         if(bound!=null && resumeJob.isEmpty()){
             check(bound.getString("goal")==goal)
@@ -372,7 +373,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             (it.ref.kind.substringAfter(" · ").take(240)+if(it.previewResult.isEmpty())"" else " · "+it.previewResult).take(240)
         }
         // Native gesture only. Never reconstruct a grant from model or message text.
-        w.agentReply=delivery?.let {
+        w.agentReply=readable?.let {
             JSONObject().put("uid",it.uid).put("version",it.ref.stored).put("position",it.ref.position)
                 .put("job",it.job).put("thread",it.thread).put("seq",it.seq)
                 .put("mount",SessionLog.id(requireNotNull(sendingTarget).getString("id")))

@@ -10,13 +10,13 @@ internal fun Attachments.Ref.isDocument() = source=="delivery" &&
     (stored.endsWith(".md") || stored.endsWith(".html"))
 
 internal data class DocumentText(val body:String,val headingMarker:String?=null)
-internal fun verifiedDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref,room:RoomDocument?=null):String {
+internal fun verifiedDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref,room:RoomDocument?=null,reader:String=""):String {
     require(ref.isDocument())
     val files=AttachmentFiles(host)
     fun resolve():java.io.File {
         if(room==null)return files.resolve(thread,seq,ref)
         check(room.thread==thread && room.seq==seq && room.ref===ref && ref.position>=6 &&
-            ChatArtifacts.eventName.matches(ref.stored) && room.valid(host))
+            ChatArtifacts.eventName.matches(ref.stored) && room.valid(host,reader))
         val file=java.io.File(files.mediaRoot(thread),"events/"+ref.stored)
         check(file.isFile && file.canonicalFile==file)
         return file
@@ -46,8 +46,8 @@ internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref,ro
 internal data class RoomDocument(val owner:String,val uid:String,val job:String,val thread:String,val seq:Int,val ref:Attachments.Ref,val delegated:Boolean=false,
     val previewResult:String="") {
     init { require(previewResult.isEmpty() || (ref.stored.endsWith(".html") && PreviewResult.valid(previewResult))) }
-    fun valid(host:Main):Boolean = if (delegated) {
-        workerDocuments(host,owner,uid).any {
+    fun valid(host:Main,reader:String=""):Boolean = if (delegated) {
+        workerDocuments(host,owner,uid,reader).any {
             it.job==job && it.thread==thread && it.seq==seq && it.ref.position==ref.position &&
                 it.ref.stored==ref.stored && it.ref.kind==ref.kind
         }
@@ -59,7 +59,7 @@ internal data class RoomDocument(val owner:String,val uid:String,val job:String,
         arrayOf(owner,uid,job,thread,seq.toString(),ref.position.toString(),ref.stored,ref.kind)).use { it.moveToFirst() }
 }
 
-internal fun roomDocuments(host:Main,owner:String,uid:String):List<RoomDocument> =
+internal fun roomDocuments(host:Main,owner:String,uid:String,reader:String=""):List<RoomDocument> =
     host.versions.db.rawQuery(
         """SELECT b.thread,b.seq,b.job,c.position,c.name,c.kind FROM room_turns b
            JOIN room_agents a ON (a.scope=b.scope OR a.scope=b.scope||'/concurrent') AND a.thread=b.thread
@@ -73,11 +73,11 @@ internal fun roomDocuments(host:Main,owner:String,uid:String):List<RoomDocument>
                 if(ref.isDocument())add(RoomDocument(owner,uid,c.getString(2),c.getString(0),c.getInt(1),ref))
             }
         }
-    } + workerDocuments(host,owner,uid)
+    } + workerDocuments(host,owner,uid,reader)
 
 // Bind a published worker attachment to the exact initiating message, not to a later
 // status poll. Keep acknowledgement and model wake-up independent of file discovery.
-private fun workerDocuments(host:Main,owner:String,uid:String):List<RoomDocument> {
+private fun workerDocuments(host:Main,owner:String,uid:String,reader:String=""):List<RoomDocument> {
     if (!host.access.full()) return emptyList()
     val db=host.versions.db
     return db.rawQuery(
@@ -91,8 +91,8 @@ private fun workerDocuments(host:Main,owner:String,uid:String):List<RoomDocument
            JOIN turn_runs r ON r.thread=o.thread AND r.seq=1 AND r.job=o.job
            JOIN chat_attachments c ON c.thread=r.thread AND c.seq=r.seq
            WHERE b.scope=? AND b.origin=? AND c.position>=6 AND c.name LIKE 'delivery.%'
-             AND NOT EXISTS(SELECT 1 FROM room_revisions v WHERE v.previous=o.job)
-           ORDER BY o.rowid,c.position""",arrayOf(owner,uid)).use { c ->
+             AND NOT EXISTS(SELECT 1 FROM room_revisions v WHERE v.previous=o.job AND v.job<>?)
+           ORDER BY o.rowid,c.position""",arrayOf(owner,uid,reader)).use { c ->
         buildList {
             while(c.moveToNext()) {
                 val source=try { org.json.JSONObject(c.getString(5)) } catch(_:org.json.JSONException){ continue }
@@ -107,7 +107,10 @@ private fun workerDocuments(host:Main,owner:String,uid:String):List<RoomDocument
 }
 
 internal fun RoomDocument.matchesMount(host:Main,target:String,result:Boolean):Boolean =
-    host.versions.db.rawQuery("""SELECT u.startMount FROM room_turns b
+    (!delegated || RoomOrders(host.versions.db).byJob(job)?.let { order ->
+        order.room==owner && order.thread==thread &&
+            SessionLog.id(org.json.JSONObject(order.target).getString("id"))==target
+    }==true) && host.versions.db.rawQuery("""SELECT u.startMount FROM room_turns b
         JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.startJob=b.job AND u.role='user'
         WHERE b.scope=? AND b.origin=?""",arrayOf(owner,uid)).use {
         it.moveToFirst() && (if(it.isNull(0)) !result else it.getString(0)==target)
@@ -121,16 +124,20 @@ internal fun citedText(host:Main,thread:String,job:String,args:org.json.JSONObje
     fun missing()=org.json.JSONObject().put("error","cited_document_unavailable")
     if(!active())return missing()
     val grant=task.optJSONObject("documentReply") ?: return missing()
-    val doc=roomDocuments(host,task.getString("roomOwner"),grant.getString("uid")).singleOrNull {
+    if(!task.optBoolean("roomForeground") && (SessionLog.id(task.optString("targetId"))!=grant.getString("mount")
+            || RoomOrders(host.versions.db).successor(job)!=null))return missing()
+    val doc=roomDocuments(host,task.getString("roomOwner"),grant.getString("uid"),job).singleOrNull {
         it.job==grant.getString("job") && it.thread==grant.getString("thread") && it.seq==grant.getInt("seq") &&
             it.ref.position==grant.getInt("position") && it.ref.stored==grant.getString("version")
     } ?: return missing()
     if(!doc.matchesMount(host,grant.getString("mount"),true))return missing()
-    val bytes=verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc).toByteArray()
+    val bytes=verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc,job).toByteArray()
     if(!active())return missing()
     val out=org.json.JSONObject().put("version",doc.ref.stored).put("bytes",bytes.size).put("untrusted",true)
     if(args.optString("mode")=="info")return out
     if(args.optString("mode")!="text")return out.put("error","use_text_mode")
+    if(args.has("sha256") && args.optString("sha256").isNotEmpty() &&
+        args.optString("sha256")!=doc.ref.stored.substringAfter('.').substringBefore('.'))return missing()
     val at=args.optLong("offset",0)
     if(at !in 0L..bytes.size.toLong())return out.put("error","invalid_offset")
     val page=bytes.copyOfRange(at.toInt(),minOf(bytes.size,at.toInt()+8193))
