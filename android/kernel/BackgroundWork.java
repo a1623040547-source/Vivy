@@ -182,9 +182,10 @@ final class BackgroundWork {
   private static JSONObject receipt(RoomOrders orders, RoomOrders.Order o) throws Exception {
     int end=Math.min(160,o.goal.length());
     if(end>0 && Character.isHighSurrogate(o.goal.charAt(end-1)))end--;
-    return orders.version(o.job,new JSONObject()).put("job",o.job).put("thread",o.thread).put("origin",o.origin)
+    return RoomEvidence.execution(orders.version(o.job,new JSONObject()),orders.result(o))
+        .put("job",o.job).put("thread",o.thread).put("origin",o.origin)
         .put("mode",RoomOrders.research(o)?"research":null).put("target",new JSONObject(o.target)).put("goal",o.goal.substring(0,end))
-        .put("goalTruncated",end<o.goal.length()?Boolean.TRUE:null).put("status",orders.result(o));
+        .put("goalTruncated",end<o.goal.length()?Boolean.TRUE:null);
   }
 
   private static JSONObject error(String code) throws Exception {return new JSONObject().put("error",code);}

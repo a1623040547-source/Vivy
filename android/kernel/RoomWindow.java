@@ -39,6 +39,75 @@ final class RoomWindow {
     }
   }
 
+  static String assignment(String goal,JSONObject source) throws Exception {
+    if(source==null || (goal.equals(source.getString("userRequest")) &&
+        !source.has("next") && !source.has("sourceAttachmentRefs")))return goal;
+    return goal+"\nSource constraints for this assignment only (preserve operation and exact paths, no additional permissions): "+
+        source.toString().replace("\\/", "/")+
+        (source.has("next")?"\nRead remaining user text via session_history with origin and offset=next.":"");
+  }
+
+  // Resolve only the originating user row. The worker owns neither the source
+  // conversation nor an attachment grant. Never fall back to the latest message.
+  static JSONObject delegatedSource(SQLiteDatabase db,String owner,String thread,String job,
+      String targetId,JSONObject query,java.util.function.UnaryOperator<String> digest) throws Exception {
+    if(owner.isEmpty() || owner.startsWith("chat/") || targetId.isEmpty())return null;
+    String sql="SELECT o.origin,o.source,o.target FROM room_orders o "+
+        "JOIN turn_runs r ON r.thread=o.thread AND r.job=o.job AND r.seq=1 AND r.status='Running' "+
+        "WHERE o.room=? AND o.thread=? AND o.job=? AND o.state='accepted' "+
+        "AND NOT EXISTS(SELECT 1 FROM room_revisions v WHERE v.previous=o.job)";
+    JSONObject source,target;
+    String uid;
+    try(Cursor c=db.rawQuery(sql,new String[]{owner,thread,job})){
+      if(!c.moveToFirst())return null;
+      source=new JSONObject(c.getString(1));
+      target=new JSONObject(c.getString(2));
+      JSONObject mount=source.optJSONObject("sourceMount");
+      uid=source.optString("sourceUid");
+      String slot=source.optString("slot");
+      if(mount==null || source.has("reviewOf") || source.optBoolean("note") ||
+          "research".equals(source.optString("mode")) || uid.isEmpty() || slot.isEmpty() ||
+          !c.getString(0).equals(uid+"/"+slot) || !targetId.equals(target.optString("id")) ||
+          !targetId.equals(mount.optString("id")) || target.optString("path").isBlank() ||
+          !target.getString("path").equals(mount.optString("path")))return null;
+    }
+    int offset=0;
+    if(query!=null){
+      if(!uid.equals(query.opt("origin")) || query.length()!=(query.has("offset")?2:1))return null;
+      if(query.has("offset")){
+        if(!(query.opt("offset") instanceof Integer))return null;
+        offset=query.getInt("offset");
+        if(offset<0)return null;
+      }
+    }
+    String parent=source.getString("thread"),body;
+    int seq;
+    try(Cursor c=db.rawQuery("SELECT u.body,b.seq FROM room_turns b "+
+        "JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent') "+
+        "JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "+
+        "WHERE b.scope=? AND b.origin=? AND b.thread=? AND u.startMount=?",
+        new String[]{owner,uid,parent,digest.apply(targetId)})){
+      if(!c.moveToFirst())return null;
+      body=c.getString(0);
+      seq=c.getInt(1);
+    }
+    if(body==null || offset>body.length() || offset<body.length() && Character.isLowSurrogate(body.charAt(offset)))return null;
+    int end=offset+Math.min(body.length()-offset,query==null?1200:6000);
+    if(end<body.length() && Character.isLowSurrogate(body.charAt(end)))end--;
+    JSONObject page=new JSONObject().put("origin",uid).put("userRequest",body.substring(offset,end));
+    if(end<body.length())page.put("next",end);
+    if(offset==0){
+      JSONArray refs=new JSONArray();
+      try(Cursor c=db.rawQuery("SELECT position,sha FROM imports WHERE thread=? AND seq=? ORDER BY position",
+          new String[]{parent,Integer.toString(seq)})){
+        while(c.moveToNext())refs.put(new JSONObject().put("ref",digest.apply(parent)+"/"+seq+"/"+c.getInt(0))
+            .put("sha256",c.getString(1)));
+      }
+      if(refs.length()>0)page.put("sourceAttachmentRefs",refs);
+    }
+    return page;
+  }
+
   static String workerTime(SQLiteDatabase db,String owner,String thread,String job) throws Exception {
     if(owner.startsWith("chat/"))return null;
     try(Cursor c=db.rawQuery("SELECT origin,source FROM room_orders WHERE room=? AND thread=? AND job=? AND state='accepted'",

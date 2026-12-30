@@ -1281,6 +1281,11 @@ final class NativeCodex {
     }
     else if(!foregroundRoom && !roomOwner.isEmpty()) {
       String at=RoomWindow.workerTime(host.versions.db,roomOwner,chat,task);
+      if(!tools.researchOnly && recovery==null && installedReceipt.isEmpty()){
+        JSONObject original=RoomWindow.delegatedSource(host.versions.db,roomOwner,chat,task,
+            host.task.optString("targetId"),null,SessionLog::id);
+        goal=RoomWindow.assignment(goal,original);
+      }
       if(at!=null)goal+="\n[Requested "+at+"]";
     }
     boolean reviewing=!installedReceipt.isEmpty();
@@ -1680,7 +1685,11 @@ final class NativeCodex {
               checkRoomReader();
               ConversationHistory history=new ConversationHistory(host.versions.db,chat,userSeq-1);
               JSONObject args=p.getJSONObject("arguments");
-              page=host.agentScope!=null || host.task.optBoolean("roomForeground") || args.has("job") || args.has("origin")
+              if(!foregroundRoom && !roomOwner.isEmpty() && args.has("origin")){
+                page=RoomWindow.delegatedSource(host.versions.db,roomOwner,chat,task,
+                    host.task.optString("targetId"),args,SessionLog::id);
+                if(page==null)page=new JSONObject().put("error","history_unavailable");
+              }else page=host.agentScope!=null || host.task.optBoolean("roomForeground") || args.has("job") || args.has("origin")
                   ? history.roomMessages(args,host.agentScope,host.task,log.project)
                   : history.currentMessages(args);
               if(roomImports!=null && !args.has("job") && !args.has("origin"))

@@ -20,6 +20,61 @@ public final class RoomMessagesTest {
     check("history_unavailable".equals(page(json).getString("error")));
   }
 
+  private static void delegated(SQLiteDatabase db,String source) throws Exception {
+    db.beginTransaction();
+    try {
+      db.execSQL("ALTER TABLE turns ADD COLUMN startMount TEXT");
+      db.execSQL("CREATE TABLE imports(thread TEXT,seq INTEGER,position INTEGER,sha TEXT)");
+      db.execSQL("CREATE TABLE IF NOT EXISTS room_revisions(previous TEXT PRIMARY KEY)");
+      db.execSQL("INSERT INTO imports VALUES('r',1,0,'bound'),('r',101,0,'other'),('c',1,0,'unrelated')");
+      db.execSQL("UPDATE turns SET startMount='target' WHERE thread='r' AND seq=1");
+      db.execSQL("UPDATE turn_runs SET status='Running' WHERE job='work'");
+      JSONObject target=new JSONObject("{id:target,path:'/local/alpha'}");
+      db.execSQL("UPDATE room_orders SET source=?,target=? WHERE job='work'",
+          new Object[]{new JSONObject(source).put("sourceMount",target).toString(),target.toString()});
+      String[] summaries={"Inspect existing loadout.txt.","Change été.md","修订海报.txt","Review a long document"};
+      int index=0;
+      for(String request:new String[]{"In AtlasTrip save files/loadout.txt for the field crew. The draft says 46 sensors but there are 8 cases of 6. Correct the total and divide them evenly among 3 vans. The crew will rely on this so check the saved file and fix any errors. Do not publish.",
+          "Copy the caption to draft/été.md without replacing the original.",
+          "只修订 中文/海报.txt，保留其余内容。","x".repeat(1199)+"📎"+"y".repeat(6600)+" keep data/tail.csv"}){
+        db.execSQL("UPDATE turns SET body=? WHERE thread='r' AND seq=1",new Object[]{request});
+        JSONObject page=RoomWindow.delegatedSource(db,OWNER,"o","work","target",null,x->x);
+        JSONArray refs=page.getJSONArray("sourceAttachmentRefs");
+        check(refs.length()==1 && refs.getJSONObject(0).getString("ref").equals("r/1/0")
+            && refs.getJSONObject(0).getString("sha256").equals("bound"));
+        String summary=summaries[index++];
+        String input=RoomWindow.assignment(summary,page);
+        check(!summary.contains(request) && input.startsWith(summary) && input.contains("r/1/0"));
+        check(!input.contains("private-source") && !input.contains("other-job"));
+        if(!page.has("next"))check(input.contains(request));
+        else check(input.contains("session_history") && !input.contains("data/tail.csv"));
+        System.out.println("Source projection "+index+": "+(input.length()-summary.length())+" added UTF-16 units");
+        String result=page.getString("userRequest");
+        while(page.has("next")){
+          page=RoomWindow.delegatedSource(db,OWNER,"o","work","target",
+              new JSONObject().put("origin","old").put("offset",page.getInt("next")),x->x);
+          result+=page.getString("userRequest");
+          check(!page.has("sourceAttachmentRefs"));
+        }
+        check(request.equals(result));
+      }
+      check(RoomWindow.assignment("same",null).equals("same"));
+      check(RoomWindow.assignment("same",new JSONObject("{origin:old,userRequest:same}")).equals("same"));
+      for(String q:new String[]{"{origin:now}","{origin:old,offset:1200}","{origin:old,seq:101}","{origin:old,offset:-1}"})
+        check(RoomWindow.delegatedSource(db,OWNER,"o","work","target",new JSONObject(q),x->x)==null);
+      check(RoomWindow.delegatedSource(db,"else","o","work","target",null,x->x)==null);
+      check(RoomWindow.delegatedSource(db,OWNER,"o","work","other",null,x->x)==null);
+      check(RoomWindow.delegatedSource(db,OWNER,"c","work","target",null,x->x)==null);
+      check(RoomWindow.delegatedSource(db,OWNER,"o","other","target",null,x->x)==null);
+      db.execSQL("UPDATE turn_runs SET status='Cancelled' WHERE job='work'");
+      check(RoomWindow.delegatedSource(db,OWNER,"o","work","target",null,x->x)==null);
+      db.execSQL("UPDATE turn_runs SET status='Running' WHERE job='work'");
+      db.execSQL("INSERT INTO room_revisions(previous) VALUES('work')");
+      check(RoomWindow.delegatedSource(db,OWNER,"o","work","target",null,x->x)==null);
+      System.out.println("Delegated source: 4 exact, 10 invalid or stale reads rejected");
+    } finally {db.endTransaction();}
+  }
+
   public static void main(String[] args)throws Exception{
     try(SQLiteDatabase db=SQLiteDatabase.create(null)){
       db.execSQL("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,startJob TEXT,startProject TEXT,replyJob TEXT,PRIMARY KEY(thread,seq))");
@@ -56,6 +111,7 @@ public final class RoomMessagesTest {
       db.execSQL("UPDATE turns SET recordedAt='2027-01-05T23:00-05:00' WHERE thread='r' AND seq=101");
       db.execSQL("UPDATE turns SET recordedAt='2027-01-06T05:00Z' WHERE thread='o'");
       check(RoomWindow.stamp(db,"r",101,"current").contains("2027-01-05T23:00-05:00"));
+      delegated(db,source);
       check(when.equals(RoomWindow.workerTime(db,OWNER,"o","work")));
       check(RoomWindow.workerTime(db,OWNER,"r","work")==null);
       check(RoomWindow.workerTime(db,"else","o","work")==null);
