@@ -30,7 +30,11 @@ import org.json.JSONObject
         val outgoing=remember(body) { body.takeIf { it.length<=400 }?.trim()?.takeIf(PeerDraft::valid)?.let(PeerDraft::create) }
         var incoming by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("") }
-        Row {
+        var nearby by remember { mutableStateOf(false) }
+        fun save(note:PeerDraft.Note)=runCatching {
+            if(current()) host.sessions.importPeerDraft(thread,path,count,note) else "blocked"
+        }.getOrDefault("blocked")
+        if(!nearby) Row {
             FilterChip(!incoming,{ incoming=false;status="" },{ Text(t("Share","发送")) })
             Spacer(Modifier.width(8.dp))
             FilterChip(incoming,{ incoming=true;status="" },{ Text(t("Receive","接收")) })
@@ -39,8 +43,21 @@ import org.json.JSONObject
             SkillField(t("Chat","会话"),title?.ifEmpty { t("New chat","新会话") } ?: "…")
             SkillField(t("Project","工程"),target.getString("projectName")+
                 target.optString("distinguish").let { if(it.isEmpty()) "" else " · $it" })
+        }
+        if(nearby) {
+            PeerNearby(host,zh,if(incoming)null else requireNotNull(outgoing),::current,::save) {
+                status=it
+                nearby=false
+            }
+            return@key
+        }
+        if(incoming) {
+            var duplicate by remember { mutableStateOf(false) }
+            OutlinedButton(enabled=title!=null,onClick={nearby=true;status=""}) {
+                Text(t("Allow nearby","允许附近传入"))
+            }
             var wire by remember { mutableStateOf("") }
-            OutlinedTextField(wire,{ wire=it.take(500);status="" },Modifier.fillMaxWidth(),
+            OutlinedTextField(wire,{ if(wire!=it){duplicate=false;wire=it.take(500);status=""} },Modifier.fillMaxWidth(),
                 label={ Text(t("Paste the full shared message","粘贴分享的文字")) },maxLines=4)
             val note=PeerDraft.parse(wire)
             if(note!=null) {
@@ -48,23 +65,24 @@ import org.json.JSONObject
                     "来源未经验证。请核对内容后再放入当前会话，只有你发送后才会执行。"))
                 Text(note.text())
                 Button(onClick={
-                    status=when(runCatching {
-                        if(current()) host.sessions.importPeerDraft(thread,path,count,note) else "blocked"
-                    }.getOrNull()) {
+                    status=when(save(note)) {
                         "saved" -> { host.skills.composeInChat(); "" }
-                        "duplicate" -> t("This draft was already imported on this device.","这台设备已接收过此草稿。")
+                        "duplicate" -> { duplicate=true; t("This draft was already imported on this device.","这台设备已接收过此草稿。") }
                         else -> t("Use an idle chat with an empty composer. Check the project and try again.",
                             "请确认工程，选择空闲且输入框为空的会话后重试。")
                     }
-                },enabled=title!=null) { Text(t("Add to composer","放入输入框")) }
+                },enabled=title!=null && !duplicate) { Text(t("Add to composer","放入输入框")) }
             } else if(wire.isNotEmpty()) SkillNote(t("Paste the full Vivy draft including its ID.","请粘贴含编号的完整 Vivy 草稿。"))
         } else {
-            SkillNote(t("Leave out private details. On the other device, paste the full message under Environment → Receive.",
-                "请勿填写隐私信息。在另一台设备的环境页选择“接收”，粘贴完整消息。"))
+            SkillNote(t("Leave out private details. On the other device, choose Receive and allow nearby or paste the shared message.",
+                "请勿填写隐私信息。在另一台设备选择“接收”，允许附近传入或粘贴完整消息。"))
             OutlinedTextField(body,{ body=it.take(401);status="" },Modifier.fillMaxWidth(),
                 label={Text(t("Task summary · up to 400 characters","任务摘要 · 最多 400 字符"))},singleLine=true)
             if(body.isNotEmpty() && outgoing==null) SkillNote(t("Use one short line of plain text.","请使用一行简短的纯文本。"))
             val note=outgoing
+            OutlinedButton(enabled=note!=null && title!=null,onClick={nearby=true;status=""}) {
+                Text(t("Find nearby","查找附近设备"))
+            }
             OutlinedButton(enabled=note!=null && title!=null,onClick={
                 status=runCatching {
                     check(current())

@@ -8,11 +8,15 @@ Launcher icons come from `android/app/res`. Main uses ViStart to continue the sy
 
 ## Manual device handoff
 
-Environment → Share a task draft uses the Android share sheet. The user writes a short line specifically for export. The text envelope contains that line and a random draft ID. It carries no chat, task, account, project, files or execution options. Sharing the unchanged line again in the same open form reuses the ID. Editing or recreating the form starts a new draft. Opening the chooser does not prove delivery.
+Environment → Share a task draft offers nearby transfer or the Android share sheet. The user writes a short line specifically for export. The text envelope contains that line and a random draft ID. It carries no chat, task, account, project, files or execution options. Sharing the unchanged line again in the same open form reuses the ID. Editing or recreating the form starts a new draft. Opening the chooser does not prove delivery.
 
-On the receiving device the user opens the intended chat, selects Environment → Share a task draft → Receive, pastes the complete message and reviews it before adding it to the empty composer. Existing incoming Android shares still use their normal room path. The sender and text are untrusted. The ID prevents duplicate imports within the local database, not forgery. Acceptance records the local chat alongside its draft in a single transaction. Deletion removes the receipt’s chat association but retains the replay marker. Only a subsequent Send creates a task. No system pairing, remote execution, automatic reply or transport is implied by android.surfaces.status.
+On the receiving device the user opens the intended chat, selects Environment → Share a task draft → Receive, pastes the complete message and reviews it before adding it to the empty composer. Existing incoming Android shares still use their normal room path. The sender and text are untrusted. The ID prevents duplicate imports within the local database, not forgery. Acceptance records the local chat alongside its draft in a single transaction. Deletion removes the receipt’s chat association but retains the replay marker. Only a subsequent Send creates a task. The surfaces status advertises a manual capability, never a connected peer or remote execution.
 
-Run `bash bench/peer-draft.sh` for offline envelope and transaction checks. Verify chooser cancellation, the actual pasted text and draft restoration on Android separately.
+For direct transfer, open Receive → Allow nearby on the recipient. On the sender write a short summary, choose Find nearby and select the displayed name. Both people must compare every group on screen before allowing a preview. The advertised name contains a random label, no stable device ID. NSD locates a private IPv4 address on the same Wi-Fi subnet. A single TLS connection uses fresh Android Keystore EC keys with proof of possession. The combined public key fingerprint must be checked in person. No account or long-lived pairing is used.
+
+The receiver must review the text and request a live release to add it to the current composer. Revoke closes the session before release. It cannot retract text already viewed or a copy already released. The recipient reports local acceptance, duplicate or refusal. A lost acknowledgment does not authorize retries. Closing the page, pausing the activity or reaching two minutes ends the session. Confirm status locally when a connection is interrupted.
+
+Run `bash bench/peer-draft.sh` for offline envelope and transaction checks and `bash bench/peer-wifi.sh` for the JDK loopback TLS exchange with disposable certificates. Verify chooser cancellation, the actual pasted text and draft restoration on Android separately.
 
 ## Room task ownership
 
