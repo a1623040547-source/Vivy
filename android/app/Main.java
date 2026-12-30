@@ -99,7 +99,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           || !id.equals(source.optString("thread")))return false;
       boolean queue=c.getInt(2)!=0 && TaskQueue.canContinue(source);
       boolean delegated=source.has("roomOrigin");
-      if(delegated && !RoomExecution.INSTANCE.resumable(this,source))return false;
+      if(delegated && (!RoomExecution.INSTANCE.resumable(this,source) ||
+          source.has("reviewPath") && (source.optBoolean("userStopped") || "Paused".equals(source.optString("status"))))){
+        RoomReview.retire(this,source,false);
+        return false;
+      }
       if(!queue && ((!delegated && !source.has("waitBuild")) || source.optBoolean("userStopped")
           || !("Running".equals(source.optString("status")) || "Interrupted".equals(source.optString("status")))))return false;
       peer=new Main(app);
@@ -124,6 +128,11 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
       tasks.queue.takeBack(id,peer.tasks.queue);
       // A mounted UI is not evidence that an interrupted job actually resumed.
       JSONObject result=peer.task;
+      if(result!=null && result.has("reviewPath") && id.equals(result.optString("thread"))
+          && result.optString("taskId").equals(peer.visitTask) && result.optString("status").matches("Interrupted|Paused")){
+        try { RoomReview.retire(this,result,true); }
+        catch(Exception unavailable){ /* Leave the visit for the next recovery pass. */ }
+      }
       if(result!=null && id.equals(result.optString("thread")) &&
           (result.optBoolean("userStopped") || result.optString("status").matches("Cancelled|Declined|Review required|Failed|Closed") ||
               TaskQueue.canContinue(result) && android.database.DatabaseUtils.longForQuery(versions.db,

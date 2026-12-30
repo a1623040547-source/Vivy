@@ -96,6 +96,48 @@ final class RoomReview {
         && orders.successor(parent)==null && done(orders.result(original));
   }
 
+  // Only the detached peer coordinator calls this, before mounting a worker or after
+  // an idle mount could not restore its native wait. Never resubmit an uncertain call.
+  static void retire(Main a,JSONObject task,boolean idle) throws Exception {
+    if(!task.has("reviewPath") || !task.optBoolean("readOnly") || task.optBoolean("roomForeground"))return;
+    String job=task.getString("taskId"),thread=task.getString("thread");
+    SQLiteDatabase db=a.versions.db;
+    RoomOrders orders=new RoomOrders(db);
+    db.beginTransactionNonExclusive();
+    try {
+      RoomOrders.Order child=orders.byJob(job);
+      if(child==null || !orders.reviewer(job) || !"accepted".equals(child.state) || !thread.equals(child.thread)
+          || !child.room.equals(task.optString("roomOwner")) || !child.origin.equals(task.optString("roomOrigin"))
+          || !new JSONObject(child.source).getString("reviewPath").equals(task.getString("reviewPath")))return;
+      String state=orders.result(child);
+      if(!state.matches("Running|Interrupted|Paused") || idle && "Running".equals(state))return;
+      if(!idle && !"Paused".equals(state) && !task.optBoolean("userStopped") &&
+          eligible(orders,child) && a.access.epoch()==task.getLong("roomEpoch")){
+        JSONObject live;
+        try { live=a.space.resolveRoomTarget(new JSONObject(child.target).getString("path")); }
+        catch(java.io.IOException unavailable){live=null;}
+        // A temporarily unavailable profile is not revocation. Wait for its original lease.
+        if(live!=null && child.target.equals(live.toString()))return;
+      }
+      JSONObject saved;
+      try(Cursor c=db.rawQuery("SELECT t.v FROM chat_state t JOIN chat_state m ON m.thread=t.thread "
+          +"WHERE t.thread=? AND t.k='task' AND m.k='update.visit' AND m.v=?",new String[]{thread,job})){
+        if(!c.moveToFirst())return;
+        saved=new JSONObject(c.getString(0));
+        if(!job.equals(saved.optString("taskId")) || !thread.equals(saved.optString("thread"))
+            || !state.equals(saved.optString("status")))return;
+      }
+      db.execSQL("UPDATE turn_runs SET status='Interrupted' "
+          +"WHERE thread=? AND seq=1 AND job=? AND status=?",new Object[]{thread,job,state});
+      db.execSQL("UPDATE chat_state SET v=? WHERE thread=? AND k='task'",
+          new Object[]{saved.put("status","Interrupted").toString(),thread});
+      db.execSQL("UPDATE chat_state SET v='Interrupted' WHERE thread=? AND k='chat.status'",new Object[]{thread});
+      db.delete("chat_state","thread=? AND k='update.visit' AND v=?",new String[]{thread,job});
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+    RoomThreads.changed();
+  }
+
   static void attach(Main a,RoomOrders orders,RoomOrders.Order parent,JSONObject result) throws Exception {
     String id=orders.review(parent.job);
     if(id==null)return;

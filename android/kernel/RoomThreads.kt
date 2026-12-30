@@ -180,7 +180,9 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 ('Completed','Answered','Activated','Draft saved','Exported','Failed','Provider failed','Cancelled','Declined')
                 AND NOT EXISTS (SELECT 1 FROM room_reviews child WHERE child.job=o.job)
                 AND (x.job IS NULL OR reviewer.state IN ('cancelled','forgotten')
-                     OR (reviewer.state='accepted' AND rr.status NOT IN ('Running','Paused')))
+                     OR (reviewer.state='accepted' AND rr.status<>'Running' AND
+                       (rr.status NOT IN ('Paused','Interrupted') OR NOT EXISTS
+                           (SELECT 1 FROM chat_state m WHERE m.thread=reviewer.thread AND m.k='update.visit' AND m.v=x.job))))
                 AND coalesce(s.status,'')<>r.status ORDER BY o.rowid""",arrayOf(owner)).use { c ->
                 while(c.moveToNext()){
                     val job=c.getString(0)
@@ -220,7 +222,13 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
         val o=orders.byJob(job) ?: return false
         if(o.room!=owner || orders.result(o)!=status || !JSONObject(o.source).has("slot"))return false
         val review=orders.review(job)?.let { orders.byJob(it) }
-        if(review!=null && orders.result(review) in setOf("pending","Running","Paused"))return false
+        if(review!=null) {
+            val state=orders.result(review)
+            if(state=="pending" || state=="Running")return false
+            if(state in setOf("Paused","Interrupted") && db.rawQuery(
+                "SELECT 1 FROM chat_state WHERE thread=? AND k='update.visit' AND v=?",arrayOf(review.thread,review.job)
+            ).use { it.moveToFirst() })return false
+        }
         db.execSQL("INSERT OR REPLACE INTO room_seen VALUES(?,?)",arrayOf(job,status))
         return true
     }

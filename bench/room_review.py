@@ -69,5 +69,20 @@ with tempfile.TemporaryDirectory() as folder:
     assert find()==('finding',)
     db.execute("UPDATE turns SET replyJob='foreign'")
     assert not find()
+    db.execute("CREATE TABLE chat_state(thread,k,v)")
+    db.execute("CREATE TABLE turn_runs(thread,seq,job,status)")
+    db.execute("INSERT INTO turn_runs VALUES('reader',1,'child','Running')")
+    db.execute("INSERT INTO chat_state VALUES('reader','task','snapshot')")
+    visit=sql(review,"SELECT t.v FROM chat_state")
+    db.execute("INSERT INTO chat_state VALUES('reader','update.visit','replacement')")
+    assert not db.execute(visit,("reader","child")).fetchone()
+    db.execute("UPDATE chat_state SET v='child' WHERE k='update.visit'")
+    assert db.execute(visit,("reader","child")).fetchone()==("snapshot",)
+    stop=sql(review,"UPDATE turn_runs SET status='Interrupted'")
+    for wrong in [("writer","child","Running"),("reader","parent","Running"),("reader","child","Paused")]:
+        assert db.execute(stop,wrong).rowcount==0
+    assert db.execute(stop,("reader","child","Running")).rowcount==1
+    assert db.execute(stop,("reader","child","Running")).rowcount==0
     db.close()
+print("PASS exact interrupted reviewer, stale visit and no replay")
 print("PASS review SQL: exact save, unique child, durable single lease, cancellation and path-bound evidence")

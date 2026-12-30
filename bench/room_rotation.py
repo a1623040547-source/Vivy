@@ -58,6 +58,7 @@ events = (kernel/"RoomThreads.kt").read_text().split('db.rawQuery("""')[-1].spli
 db.executescript("""
 CREATE TABLE room_orders(room,source,thread,goal,job,state);
 CREATE TABLE room_reviews(parent PRIMARY KEY,job UNIQUE);
+CREATE TABLE chat_state(thread,k,v);
 CREATE TABLE room_seen(job PRIMARY KEY,status);
 CREATE TABLE room_revisions(previous PRIMARY KEY,job UNIQUE,root,version);
 INSERT INTO room_orders VALUES ('room','{"sourceUid":"source","slot":"research"}','chat','ask','job','accepted');
@@ -79,6 +80,12 @@ db.execute("UPDATE room_orders SET state='accepted' WHERE job='check'")
 db.execute("INSERT INTO turns(thread,seq,role,body) VALUES('reader',1,'user','ask')")
 db.execute("INSERT INTO turn_runs VALUES('reader',1,'check','Running')")
 assert not deliveries()
+db.execute("INSERT INTO chat_state VALUES('reader','update.visit','check')")
+for recovering in ("Paused","Interrupted"):
+    db.execute("UPDATE turn_runs SET status=? WHERE job='check'",(recovering,))
+    assert not deliveries()
+db.execute("UPDATE chat_state SET v='different'")
+assert len(deliveries())==1
 db.execute("UPDATE turn_runs SET status='Answered' WHERE job='check'")
 assert [(r[0],r[-1]) for r in deliveries()]==[('job','check')]
 db.execute("INSERT INTO room_seen VALUES('job','Completed')")
