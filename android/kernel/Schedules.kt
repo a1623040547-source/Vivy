@@ -43,11 +43,12 @@ internal object Schedules {
     fun open(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS room_due(job TEXT PRIMARY KEY,thread TEXT NOT NULL,rule INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE(id INTEGER PRIMARY KEY AUTOINCREMENT,thread TEXT NOT NULL,target TEXT,profile TEXT,body TEXT,due INTEGER,period INTEGER,network INTEGER,charging INTEGER,event TEXT,state TEXT,job TEXT,last TEXT,revision INTEGER DEFAULT 1,pausedEvent INTEGER NOT NULL DEFAULT 0)")
-        fun legacy()=db.rawQuery("SELECT * FROM $TABLE LIMIT 0",null).use { it.getColumnIndex("pausedEvent")<0 }
-        if(!legacy())return
+        fun missing(key:String)=db.rawQuery("SELECT * FROM $TABLE LIMIT 0",null).use { it.getColumnIndex(key)<0 }
+        if(!missing("pausedEvent") && !missing("routineRef"))return
         db.beginTransaction()
         try {
-            if(legacy())db.execSQL("ALTER TABLE $TABLE ADD COLUMN pausedEvent INTEGER NOT NULL DEFAULT 0")
+            if(missing("pausedEvent"))db.execSQL("ALTER TABLE $TABLE ADD COLUMN pausedEvent INTEGER NOT NULL DEFAULT 0")
+            if(missing("routineRef"))db.execSQL("ALTER TABLE $TABLE ADD COLUMN routineRef TEXT")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -116,14 +117,50 @@ internal object Schedules {
             }
         } catch(_:Exception){"connection"}
     }
+    // A colon is outside the named signal grammar, including in earlier releases.
+    private const val POWER="system:charging"
+    private const val ONLINE="system:online"
+    private fun system(event:String)=event==POWER || event==ONLINE
+    private fun watching(r:JSONObject)=r.optString("state")=="waiting" && system(r.optString("event"))
+    private fun online(c:Context):Boolean {
+        val net=c.getSystemService(android.net.ConnectivityManager::class.java)!!
+        val active=net.activeNetwork ?: return false
+        val caps=checkNotNull(net.getNetworkCapabilities(active)){"Network status unavailable"}
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+    private fun present(c:Context,event:String)=when(event){
+        POWER->c.getSystemService(BatteryManager::class.java)!!.isCharging
+        ONLINE->online(c)
+        else->error("Unknown system event")
+    }
+
+    // Record an observed edge before normal queue admission. A busy host or a
+    // subsequent disconnect must not turn it back into a level constraint.
+    private fun match(a:Main,r:JSONObject):Boolean {
+        if(!watching(r) || !present(a,r.getString("event")))return false
+        val values=ContentValues().apply{
+            put("state","armed");put("revision",r.getInt("revision")+1)
+            put("due",System.currentTimeMillis())
+        }
+        return a.versions.db.update(TABLE,values,"id=? AND thread=? AND state='waiting' AND revision=? AND event=?",
+            arrayOf(r.getString("id"),r.getString("thread"),r.getString("revision"),r.getString("event")))==1
+    }
     private fun arm(c:Main,r:JSONObject) {
         val id=OFFSET+r.getInt("id")
         PowerWait.forget(c,id)
-        if(r.getString("state")!="armed" || blocked(c,r).isNotEmpty()) {
+        if((r.getString("state")!="armed" && !watching(r)) || blocked(c,r).isNotEmpty()) {
             scheduler(c).cancel(id)
             return
         }
-        val delay=(r.getLong("due")-System.currentTimeMillis()).coerceAtLeast(0)
+        if(watching(r)){
+            val job=base(c,id).setExtras(PersistableBundle().apply{putInt("revision",r.getInt("revision"))})
+            // A deadline can bypass constraints. Only use one after the event is observed.
+            if(r.getString("event")==POWER)job.setRequiresCharging(true)
+            else job.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            check(scheduler(c).schedule(job.build())==JobScheduler.RESULT_SUCCESS){"Android could not watch event"}
+            return
+        }
+        val delay=if(system(r.optString("event")))0L else (r.getLong("due")-System.currentTimeMillis()).coerceAtLeast(0)
         register(c,id,r.getInt("revision"),delay,r.getInt("charging")==1,r.getInt("network")==1)
     }
     private fun register(c:Context,id:Int,revision:Int,delay:Long,charging:Boolean,network:Boolean) {
@@ -179,12 +216,8 @@ internal object Schedules {
     }
     fun satisfied(c:Context,r:JSONObject):Boolean {
         if(waitForPower(c,r))return false
-        if(r.getInt("network")==1){
-            val net=c.getSystemService(android.net.ConnectivityManager::class.java)!!
-            val caps=net.getNetworkCapabilities(net.activeNetwork) ?: return false
-            if(!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))return false
-        }
-        return System.currentTimeMillis()>=r.getLong("due")
+        if(r.getInt("network")==1 && !online(c))return false
+        return system(r.optString("event")) || System.currentTimeMillis()>=r.getLong("due")
     }
     // Called inside the mount-retirement transaction. Recreating a package must never
     // transfer an old authorization, even if the display name and path are unchanged.
@@ -202,12 +235,14 @@ internal object Schedules {
     }
     fun restore(a:Main) {
         prune(a)
-        rows(a.versions.db).filter{it.getString("state")=="armed"}.forEach {
+        rows(a.versions.db).filter{it.getString("state")=="armed" || watching(it)}.forEach {
             runCatching {
                 val id=it.getInt("id")+OFFSET
                 val pending=scheduler(a).getPendingJob(id)
                 if(blocked(a,it).isNotEmpty()){
                     cancelRule(a,id)
+                } else if(match(a,it)){
+                    arm(a,it.put("state","armed").put("revision",it.getInt("revision")+1))
                 } else if(pending?.extras?.getInt("revision")!=it.getInt("revision"))arm(a,it)
                 else waitForPower(a,it)
             }
@@ -220,7 +255,7 @@ internal object Schedules {
     fun change(a:Main,thread:String,task:String,input:JSONObject):JSONObject {
         check(Looper.myLooper()==Looper.getMainLooper())
         require(thread==a.thread && task==a.task.optString("taskId") && a.access.automatic() &&
-            !a.task.optBoolean("planMode")){"Inactive task"}
+            !a.task.optBoolean("planMode") && !a.task.optBoolean("readOnly")){"Inactive task"}
         return manage(a,thread,input)
     }
     fun manage(a:Main,thread:String,input:JSONObject):JSONObject {
@@ -233,11 +268,17 @@ internal object Schedules {
             return JSONObject().put("notificationAccess",access).put("schedules",JSONArray(rows(db,thread).map { row ->
             val job=row.optString("job")
             if(job.isNotBlank())row.put("notification",TaskNotifications.receipt(a,thread,job,row.getInt("id")))
-            if(row.optString("state")=="armed"){
+            if(row.optString("state")=="armed" || watching(row)){
                 val pending=scheduler(a).getPendingJob(OFFSET+row.getInt("id"))
                 row.put("registered",pending!=null && pending.extras.getInt("revision")==row.getInt("revision"))
             }
             blocked(a,row).takeIf{it.isNotEmpty()}?.let{row.put("blocked",it)}
+            if(system(row.optString("event"))){
+                if(row.optString("state") in listOf("done","armed") || row.optInt("pausedEvent")==1)
+                    row.put("matchedAtMs",row.getLong("due"))
+                row.remove("due")
+            }
+            if(row.has("routineRef"))row.put("routineRef",JSONObject(row.getString("routineRef")))
             row.remove("pausedEvent")
             row.remove("profile");row.remove("thread");row.remove("revision");row
         }))
@@ -262,6 +303,8 @@ internal object Schedules {
                     // Suspend the accepted occurrence, not just its subscription.
                     val event=prior.optString("event").isNotEmpty()
                     val pending=op=="pause" && event && previous=="armed"
+                    if(op=="resume" && system(prior.optString("event")) && prior.optInt("pausedEvent")==0)
+                        require(!present(a,prior.getString("event"))){"Disconnect before resuming this subscription"}
                     val state=when {
                         op=="pause" -> "paused"
                         event && prior.optInt("pausedEvent")==0 -> "waiting"
@@ -277,15 +320,31 @@ internal object Schedules {
                 "create","update"->{
                     val previous=prior?.getString("state")
                     if(op=="update")require(previous in listOf("armed","waiting","paused")){"Create a new task for a finished run"}
-                    val body=input.optString("prompt",prior?.optString("body").orEmpty()).trim()
+                    val event=input.optString("event",prior?.optString("event").orEmpty())
+                    val edge=system(event)
+                    require(!input.has("routine") && !input.has("digest") || edge){"Routine requires a system event"}
+                    if(op=="update")require(!edge && !system(prior!!.optString("event"))){"Replace system subscriptions explicitly"}
+                    val ref=if(edge && (input.has("routine") || input.has("digest"))){
+                        val name=input.opt("routine") as? String ?: ""
+                        val digest=input.opt("digest") as? String ?: ""
+                        require(name.matches(Regex(RoutineFiles.NAME)) && digest.matches(Regex("[0-9a-f]{64}")) && !input.has("prompt")){
+                            "Use only the reviewed current Routine name and digest"}
+                        JSONObject().put("name",name).put("digest",digest).put("owner","current")
+                    }else null
+                    val body=if(ref!=null)"Run Routine "+ref.getString("name")
+                        else input.optString("prompt",prior?.optString("body").orEmpty()).trim()
                     require(body.length in 1..4000 && !body.startsWith("/")){"Provide a natural-language prompt"}
                     val now=System.currentTimeMillis()
                     val due=input.optLong("atMs",prior?.optLong("due")?:now)
                     require(due in 0..253402300799999L){"Invalid Unix time in milliseconds"}
                     val interval=input.optLong("everyMinutes",prior?.optLong("period")?.div(60000)?:0)
-                    val event=input.optString("event",prior?.optString("event").orEmpty())
+                    if(edge){
+                        require(!input.has("atMs") && interval==0L && !input.optBoolean("network") && !input.optBoolean("charging")){
+                            "Use a system event without time, repeat or constraints"}
+                        require(!present(a,event)){"Already active. Subscribe while disconnected."}
+                    }
                     require(interval==0L || interval in 15L..525600L){"Repeat interval must be 15 minutes to one year"}
-                    require(event.isEmpty() || (interval==0L && event.matches(Regex("[A-Za-z0-9_.-]{1,80}"))))
+                    require(edge || event.isEmpty() || (interval==0L && event.matches(Regex("[A-Za-z0-9_.-]{1,80}"))))
                     val target=a.space.target()
                     require(!target.optBoolean("unavailable"))
                     val data=ContentValues().apply{
@@ -300,6 +359,7 @@ internal object Schedules {
                         put("network",input.optBoolean("network",prior?.optInt("network")==1))
                         put("charging",input.optBoolean("charging",prior?.optInt("charging")==1))
                         put("event",event)
+                        if(ref!=null)put("routineRef",ref.toString())
                         if(event!=prior?.optString("event"))put("pausedEvent",0)
                         put("state",when {
                             previous=="paused"->"paused"
@@ -319,7 +379,7 @@ internal object Schedules {
                 }
                 "signal"->{
                     val event=input.getString("event")
-                    require(event.isNotEmpty())
+                    require(event.isNotEmpty() && !system(event)){"Only named events can be signalled"}
                     db.execSQL("UPDATE $TABLE SET state='armed',revision=revision+1 WHERE thread=? AND state='waiting' AND event=?",arrayOf(thread,event))
                     rows(db,thread).filter { it.optString("event")==event && it.optString("state")=="armed" }.forEach {
                         if(scheduler(a).getPendingJob(OFFSET+it.getInt("id"))?.extras?.getInt("revision")!=it.getInt("revision"))arm(a,it)
@@ -338,7 +398,12 @@ internal object Schedules {
         }
     }
     fun row(a:Main,p:JobParameters)=rows(a.versions.db).find {
-        it.getInt("id")+OFFSET==p.jobId && it.getInt("revision")==p.extras.getInt("revision") && it.getString("state")=="armed"
+        it.getInt("id")+OFFSET==p.jobId && it.getInt("revision")==p.extras.getInt("revision") &&
+            (it.getString("state")=="armed" || watching(it))
+    }
+    fun observe(a:Main,r:JSONObject):Boolean? {
+        if(!watching(r))return null
+        return match(a,r)
     }
     fun start(a:Main,row:JSONObject):Boolean {
         val target=row.getString("target")
@@ -357,7 +422,7 @@ internal object Schedules {
         val due=row.getLong("due")
         val now=System.currentTimeMillis()
         val next=if(step==0L)due else due+step*(1+(now-due).coerceAtLeast(0)/step)
-        val state=when{step>0->"armed";row.optString("event").isNotEmpty()->"waiting";else->"done"}
+        val state=when{system(row.optString("event"))->"done";step>0->"armed";row.optString("event").isNotEmpty()->"waiting";else->"done"}
         val id=row.getInt("id")
         val values=ContentValues().apply {
             put("due",next);put("state",state);put("job",a.task.getString("taskId"))
@@ -370,6 +435,7 @@ internal object Schedules {
                 arrayOf(a.task.getString("taskId"),a.thread,id))
         }
         a.task.put("scheduledBy",id)
+        if(row.has("routineRef"))a.task.put("scheduledRoutine",JSONObject(row.getString("routineRef")))
     }
     fun result(db:SQLiteDatabase,task:JSONObject,status:String) {
         if(task.has("scheduledBy"))db.execSQL("UPDATE $TABLE SET last=? WHERE job=?",arrayOf(status,task.getString("taskId")))

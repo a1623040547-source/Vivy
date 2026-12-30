@@ -131,6 +131,7 @@ final class TurnStore {
           "effortProfile",
           "skillBindings",
           "skillCall",
+          "scheduledRoutine",
           "originTaskId",
           "historyEnd",
           "requirement",

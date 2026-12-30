@@ -35,6 +35,20 @@ function iterate(start) {
     tested: false,
   };
   session.initialFiles = session.files;
+  if (start.scheduledRoutine) {
+    // The queue has already claimed this occurrence. Never infer a retry or
+    // turn a missing/rejected executor into a free-form model request.
+    if (start.interrupted || saved || start.manual || session.readOnly || state.project?.unavailable)
+      return end(localText("Scheduled Routine interrupted. Verify before retrying.","计划例程中断。请核实后再重试。"),false,"Failed");
+    const {name,digest}=start.scheduledRoutine;
+    session.scheduledRoutine=name;
+    try {
+      return skillAction({namespace:"skill_creator",action:"run_routine",owner:"current",name,digest});
+    } catch {
+      if (session) end(localText("Scheduled Routine could not be confirmed.","无法确认计划例程的执行结果。"),false,"Failed");
+      return;
+    }
+  }
   if (start.interrupted) return resumeInterrupted(start, saved || {});
   if (state.project) {
     session.unfinished = "";

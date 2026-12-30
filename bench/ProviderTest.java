@@ -457,6 +457,8 @@ final class ProviderTest {
     check(names.containsAll(List.of("app_operation","skill_call","skill_search","core_info","session_history",
         "task_delegate","task_status","workspace_list","schedule","attachment_read","view_image")));
     check(!names.contains("install_update") && !names.contains("exec_command"));
+    room.action("schedule",new JSONObject().put("action","create").put("event","system:charging")
+        .put("routine","echo").put("digest","a".repeat(64)));
     room.action("task_delegate",new JSONObject("{path:'',goal:investigate,slot:study,mode:research}"));
     room.action("task_status",new JSONObject());
     for(String state:List.of("pending","Running","Failed","Completed","cancelled"))

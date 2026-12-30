@@ -52,9 +52,16 @@ internal fun openSchedules(host:Main){
                 val state=row.getString("state")
                 val period=row.getLong("period")/60000
                 var editing by remember {mutableStateOf(false)}
+                val systemEvent=when(row.getString("event")){
+                    "system:charging"->t("Charging starts","开始充电")
+                    "system:online"->t("Internet returns","恢复联网")
+                    else->null
+                }
+                fun date()=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(row.getLong("due")))
                 val info=listOfNotNull(
-                    if(row.getString("event").isNotBlank())row.getString("event")
-                    else DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(row.getLong("due"))),
+                    systemEvent ?: row.getString("event").ifBlank{date()},
+                    if(systemEvent!=null && (state in setOf("armed","done") || row.optInt("pausedEvent")==1))
+                        t("Matched","已触发")+" · "+date() else null,
                     if(period>0)t("Every $period min","每 $period 分钟")else null,
                     if(!editing && row.getInt("network")==1)t("Online","联网")else null,
                     if(!editing && row.getInt("charging")==1)t("Charging","充电时")else null
@@ -77,7 +84,9 @@ internal fun openSchedules(host:Main){
                                         .find{it.getInt("id")==id}?.getInt("revision")!=editRevision){
                                     editing=false
                                     host.message(t("Task changed. Reopen to edit.","任务已变化，请重新打开编辑。"))
-                                }else host.message(t("Couldn’t change schedule","未能修改任务"))
+                                }else if(systemEvent!=null && action=="resume" && it is IllegalArgumentException)
+                                    host.message(t("Resume while disconnected.","请在未充电或未联网时恢复对应订阅。"))
+                                else host.message(t("Couldn’t change schedule","未能修改任务"))
                             }
                     }
                     if(editing){
@@ -104,7 +113,7 @@ internal fun openSchedules(host:Main){
                             }){Glyph("options",ink.copy(alpha=.7f),Modifier.size(19.dp))}
                             AnchoredMenu(options,{options=false}){
                                 if(state in setOf("armed","waiting","paused")){
-                                    DropdownMenuItem(text={Text(t("Edit task","编辑任务"))},
+                                    if(systemEvent==null)DropdownMenuItem(text={Text(t("Edit task","编辑任务"))},
                                         leadingIcon={Glyph("edit",ink,Modifier.size(20.dp))},
                                         onClick={
                                             options=false

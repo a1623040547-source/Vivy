@@ -765,6 +765,8 @@ final class Tasks {
         RoomThreads.changed();
       } else if (!resume) a.live.event("begin", requirement);
       else a.live.event("resumed", true);
+      if (a.task.has("scheduledRoutine"))
+        start.put("scheduledRoutine",a.task.getJSONObject("scheduledRoutine"));
       TaskActivity.mark(a, interrupted ? "resume" : repair ? "repair" : "prepare");
       a.agent.event("start", start);
     } catch (Exception e) {

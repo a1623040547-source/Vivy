@@ -109,6 +109,11 @@ class AgentJob : JobService() {
                 if(!watch && !claimed){
                     val row=Schedules.row(a,p) ?: return finish(false)
                     if(Schedules.blocked(a,row).isNotEmpty())return finish(false)
+                    Schedules.observe(a,row)?.let { matched ->
+                        finish(!matched)
+                        if(matched && !a.isDestroyed)Schedules.restore(a)
+                        return
+                    }
                     if(!Schedules.satisfied(a,row))return finish(true)
                     val id=row.getString("thread")
                     val owner=RoomThreads(a.versions.db).ownerOf(id)

@@ -133,6 +133,16 @@ function skillResult(payload) {
   session.pendingSkill = null;
   const {key,namespace,action,inspection} = pending;
   let result = skillObservation(namespace,action,payload);
+  if (session.scheduledRoutine) {
+    const name=session.scheduledRoutine;
+    if (!result.ok || !result.verified || result.status!=="executed")
+      return end(name+" · "+(result.code || "unconfirmed"),false,"Failed");
+    session.completedTools.add(key);
+    session.effect={tool:key};
+    (session.skillReceipts ||= {})[key]=skillReceipt(namespace,action,result);
+    const output=result.data?.output;
+    return end(name+" · "+localText("Executed","已执行")+(output ? "\n"+output : ""));
+  }
   if (pending.restoring) {
     if (result.ok && result.verified === true) {
       session.interruption.uncertain=session.interruption.uncertain.filter(name=>name!==key);
