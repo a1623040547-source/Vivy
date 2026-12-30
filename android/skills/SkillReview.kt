@@ -158,14 +158,6 @@ internal class SkillReview(private val host: Main) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)
                         guide.finish(SkillSpace.failure("conflict").put("data", data))
-                    } else if(reason=="signer_mismatch" || reason=="debug_signer") {
-                        guide.finish(SkillSpace.failure("conflict").put("data",JSONObject()
-                            .put("reason",reason).put("key",q.optString("key"))
-                            .put("hint","The Android signing identity is incompatible with this release. Keep the installed app and its data. A matching signed release is required.")))
-                    } else if(reason=="stale_binding") {
-                        guide.finish(SkillSpace.failure("conflict").put("data",JSONObject()
-                            .put("reason",reason).put("key",q.optString("key"))
-                            .put("hint","The saved app identity is no longer available. Review it in Applications. Removing a binding revokes its trust. Never transfer trust to a replacement.")))
                     } else if(reason=="auth" && q.optString("connection")=="github") {
                         guide.finish(SkillSpace.failure(reason).put("data",JSONObject()
                             .put("reason","github_connection_unavailable")
@@ -174,7 +166,13 @@ internal class SkillReview(private val host: Main) {
                 }
             }
         }
-        if(op in setOf("install_data","stage_skill","install_device") && !writable()) { fail("denied"); return }
+        if(op=="install_device" && !writable()) {
+            host.runOnUiThread {
+                guide.finish(DeviceReceipt.failure(JSONObject().put("phase","request"),ReleaseIssue("not_writable")))
+            }
+            return
+        }
+        if(op in setOf("install_data","stage_skill") && !writable()) { fail("denied"); return }
         kotlin.concurrent.thread(name="SkillRepository") {
             try {
                 val manifest=JSONObject(base.getString(SkillAssembly.path(base.keys(),"skill_creator")))
@@ -214,17 +212,22 @@ internal class SkillReview(private val host: Main) {
                 val key=q.getString("key")
                 val device=repo.deviceManifest(key)
                 if(device!=null) {
-                    if(account.isNotEmpty() || q.optString("path").isNotEmpty()) return@thread fail("invalid")
-                    val apk=DeviceRelease(key,repo.origin,device)
-                    try { apk.inspect(host,result) }
-                    catch(_:IllegalArgumentException) { return@thread fail("conflict") }
-                    if(op=="inspect_skill")return@thread finish(if(result.getBoolean("installed") && !result.optBoolean("migrationRequired")) {
-                        if(!result.optBoolean("bound")) result.put("hint","Already installed. Binding in Applications is required for tool access. Reinstalling will not grant access.")
-                        result
-                    } else hint(result,"install_device"))
-                    if(op!="install_device" || q.optString("digest")!=apk.digest)return@thread fail("stale")
-                    if(result.getBoolean("installed"))return@thread finish(apk.inspect(host,result,::writable))
-                    return@thread route.install(guide,apk,result,::writable)
+                    result.put("key",key).put("runtime","device").put("phase","manifest")
+                    try {
+                        if(account.isNotEmpty() || q.optString("path").isNotEmpty()) throw ReleaseIssue("unsupported_source")
+                        val apk=DeviceRelease(key,repo.origin,device)
+                        apk.inspect(host,result)
+                        if(op=="inspect_skill")return@thread finish(
+                            if(result.getBoolean("installed") && !result.getBoolean("migrationRequired")) result
+                            else hint(result,"install_device"))
+                        result.put("phase","request")
+                        if(op!="install_device" || q.optString("digest")!=apk.digest)throw ReleaseIssue("digest_changed")
+                        if(result.getBoolean("installed"))return@thread finish(apk.inspect(host,result,::writable))
+                        return@thread route.install(guide,apk,result,::writable)
+                    } catch(e:Exception) {
+                        val receipt=DeviceReceipt.failure(result,e)
+                        return@thread host.runOnUiThread { guide.finish(receipt) }
+                    }
                 }
                 if(op=="install_device")return@thread fail("invalid")
                 val release="dist/$key.patch.txt"
@@ -310,7 +313,7 @@ internal class SkillReview(private val host: Main) {
             } catch(e:SkillImport.Conflict) {
                 fail(when(e.message){
                     "dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced" -> e.message!!
-                    "auth","rate_limited","unavailable","stale_binding","signer_mismatch","debug_signer" -> e.message!!
+                    "auth","rate_limited","unavailable" -> e.message!!
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"

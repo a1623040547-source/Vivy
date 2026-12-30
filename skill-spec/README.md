@@ -37,6 +37,13 @@ An Android installation attempt also reports the inspected `previousVersionCode`
 A binding survives an in-place update with the same entry and signing identity.
 Operations that require confirmation still ask on each use.
 
+Use `nextAction` to distinguish `install`, `update` and `migrate` from an exact
+match (`none`, or `bind` for optional tool access in Applications). On failure
+read `phase`, `reason` and `hint`. A stale binding needs local review
+(`review_binding`), not an automatic reinstall. `packagePresent` records
+package visibility. A null check is unknown. The optional Android activity
+result (`installerResultCode`) alone proves neither success nor user intent.
+
 An existing source installation can migrate only from its recorded repository.
 The host checks the Git inverse and dependent projects before Android install.
 Only verified installed bytes retire the exact old source binding. Removing the

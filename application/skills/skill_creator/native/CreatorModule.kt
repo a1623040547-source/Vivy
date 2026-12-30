@@ -19,7 +19,7 @@ import org.json.JSONObject
 internal class CreatorModule : SkillModule, SkillPages {
     override val id = "skill_creator"
     override val actions = setOf("routine","save_routine","run_routine","search_public", "discover", "inspect_skill", "stage_skill", "install_data", "install_device")
-    override fun onResult(host: Main, code: Int, result: Int)=host.skills.deviceInstall.returned(code)
+    override fun onResult(host: Main, code: Int, result: Int)=host.skills.deviceInstall.returned(code,result)
     override fun execute(guide: SkillGuide, request: JSONObject) {
         when(request.getString("action")){
             "routine","save_routine","run_routine" -> guide.routine(request)
