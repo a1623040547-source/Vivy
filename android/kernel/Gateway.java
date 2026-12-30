@@ -31,7 +31,10 @@ final class Gateway {
     return context.getSharedPreferences("vault",0).getLong("disconnectEpoch",0);
   }
 
+  private volatile TurnTls turnTls;
+
   void beginTurn() {
+    turnTls=new TurnTls();
     epoch=epoch();
     pinned=defaultRevision();
   }
@@ -39,6 +42,7 @@ final class Gateway {
   private java.util.function.BooleanSupplier foreground;
 
   void join(Gateway source) {
+    turnTls=source.turnTls;
     foreground=source.foreground;
     effortCatalog=source.effortCatalog;
     epoch=source.epoch;
@@ -52,6 +56,7 @@ final class Gateway {
   }
 
   void endTurn() {
+    turnTls=null;
     pinned=null;
   }
 
@@ -528,32 +533,58 @@ final class Gateway {
     return encoded;
   }
 
-  private static void configureTransport(HttpsURLConnection h,JSONObject cfg,JSONObject obj,boolean gemini) throws Exception {
+  // A turn may span several tool calls. Share only the TLS factory, never a request,
+  // response, header, cancellation handle or native conversation.
+  private static final class TurnTls {
+    private String endpoint, certificate;
+    private SSLSocketFactory sockets;
+    private java.util.concurrent.atomic.AtomicReference<X509Certificate> leaf;
+
+    synchronized SSLSocketFactory factory(URL url,String pin) throws Exception {
+      String origin=url.getProtocol()+"://"+url.getAuthority();
+      X509Certificate current=leaf==null?null:leaf.get();
+      if(origin.equals(endpoint) && pin.equals(certificate) && current!=null){
+        current.checkValidity();
+        return sockets;
+      }
+      // The trust manager captures only this factory's validated certificate.
+      java.util.concurrent.atomic.AtomicReference<X509Certificate> accepted=new java.util.concurrent.atomic.AtomicReference<>();
+      SSLContext tls = SSLContext.getInstance("TLS");
+      tls.init(
+          null,
+          new TrustManager[] {
+            new X509TrustManager() {
+              public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+              }
+
+              public void checkClientTrusted(X509Certificate[] a, String b)
+                  throws java.security.cert.CertificateException {
+                throw new java.security.cert.CertificateException();
+              }
+
+              public void checkServerTrusted(X509Certificate[] a, String b)
+                  throws java.security.cert.CertificateException {
+                if (a.length == 0 || !matches(a[0], pin))
+                  throw new java.security.cert.CertificateException();
+                accepted.set(a[0]);
+              }
+            }
+          },
+          null);
+      sockets=tls.getSocketFactory();
+      endpoint=origin;
+      certificate=pin;
+      leaf=accepted;
+      return sockets;
+    }
+  }
+
+  private void configureTransport(HttpsURLConnection h,JSONObject cfg,JSONObject obj,boolean gemini) throws Exception {
       String pin = cfg.getString("pin");
       if (!pin.isEmpty()) {
-        SSLContext tls = SSLContext.getInstance("TLS");
-        tls.init(
-            null,
-            new TrustManager[] {
-              new X509TrustManager() {
-                public X509Certificate[] getAcceptedIssuers() {
-                  return new X509Certificate[0];
-                }
-
-                public void checkClientTrusted(X509Certificate[] a, String b)
-                    throws java.security.cert.CertificateException {
-                  throw new java.security.cert.CertificateException();
-                }
-
-                public void checkServerTrusted(X509Certificate[] a, String b)
-                    throws java.security.cert.CertificateException {
-                  if (a.length == 0 || !matches(a[0], pin))
-                    throw new java.security.cert.CertificateException();
-                }
-              }
-            },
-            null);
-        h.setSSLSocketFactory(tls.getSocketFactory());
+        TurnTls cache=turnTls;
+        h.setSSLSocketFactory((cache==null?new TurnTls():cache).factory(h.getURL(),pin));
       }
       h.setConnectTimeout(15000);
       h.setReadTimeout(60000);
