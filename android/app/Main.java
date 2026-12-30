@@ -189,6 +189,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(intent==null)return;
     boolean widget=WidgetRoute.ACTION.equals(intent.getAction());
     if(widget ? !TaskWidget.accepts(this,intent) : TaskNotifications.destination(this,intent)==null)return;
+    if(sessions!=null)sessions.cancelPendingNavigation();
     pendingOutcome=new Intent(intent.getAction(),intent.getData())
         .putExtra("ticket",intent.getStringExtra("ticket"))
         .putExtra("choose",widget && intent.getBooleanExtra("choose",false));

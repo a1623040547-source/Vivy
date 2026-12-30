@@ -463,6 +463,7 @@ final class Sessions {
   // A tap between a worker decision and its next request must not be lost.
   // Keep only the most recent navigation and never move it across a thread change.
   private int navigation;
+  void cancelPendingNavigation() { navigation++; }
   private interface Destination { void open() throws Exception; }
 
   private void navigate(Destination destination) {
