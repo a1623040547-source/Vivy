@@ -41,6 +41,23 @@ function run(failure) {
     assert.deepEqual(calls,[current,current]);
     return;
   }
+  if (failure.exports) {
+    const name = 'outline.md';
+    const create = {name, text:'draft'};
+    check('files.list', {});
+    receive('invoke',{status:'ok', names:[]});
+    check('files.read', {name});
+    receive('invoke',{status:'error', reason:'not_found'});
+    check('files.create', create);
+    receive('invoke',{status:'ok', verified:true});
+    check('files.read', {name});
+    receive('invoke',{status:'ok', text:'draft'});
+    check('files.list', {});
+    receive('invoke',{status:'ok', names:[name]});
+    check('files.create', create);
+    assert.deepEqual(calls,['files.list','files.read','files.create','files.read','files.list']);
+    return;
+  }
   if (failure.other) {
     for (const version of [0,1,2,0]) {
       check('apps.list',{query:'example.test'});
@@ -92,4 +109,5 @@ run({status:'permission_required',reason:'foreground_location',permissionState:'
 run({status:'requested',permissionState:'pending',fixAvailable:false,next:'check_permission_status'});
 run({status:'permission_required',permissionState:'first_request'});
 run({other:true});
+run({exports:true});
 console.log('Worker: equivalent flags deduplicated, missing permission can prompt, confirmed grant resumes once, unrelated operation keys preserved.');
