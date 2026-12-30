@@ -33,7 +33,7 @@ internal object AndroidEnvironment {
         "camera.status" to "Camera hardware and manual chat + → Camera action only. Handler unverified. No automatic capture.",
         "health.status" to "Health Connect steps permission only.",
         "bluetooth.status" to "Adapter power state. Separate permissionStatus. No scan or connection.",
-        "surfaces.status" to "Home widget placement and availability of system surfaces.",
+        "surfaces.status" to "Home widgets and system surfaces. Vivy tile opens the app after unlock. Registration does not imply user placement.",
         "surfaces.refresh" to "Refresh existing storage widgets without opening the app."
     )
     fun catalog(args:JSONObject):JSONObject{

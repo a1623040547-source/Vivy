@@ -42,9 +42,12 @@ internal object AndroidSurfaces {
                 !supported -> "unsupported"
                 else -> "unavailable"
             }
+            val tile = ComponentName(context, VivyTile::class.java)
+            val registered = runCatching { pm.getServiceInfo(tile, 0).enabled }.getOrDefault(false)
             JSONObject().put("status", status).put("api", Build.VERSION.SDK_INT)
                 .put("homeWidget", state).put("instances", ids.size)
-                .put("quickSettings", "tile_not_registered")
+                .put("quickSettings", if (registered) "tile_registered" else "tile_not_registered")
+                .put("tilePlacement", "unknown")
                 .put("lockScreen", "no_private_content_or_lock_screen_widget")
                 .put("companionSetupSupported", pm.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP))
                 .put("crossDevice", "no_transport")

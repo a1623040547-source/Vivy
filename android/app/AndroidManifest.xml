@@ -18,6 +18,12 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/log_paths"/>
         </provider>
+        <service android:name=".VivyTile" android:label="@string/vi_name" android:icon="@drawable/vi_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
         <service android:name=".CompileService" android:exported="false" android:process=":compiler"/>
         <service android:name=".ModelTransfer" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service android:name=".NativeProbeService" android:exported="false"
