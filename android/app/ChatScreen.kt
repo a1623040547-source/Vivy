@@ -319,8 +319,7 @@ internal class ChatScreen private constructor(
         while(rows.length()>1 && (rows.length()>60 || length>90000)) {
             length-=rows.remove(0).toString().length+1
         }
-        if (direct) goToLatest()
-        else if (!trial && rows.length() <= messages.length()) {
+        if (!direct && !trial && rows.length() <= messages.length()) {
             // The bounded live tail may evict the row being read on this append.
             // Keep one bounded page until the reader moves or asks for latest.
             val last = host.sessions.count() - 1
@@ -333,6 +332,8 @@ internal class ChatScreen private constructor(
             }
         }
         replace(rows)
+        // trimHistory must see the same tail length as the newly committed count.
+        if (direct) goToLatest()
         if (role != "notice") behavior.submit("message",role,text.take(16000))
     }
     fun created() = behavior.submit("new")
