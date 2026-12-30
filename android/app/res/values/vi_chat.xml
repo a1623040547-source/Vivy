@@ -14,4 +14,7 @@
     <string name="vi_chat_add_attachments">Add attachments</string>
     <string name="vi_calendar_handoff">Calendar handles saving. Check there to confirm.</string>
     <string name="vi_chat_camera_wait">Waiting for camera</string>
+    <string name="vi_task_widget">Vivy task</string>
+    <string name="vi_task_choose">Choose a task</string>
+    <string name="vi_task_gone">This task is no longer available. Choose another task.</string>
 </resources>

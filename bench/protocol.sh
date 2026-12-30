@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 } > "$out/Gateway.java"
 javac -cp "$1" -d "$out" android/kernel/ViewObservations.java bench/ViewObservationsTest.java
 java -cp "$1:$out" app.vivy.android.ViewObservationsTest
+javac -cp "$1" -d "$out" android/kernel/TaskNotice.java android/bridge/WidgetRoute.java bench/WidgetCheck.java
+java -ea -cp "$1:$out" app.vivy.android.WidgetCheck
+python3 -B bench/widget_paging.py
 preview=$(find application/skills -path '*/ui_preview/skill.json' -type f)
 test -f "$preview"
 javac -cp "$1" -d "$out" "$out/Gateway.java" android/skills/VerificationRuns.java "${preview%/*}/native/PreviewCase.java" bench/VerificationRunsTest.java

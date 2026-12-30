@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/vi_space_surface" android:gravity="center_vertical"
+    android:paddingStart="16dp" android:paddingEnd="6dp">
+    <LinearLayout android:id="@+id/vi_task_open" android:layout_width="0dp"
+        android:layout_weight="1" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center_vertical">
+        <TextView android:id="@+id/vi_task_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/vi_task_widget" android:textColor="#CACACC" android:textSize="13sp"
+            android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/vi_task_state" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/vi_task_choose"
+            android:textColor="@color/vi_paper" android:textSize="17sp" android:fontFamily="sans-serif-medium"
+            android:maxLines="2" android:ellipsize="end"/>
+    </LinearLayout>
+    <ImageButton android:id="@+id/vi_task_change" android:layout_width="48dp"
+        android:layout_height="48dp" android:src="@drawable/vi_task_edit"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/vi_task_choose"/>
+</LinearLayout>

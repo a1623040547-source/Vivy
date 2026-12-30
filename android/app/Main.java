@@ -186,14 +186,22 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   }
   private Intent pendingOutcome;
   void outcomeIntent(Intent intent){
-    if(TaskNotifications.destination(this,intent)==null)return;
-    pendingOutcome=intent;
+    if(intent==null)return;
+    boolean widget=WidgetRoute.ACTION.equals(intent.getAction());
+    if(widget ? !TaskWidget.accepts(this,intent) : TaskNotifications.destination(this,intent)==null)return;
+    pendingOutcome=new Intent(intent.getAction(),intent.getData())
+        .putExtra("ticket",intent.getStringExtra("ticket"))
+        .putExtra("choose",widget && intent.getBooleanExtra("choose",false));
     openOutcome();
   }
   private void openOutcome(){
     if(pendingOutcome==null || !foreground || !readyForQueue || live==null || !live.checked)return;
     Intent intent=pendingOutcome;
     pendingOutcome=null;
+    if(WidgetRoute.ACTION.equals(intent.getAction())){
+      TaskWidget.open(this,intent);
+      return;
+    }
     String destination=TaskNotifications.destination(this,intent);
     if(destination==null)return;
     Boolean room=RoomOutcome.open(this,destination);
@@ -833,10 +841,12 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         tasks.ready();
         readyForQueue=true;
         if (recoveryThread==null) {
+          TaskWidget.refresh(this);
           try { RoomExecution.INSTANCE.restore(this); }
           catch (Exception unavailable) { /* Keep the original lease for the next mount. */ }
         }
         if(recoveryThread!=null)sessions.changed();
+        TaskWidget.refresh(this);
         if(pendingOutcome!=null) openOutcome();
         else if(foreground && !running && !busy) sessions.restoreVisit();
         if(idleAfterMount)ui.post(this::releaseIdle);
@@ -1006,6 +1016,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
+    if (readyForQueue) TaskWidget.refresh(this);
     if (returned != null) returned.run();
   }
 

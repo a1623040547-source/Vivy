@@ -251,6 +251,10 @@ Use `turn/steer` for immediate text with a matching native thread and expectedTu
 
 ## Scheduling and display
 
+Place **Vivy task** on the Android home screen and tap **Choose a task**. The in-app picker lists regular user turns in insertion order. The pencil changes the choice. Only a turn number and status label appear on the launcher. The independent storage widget retains its own refresh action. `surfaces.status` reports task placement as `taskWidget` and `taskInstances`.
+
+Each instance binds a private ticket, conversation, job and user sequence. New selections rotate the ticket. Deletion and widget ID restoration clear both the binding and cached status. An open checks placement and turn identity again before navigating to the original activity row. It never resumes a task or consumes a notification. If a binding expires, choose another task. Status refresh follows task outcomes, chat removal and app readiness without polling.
+
 Chat and `SkillGuide.schedule` share `schedule`, scoped to chat, project, and connection. Plan and read-only tasks cannot change schedules. Chat options allow review, edits, pause, resume, and removal. Removal leaves started work intact.
 
 Actions are list, create, update, pause, resume, delete, and signal. Use id for edits. Creation takes prompt, optional atMs (Unix milliseconds), everyMinutes (minimum 15), and network or charging readiness conditions. Alternatively wait for a named event and signal it in the same chat. External Skills authenticate senders. Fire due occurrences once, skip missed intervals, and coalesce duplicate pending signals.

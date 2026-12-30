@@ -53,6 +53,12 @@
                 <action android:name="android.intent.action.TIME_SET"/>
             </intent-filter>
         </receiver>
+        <receiver android:name=".TaskWidget" android:exported="false" android:label="@string/vi_task_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/vi_task_widget"/>
+        </receiver>
         <receiver android:name=".SpaceWidget" android:exported="false" android:label="@string/vi_space_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>

@@ -35,6 +35,8 @@ internal object AndroidSurfaces {
             val ids = if (supported && manager != null)
                 manager.getAppWidgetIds(ComponentName(context, SpaceWidget::class.java))
             else intArrayOf()
+            val tasks = if (supported && manager != null)
+                manager.getAppWidgetIds(ComponentName(context, TaskWidget::class.java)).size else 0
             val state = widgetState(supported, manager != null, ids.size)
             if (refresh && ids.isNotEmpty()) SpaceWidget.update(context, requireNotNull(manager), ids)
             val status = when {
@@ -46,6 +48,7 @@ internal object AndroidSurfaces {
             val registered = runCatching { pm.getServiceInfo(tile, 0).enabled }.getOrDefault(false)
             JSONObject().put("status", status).put("api", Build.VERSION.SDK_INT)
                 .put("homeWidget", state).put("instances", ids.size)
+                .put("taskWidget",widgetState(supported, manager != null, tasks)).put("taskInstances",tasks)
                 .put("quickSettings", if (registered) "tile_registered" else "tile_not_registered")
                 .put("tilePlacement", "unknown")
                 .put("lockScreen", "no_private_content_or_lock_screen_widget")

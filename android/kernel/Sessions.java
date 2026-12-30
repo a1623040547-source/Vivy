@@ -335,6 +335,7 @@ final class Sessions {
       db.setTransactionSuccessful();
       TaskActivity.terminal(scope,status,null,task.optInt("steps"));
       TaskNotifications.afterSave(a,thread,task,status);
+      TaskWidget.refresh(a);
       return true;
     } catch (Exception error) {
       return false;
@@ -820,6 +821,29 @@ final class Sessions {
     if (available()) open(id);
   }
 
+  WidgetRoute.Target openingWidget;
+
+  void openWidget(WidgetRoute.Target target) {
+    String id=target.thread();
+    if (!TaskWidget.valid(a,target) || a.recovering(id)) {
+      a.message(a.getString(R.string.vi_task_gone));
+      TaskWidget.refresh(a);
+      return;
+    }
+    if (id.equals(a.thread)) {
+      navigation++;
+      a.pages.clear();
+      a.live.focusWidget(target);
+      return;
+    }
+    navigate(() -> {
+      if (!a.visible() || !TaskWidget.valid(a,target) || a.recovering(id)) return;
+      switchTo(id,false);
+      openingWidget=target;
+      try { a.restart(); } finally { openingWidget=null; }
+    });
+  }
+
   void open(String id) {
     if(a.recovering(id)){
       navigation++;
@@ -854,6 +878,7 @@ final class Sessions {
       a.requests.drop(id);
       NativeCodex.forget(a,id);
       TaskNotifications.forget(a,id);
+      TaskWidget.refresh(a);
       changed();
     } catch (Exception e) {
       a.message("Could not delete the conversation.");

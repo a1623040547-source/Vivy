@@ -53,6 +53,7 @@ final class Tasks {
       a.sessions.changed();
       TaskHistory.record(a.versions.db, a.thread, a.task);
       TaskNotifications.afterSave(a,a.thread,a.task,result);
+      TaskWidget.refresh(a);
       queue.afterTurn();
       // Bounded process history, independent of prompts and document contents.
       JSONArray journal = new JSONArray(a.versions.get("journal", "[]"));
@@ -651,6 +652,7 @@ final class Tasks {
       } else if (resume || (manual && !delivery)) a.versions.put("task", a.task.toString());
       a.generation++;
       a.running = true;
+      if (resume) TaskWidget.refresh(a);
       a.evidence = "Unchecked";
       if (retryUpdate) {
         a.live.event("resumed", true);

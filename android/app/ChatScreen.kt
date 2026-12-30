@@ -139,6 +139,7 @@ internal class ChatScreen private constructor(
     private var pageRead:Job?=null
     private var requestId=0
     fun latest() {
+        widgetFocus=null
         requestId++
         pageRead?.cancel()
         history=null
@@ -334,13 +335,38 @@ internal class ChatScreen private constructor(
         view.postOnAnimation { checkLayout(12) }
         return true
     }
+    // An explicit widget tap has its own initial row, even for an already mounted chat.
+    private var widgetFocus:WidgetRoute.Target?=null
+    var widgetVisit by mutableIntStateOf(0)
+        private set
+
+    fun initialReading(owner:String):Sessions.Reading? {
+        if(trial)return null
+        val target=widgetFocus ?: return host.sessions.reading(owner)
+        widgetFocus=null
+        if(target.thread()==owner && activity(target.seq())?.optString("taskId")==target.job() &&
+            TaskWidget.valid(host,target)) return Sessions.Reading(target.anchor(),0)
+        view.post { if(current())host.message(host.getString(R.string.vi_task_gone)) }
+        return host.sessions.reading(owner)
+    }
+
+    fun focusWidget(target: WidgetRoute.Target) {
+        if (trial || !current() || target.thread()!=host.thread || !TaskWidget.valid(host,target)) return
+        latest()
+        widgetFocus=target
+        widgetVisit++
+        loadPage(target.seq(),initial=true)
+    }
+
     fun start() {
         if (!trial) {
             val n = host.sessions.count()
             val first=n-messages.length()+1
             val saved=host.sessions.reading(host.thread)?.key()?.substringBefore('/')?.toIntOrNull()
             host.sessions.takeTurns()?.forEach { (seq,row) -> bindActivity(seq,row) }
-            if (saved!=null && saved in 1 until first) loadPage(saved,initial=true)
+            val target=host.sessions.openingWidget
+            if (target!=null) focusWidget(target)
+            else if (saved!=null && saved in 1 until first) loadPage(saved,initial=true)
             else loadPublic(first,n,initial=true)
         }
         if (visit != null) {

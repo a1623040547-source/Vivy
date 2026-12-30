@@ -280,7 +280,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                             }
                         }
                     }
-                } else if (s.historyReady) Thread(s, extensions)
+                } else if (s.historyReady) key(s.widgetVisit) { Thread(s, extensions) }
                 // Cover the outgoing transcript while the drawer slides away. Keep
                 // its reading anchor mounted in case the gesture is cancelled.
                 if (s.switchingChat || !s.historyReady) {
@@ -636,7 +636,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
     val owner=remember(s){s.host.thread}
     val items=s.messages
     val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
-    val anchor=remember(s){if(s.trial)null else s.host.sessions.reading(owner)}
+    val anchor=remember(s){s.initialReading(owner)}
     val first=total-items.length()+1
     val page=s.history
     val atLive=page==null || page.end>=first-1
