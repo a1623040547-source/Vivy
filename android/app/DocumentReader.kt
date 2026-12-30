@@ -82,13 +82,17 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                             if(preview && bound())source=result.singleOrNull()?.text
                         }
                         val content=parts
-                        if(content?.isNotEmpty()==true && bound() && room!=null && reply!=null) {
-                            TextButton({
-                                if(page.isShowing && bound() && reply(room)) page.dismiss()
-                            }) { Text(if(zh)"在对话中引用" else "Reply in chat") }
-                        }
-                        if(html && !preview && bound()) TextButton({preview=true}) {
-                            Text(if(zh)"返回预览" else "Back to preview")
+                        val cite=content?.isNotEmpty()==true && room!=null && reply!=null
+                        if(bound() && (cite || html && (content?.isNotEmpty()==true || !preview))) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+                                if(cite && reply!=null && room!=null) TextButton({
+                                    if(page.isShowing && bound() && reply(room)) page.dismiss()
+                                }) { Text(if(zh)"在对话中引用" else "Reply in chat") }
+                                if(html) TextButton({ preview=!preview }) {
+                                    Text(if(preview) { if(zh)"阅读文字" else "Read text" }
+                                        else if(zh)"返回预览" else "Back to preview")
+                                }
+                            }
                         }
                         when {
                             textOnlyEmpty -> Text(if(zh)"这个预览没有可提取的文字。" else "This preview has no readable text.")

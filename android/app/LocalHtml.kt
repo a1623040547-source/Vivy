@@ -17,9 +17,6 @@ internal fun LocalHtml(body:String,zh:Boolean,read:()->Unit) {
     var failed by remember(body){ mutableStateOf(false) }
     var attempt by remember(body){ mutableIntStateOf(0) }
     var ready by remember(body,attempt){ mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
-        TextButton(onClick=read){ Text(if(zh)"阅读文字" else "Read text") }
-    }
     if(failed) {
         Text(if(zh)"无法打开预览" else "Preview unavailable")
         TextButton({failed=false;attempt++}){Text(if(zh)"重试" else "Retry")}
