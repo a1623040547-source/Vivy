@@ -294,6 +294,8 @@ final class Commands {
           if(trial || !a.running || !a.access.automatic() || a.task.optBoolean("planMode")
               || a.task.optBoolean("readOnly") || a.task.optBoolean("draftQuestion")) throw new IOException();
           String job=a.task.getString("taskId"), owner=a.task.getString("thread");
+          DeviceAuthorization.Window window=name.equals("device.open") || name.equals("device.authorize")
+              ? DeviceAuthorization.Window.capture(a) : null;
           JSONObject params=q.getJSONObject("args");
           return (AgentWorker.Work) () -> {
             String id=params.optString("id");
@@ -341,16 +343,16 @@ final class Commands {
                   && "ready".equals(answer.optString("availability")) && !authorization.owns(a,entry))
                 answer.put("availability","setup_required");
               if(entry!=null && (name.equals("device.open") || name.equals("device.authorize"))){
-                if(!a.visible() || !owner.equals(a.thread))answer.put("error","foreground_required");
+                if(window==null || !window.ready() || !owner.equals(a.thread))answer.put("error","foreground_required");
                 else try {
                   if((binding&1)!=0 || binding!=DeviceEntries.INSTANCE.getGeneration() ||
                       !DeviceStatus.sameInstallation(a,entry))
                     throw new SecurityException();
                   if(name.equals("device.authorize")){
-                    if(authorization.begin(a,entry,binding))return true;
+                    if(authorization.begin(a,entry,binding,window))return true;
                     answer.put("error","authorization_unavailable");
                   } else {
-                    a.startActivity(new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent()));
+                    window.screen.startActivity(new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent()));
                     answer.put("launchRequested",true);
                   }
                 }catch(Exception revoked){answer.put("error","unavailable");}

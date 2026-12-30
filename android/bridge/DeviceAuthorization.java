@@ -9,9 +9,62 @@ import org.json.JSONObject;
 final class DeviceAuthorization {
   final ReturnToChat route = new ReturnToChat(30608);
   private Attempt pending, active;
+  // The activity owns one result slot. The originating worker alone owns the capability.
+  private Attempt occupant;
+
+  static final class Window {
+    final Main task, screen;
+    final RoomPort port;
+    final String room, job, chat, origin;
+    final long epoch, page;
+
+    private Window(Main task,Main screen) {
+      this.task=task; this.screen=screen;
+      port=task.roomWindow==null ? null : task.roomWindow.get();
+      room=task.task.optString("roomOwner");
+      job=task.task.optString("taskId");
+      origin=task.task.optString("roomOrigin");
+      chat=screen.thread;
+      epoch=task.access.epoch();
+      page=screen.pages.getGeneration();
+    }
+
+    static Window capture(Main task) {
+      Main screen=task.deviceWindow();
+      if(screen==null || screen.thread==null || task.task==null)return null;
+      Window window=new Window(task,screen);
+      return window.ready() ? window : null;
+    }
+
+    boolean ready(){
+      return bound() && task.deviceWindow()==screen && screen.visible() && task.access.automatic()
+          && !task.task.optBoolean("readOnly") && !task.task.optBoolean("draftQuestion")
+          && !task.task.optBoolean("planMode");
+    }
+
+    // Activity results may precede onResume. Keep the room binding during that pause
+    // and during approved control of another app, without borrowing a different page.
+    boolean bound(){
+      if(screen.isDestroyed() || screen.isFinishing() || !screen.hasWindow() || task.task==null ||
+          task.access.epoch()!=epoch || task.task.optBoolean("userStopped") ||
+          !job.equals(task.task.optString("taskId")) || !chat.equals(screen.thread))return false;
+      if(task==screen)return task.agentScope==null && task.recoveryThread==null;
+      JSONObject target=task.task.optJSONObject("roomTarget");
+      if(target==null || port==null || task.roomWindow==null || task.roomWindow.get()!=port ||
+          !room.equals(task.agentScope) || !room.equals(task.task.optString("roomOwner")) ||
+          !task.task.optBoolean("roomForeground") || task.task.has("roomReceipt") ||
+          task.task.has("scheduledBy") || origin.isEmpty() || !origin.equals(task.task.optString("roomOrigin")) ||
+          task.task.optLong("roomEpoch",-1)!=epoch || screen.roomJob(room,job)!=task ||
+          screen.pages.getGeneration()!=page || !port.current() || !port.receivesOrders(room))return false;
+      try { return target.optString("path").equals(WorkspacePath.resolve(screen.space.currentProject()).path); }
+      catch(java.io.IOException unavailable){ return false; }
+    }
+  }
   private String declinedJob, declinedId;
 
   void withdraw(String id) {
+    if (occupant!=null && occupant.host.bridge.authorization!=this)
+      occupant.host.bridge.authorization.withdraw(id);
     if (pending!=null && (id==null || pending.entry.getId().equals(id))) pending.finish("revoked");
     if (active!=null && (id==null || active.entry.getId().equals(id))) active.close(true);
   }
@@ -50,24 +103,31 @@ final class DeviceAuthorization {
     } catch (Exception absent) { return false; }
   }
 
-  boolean begin(Main host, DeviceEntry entry, long binding) throws Exception {
+  boolean begin(Main host, DeviceEntry entry, long binding, Window window) throws Exception {
+    if(window.task!=host || this!=host.bridge.authorization || !window.ready())return false;
+    DeviceAuthorization slot=window.screen.bridge.authorization;
+    if(slot.route.getPending())return false;
+    if(slot.occupant!=null && !slot.occupant.valid())slot.occupant.invalidate();
+    if(slot.occupant!=null)return false;
     if (active!=null && !active.valid()) active.close(false);
-    if (pending != null || active!=null || !host.visible() || !host.hasWindow()) return false;
+    if (pending != null || active!=null) return false;
     PackageManager pm = host.getPackageManager();
     if (!supported(host,entry) || (entry.getId().equals(declinedId) &&
         host.task.optString("taskId").equals(declinedJob))) return false;
     int uid = pm.getPackageUid(entry.getComponent().getPackageName(), 0);
-    Attempt request = new Attempt(host, entry, binding, uid);
+    Attempt request = new Attempt(host, entry, binding, uid, window);
     Intent page = new Intent(DeviceEntries.OPEN).setComponent(entry.getComponent())
         .putExtra(entry.getId()+".return", new Messenger(new Handler(Looper.getMainLooper(), request::receive)));
     pending = request;
-    if (route.launch(host, page, request::returned)) return true;
-    pending = null;
+    slot.occupant=request;
+    if (slot.route.launch(window.screen, page, request::returned)) return true;
+    request.close(false);
     return false;
   }
 
   private final class Attempt {
     final Main host;
+    final Window window;
     final AgentWorker worker;
     final DeviceEntry entry;
     final String owner, job;
@@ -81,7 +141,8 @@ final class DeviceAuthorization {
     final Runnable expired = () -> complete(null,"uncertain");
     final Runnable timeout = () -> finish("unverified");
 
-    Attempt(Main host, DeviceEntry entry, long binding, int uid) {
+    Attempt(Main host, DeviceEntry entry, long binding, int uid, Window window) {
+      this.window=window;
       this.host=host; this.entry=entry; this.binding=binding; this.uid=uid;
       worker=host.agent; owner=host.task.optString("thread"); job=host.task.optString("taskId");
     }
@@ -94,7 +155,7 @@ final class DeviceAuthorization {
 
     boolean valid() {
       try {
-        return current() && host.access.automatic() && !host.task.optBoolean("planMode") &&
+        return current() && window.bound() && host.access.automatic() && !host.task.optBoolean("planMode") &&
             !host.task.optBoolean("readOnly") && !host.task.optBoolean("draftQuestion") &&
             DeviceEntries.INSTANCE.getGeneration()==binding && DeviceStatus.sameInstallation(host,entry) &&
             uid==host.getPackageManager().getPackageUid(entry.getComponent().getPackageName(),0);
@@ -180,7 +241,18 @@ final class DeviceAuthorization {
       } catch (org.json.JSONException impossible) { throw new AssertionError(impossible); }
     }
 
+    void invalidate() {
+      if(pending==this) finish("changed");
+      else close(true);
+    }
+
+    void releaseSlot() {
+      DeviceAuthorization slot=window.screen.bridge.authorization;
+      if(slot.occupant==this)slot.occupant=null;
+    }
+
     void close(boolean notify) {
+      releaseSlot();
       if (pending==this) pending=null;
       if (active==this) active=null;
       ui.removeCallbacks(timeout);
@@ -204,6 +276,7 @@ final class DeviceAuthorization {
       if ("active".equals(state)) {
         active=this;
       } else {
+        releaseSlot();
         declinedId=entry.getId();
         declinedJob=job;
         if (endpoint!=null) revoke(endpoint);
