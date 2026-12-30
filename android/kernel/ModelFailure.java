@@ -209,7 +209,7 @@ final class ModelFailure extends IOException {
   }
 
   ModelFailure afterPost(boolean pending) {
-    if (!pending || (http==200 && !temporary()) ||
+    if (!pending || (http==200 && !planLimit && !temporary()) ||
         code.matches("truncated|refusal|response_limit|empty|unsupported_tool|context_limit|quota")) return this;
     return new ModelFailure("delivery_unknown",http,planLimit ? retryAfter : 0,planLimit);
   }

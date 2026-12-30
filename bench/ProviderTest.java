@@ -563,6 +563,8 @@ final class ProviderTest {
     try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:computer_use}]}"));throw new AssertionError();}
     catch(ModelFailure e){check(e.code.equals("unsupported_tool"));}
     String exhausted="{error:{code:subscription_sharing_usage_limit_exceeded,message:SECRET_MARK}}";
+    ModelFailure ambiguous=ModelFailure.planService(200,exhausted,"60").afterPost(true);
+    check("delivery_unknown".equals(ambiguous.code) && ambiguous.receipt().getBoolean("planLimit"));
     long before=System.currentTimeMillis();
     ModelFailure rejected=ModelFailure.planService(429,exhausted,"1800")
         .afterPost(!ModelFailure.rejectedBeforeGeneration(429));
