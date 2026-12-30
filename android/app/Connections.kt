@@ -449,15 +449,16 @@ internal class Connections(private val host: Main) {
             }){ Text(t("Start test","开始测试")) } })
     }
 
-    fun show(next: Runnable?) = showCurrent(next)
-    private fun showCurrent(next: Runnable?) {
+    fun show(next: Runnable?) {
         val title = t("Connection", "模型连接")
-        val expected=host.gateway.defaultRevision()
-        if(expected.isEmpty()) {
-            edit(title,null,null,next,expected)
+        val initial=host.gateway.defaultRevision()
+        if(initial.isEmpty()) {
+            edit(title,null,null,next,initial)
             return
         }
         host.pages.open(title, privateInput = true) { page ->
+            var revision by remember { mutableStateOf(initial) }
+            val expected=revision
             val colors = MaterialTheme.colorScheme
             val scope = rememberCoroutineScope()
             var profile by remember { mutableStateOf<org.json.JSONObject?>(null) }
@@ -641,18 +642,24 @@ internal class Connections(private val host: Main) {
                             host.pages.open(name,privateInput=true){ child ->
                                 if(image && services.isNotEmpty()){
                                     var saving by remember { mutableStateOf(false) }
-                                    val writer=rememberCoroutineScope()
                                     services.forEach { option ->
                                         option.Options(zh,!saving,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,modelName ->
                                             if(!saving && child.isShowing){
                                                 saving=true
-                                                writer.launch {
+                                                switching=true
+                                                scope.launch {
                                                     try{
-                                                        commit {host.gateway.setImageRoute(expected,route,modelName)}
+                                                        // The image binding is part of the sealed connection revision.
+                                                        revision=commit {
+                                                            synchronized(ConnectionFolder::class.java){
+                                                                host.gateway.setImageRoute(expected,route,modelName)
+                                                                host.gateway.defaultRevision()
+                                                            }
+                                                        }
                                                         if(child.isShowing)child.dismiss()
                                                     }catch(e:CancellationException){throw e}
                                                     catch(_:Exception){host.message(unavailable)}
-                                                    finally{saving=false}
+                                                    finally{saving=false;switching=false}
                                                 }
                                             }
                                         }
