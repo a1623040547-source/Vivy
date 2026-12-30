@@ -1,0 +1,28 @@
+// Run with the same Playwright installation as preview_capture.cjs.
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const {chromium} = require(process.env.PW_CORE || 'playwright-core');
+const query = fs.readFileSync(__dirname + '/../android/environment/PreviewResult.java', 'utf8').split('"""')[1];
+(async () => {
+  const browser = await chromium.launch({channel:'chrome', headless:true});
+  try {
+    const page = await browser.newPage({offline:true, viewport:{width:367,height:657}});
+    const base = '<style>body{font:22px system-ui}div{position:relative;height:90px}aside{position:absolute;inset:0;background:white}</style>';
+    const value = '<div><output data-vivy-result>藏蓝 🌙 735</output>';
+    const cover = '<aside>Other answer</aside>';
+    for (const [expected,html] of [
+      [null,''], ['藏蓝 🌙 735',value], [false,value+value],
+      [false,value+cover], [false,value+cover+'<style>aside{left:32px}</style>'],
+      [false,value+cover+'<style>aside{pointer-events:none!important}</style>'],
+      ...['div{overflow:hidden;height:5px}', 'div{opacity:.5}output{opacity:.5}',
+        'output{color:rgba(20,30,40,0)}','output{filter:opacity(0)}',
+        'output::after{position:absolute;inset:0;content:"Other";background:white}']
+        .map(css=>[false,value+'<style>'+css+'</style>'])
+    ]) {
+      await page.setContent(base + html);
+      assert.equal(await page.evaluate(query), expected, html);
+      assert.equal(await page.evaluate(()=>document.adoptedStyleSheets.length),0);
+    }
+    console.log('Visible output, overlays, clipping, transparency and stylesheet cleanup passed');
+  } finally { await browser.close(); }
+})().catch(e=>{ console.error(e); process.exitCode=1; });

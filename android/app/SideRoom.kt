@@ -40,8 +40,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             verifiedDocument(host,document.thread,document.seq,document.ref,document)
         }
         check(current() && attachedHere())
+        val readable = canCite(document,true)
         return JSONObject().put("replyToDelivery",JSONObject()
-            .put("read",JSONObject().put("tool","attachment_read").put("ref","reply").put("mode","text"))
+            .apply {
+                if (readable) put("read",JSONObject().put("tool","attachment_read").put("ref","reply").put("mode","text"))
+                else put("access","reference_only")
+            }
             .put("sourceUid",document.uid).put("job",document.job)
             .put("thread",document.thread).put("turn",document.seq)
             .put("position",document.ref.position).put("version",document.ref.stored)

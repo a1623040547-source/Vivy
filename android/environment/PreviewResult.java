@@ -19,18 +19,31 @@ final class PreviewResult {
         const saved = Array.from(document.adoptedStyleSheets);
         try {
           document.adoptedStyleSheets = [...saved, sheet];
+          // A more specific !important rule may still hide painted layers from hit testing.
+          const bounds = el.getBoundingClientRect(), all = document.getElementsByTagName('*');
+          if (all.length > 4096) return false;
+          for (const layer of all) {
+            if (getComputedStyle(layer).pointerEvents !== 'none') continue;
+            const r = layer.getBoundingClientRect();
+            if (r.right > bounds.left && r.left < bounds.right &&
+                r.bottom > bounds.top && r.top < bounds.bottom) return false;
+          }
           const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
           let checked = 0;
           for (let n; (n = walker.nextNode());) {
             if (!n.data.trim()) continue;
             const owner = n.parentElement;
+            let opacity = 1;
             for (let p = owner; p; p = p.parentElement) {
               const css = getComputedStyle(p);
-              if (css.visibility !== 'visible' || +css.opacity < .5) return false;
+              opacity *= +css.opacity;
+              if (css.visibility !== 'visible' || opacity < .5 || css.filter !== 'none') return false;
+              if (p === owner && ['::before', '::after'].some(part =>
+                  !['none', 'normal'].includes(getComputedStyle(p, part).content))) return false;
             }
             const ink = getComputedStyle(owner).webkitTextFillColor;
-            if (ink === 'transparent' || ink === 'rgba(0, 0, 0, 0)') return false;
+            if (!ink.startsWith('rgb(')) return false;
             for (let i = 0; i < n.length;) {
               const start = i;
               i += n.data.codePointAt(i) > 65535 ? 2 : 1;
