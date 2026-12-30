@@ -456,15 +456,15 @@ internal class Connections(private val host: Main) {
                             "changed" -> host.getString(R.string.vi_connection_stale)
                             else -> host.getString(R.string.vi_connection_network_error)
                         },fontSize=15.sp,color=MaterialTheme.colorScheme.error)
-                        if(offers.isNotEmpty() && !failed && !discovery && free && job.catalog!=null)
+                        if(offers.isNotEmpty())
                             Text(host.getString(R.string.vi_connection_compare_model),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-                        if(discovery) {
+                        if(discovery && listData==null) {
                             Text(host.getString(R.string.vi_connection_route_loading),color=muted)
-                            if(listData==null) repeat(3){
+                            repeat(3){
                                 LinearProgressIndicator(progress={0f},modifier=Modifier.fillMaxWidth(.6f))
                             }
                         } else if(failed && listData!=null) {
-                            Text(host.getString(R.string.vi_connection_refresh_failed),color=muted)
+                            Text(host.getString(R.string.vi_connection_catalog_cached),color=muted)
                         } else if(listData!=null && offers.isNotEmpty()) {
                             Text(host.getString(R.string.vi_connection_available_count,offers.size),color=muted)
                         }

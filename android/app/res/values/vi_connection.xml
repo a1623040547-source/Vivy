@@ -76,7 +76,8 @@
     <string name="vi_connection_load_failed">Couldn’t load · Refresh to retry</string>
     <string name="vi_connection_no_alternative">No other eligible model</string>
     <string name="vi_connection_no_alternative_help">No alternative found. Check your saved connections.</string>
-    <string name="vi_connection_compare_model">Choose a model to compare</string>
+    <string name="vi_connection_compare_model">Model comparison</string>
+    <string name="vi_connection_catalog_cached">Saved list · Refresh to retry</string>
     <string name="vi_connection_refresh">Refresh</string>
     <string name="vi_connection_refresh_failed">Refresh failed. Showing saved results.</string>
     <string name="vi_connection_available_count">%1$d available</string>

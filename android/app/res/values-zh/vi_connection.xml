@@ -76,7 +76,8 @@
     <string name="vi_connection_load_failed">无法加载，请刷新重试</string>
     <string name="vi_connection_no_alternative">没有其他可用模型</string>
     <string name="vi_connection_no_alternative_help">未发现可比较的模型，请检查已保存连接。</string>
-    <string name="vi_connection_compare_model">选择模型进行对照</string>
+    <string name="vi_connection_compare_model">模型对照</string>
+    <string name="vi_connection_catalog_cached">已缓存 · 请刷新重试</string>
     <string name="vi_connection_refresh">刷新</string>
     <string name="vi_connection_refresh_failed">刷新失败，仍显示上次的结果。</string>
     <string name="vi_connection_available_count">%1$d 个可用模型</string>
