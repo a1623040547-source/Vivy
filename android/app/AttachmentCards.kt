@@ -189,9 +189,42 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             }
         }
     }
-    if (expanded) AlertDialog(onDismissRequest={expanded=false},title={Text(card.name)},
-        text={SelectionContainer { Text(card.kind) }},
-        confirmButton={ TextButton(onClick={expanded=false}) { Text(if(zh) "关闭" else "Close") } })
+    if (expanded) {
+        val close = { expanded = false }
+        val colors = MaterialTheme.colorScheme
+        AlertDialog(
+            onDismissRequest = close,
+            containerColor = colors.surface,
+            title = { Text(card.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                if (card.kind.substringBefore(" · ") in textFormats) {
+                    TextAttachmentPreview(original, zh)
+                } else SelectionContainer { Text(card.kind) }
+            },
+            confirmButton = { TextButton(onClick = close) { Text(if (zh) "关闭" else "Close", color = colors.onSurface) } }
+        )
+    }
+}
+
+private val textFormats = setOf("TXT", "TEXT", "MD", "MARKDOWN", "CSV", "TSV", "LOG", "JSON",
+    "JSONL", "XML", "HTML", "HTM", "YAML", "YML", "TOML", "KT", "JAVA", "PY", "JS", "CSS", "SH", "SQL")
+
+@Composable
+private fun TextAttachmentPreview(original: () -> LocalMediaSource, zh: Boolean) {
+    val result by produceState<Result<TextExcerpt>?>(null) {
+        value = withContext(Dispatchers.IO) { runCatching { original().previewText() } }
+    }
+    val page = result?.getOrNull()
+    when {
+        result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        page == null -> Text(if (zh) "无法读取文本预览。" else "Text preview unavailable.")
+        page.body.isBlank() && !page.truncated -> Text(if (zh) "没有可显示的文本。" else "No visible text.")
+        else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+            SelectionContainer { Text(page.body, color = MaterialTheme.colorScheme.onSurface) }
+            if (page.truncated) Text(if (zh) "仅显示开头部分。" else "Showing the beginning of the file.",
+                Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelMedium)
+        }
+    }
 }
 
 // Keep the message thumbnail fixed while a separate viewer resolves the full frame.
@@ -262,7 +295,7 @@ internal fun RoomAttachmentStrip(screen:ChatScreen,port:RoomPort,roomId:String,o
                 val ref=row.getString("ref")
                 val name=row.getString("name")
                 val kind=row.getString("format")
-                key(id,ref) {
+                key(owner,id,ref) {
                     var loaded by remember {mutableStateOf(false)}
                     var bitmap by remember {mutableStateOf<Bitmap?>(null)}
                     LaunchedEffect(id,ref) {
@@ -299,10 +332,11 @@ internal fun RoomAttachmentStrip(screen:ChatScreen,port:RoomPort,roomId:String,o
 internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) {
     if(!screen.current() || screen.trial || uid.isBlank())return
     val host=screen.host
-    val lookup by produceState<Result<List<RoomShares.Sent>>?>(null,owner,uid) {
-        value=withContext(Dispatchers.IO) { runCatching{RoomShares.sent(host,owner,uid)} }
+    val result = key(host,owner,uid) {
+        produceState<Result<List<RoomShares.Sent>>?>(null) {
+            value=withContext(Dispatchers.IO) { runCatching{RoomShares.sent(host,owner,uid)} }
+        }.value
     }
-    val result=lookup
     if(result==null){ pending?.invoke();return }
     val rows=result.getOrElse {
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd) {
@@ -313,7 +347,7 @@ internal fun RoomSentAttachments(screen:ChatScreen,owner:String,uid:String,zh:Bo
     if(rows.isEmpty())return
     MediaViewerHost(screen) {
         LazyRow(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(6.dp, Alignment.End)) {
-            items(rows,key={it.position}) { entry ->
+            items(rows,key={"$owner:$uid:${it.position}:${it.sha}"}) { entry ->
                 var loaded by remember(entry){mutableStateOf(false)}
                 var bitmap by remember(entry){mutableStateOf<Bitmap?>(null)}
                 LaunchedEffect(entry) {

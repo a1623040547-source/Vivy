@@ -23,6 +23,7 @@ internal class LocalMediaSource private constructor(private val locate: () -> Fi
         check(file == original && file.isFile && file.length() > 0 && file == file.canonicalFile)
         return file
     }
+    fun previewText(): TextExcerpt = textExcerpt(verified())
     fun picture(host: Main, edge: Int = 2560) = AttachmentFiles(host).decode(verified(), edge)
     fun type(kind: String) = MediaShare.type(verified(), kind)
     fun prepare(player: MediaPlayer) = verified().inputStream().use { player.setDataSource(it.fd) }
@@ -141,4 +142,17 @@ internal object MediaShare {
             throw e
         }
     }
+}
+
+internal data class TextExcerpt(val body: String, val truncated: Boolean)
+
+// Match the attachment tool's first UTF-8 page. Never interpret markup or follow links.
+private fun textExcerpt(file: File): TextExcerpt {
+    val bytes = ByteArray(minOf(file.length(), 8193L).toInt())
+    java.io.RandomAccessFile(file, "r").use { it.readFully(bytes) }
+    val end = utf8PageEnd(bytes)
+    require(end > 0 || bytes.isEmpty())
+    val text = bytes.decodeToString(0, end, throwOnInvalidSequence = true).removePrefix("\uFEFF")
+    require('\u0000' !in text)
+    return TextExcerpt(text, end < bytes.size)
 }
