@@ -74,6 +74,30 @@ internal class SkillReview(private val host: Main) {
         return reviewed
     }
 
+    class DeviceOffer(val release:DeviceRelease,val signer:String,val info:JSONObject)
+    suspend fun device(repo:SkillRepository,id:String):DeviceOffer? = withContext(Dispatchers.IO) {
+        val manifest=repo.deviceManifest(id) ?: return@withContext null
+        if(!canManage())throw SkillImport.Conflict("root")
+        val release=DeviceRelease(id,repo.origin,manifest)
+        DeviceOffer(release,manifest.getString("signerSha256"),release.inspect(host,JSONObject()))
+    }
+
+    fun installDevice(offer:DeviceOffer, active:()->Boolean, finish:(JSONObject)->Unit) {
+        val guide=SkillGuide(host,page=active,completed=finish)
+        fun writable()=guide.current() && canManage() && !host.running && !host.hasCandidate() &&
+            host.workspaces.editing()==null && original===shelf.snapshot() && base===host.versions.live
+        host.io.execute {
+            val data=JSONObject()
+            try {
+                if(!writable()) throw ReleaseIssue("not_writable")
+                offer.release.inspect(host,data)
+                if(data.optBoolean("migrationRequired") || data.opt("nextAction")!=offer.info.opt("nextAction")
+                    || data.opt("installedVersionCode")!=offer.info.opt("installedVersionCode"))throw ReleaseIssue("stale")
+                host.skills.deviceInstall.install(guide,offer.release,data,::writable)
+            } catch(e:Exception) { host.runOnUiThread { guide.finish(DeviceReceipt.failure(data,e)) } }
+        }
+    }
+
     suspend fun fromRepo(repo: SkillRepository, id: String) = withContext(Dispatchers.IO) {
         review(prepare(repo,id,base))
     }.also { reviewed = it }.first

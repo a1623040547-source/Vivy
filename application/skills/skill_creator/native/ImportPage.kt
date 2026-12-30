@@ -30,6 +30,7 @@ import kotlinx.coroutines.*
     var ref by remember { mutableStateOf("") }
     var repository by remember { mutableStateOf<SkillRepository?>(null) }
     var selected by remember { mutableStateOf<SkillImport?>(null) }
+    var device by remember(review) { mutableStateOf<SkillReview.DeviceOffer?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
@@ -83,6 +84,7 @@ import kotlinx.coroutines.*
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) load { selected = review.fromFile(uri) }
     }
+    val offer = device
     val item = selected
     val repo = repository
     // Each source, result list and trust review starts at its own heading.
@@ -91,12 +93,66 @@ import kotlinx.coroutines.*
     val sourceScroll = rememberScrollState()
     val resultScroll = key(repo) { rememberScrollState() }
     val scroll = when {
+        offer != null -> key(offer) { rememberScrollState() }
         item != null -> key(item) { rememberScrollState() }
         repo != null -> resultScroll
         else -> sourceScroll
     }
     Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (item != null) {
+        if (offer != null && repo != null) key(offer) {
+            val info=offer.info
+            val action=info.getString("nextAction")
+            val update=action=="update"
+            var trusted by remember { mutableStateOf(false) }
+            var result by remember { mutableStateOf<String?>(null) }
+            val active=remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+            DisposableEffect(offer) { onDispose { active.set(false) } }
+            val heading=t("Standalone app","独立应用")
+            if(loading) SkillTitle(heading)
+            else SkillHeadingAction(if(result!=null || action=="none") t("Done","完成") else t("Back","返回"),
+                true,{ device=null; error="" }) { SkillTitle(heading) }
+            Text(offer.release.id,style=MaterialTheme.typography.titleMedium)
+            val build=(if(update) info.getLong("installedVersionCode").toString()+" → " else "")+info.getLong("versionCode")
+            val size=String.format(java.util.Locale.ROOT,"%.1f MiB",info.getLong("bytes")/1048576.0)
+            SkillNote(info.getString("package")+"\n"+t("Build ","构建版本 ")+build+" · "+size)
+            SkillNote(repo.origin.substringBefore(" @ ")+" · "+repo.origin.substringAfter(" @ ").take(8))
+            Disclosure(t("Expected signing identity","预期签名"),remember { mutableStateOf(false) }) {
+                SelectionContainer { Text("SHA-256 · "+offer.signer.chunked(8).joinToString(" ")) }
+            }
+            val bind=t("Installed. Open Applications to bind this app.","已安装。请在应用列表中绑定。")
+            val bound=t("Installed and bound.","已安装并绑定。")
+            SkillNote(result ?: when(action) {
+                "none" -> bound
+                "bind" -> bind
+                "migrate" -> t("Review the existing source installation in Vivy chat before migrating.","请先在 Vivy 对话中检查原有的源码安装。")
+                else -> if(loading) t("Waiting for Android…","正在等待 Android…") else t("Installs separately. Vivy stays unchanged.","独立安装，不更新 Vivy。")
+            })
+            if(result==null && action in setOf("install","update")) {
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                    .toggleable(trusted, enabled=!loading,role=Role.Checkbox) { trusted=it },
+                    verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(trusted,null,enabled=!loading,modifier=Modifier.padding(12.dp))
+                    Text(t("I trust this source","我信任此来源"))
+                }
+                Button(onClick={
+                    if(!loading && trusted) {
+                        loading=true
+                        review.installDevice(offer,{ active.get() && scope.isActive }) { receipt ->
+                            loading=false
+                            val data=receipt.optJSONObject("data")
+                            result=when {
+                                receipt.optBoolean("ok") && data?.optBoolean("installed")==true -> if(data.optBoolean("bound"))bound else bind
+                                data?.optString("reason")=="permission_denied" -> t("Installation permission was not granted.","未获安装权限。")
+                                data?.optString("reason")=="not_writable" -> t("Return to an idle Vivy workspace before installing.","请在 Vivy 工作区空闲时安装。")
+                                else -> t("Installation not verified. Check Applications before retrying.","未确认安装成功。请先检查应用列表。")
+                            }
+                        }
+                    }
+                },enabled=trusted && !loading,modifier=Modifier.fillMaxWidth()) {
+                    Text(if(update)t("Update app","更新应用") else t("Install app","安装应用"))
+                }
+            }
+        } else if (item != null) {
             val artwork = remember(item) { skillArtwork("application/skills/${item.id}/", item.files::get) }
             SkillHeadingAction(t("Cancel import", "取消导入"), !loading, { selected = null; error = "" }) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -192,7 +248,14 @@ import kotlinx.coroutines.*
                         headlineContent = { Text(name) },
                         supportingContent = if(counts[name]==1) null else ({ Text(id) }),
                         modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) {
-                            load { selected = review.fromRepo(repo, id) }
+                            load {
+                                try {
+                                    device=review.device(repo,id)
+                                    if(device==null)selected=review.fromRepo(repo,id)
+                                } catch(e:ReleaseIssue) {
+                                    error=t("Check the installed app’s identity and version before continuing.","请先核对已安装应用的身份和版本。")
+                                }
+                            }
                         })
                     HorizontalDivider()
                 }
