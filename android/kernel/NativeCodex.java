@@ -1475,6 +1475,11 @@ final class NativeCodex {
               if(delegation) {
                 problem="Cannot bind assignment. Verify full access, background connection and the exact workspace and receipt.";
                 result=BackgroundWork.call(host,chat,task,tool,args,here);
+                if(foregroundRoom && receiptJob.isEmpty()){
+                  RoomPort port=host.roomWindow==null?null:host.roomWindow.get();
+                  if(port!=null)NativeTools.describeHandoff(result,host.task.optString("roomOrigin"),
+                      port.receivesOrders(host.task.optString("roomOwner")));
+                }
               } else if(creating){
                 problem="Current checkout has uncommitted edits. Finish them before creating a project.";
                 if(tools.checkout && delta().length()>0)throw new IOException();

@@ -362,6 +362,13 @@ final class NativeTools {
     return "ok";
   }
 
+  static void describeHandoff(JSONObject result,String source,boolean subscribed) throws JSONException {
+    if(!subscribed || source.isBlank() || result.has("error") || result.optString("job").isEmpty()
+        || !result.optString("origin").startsWith(source+"/")
+        || !Set.of("pending","Running").contains(result.optString("status")))return;
+    result.put("completion","Room subscribed to the final result. Return to chat now; no polling needed.");
+  }
+
   // A provider projection only. The registered Core tools, checkout and access gates never change.
   // Wire projection only. Old task handles remain queryable. Never compact the current
   // turn, file evidence, user text, errors, or outputs we cannot pair unambiguously.

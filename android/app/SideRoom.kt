@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -86,8 +87,19 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(!current())return false
         return withContext(Dispatchers.IO){RoomThreads(host.versions.db).ackScheduled(owner,job)}
     }
-    fun orderEvents(roomId:String) = RoomThreads(host.versions.db).events(scope(roomId))
-        .filter { current() && host.access.full() }
+    // Track actual subscriptions. A room without a collector must not promise a follow-up.
+    private val listeners=java.util.concurrent.ConcurrentHashMap<Any,String>()
+    fun receivesOrders(owner:String)=listeners.containsValue(owner)
+    fun orderEvents(roomId:String) = flow {
+        val owner=scope(roomId)
+        val token=Any()
+        listeners[token]=owner
+        try {
+            RoomThreads(host.versions.db).events(owner).collect { event ->
+                if(current() && host.access.full())emit(event)
+            }
+        } finally { listeners.remove(token) }
+    }
 
     suspend fun acknowledgeOrder(roomId:String,job:String,status:String):Boolean {
         if(!current() || !host.access.full())return false

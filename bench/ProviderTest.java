@@ -293,6 +293,15 @@ final class ProviderTest {
     check(!names.contains("install_update") && !names.contains("exec_command"));
     room.action("task_delegate",new JSONObject("{path:'',goal:investigate,slot:study,mode:research}"));
     room.action("task_status",new JSONObject());
+    for(String state:List.of("pending","Running","Failed","Completed","cancelled"))
+      for(boolean subscribed:List.of(true,false))for(String owner:List.of("u","u1",""))
+        for(boolean error:List.of(true,false)){
+          JSONObject handoff=new JSONObject().put("job","job").put("origin","u1/s").put("status",state);
+          if(error)handoff.put("error","schedule_unconfirmed");
+          NativeTools.describeHandoff(handoff,owner,subscribed);
+          check(handoff.has("completion")==(!error && subscribed && owner.equals("u1") &&
+              Set.of("pending","Running").contains(state)));
+        }
     room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'location.current',inputs:{}}}"));
     room.action("skill_call",new JSONObject("{namespace:web,action:search,args:{query:example}}"));
     check(utf(directory.toString()).length<utf(snapshot).length);
