@@ -14,24 +14,72 @@ final class BackgroundWork {
         || !"Completed".equals(orders.result(before)) || orders.successor(job)!=null
         || RoomOrders.research(before) || orders.reviewer(job))return null;
     JSONObject plan=new JSONObject(before.source);
-    if(plan.optString("nextGoal").isBlank() || !a.access.automatic())return null;
+    if(plan.has("continuedFrom") || !a.access.automatic())return null;
     try(Cursor c=a.versions.db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k='task'",new String[]{before.thread})){
       if(!c.moveToFirst())return null;
       JSONObject state=new JSONObject(c.getString(0));
       if(!job.equals(state.optString("taskId")) || state.optBoolean("userStopped")
           || !RoomExecution.INSTANCE.resumable(a,state))return null;
     }
-    // A more recent human instruction may pause or supersede the plan.
-    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.status,b.job FROM room_turns b LEFT JOIN turn_runs r "+
-        "ON b.thread=r.thread AND b.seq=r.seq AND b.job=r.job WHERE b.scope=? ORDER BY b.rowid DESC",new String[]{owner})){
+    boolean fixed=plan.has("nextGoal");
+    JSONObject base=new JSONObject(before.target);
+    if(!fixed){
+      if(!base.getString("path").startsWith("/local/") || plan.has("documentReply") || plan.optBoolean("note")
+          || !plan.has("slot") || plan.has("assignment"))return null;
+      java.util.List<String> saved=RoomReceipts.INSTANCE.resolve(a,before.thread,0,job,owner);
+      if(saved==null || !base.getString("id").equals(saved.get(1)) || !base.getString("revision").equals(saved.get(2))
+          || saved.get(2).equals(saved.get(3)))return null;
+      JSONObject live=a.space.resolveRoomTarget(base.getString("path"));
+      if(live==null || !saved.get(1).equals(live.opt("id")) || !saved.get(3).equals(live.opt("revision")))return null;
+      plan.put("progressRevision",saved.get(3));
+    }
+    // Bind recent input to the original role and sending mount. Never infer permission from a worker's prose.
+    JSONObject mount=plan.optJSONObject("sourceMount");
+    if(mount==null)return null;
+    JSONArray updates=new JSONArray();
+    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.status,b.job,u.startMount,substr(u.body,1,801) "+
+        "FROM room_turns b LEFT JOIN turn_runs r ON b.thread=r.thread AND b.seq=r.seq AND b.job=r.job "+
+        "LEFT JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "+
+        "WHERE b.scope=? ORDER BY b.rowid DESC LIMIT 12",new String[]{owner})){
       while(c.moveToNext()){
         if(job.equals(a.task.optString("roomReceipt")) && a.task.optString("taskId").equals(c.getString(3)))continue;
-        if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1)))
-          return ("Completed".equals(c.getString(2)) || "Answered".equals(c.getString(2)))?plan:null;
-        return null;
+        if(!"Completed".equals(c.getString(2)) && !"Answered".equals(c.getString(2)))return null;
+        if(c.isNull(5))return null;
+        if(c.isNull(4) && c.getString(5).startsWith("[Background receipt] job "))continue;
+        if(!SessionLog.id(mount.getString("id")).equals(c.getString(4)))return null;
+        if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1))){
+          if(!fixed || updates.length()>0){
+            JSONObject review=new JSONObject().put("assignment",before.goal).put("updatesNewestFirst",updates)
+                .put("savedRevision",plan.opt("progressRevision")).put("remaining",1);
+            plan.put("review",review).put("reviewKey",SessionLog.id(job+review.toString()));
+          }
+          return plan;
+        }
+        if(updates.length()>=3 || c.getString(5).length()>800)return null;
+        updates.put(new JSONObject().put("id",c.getString(3)).put("text",c.getString(5)));
       }
     }
     return null;
+  }
+
+  private static String remaining(JSONObject step,JSONObject args) throws Exception {
+    if(!step.has("review"))return args.length()==1?step.getString("nextGoal"):"";
+    if(!step.getString("reviewKey").equals(args.opt("reviewed")))return "";
+    String decision=args.optString("decision");
+    JSONObject review=step.getJSONObject("review");
+    JSONArray updates=review.getJSONArray("updatesNewestFirst");
+    String correction="";
+    if(!"continue".equals(decision)){
+      for(int i=0;i<updates.length();i++){
+        JSONObject row=updates.getJSONObject(i);
+        if(row.getString("id").equals(decision))correction=row.getString("text");
+      }
+      if(correction.isBlank())return "";
+    }
+    if(step.has("nextGoal") && correction.isEmpty())return step.getString("nextGoal");
+    String goal="Inspect the saved project first. Finish and verify only missing work within this assignment. Do not repeat completed actions.\n"
+        +review.getString("assignment")+(correction.isEmpty()?"":"\nUser correction within this scope: "+correction);
+    return goal.length()<=4000?goal:"";
   }
 
   static JSONObject call(Main a,String thread,String job,String tool,JSONObject args,JSONObject workspace) throws Exception {
@@ -104,12 +152,14 @@ final class BackgroundWork {
     String trigger=t.optString("roomReceipt");
     JSONObject step=null;
     if(!trigger.isEmpty()){
-      if(!room || !tool.equals("task_delegate") || args.length()!=1 || !trigger.equals(args.opt("revises")))return error("receipt_scope");
+      if(!room || !tool.equals("task_delegate") || !trigger.equals(args.opt("revises")))return error("receipt_scope");
       step=planned(a,owner,trigger);
       if(step==null)return error("follow_up_unavailable");
+      String remaining=remaining(step,args);
+      if(remaining.isEmpty())return error("review_changed");
       source=step.getString("sourceUid");
       args=new JSONObject().put("slot","next-"+trigger).put("revises",trigger)
-          .put("path",new JSONObject(orders.byJob(trigger).target).getString("path")).put("goal",step.getString("nextGoal"));
+          .put("path",new JSONObject(orders.byJob(trigger).target).getString("path")).put("goal",remaining);
     }
     boolean research="research".equals(args.opt("mode"));
     boolean editReply="edit_reply".equals(args.opt("mode"));
@@ -140,7 +190,7 @@ final class BackgroundWork {
       identity.put("nextGoal",next);
     }
     if(step!=null){
-      identity.put("installExcluded",true).put("thread",step.getString("thread"))
+      identity.put("continuedFrom",trigger).put("installExcluded",true).put("thread",step.getString("thread"))
           .put("sourceMount",step.optJSONObject("sourceMount")).put("sourcePage",step.optJSONObject("sourcePage"));
     }
     if(research)identity.put("mode","research");
@@ -218,8 +268,12 @@ final class BackgroundWork {
     RoomOrders.Order o;
     a.versions.db.beginTransactionNonExclusive();
     try {
-      if(step!=null && (planned(a,owner,trigger)==null || t.optBoolean("userStopped") || old!=null))
-        return error("follow_up_unavailable");
+      if(step!=null){
+        JSONObject fresh=planned(a,owner,trigger);
+        if(fresh==null || !fresh.optString("reviewKey").equals(step.optString("reviewKey"))
+            || !fresh.optString("progressRevision",target.getString("revision")).equals(target.getString("revision"))
+            || t.optBoolean("userStopped") || old!=null)return error("follow_up_unavailable");
+      }
       // Allocate once inside the reservation transaction. An old slot must
       // retain its exact original JSON, including the absence of a clock.
       if(room){
@@ -258,10 +312,15 @@ final class BackgroundWork {
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     if(o.source!=null && !result.has("supersededBy") && "Completed".equals(result.opt("status")))
       result.put("nextGoal",new JSONObject(o.source).opt("nextGoal"));
-    if(result.has("nextGoal") && id.equals(a.task.optString("roomReceipt"))){
-      if(planned(a,owner,id)==null) {
+    if(id.equals(a.task.optString("roomReceipt")) && "Completed".equals(result.opt("status")) && !RoomOrders.research(o)){
+      JSONObject step=planned(a,owner,id);
+      if(step==null){
         result.remove("nextGoal");
-        result.put("followUp","Check the current instruction, project and authorization before continuing.");
+        result.put("followUp",new JSONObject(o.source).has("continuedFrom")?"Automatic step used. Report verified progress or the remaining gap."
+            :"No eligible step. Check saved progress, current instructions and authorization.");
+      }else if(step.has("review")){
+        result.put("reviewed",step.getString("reviewKey")).put("updatesNewestFirst",step.getJSONObject("review").getJSONArray("updatesNewestFirst"))
+            .put("savedRevision",step.opt("progressRevision"));
       }
     }
     result.remove("goalTruncated");

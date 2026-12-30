@@ -999,12 +999,14 @@ final class NativeTools {
   }
   private volatile String readJob="";
   private volatile String offeredJob="";
+  private volatile String reviewKey="";
 
   void observed(String job,JSONObject result) {
     offeredJob="";
+    reviewKey=result.optString("reviewed");
     readJob=job.equals(result.opt("job")) && "Completed".equals(result.opt("status"))
         && !result.has("error") && !result.optBoolean("truncated",true)
-        && !result.optString("reply").isBlank() && !result.optString("nextGoal").isBlank()?job:"";
+        && !result.optString("reply").isBlank() && (!result.optString("nextGoal").isBlank() || !reviewKey.isBlank())?job:"";
   }
 
   boolean offerStep(String job) {
@@ -1013,8 +1015,9 @@ final class NativeTools {
   }
 
   boolean receiptCall(String job,String tool,JSONObject args) {
-    return args.length()==1 && (("task_status".equals(tool) && job.equals(args.opt("job")))
-        || ("task_delegate".equals(tool) && !job.isEmpty() && job.equals(offeredJob) && job.equals(args.opt("revises"))));
+    if("task_status".equals(tool))return args.length()==1 && job.equals(args.opt("job"));
+    return "task_delegate".equals(tool) && !job.isEmpty() && job.equals(offeredJob) && job.equals(args.opt("revises"))
+        && (reviewKey.isEmpty()?args.length()==1:args.length()==3 && reviewKey.equals(args.opt("reviewed")) && args.has("decision"));
   }
 
   byte[] checked(byte[] stream,String receiptJob) throws Exception {

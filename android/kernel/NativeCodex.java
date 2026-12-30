@@ -592,10 +592,22 @@ final class NativeCodex {
             JSONObject spec=offered.getJSONObject(i);
             if(!"task_delegate".equals(spec.optString("name")) || !"function".equals(spec.optString("type")))continue;
             JSONObject param=new JSONObject().put("type","string").put("enum",new JSONArray().put(receiptJob));
-            limited.put(new JSONObject(spec.toString()).put("description",
-                "After task_status confirms prerequisites, start its saved nextGoal once if still needed. Stop for blockers or decisions.")
+            JSONObject props=new JSONObject().put("revises",param);
+            JSONArray required=new JSONArray().put("revises");
+            String description="Start the saved nextGoal once if still needed. Stop for blockers or decisions.";
+            JSONObject step=BackgroundWork.planned(host,roomOwner,receiptJob);
+            if(step==null)continue;
+            if(step.has("review")){
+              JSONArray choices=new JSONArray().put("continue"), updates=step.getJSONObject("review").getJSONArray("updatesNewestFirst");
+              for(int k=0;k<updates.length();k++)choices.put(updates.getJSONObject(k).getString("id"));
+              props.put("reviewed",new JSONObject().put("type","string").put("enum",new JSONArray().put(step.getString("reviewKey"))))
+                  .put("decision",new JSONObject().put("type","string").put("enum",choices));
+              required.put("reviewed").put("decision");
+              description="Resume unfinished authorized work once. Choose continue for unchanged goals or the latest applicable correction ID. Never resume if complete, paused, cancelled, blocked or uncertain.";
+            }
+            limited.put(new JSONObject(spec.toString()).put("description",description)
                 .put("parameters",new JSONObject().put("type","object").put("additionalProperties",false)
-                  .put("properties",new JSONObject().put("revises",param)).put("required",new JSONArray().put("revises"))));
+                  .put("properties",props).put("required",required)));
           }
         }
         source.put("tools",limited);
@@ -1551,7 +1563,7 @@ final class NativeCodex {
           if(!receiptJob.isEmpty() && !tools.receiptCall(receiptJob,tool,p.getJSONObject("arguments"))){
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
-                .put("type","inputText").put("text","Use the triggering job only. Follow-up requires a saved step.")))));
+                .put("type","inputText").put("text","Use the triggering job and its reviewed scope only.")))));
             continue;
           }
           pendingAt=System.nanoTime();
