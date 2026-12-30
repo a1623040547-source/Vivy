@@ -25,6 +25,7 @@
   "inspect selected draft as a question",
   "answer without superseding draft",
   "explicit edits still continue the draft",
+  "empty check never becomes delivery",
   "rejected edit reports failure without a second decision or delivery",
   "text cannot initiate a build",
   "one build request for unchanged source",

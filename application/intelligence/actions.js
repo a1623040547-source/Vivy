@@ -109,7 +109,7 @@ for (const [op, args, help, run] of [
     { checks: [], summary: "..." },
     "Request a signed native draft build. Use compileOnly:true to test packaging without signing. Without edits specify target and install like deliver.",
     (a) => {
-      if (!call("info").changes.length) return deliverCurrent(a);
+      if (!a.compileOnly && !call("info").changes.length) return deliverCurrent(a);
       if (a.install === false && !a.compileOnly && !a.checks && !a.liveChecks)
         throw Error("Use export_apk with expected settings to export edits.");
       verify(a);

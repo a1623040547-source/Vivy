@@ -256,6 +256,9 @@ function replayCandidate(snapshot) {
   changes.length = 0;
   const target = "test.vivy";
   state.delivery = {target, source:"current", installedBuild:10, nextBuild:11, canBuildCurrent:true, export:true};
+  start("Verify the current draft without installing");
+  choose({op:"build", compileOnly:true, checks:tests});
+  expect(!deliveries.length && receipt().includes("No draft changes"), "empty check never becomes delivery");
   start("Create an editable module");
   const beforeRejected = answers.length;
   choose({op:"write", path:"application/new.json", value:"{"});
