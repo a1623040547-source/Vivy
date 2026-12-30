@@ -38,7 +38,7 @@ internal fun readDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref,ro
     if(ref.stored.endsWith(".md")) return DocumentText(text)
     val heading=java.util.UUID.randomUUID().toString()
     val plain=PublicSource.stripMarkup(text,true,heading).replace("\n","<br>")
-    val body=Html.fromHtml(plain,Html.FROM_HTML_MODE_COMPACT).toString().trim().also { check(it.isNotEmpty()) }
+    val body=Html.fromHtml(plain,Html.FROM_HTML_MODE_COMPACT).toString().trim()
     return DocumentText(body,heading)
 }
 

@@ -61,10 +61,13 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                     host.pages.open(if(plan==null)title else format,scroll=false,privateInput=true) { page ->
                         var attempt by remember { mutableIntStateOf(0) }
                         var preview by remember { mutableStateOf(html) }
+                        var textOnlyEmpty by remember { mutableStateOf(false) }
                         var source by remember { mutableStateOf<String?>(null) }
                         val parts by produceState<List<ReadingBlock>?>(null,page,attempt,preview) {
                             value=null
                             source=null
+                            textOnlyEmpty=false
+                            var readFailed=false
                             val result=try {
                                 withContext(Dispatchers.IO) {
                                     if(preview) return@withContext listOf(ReadingBlock(
@@ -73,12 +76,17 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                                     readingBlocks(doc.body,doc.headingMarker)
                                 }
                             } catch(cancel:CancellationException) { throw cancel }
-                            catch(_:Exception) { emptyList() }
+                            catch(_:Exception) { readFailed=true; emptyList() }
+                            textOnlyEmpty=html && !preview && result.isEmpty() && bound() && !readFailed
                             value=if(bound())result else emptyList()
                             if(preview && bound())source=result.singleOrNull()?.text
                         }
                         val content=parts
+                        if(html && !preview && bound()) TextButton({preview=true}) {
+                            Text(if(zh)"返回预览" else "Back to preview")
+                        }
                         when {
+                            textOnlyEmpty -> Text(if(zh)"这个预览没有可提取的文字。" else "This preview has no readable text.")
                             content==null -> {
                                 var waiting by remember { mutableStateOf(false) }
                                 LaunchedEffect(Unit){delay(200);waiting=true}
