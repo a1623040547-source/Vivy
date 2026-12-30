@@ -44,7 +44,7 @@ internal object AndroidEnvironment {
         "health.status" to "Check Android 14+ Health Connect read access for steps. No records or permission prompt.",
         "health.steps" to "Only for a user-requested step total. Inputs: source (exact Android package ID), startMs and endMs (Unix milliseconds, last 30 days), optional requestPermission=true. Ask for missing details. Requires foreground confirmation each time. No raw records. no_data is not zero. Never retry refusal.",
         "bluetooth.status" to "Adapter power state. Separate permissionStatus. No scan or connection.",
-        "peer.prepare" to "Only for a requested device handoff in the current ordinary foreground chat. Supply summary: concise single line (1–400 UTF-16 units) of the current request, no private details. No send. User reviews in Environment → Devices.",
+        "peer.prepare" to "Only for a requested device handoff in the current foreground chat. Supply summary: concise single line (1–400 UTF-16 units) of the current request, no private details. Ordinary chat: review in Environment → Devices. In a room: review before Android sharing. Never infer delivery.",
         "surfaces.status" to "Home widgets and system surfaces. Long-press the Vivy tile to choose Open Vivy or Device storage. Unlock to use. Registration does not imply user placement. No persistent pairing. Environment → Devices lets the user review the current task text and share a draft. Receive via temporary same-Wi-Fi pairing with code comparison. No agent send or remote execution.",
         "surfaces.refresh" to "Refresh existing storage widgets without opening the app."
     )
@@ -67,11 +67,15 @@ internal object AndroidEnvironment {
         private val page=window?.pages?.generation
         private val seq=TurnStore.seq(host.task)
         private val peerGeneration=if(key=="peer.prepare") host.space.observe() else -1
+        private val roomReview=if(key=="peer.prepare" && host.agentScope!=null)
+            DeviceAuthorization.Window.capture(host) else null
         private var prepared:Pair<PeerSummary,JSONObject>?=null
         fun preparePeer(input:JSONObject):JSONObject {
             fun reject(reason:String)=JSONObject().put("status","unavailable").put("reason",reason)
             val summary=PeerSummary.summary(input) ?: return reject("invalid_summary")
-            if(host.agentScope!=null || host.recoveryThread!=null || window!==host)
+            if(host.agentScope!=null) return AndroidPeerReview.review(host,this,summary,
+                roomReview ?: return reject("foreground_required"))
+            if(host.recoveryThread!=null || window!==host)
                 return reject("ordinary_chat_required")
             return try {
                 val target=host.space.target()

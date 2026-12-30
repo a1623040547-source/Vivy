@@ -508,6 +508,7 @@ final class ProviderTest {
     room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'peer.prepare',inputs:{summary:'Review the report'}}}"));
     room.action("app_operation",new JSONObject("{name:'android.catalog',args:{group:alarm}}"));
     room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'alarm.draft',inputs:{hour:7,minute:30}}}"));
+    check("waiting".equals(NativeTools.outcome("app_operation",new JSONObject("{status:launch_requested,reason:delivery_unconfirmed,requiresUserAction:true}"))));
     check("waiting".equals(NativeTools.outcome("app_operation",new JSONObject("{status:launch_requested,nextAction:check_clock}"))));
     room.action("skill_call",new JSONObject("{namespace:web,action:search,args:{query:example}}"));
     check(utf(directory.toString()).length<utf(snapshot).length);

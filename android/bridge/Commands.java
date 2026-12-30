@@ -286,6 +286,7 @@ final class Commands {
               "location.current".equals(params.optString("operation")) ||
               "notifications.request".equals(params.optString("operation")) ||
               "alarm.draft".equals(params.optString("operation")) ||
+              (a.agentScope!=null && "peer.prepare".equals(params.optString("operation"))) ||
               "health.steps".equals(params.optString("operation"))))
             return (AgentWorker.DeviceWait) work::run;
           return work;
