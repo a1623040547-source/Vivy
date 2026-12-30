@@ -880,6 +880,17 @@ final class ProviderTest {
     core=original;
     NativeTools project=new NativeTools(false,true,false,null);
     NativeTools limited=new NativeTools(false,false,false,null);
+    NativeTools cited=new NativeTools(true,false,false,null);
+    cited.documentReply();
+    check(cited.definitions.toString().contains("ref:'reply'"));
+    for(int i=0;i<cited.definitions.length();i++){
+      JSONObject tool=cited.definitions.getJSONObject(i);
+      if(tool.getString("name").equals("attachment_read")){
+        JSONArray required=tool.getJSONObject("inputSchema").getJSONArray("required");
+        check(required.length()==1 && "mode".equals(required.getString(0)));
+      }
+    }
+    check(!limited.definitions.toString().contains("ref:'reply'"));
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
     // A background receipt may inspect just its own job, even in a writable checkout.
