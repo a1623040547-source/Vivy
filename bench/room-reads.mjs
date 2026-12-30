@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 const source = path => readFileSync(new URL('../application/'+path, import.meta.url), 'utf8');
 const files = {one:'first',two:'second',large:'x'.repeat(12001),bad:'changed'};
 const project = {id:'p',revision:'rev',files:Object.keys(files)};
-const session = {projectId:'p',readOnly:true,state:{project},seen:new Set()};
+const session = {projectId:'p',researchOnly:true,readOnly:true,state:{project},seen:new Set()};
 let calls=0;
 const decide=runInNewContext(source('evolution/workspace.js')+'\n'+source('intelligence/project.js')+
     '\nprojectDecision',{environment:{register(){}},session,next:x=>x,call:(name,{action,path,paths,revision})=>{
@@ -26,7 +26,7 @@ assert.equal(bound.files[0].path,'one');
 assert.equal(bound.partial,true);
 assert.equal(session.seen.size,0);
 assert.throws(()=>decide({op:'write',path:'one',body:'replace'}),/inspection only/);
-session.readOnly=false;
+session.researchOnly=false;
 const result=group(['one','two','one']);
 assert.equal(calls,2);
 assert.equal(result.files.length,2);

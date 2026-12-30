@@ -95,7 +95,7 @@ function projectDecision(action) {
     case "search":
       return next(projectCall({action: op, query: action.query}));
     case "read":
-      if (s.readOnly && action.paths !== undefined)
+      if (s.researchOnly && s.readOnly && action.paths !== undefined)
         return next(projectCall({action:"read", paths:action.paths, revision:p.revision}));
       return next(action.paths !== undefined ? readGroup(action) : projectRead(action.path, action.offset));
     case "batch":
