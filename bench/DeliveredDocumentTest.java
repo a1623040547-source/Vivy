@@ -17,6 +17,15 @@ final class DeliveredDocumentTest {
   }
   public static void main(String[] args) throws Exception {
     check(DeliveredDocument.text(DeliveredDocument.inline("light.html", "<b>灯</b>")).equals("<b>灯</b>"));
+    String result = "<output data-vivy-result>Dusk 942</output>";
+    check(DeliveredDocument.replyHint(result).isEmpty());
+    check(DeliveredDocument.replyHint("<OUTPUT HIDDEN='false' data-vivy-result></output>").contains("hidden"));
+    check(DeliveredDocument.replyHint("<output data-vivy-result hidden></output>").contains("hidden"));
+    check(DeliveredDocument.replyHint(result + result).contains("Multiple"));
+    String example = "<output hidden data-vivy-result></output>";
+    check(DeliveredDocument.replyHint("<!--"+example+"--><script>let s='"+example+"'</script>"+result).isEmpty());
+    check(DeliveredDocument.replyHint("<output title='> hidden' data-vivy-result>").isEmpty());
+    check(DeliveredDocument.replyHint("<output aria-hidden data-vivy-result-x>").isEmpty());
     for (String bad : new String[]{"../light.html", "a\\b.md", "a.png", ".html", "file.md "})
       reject(() -> DeliveredDocument.inline(bad, "x"));
     reject(() -> DeliveredDocument.inline("a.md", " "));

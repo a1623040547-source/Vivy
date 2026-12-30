@@ -152,8 +152,10 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
             else DeliveredDocument.bind(hash,thread,seq,document)
             DigestOutputStream(temp.outputStream().buffered(),hash).use(write)
             require(temp.length() in 1..MAX)
+            var replyHint = ""
             val (kind,ext) = if (document.isEmpty()) format(temp) else {
-                DeliveredDocument.text(temp.readBytes())
+                val text = DeliveredDocument.text(temp.readBytes())
+                if (document=="html") replyHint = DeliveredDocument.replyHint(text)
                 DeliveredDocument.label(document,label) to document
             }
             if (source in setOf("view_image","attachment_read","frame","sheet","render")) require(kind=="IMAGE")
@@ -207,7 +209,9 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
             }
             return JSONObject().put("status","ok").put("kind",ref.kind).put("bytes",dest.length()).apply {
                 if(document.isNotEmpty()) put("delivery",JSONObject().put("id",id).put("format",document)
-                    .put("state","attached").put("verifiedByUser",false))
+                    .put("state","attached").put("verifiedByUser",false).apply {
+                        if (replyHint.isNotEmpty()) put("interactionWarning",replyHint)
+                    })
             }
         } finally { temp.delete() }
     }
