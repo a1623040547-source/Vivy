@@ -316,6 +316,13 @@ final class RoutineFiles {
 
   JSONObject inspect(JSONObject request) throws Exception {
     String name=request.optString("name");
+    String query="";
+    if(request.has("query")){
+      if(!(request.get("query") instanceof String text) || !name.isEmpty() ||
+          text.length()>120 || text.trim().isEmpty() || text.matches("(?s).*\\p{Cc}.*"))
+        throw new IllegalArgumentException("Expected a short search without a name");
+      query=text.trim().toLowerCase(Locale.ROOT);
+    }
     if (!name.isEmpty()) {
       if (!name.matches(NAME)) throw new IllegalArgumentException();
       JSONObject doc=load(name);
@@ -324,26 +331,51 @@ final class RoutineFiles {
       return doc;
     }
     if (request.has("digest")) throw new IllegalArgumentException();
-    int offset=Integer.parseInt(request.optString("offset","0"));
+    String cursor=request.optString("offset","0");
+    boolean search=!query.isEmpty();
+    // Bind search positions to the ordered names, not the mutable bodies.
+    // Exact reads and execution still use the individual file digest.
+    String suffix="";
+    if(search){
+      suffix="."+hashText(new JSONArray().put(scope).put(owner).put(query)
+          .put(new JSONArray(files.keySet())).toString());
+      if(!cursor.equals("0")){
+        if(!cursor.endsWith(suffix))throw new ConcurrentModificationException();
+        cursor=cursor.substring(0,cursor.length()-suffix.length());
+      }
+    }
+    int offset=Integer.parseInt(cursor);
     if (offset<0 || offset>files.size()) throw new IllegalArgumentException();
     JSONArray rows=new JSONArray();
-    int i=0;
+    int i=0, scanned=0;
     for (String id : files.keySet()) {
       if (i++ < offset) continue;
-      if (rows.length()==12) break;
+      if (rows.length()==12 || scanned==48) break;
+      scanned++;
       JSONObject row=new JSONObject().put("name",id);
+      String digest=null;
       try {
         JSONObject doc=load(id);
+        digest=doc.getString("digest");
         if(doc.has("output"))row.put("output",doc.getString("output"));
         row.put("description",doc.getString("description")).put("script",doc.has("android"));
         if(doc.has("jni"))row.put("jni",doc.getString("jni"));
         if(doc.has("java"))row.put("program",true);
         if(doc.optBoolean("recoveryOnly"))row.put("recoveryOnly",true);
       } catch (JSONException invalid) { row.put("invalid",true); }
+      if(search){
+        if(!id.contains(query) && !row.optString("description").toLowerCase(Locale.ROOT).contains(query))continue;
+        if(!row.optBoolean("invalid"))row.put("digest",digest);
+      }
       rows.put(row);
     }
     JSONObject page=new JSONObject().put("owner",owner).put("routines",rows);
-    if (offset+rows.length()<files.size()) page.put("next",offset+rows.length());
+    if(search)page.put("scanned",scanned);
+    int next=offset+scanned;
+    if(next<files.size()) {
+      if(search)page.put("next",next+suffix);
+      else page.put("next",next);
+    }
     return page;
   }
 }

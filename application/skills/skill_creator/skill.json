@@ -44,9 +44,9 @@
   ],
   "actionSpecs": {
     "routine": {
-      "description": "List .routine summaries (next as offset) or read name and digest. owner current = project mount or root for Vivy. Explicit root = shared folder, skill/<id> = active Skill, /local/<pkg> or /shared/<pkg> = project. No fallback. Read each dependency by its own owner and name.",
+      "description": "List .routine summaries, filter by query (name or description substring), or read name with optional digest. Pass next as offset with same query even after empty pages. owner current = project or Vivy root, root = shared, skill/<id> = active Skill, /local/<pkg> or /shared/<pkg> = project. No fallback.",
       "effect": "read",
-      "fields": ["owner","name","offset","digest"],
+      "fields": ["owner","name","offset","digest","query"],
       "outputs": {"data":"data","revision":"revision"}
     },
     "save_routine": {

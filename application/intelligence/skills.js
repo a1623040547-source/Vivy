@@ -214,6 +214,14 @@ function skillRequest(namespace,action,spec,input) {
       Object.prototype.hasOwnProperty.call(input,"then") &&
       (input.then == null || !spec.fields.includes("then")))
     throw Error("Expected a supported Routine step list.");
+  if (namespace === "skill_creator" && ["save_routine","run_routine"].includes(action) &&
+      ["query","offset"].some(key => Object.prototype.hasOwnProperty.call(input,key)))
+    throw Error("Search and paging only apply to the read-only routine action.");
+  if (namespace === "skill_creator" && action === "routine" && Object.prototype.hasOwnProperty.call(input,"query")) {
+    if (!spec.fields.includes("query")) throw Error("Refresh Skill Creator before searching.");
+    if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 120 || input.name || input.digest)
+      throw Error("Search with a short query, then read a match by name and digest.");
+  }
   const fetch = namespace === "web" && action === "fetch";
   if (fetch && Object.prototype.hasOwnProperty.call(input,"pointer") && !spec.fields.includes("pointer"))
     throw Error("Refresh Web before selecting JSON fields.");

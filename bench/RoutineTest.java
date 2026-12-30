@@ -182,7 +182,46 @@ final class RoutineTest {
     }
     System.out.println("PASS same-owner pipeline: exact empty/nonempty, skipped suffix, stdin, ordered proofs, preflight, stale/revoked/timeout and malformed receipt");
   }
+  static void search() throws Exception {
+    RoutineFiles files=new RoutineFiles("root","one"), other=new RoutineFiles("root","two");
+    int[] reads={0};
+    String[] bodies=new String[65];
+    for(int i=0;i<bodies.length;i++){
+      int k=i;
+      bodies[i]=new JSONObject().put("description",i<48?"Other":"Café / 声音")
+          .put("prompt","Secret phrase").put("android","cat").toString();
+      String path="entry_"+(100+i)+".json";
+      files.add(path,()->{ reads[0]++; return bodies[k]; });
+      other.add(path,()->bodies[k]);
+    }
+    JSONObject q=new JSONObject().put("query","CAFÉ");
+    JSONObject first=files.inspect(q);
+    check(first.getJSONArray("routines").length()==0 && reads[0]==48);
+    q.put("offset",first.getString("next"));
+    reject(()->other.inspect(q));
+    reject(()->files.inspect(new JSONObject(q.toString()).put("query","entry")));
+    JSONObject second=files.inspect(q);
+    check(second.getJSONArray("routines").length()==12 && reads[0]==60);
+    check(!second.toString().contains("Secret") && !second.toString().contains("cat"));
+    JSONObject hit=second.getJSONArray("routines").getJSONObject(0);
+    check("entry_148".equals(hit.getString("name")));
+    JSONObject last=files.inspect(q.put("offset",second.getString("next")));
+    check(!last.has("next") && last.getJSONArray("routines").length()==5 && reads[0]==65);
+    check("entry_164".equals(last.getJSONArray("routines").getJSONObject(4).getString("name")));
+    check(files.inspect(hit).has("prompt"));
+    bodies[48]=bodies[0];
+    reject(()->files.inspect(hit));
+    files.add("aaa.json",()->bodies[0]);
+    reject(()->files.inspect(q));
+    check(files.inspect(new JSONObject().put("query","ENTRY_100")).getJSONArray("routines").length()==1);
+    check(files.inspect(new JSONObject().put("query","Secret")).getJSONArray("routines").length()==0);
+    reject(()->files.inspect(new JSONObject().put("query"," ")));
+    reject(()->files.inspect(new JSONObject().put("query","text").put("name","aaa")));
+    System.out.println("PASS scoped search: bounded reads, empty continuation, Unicode, private body, stale cursor and revision");
+  }
+
   public static void main(String[] ignored)throws Exception {
+    search();
     {
       JSONObject doc=new JSONObject().put("description","Example").put("prompt","Private body");
       JSONObject edit=new JSONObject().put("name","sample").put("document",doc);
