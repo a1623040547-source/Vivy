@@ -9,7 +9,8 @@ import kotlinx.coroutines.channels.Channel
 
 /** The scope lives only while the foreground Environment page owns this form. */
 @Composable internal fun PeerNearby(host:Main,outgoing:PeerDraft.Note?,
-    current:()->Boolean, save:(PeerDraft.Note)->String, done:(String)->Unit) {
+    current:()->Boolean, save:(PeerDraft.Note)->String,
+    release:(PeerDraft.Note)->Boolean, complete:(PeerDraft.Note,Stage)->Unit, done:(String)->Unit) {
     val receive=outgoing==null
     val owner=remember {host.permissionWindow()}
     val page=remember {host.pages.top}
@@ -39,6 +40,7 @@ import kotlinx.coroutines.channels.Channel
         job=coroutineContext[Job]
         suspend fun show(next:Stage,text:String)=withContext(Dispatchers.Main.immediate) {
             check(authorized())
+            if(next==Stage.RELEASED) check(release(requireNotNull(outgoing)))
             state=next
             detail=text
         }
@@ -58,6 +60,7 @@ import kotlinx.coroutines.channels.Channel
                 }
             }
             active=false
+            if(outgoing!=null) complete(outgoing,result)
             state=result
             detail=""
             if(receive && result==Stage.SAVED && current())host.skills.composeInChat()
@@ -75,13 +78,18 @@ import kotlinx.coroutines.channels.Channel
             detail=""
         }
     }
+    val preview=if(state==Stage.PREVIEW) PeerDraft.parse(detail) else null
     SkillNote(when(state) {
         Stage.STARTING -> host.getString(R.string.vi_peer_connecting)
         Stage.LISTENING -> host.getString(R.string.vi_peer_sender)
         Stage.FOUND -> host.getString(R.string.vi_peer_recipient)
         Stage.COMPARE -> host.getString(R.string.vi_peer_compare)
         Stage.WAITING -> host.getString(R.string.vi_peer_waiting)
-        Stage.PREVIEW -> host.getString(R.string.vi_peer_review_draft)
+        Stage.PREVIEW -> when {
+            preview?.request()==true -> host.getString(R.string.vi_peer_review_request,preview.id().take(8))
+            preview?.result()==true -> host.getString(R.string.vi_peer_review_result,preview.replyTo().take(8))
+            else -> host.getString(R.string.vi_peer_review_draft)
+        }
         Stage.RELEASED -> host.getString(R.string.vi_peer_authorized)
         Stage.SAVED -> host.getString(R.string.vi_peer_saved)
         Stage.DUPLICATE -> host.getString(R.string.vi_peer_imported)
@@ -89,7 +97,7 @@ import kotlinx.coroutines.channels.Channel
         Stage.CLOSED -> host.getString(R.string.vi_peer_closed_retry)
         Stage.UNKNOWN -> host.getString(R.string.vi_peer_uncertain)
     })
-    if(detail.isNotEmpty() && state!=Stage.FOUND) Text(detail,style=MaterialTheme.typography.titleMedium)
+    if(detail.isNotEmpty() && state!=Stage.FOUND) Text(preview?.text() ?: detail,style=MaterialTheme.typography.titleMedium)
     when(state) {
         Stage.FOUND -> {
             Button({decide(true)}) {Text(detail)}

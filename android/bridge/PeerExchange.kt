@@ -31,7 +31,7 @@ internal object PeerExchange {
                 link.send("ready/1")
                 val draft=requireNotNull(PeerDraft.parse(first.await()))
                 val release=async(Dispatchers.IO){link.read()}
-                show(Stage.PREVIEW,draft.text())
+                show(Stage.PREVIEW,draft.wire())
                 val add=async { confirm() }
                 select<Unit> {
                     release.onAwait { error("premature") }

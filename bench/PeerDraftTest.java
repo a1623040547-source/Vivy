@@ -3,6 +3,41 @@ package app.vivy.android;
 class PeerDraftTest {
   public static void main(String[] args) throws Exception {
     var note=PeerDraft.create("Review the layout / 复核布局");
+    Fixture origin=new Fixture(), peer=new Fixture();
+    var request=note.linked("");
+    assert !note.id().equals(request.id());
+    assert !note.linked("").id().equals(request.id());
+    assert !note.linked(request.id()).id().equals(note.id());
+    var reply=new PeerDraft.Note(java.util.UUID.randomUUID().toString(),"Reviewed",request.id());
+    assert PeerDraft.parse(request.wire()).equals(request);
+    assert PeerDraft.parse(reply.wire()).equals(reply);
+    assert PeerDraft.parse(reply.wire().replace(request.id(),"bad"))==null;
+    String slot=PeerDraft.slot("A",origin.path), wait="wait:"+request.id();
+    assert origin.changePeerLink("A",origin.path,"",wait);
+    assert !origin.changePeerLink("A",origin.path,"","replacement");
+    assert peer.importPeerDraft("A",peer.path,0,request).equals("saved");
+    assert peer.store.get(slot).equals("reply:"+request.id());
+    origin.path="/other";
+    assert origin.importPeerDraft("A",origin.path,0,reply).equals("blocked");
+    origin.path="/vivy";
+    origin.store.put("context.id",origin.thread="B");
+    assert origin.importPeerDraft("B",origin.path,0,reply).equals("blocked");
+    origin.store.put("context.id",origin.thread="A");
+    assert origin.changePeerLink("A",origin.path,wait,"");
+    assert origin.importPeerDraft("A",origin.path,0,reply).equals("blocked");
+    assert origin.changePeerLink("A",origin.path,"",wait);
+    origin.failed=true;
+    try { origin.importPeerDraft("A",origin.path,0,reply); throw new AssertionError(); }
+    catch(IllegalStateException expected) { assert origin.store.get(slot).equals(wait); }
+    origin.failed=false;
+    assert origin.importPeerDraft("A",origin.path,0,reply).equals("saved");
+    assert origin.draft.equals(reply.text()) && origin.store.get(slot).isEmpty();
+    origin.draft="";
+    origin.store.remove("composer");
+    assert origin.importPeerDraft("A",origin.path,0,reply).equals("blocked");
+    var second=new PeerDraft.Note(java.util.UUID.randomUUID().toString(),"Late",request.id());
+    assert origin.importPeerDraft("A",origin.path,0,second).equals("blocked");
+    System.out.println("PASS linked handoff, scope, close, rollback, replay and late return");
     String wire=note.wire();
     assert PeerDraft.parse(wire).equals(note);
     assert wire.equals("Vivy draft 1 / "+note.id()+"\n"+note.text());

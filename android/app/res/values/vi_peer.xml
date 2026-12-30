@@ -36,4 +36,11 @@
     <string name="vi_peer_revoked">Access closed. Previously viewed text cannot be recalled.</string>
     <string name="vi_peer_closed">Connection closed.</string>
     <string name="vi_peer_revoke">Revoke</string>
+    <string name="vi_peer_request">Request a result</string>
+    <string name="vi_peer_result">Return result</string>
+    <string name="vi_peer_await">Waiting for %1$s · Receive in this chat and project.</string>
+    <string name="vi_peer_return">Reply to %1$s from this chat and project.</string>
+    <string name="vi_peer_clear">Close request</string>
+    <string name="vi_peer_review_request">Request %1$s · Review before adding.</string>
+    <string name="vi_peer_review_result">Result %1$s · Only the original chat and project can accept.</string>
 </resources>

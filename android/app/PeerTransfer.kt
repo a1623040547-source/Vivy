@@ -28,7 +28,20 @@ import org.json.JSONObject
         path==WorkspacePath.resolve(host.space.currentProject()).path
     key(screen,thread,path,count,task) {
         var body by remember { mutableStateOf("") }
-        val outgoing=remember(body) { body.takeIf { it.length<=400 }?.trim()?.takeIf(PeerDraft::valid)?.let(PeerDraft::create) }
+        val slot=PeerDraft.slot(thread,path)
+        var link by remember { mutableStateOf(host.versions.get(slot,"")) }
+        var linked by remember { mutableStateOf(false) }
+        fun change(expected:String,next:String):Boolean {
+            if(!current() || !host.sessions.changePeerLink(thread,path,expected,next)) return false
+            link=next
+            return true
+        }
+        val plain=remember(body) { body.takeIf { it.length<=400 }?.trim()?.takeIf(PeerDraft::valid)?.let(PeerDraft::create) }
+        val outgoing=remember(plain,linked,link) {
+            if(!linked) plain else plain?.let {
+                it.linked(link.removePrefix("reply:"))
+            }
+        }
         var incoming by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("") }
         var nearby by remember { mutableStateOf(false) }
@@ -46,7 +59,21 @@ import org.json.JSONObject
                 target.optString("distinguish").let { if(it.isEmpty()) "" else " · $it" })
         }
         if(nearby) {
-            PeerNearby(host,if(incoming)null else requireNotNull(outgoing),::current,::save) {
+            PeerNearby(host,if(incoming)null else requireNotNull(outgoing),::current,::save,
+                release={ note ->
+                    when {
+                        note.request() -> change("","wait:"+note.id())
+                        note.result() -> host.versions.get(slot,"")=="reply:"+note.replyTo()
+                        else -> true
+                    }
+                },
+                complete={ note,stage ->
+                    if(note.result() && stage==PeerExchange.Stage.SAVED)
+                        change("reply:"+note.replyTo(),"")
+                    if(note.request() && stage==PeerExchange.Stage.BLOCKED) change("wait:"+note.id(),"")
+                }) {
+                link=host.versions.get(slot,"")
+                linked=false
                 status=it
                 nearby=false
             }
@@ -58,7 +85,7 @@ import org.json.JSONObject
             var wire by remember { mutableStateOf("") }
             OutlinedTextField(wire,{ if(wire!=it){duplicate=false;wire=it.take(500);status=""} },Modifier.fillMaxWidth(),
                 label={ Text(host.getString(R.string.vi_peer_paste)) },maxLines=4)
-            val note=PeerDraft.parse(wire)
+            val note=PeerDraft.parse(wire)?.takeIf { it.replyTo()==null }
             if(note!=null) {
                 SkillNote(host.getString(R.string.vi_peer_review))
                 Text(note.text())
@@ -75,11 +102,23 @@ import org.json.JSONObject
             OutlinedTextField(body,{ body=it.take(401);status="" },Modifier.fillMaxWidth(),
                 label={Text(host.getString(R.string.vi_peer_summary))},singleLine=true)
             if(body.isNotEmpty() && outgoing==null) SkillNote(host.getString(R.string.vi_peer_short_text))
+            if(!link.startsWith("wait:")) {
+                FilterChip(linked,{linked=!linked;status=""},{
+                    Text(host.getString(if(link.isEmpty()) R.string.vi_peer_request else R.string.vi_peer_result))
+                })
+            }
+            if(link.isNotEmpty()) {
+                SkillNote(host.getString(if(link.startsWith("wait:")) R.string.vi_peer_await else R.string.vi_peer_return,
+                    link.substringAfter(':').take(8)))
+                TextButton(onClick={if(change(link,"")) {linked=false;status=""}}) {
+                    Text(host.getString(R.string.vi_peer_clear))
+                }
+            }
             val note=outgoing
             OutlinedButton(enabled=note!=null && title!=null,onClick={nearby=true;status=""}) {
                 Text(host.getString(R.string.vi_peer_find))
             }
-            OutlinedButton(enabled=note!=null && title!=null,onClick={
+            if(!linked) OutlinedButton(enabled=note!=null && title!=null,onClick={
                 status=runCatching {
                     check(current())
                     val share=Intent(Intent.ACTION_SEND).setType("text/plain")

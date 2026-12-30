@@ -416,6 +416,20 @@ final class Sessions {
 
   // Only a foreground, explicitly reviewed transfer may write the empty composer.
   // Receipts stay local. No caller-supplied thread, project or execution parameters.
+  // One locally approved exchange per project and chat. Never route using a remote path.
+  boolean changePeerLink(String owner,String path,String expected,String next) throws Exception {
+    String slot=PeerDraft.slot(owner,path);
+    db.beginTransactionNonExclusive();
+    try {
+      if (!owner.equals(a.versions.get("context.id","initial"))
+          || !path.equals(WorkspacePath.resolve(a.space.currentProject()).path)
+          || !expected.equals(a.versions.get(slot,""))) return false;
+      a.versions.put(slot,next);
+      db.setTransactionSuccessful();
+      return true;
+    } finally { db.endTransaction(); }
+  }
+
   String importPeerDraft(String owner, String path, int count, PeerDraft.Note note) throws Exception {
     if (a.live == null || a.live.trial || !a.live.current() || !a.visible() || a.recoveryThread != null
         || a.busy || a.running || a.live.getWorking() || a.live.getRevisingPlan() || !owner.equals(a.thread) || count != size
@@ -425,10 +439,18 @@ final class Sessions {
     String key="peer.accepted:"+note.id();
     db.beginTransactionNonExclusive();
     try {
-      if (!a.versions.get(key,"").isEmpty()) return "duplicate";
+      if (!a.versions.get(key,"").isEmpty()) return note.replyTo()==null ? "duplicate" : "blocked";
       if (!owner.equals(a.versions.get("context.id","initial")) || length(owner)!=count
           || !a.versions.get("composer","").isEmpty()
           || !path.equals(WorkspacePath.resolve(a.space.currentProject()).path)) return "blocked";
+      String slot=PeerDraft.slot(owner,path);
+      if (note.request()) {
+        if (!a.versions.get(slot,"").isEmpty()) return "blocked";
+        a.versions.put(slot,"reply:"+note.id());
+      } else if (note.result()) {
+        if (!a.versions.get(slot,"").equals("wait:"+note.replyTo())) return "blocked";
+        a.versions.put(slot,"");
+      }
       saveInput(owner,count,note.text(),false);
       a.versions.put(key,owner);
       composerEpoch++;
@@ -551,6 +573,8 @@ final class Sessions {
     db.delete("turns", "thread=?", new String[] {id});
     db.delete("chats", "id=?", new String[] {id});
     db.delete("pending_work", "thread=?", new String[] {id});
+    String prefix=PeerDraft.slot(id,"");
+    db.execSQL("DELETE FROM kv WHERE substr(k,1,length(?))=?",new String[]{prefix,prefix});
     db.execSQL("UPDATE kv SET v='deleted' WHERE k GLOB 'peer.accepted:*' AND v=?",new String[]{id});
     db.delete("chat_state", "thread=?", new String[] {id});
   }

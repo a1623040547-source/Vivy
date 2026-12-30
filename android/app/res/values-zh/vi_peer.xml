@@ -36,4 +36,11 @@
     <string name="vi_peer_revoked">已关闭授权，已查看的文字无法追回。</string>
     <string name="vi_peer_closed">连接已关闭。</string>
     <string name="vi_peer_revoke">撤销授权</string>
+    <string name="vi_peer_request">请求回传</string>
+    <string name="vi_peer_result">回传结果</string>
+    <string name="vi_peer_await">等待 %1$s · 在本会话和工程中接收。</string>
+    <string name="vi_peer_return">在本会话和工程中答复 %1$s。</string>
+    <string name="vi_peer_clear">关闭请求</string>
+    <string name="vi_peer_review_request">请求 %1$s · 添加前请核对。</string>
+    <string name="vi_peer_review_result">结果 %1$s · 仅原会话和工程可接收。</string>
 </resources>

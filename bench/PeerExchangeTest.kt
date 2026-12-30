@@ -16,8 +16,9 @@ fun main(args:Array<String>)=runBlocking {
         val alias=if(sender)"a" else "b"
         return PeerLink(socket,sender,store.getKey(alias,pass) as PrivateKey,store.getCertificate(alias) as X509Certificate)
     }
-    val note=PeerDraft.create("Review the layout 复核布局")
-    for(mode in listOf("saved","duplicate","blocked","revoke","cancel","reject","dropped")) {
+    val draft=PeerDraft.create("Review the layout 复核布局")
+    val request=draft.linked("")
+    for(note in listOf(draft,request,draft.linked(request.id()))) for(mode in listOf("saved","duplicate","blocked","revoke","cancel","reject","dropped")) {
         val local=InetAddress.getLoopbackAddress()
         val server=ServerSocket(0,1,local)
         val sent=Socket(local,server.localPort)
@@ -42,7 +43,7 @@ fun main(args:Array<String>)=runBlocking {
                 var i=0
                 PeerExchange.run(tls,null,{s,text ->
                     if(s==Stage.COMPARE)check(text==tls.code)
-                    if(s==Stage.PREVIEW) {check(text==note.text());preview.complete(Unit)}
+                    if(s==Stage.PREVIEW) {check(PeerDraft.parse(text)==note);preview.complete(Unit)}
                 },{
                     if(++i==1) mode!="cancel" else {
                         if(mode=="revoke") pending.await()
@@ -66,6 +67,6 @@ fun main(args:Array<String>)=runBlocking {
         }
         check(writes==if(mode in listOf("saved","dropped"))1 else 0)
         check(preview.isCompleted==(mode!="reject" && mode!="cancel"))
-        println("PASS $mode preview=${preview.isCompleted} writes=$writes sender=${a.getOrNull()} receiver=${b.getOrNull()}")
+        println("PASS request=${note.request()} result=${note.result()} $mode preview=${preview.isCompleted} writes=$writes sender=${a.getOrNull()} receiver=${b.getOrNull()}")
     }
 }
