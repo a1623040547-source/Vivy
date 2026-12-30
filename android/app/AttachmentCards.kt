@@ -121,7 +121,7 @@ internal fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Att
                 "clip" -> if(zh)"视频片段" else "Video clip"
                 else -> ref.name
             }
-            CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded) {
+            CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded,delivery=ref.source=="delivery") {
                 if(deliveries==null)LocalMediaSource.card(s.host,thread,seq,ref)
                 else LocalMediaSource.roomDelivery(s.host,deliveries.getValue(ref.position))
             }
@@ -130,10 +130,17 @@ internal fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Att
 }
 
 @Composable
-private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true, sent:Boolean=false,
+private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: Boolean, loaded:Boolean=true, sent:Boolean=false, delivery:Boolean=false,
                         original:()->LocalMediaSource) {
     val shape = RoundedCornerShape(14.dp)
     val bitmap = card.thumbnail
+    // A delivered proof needs its edges. Keep the row height stable while loading.
+    val frame = when {
+        draft -> Modifier.size(56.dp)
+        delivery && bitmap != null -> Modifier.size((130f * bitmap.width / bitmap.height).coerceIn(64f,232f).dp,130.dp)
+        else -> Modifier.size(130.dp)
+    }
+    val scale = if (delivery) ContentScale.Fit else ContentScale.Crop
     val video = card.kind == "VIDEO"
     val audio = card.kind == "AUDIO"
     val file = card.kind != "IMAGE" && !video && !audio
@@ -152,9 +159,9 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             Text(card.name,Modifier.weight(1f),color=ink,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
         }
     } else if (video) {
-        Box(Modifier.size(if(draft) 56.dp else 130.dp).clip(shape).background(Color(0xff242429))
+        Box(frame.clip(shape).background(Color(0xff242429))
             .then(click).semantics { contentDescription = card.name }, contentAlignment = Alignment.Center) {
-            if (bitmap != null) Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            if (bitmap != null) Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=scale)
             Text(if(zh)"播放" else "Play",Modifier.background(Color.Black.copy(alpha=.68f),shape)
                 .padding(horizontal=8.dp,vertical=4.dp),fontSize=14.sp,color=Color.White)
         }
@@ -167,9 +174,8 @@ private fun CardContent(card: Attachments.Card, ink: Color, draft: Boolean, zh: 
             if (zh) "待发送图片" else "Image ready to send"
         } else card.name
         Image(bitmap.asImageBitmap(), contentDescription = description,
-            modifier = Modifier.size(if (draft) 56.dp else 130.dp)
-                .clip(shape).background(ink.copy(alpha = .055f)).then(click),
-            contentScale = ContentScale.Crop)
+            modifier = frame.clip(shape).background(ink.copy(alpha = .055f)).then(click),
+            contentScale = scale)
     } else {
         Row(Modifier.width(if (draft) 185.dp else 232.dp).height(56.dp)
             .clip(shape).background(if(draft)Color.Transparent else Color(0xfff4f5f6)).then(click)
