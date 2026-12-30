@@ -13,7 +13,7 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
     try{
       root=getTargetContext().getFilesDir().getCanonicalFile();
       cwd=new CheckoutDirectory(root,"");
-      for(String asset:new String[]{"fixture.mp4","short.mp4"})try(java.io.InputStream in=getTargetContext().getAssets().open(asset)){
+      for(String asset:new String[]{"fixture.mp4","short.mp4","stereo.wav"})try(java.io.InputStream in=getTargetContext().getAssets().open(asset)){
         java.nio.file.Files.copy(in,new File(root,asset).toPath());
       }
       java.nio.file.Files.write(new File(root,"bad.mp4").toPath(),new byte[]{1,2});
@@ -45,8 +45,62 @@ public final class AndroidMediaProbe extends android.app.Instrumentation {
       if (AudioContainer.identify(mime,audio,video) != expected) throw new AssertionError(mime);
     } finally { reader.release(); }
   }
+  // An actual AAC timestamp gap, not encoded zero samples.
+  static void gap(File source) throws Exception {
+    android.media.MediaExtractor ex=new android.media.MediaExtractor();
+    try {
+      ex.setDataSource(source.getAbsolutePath());
+      int index=0;
+      while(!ex.getTrackFormat(index).getString("mime").startsWith("audio/"))index++;
+      ex.selectTrack(index);
+      android.media.MediaMuxer mux=new android.media.MediaMuxer(new File(root,"gap.m4a").getPath(),0);
+      try {
+        int track=mux.addTrack(ex.getTrackFormat(index));
+        mux.start();
+        java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate(65536);
+        android.media.MediaCodec.BufferInfo info=new android.media.MediaCodec.BufferInfo();
+        while(ex.getSampleTrackIndex()>=0){
+          long time=ex.getSampleTime();
+          if(time<0){ex.advance();continue;}
+          bytes.clear();
+          info.set(0,ex.readSampleData(bytes,0),time+(time>=1000000?1000000:0),1);
+          mux.writeSampleData(track,bytes,info);
+          ex.advance();
+        }
+        mux.stop();
+      } finally {mux.release();}
+    } finally {ex.release();}
+  }
   static void exercise() throws Exception {
     String f="fixture.mp4";
+    gap(new File(root,f));
+    JSONObject gap=invoke("levels","gap.m4a","{startMs:500,endMs:2500,count:8}","ok");
+    if(!gap.getJSONArray("peakDbfs").isNull(3) || !gap.getJSONArray("rmsDbfs").isNull(4)
+        || gap.getJSONArray("frames").getInt(4)!=0 || gap.getJSONArray("frames").getInt(7)==0)
+      throw new AssertionError(gap.toString());
+    int[] polls={0};
+    JSONObject interrupted=AndroidMedia.run("levels",new JSONObject().put("path",f),
+        cwd,new File(root,"imports"),new File(root,"media"),()->++polls[0]<4);
+    if(!"cancelled".equals(interrupted.getString("status")))throw new AssertionError(interrupted.toString());
+    JSONObject stereo=invoke("levels","stereo.wav","{count:2}","ok");
+    JSONArray rms=stereo.getJSONArray("rmsDbfs"),peak=stereo.getJSONArray("peakDbfs");
+    if(stereo.has("path") || new File(root,"media").exists() || stereo.getInt("channels")!=2 ||
+        rms.getDouble(0)!=-96 || peak.getDouble(0)!=-96 || Math.abs(rms.getDouble(1)+6)>0.1 ||
+        Math.abs(peak.getDouble(1)+6)>0.1)throw new AssertionError(stereo.toString());
+    JSONObject range=invoke("levels","stereo.wav","{startMs:1100,endMs:1500,count:1}","ok");
+    if(range.getJSONArray("frames").getInt(0)!=6400 || range.getJSONArray("peakDbfs").getDouble(0)!=-6)
+      throw new AssertionError(range.toString());
+    invoke("levels",f,"{count:1}","ok");
+    JSONObject levels=invoke("levels",f,"{startMs:250,endMs:2250,count:8}","ok");
+    for(int i=0;i<8;i++)
+      if(Math.abs(levels.getJSONArray("frames").getInt(i)-11025)>1 || Math.abs(levels.getJSONArray("rmsDbfs").getDouble(i)+21)>2)
+        throw new AssertionError(levels.toString());
+    invoke("levels",f,"{count:25}","invalid_count");
+    invoke("levels",f,"{count:1.5}","invalid_count");
+    invoke("levels",f,"{startMs:600,endMs:500}","invalid_range");
+    invoke("levels","outside-link","{}","outside_workspace");
+    invoke("levels","bad.mp4","{}","unsupported_or_damaged");
+    if(new File(root,"media").exists())throw new AssertionError("unexpected playback artifact");
     JSONObject probe=invoke("probe",f,"{}","ok");
     if(!probe.has("audio") || !probe.has("video"))throw new AssertionError();
     invoke("frame",f,"{atMs:1300,width:160}","ok");

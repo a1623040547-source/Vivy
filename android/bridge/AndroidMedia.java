@@ -102,7 +102,7 @@ final class AndroidMedia {
       if(videoUs>0)r.put("videoDurationMs",(videoUs+999)/1000);
       if(audioUs>0)r.put("audioDurationMs",(audioUs+999)/1000);
       if(op.equals("probe"))return r;
-      boolean sound=op.equals("audio"),mux=sound || op.equals("clip");
+      boolean levels=op.equals("levels"),sound=levels || op.equals("audio"),mux=sound || op.equals("clip");
       check(sound?audio>=0:video>=0,sound?"no_audio":"no_video");
       long primaryUs=sound?audioUs:videoUs;
       check(primaryUs>0,"unsupported_duration");
@@ -111,6 +111,16 @@ final class AndroidMedia {
       long start=a.has("startMs")?a.getLong("startMs"):0;
       long end=a.has("endMs")?a.getLong("endMs"):ms;
       check(start>=0 && start<end && end<=ms,"invalid_range");
+      if(levels){
+        Object count=a.opt("count");
+        check(!a.has("count") || count instanceof Integer || count instanceof Long,"invalid_count");
+        long requested=a.optLong("count",12);
+        check(requested>=1 && requested<=24,"invalid_count");
+        Levels bins=new Levels(start,end,(int)Math.min(requested,end-start));
+        decode(ex,audio,start,end,null,bins,r);
+        poll();
+        return bins.report(r);
+      }
       check(output.isDirectory() || output.mkdirs(),"storage");
       check(output.getUsableSpace()>(mux?130:74)*MIB,"low_storage");
       boolean wav=sound && "wav".equals(a.optString("format"));
@@ -119,7 +129,7 @@ final class AndroidMedia {
       File temp=File.createTempFile("render-",".part",output);
       File dest=new File(output,UUID.randomUUID()+ext);
       try{
-        if(wav) wave(ex,audio,start,end,temp,r);
+        if(wav) decode(ex,audio,start,end,temp,null,r);
         else if(mux) remux(ex,sound?-1:video,audio,rotation,start,end,temp,r);
         else render(fd,bytes,op,a,start,end,w,h,rotation,temp,r);
         poll();
@@ -193,17 +203,62 @@ final class AndroidMedia {
     }finally{sheet.recycle();reader.release();}
   }
 
+  /** Equal time windows on the source clock. Missing samples are distinct from digital silence. */
+  private static final class Levels {
+    final long start,end;
+    final long[] frames,squares;
+    final int[] peaks;
+    Levels(long start,long end,int count){
+      this.start=start;
+      this.end=end;
+      frames=new long[count];
+      squares=new long[count];
+      peaks=new int[count];
+    }
+    void accept(ByteBuffer buf,long pts,int skip,int hz,int channels){
+      buf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+      while(buf.hasRemaining()){
+        long us=pts+skip++*1000000L/hz;
+        int bin=(int)((us-start*1000)*frames.length/((end-start)*1000));
+        for(int c=0;c<channels;c++){
+          int sample=buf.getShort();
+          squares[bin]+=(long)sample*sample;
+          peaks[bin]=Math.max(peaks[bin],Math.abs(sample));
+        }
+        frames[bin]++;
+      }
+    }
+    static double db(double amplitude){
+      return amplitude==0 ? -96.0 : Math.max(-96.0,Math.round(200*Math.log10(amplitude/32768))/10.0);
+    }
+    JSONObject report(JSONObject result)throws JSONException{
+      int channels=result.getInt("channels");
+      JSONArray rms=new JSONArray(),peak=new JSONArray(),samples=new JSONArray();
+      for(int i=0;i<frames.length;i++){
+        samples.put(frames[i]);
+        rms.put(frames[i]==0 ? JSONObject.NULL : db(Math.sqrt((double)squares[i]/(frames[i]*channels))));
+        peak.put(frames[i]==0 ? JSONObject.NULL : db(peaks[i]));
+      }
+      return result.put("startMs",start).put("endMs",end).put("count",frames.length)
+          .put("frames",samples).put("rmsDbfs",rms).put("peakDbfs",peak).put("floorDbfs",-96);
+    }
+  }
+
   // Decode locally for analysis. Seek before the range, then trim on PCM frame boundaries.
-  private void wave(MediaExtractor ex,int track,long start,long end,File dest,JSONObject result) throws Exception {
+  private void decode(MediaExtractor ex,int track,long start,long end,File dest,Levels levels,JSONObject result) throws Exception {
     check(end-start<=120000,"range_too_long");
     MediaFormat input=ex.getTrackFormat(track);
     ex.selectTrack(track);
-    ex.seekTo(start*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+    // Warm compressed decoders before measuring. Seeking directly to a short
+    // window can consume its first packet as decoder priming.
+    long seek=levels==null ? start : Math.max(0,start-250);
+    ex.seekTo(seek*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
     MediaCodec codec=MediaCodec.createDecoderByType(input.getString(MediaFormat.KEY_MIME));
-    try(RandomAccessFile out=new RandomAccessFile(dest,"rw")){
+    try(RandomAccessFile out=dest==null?null:new RandomAccessFile(dest,"rw")){
       codec.configure(input,null,null,0);
       codec.start();
-      out.seek(44);
+      if(out!=null)out.seek(44);
+      long decoded=0;
       MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
       boolean drained=false;
       int rate=0,channels=0;
@@ -241,10 +296,12 @@ final class AndroidMedia {
             check(pts>=-10000000 && pts<=end*1000+10000000,"invalid_timestamp");
             int from=(int)Math.min(info.size/align,(Math.max(0,start*1000-pts)*hz+999999)/1000000)*align;
             int to=(int)Math.min(info.size/align,(Math.max(0,end*1000-pts)*hz+999999)/1000000)*align;
-            check(out.getFilePointer()+to-from<=64*MIB,"output_size");
+            decoded+=to-from;
+            check(decoded+44<=64*MIB,"output_size");
             ByteBuffer buf=codec.getOutputBuffer(i);
             buf.position(info.offset+from).limit(info.offset+to);
-            while(buf.hasRemaining()){
+            if(levels!=null)levels.accept(buf,pts,from/align,hz,n);
+            else while(buf.hasRemaining()){
               int count=Math.min(buf.remaining(),chunk.length);
               buf.get(chunk,0,count);
               out.write(chunk,0,count);
@@ -253,7 +310,12 @@ final class AndroidMedia {
         }finally{codec.releaseOutputBuffer(i,false);}
         if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)break;
       }
-      check(out.length()>44,"no_samples");
+      check(decoded>0,"no_samples");
+      if(levels!=null){
+        result.put("sampleRate",rate).put("channels",channels);
+        return;
+      }
+      check(out.length()==44+decoded,"storage");
       int bytes=(int)out.length()-44;
       ByteBuffer h=ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
       h.putInt(0x46464952).putInt(36+bytes).putInt(0x45564157).putInt(0x20746d66).putInt(16)

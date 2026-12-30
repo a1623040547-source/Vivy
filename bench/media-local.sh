@@ -17,6 +17,9 @@ javac --release 17 -cp "$api" -d "$out" android/kernel/CheckoutDirectory.java an
   -map '[v]' -map 3:a -c:v libx264 -g 10 -bf 0 -c:a aac -b:a 24k "$out/assets/fixture.mp4"
 "${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i "color=blue:s=320x180:r=10:d=1" \
   -f lavfi -i "sine=frequency=440:duration=3" -c:v libx264 -bf 0 -c:a aac -b:a 24k "$out/assets/short.mp4"
+# One silent second followed by opposite-polarity half-scale channels.
+"${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i "aevalsrc=0.5*gte(t\,1)|-0.5*gte(t\,1):s=16000:d=2" \
+  -c:a pcm_s16le "$out/assets/stereo.wav"
 cd "$out"
 pkg=app.vivy.test.media.p$$
 echo "$out"

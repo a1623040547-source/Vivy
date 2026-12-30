@@ -342,7 +342,7 @@ internal class AttachmentFiles(private val host:Main) {
         require(offset>=0)
         when(args.getString("mode")){
             "info" -> {
-                val audio = "app_operation android.run with inputs.path: media.probe for metadata, media.audio for track extraction only (no transcription)."
+                val audio = "app_operation android.run with inputs.path: media.probe for metadata, media.levels for signal levels over time, media.audio for extraction (no transcription)."
                 when (info.optString("format")) {
                     "AUDIO" -> info.put("inspection", audio)
                     "VIDEO" -> info.put("inspection", "$audio For pixels use media.frame (atMs, width) or media.sheet (timesMs), then view_image on the returned path.")

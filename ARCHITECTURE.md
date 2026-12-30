@@ -325,6 +325,8 @@ The host supplies a fresh requestId and validates the returned requestId, op, pr
 
 Discover `android.catalog` group `media`, then use `android.run` with an operation and inputs. `media.probe` reads tracks and duration. `media.frame` and `media.sheet` request nearest frames at millisecond offsets. A sheet accepts uniform samples or explicit event times. Its optional change filter compares normalized mean RGB differences on a 16 × 12 grid against the last retained sample. Labels record requested times, not exact decode timestamps.
 
+`media.levels` measures the first audio track in up to 24 equal windows across a half-open interval of at most 120 seconds. PCM frames are pooled across channels for RMS and absolute peak in dBFS (floor −96). Window count cannot exceed the duration in milliseconds. Missing windows return null, an empty range of samples returns `no_samples`. The decoder uses the WAV size limit of 64 MiB and writes no file for analysis.
+
 `media.clip` copies compatible tracks from the previous video sync sample. `media.audio` copies an audio track. Receipts report first and last sample timestamps in microseconds. For local analysis, `media.audio` with `format: wav` decodes mono or stereo to PCM16 and trims at sample boundaries. This returns the actual output duration, sample rate and channel count. It does not transcribe speech. Use a current chat attachment path, a checkout file or a previous workspace output. Results live in chat media under the workspace hash, outside source. No gallery permission, network fetch or automatic image upload is involved. Run `bash bench/media-local.sh` with a disposable emulator, SDK, JDK and FFmpeg to verify the native path.
 
 ### Android permission results
