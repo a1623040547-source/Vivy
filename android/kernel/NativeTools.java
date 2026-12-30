@@ -752,7 +752,7 @@ final class NativeTools {
 
   void scope(JSONObject request,boolean conversation,JSONObject submitted) throws JSONException {
     if(researchOnly)request.put("instructions",request.optString("instructions")+
-        (external ? "\nproject_search matches one case-sensitive substring. Each match gives path, line and text."
+        (external ? "\nproject_search matches case-sensitive literals in the selected directory."
                   : "\nSearch excerpts cover start through line."));
     if(!researchOnly && !noteOnly && !skillIndex.isEmpty())request.put("instructions",request.optString("instructions")+
         "\nFor questions about installed Skills or their capabilities, use core_info before guessing or invoking actions. Check the returned availability. Scope IDs (data): "+skillIndex);

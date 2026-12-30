@@ -61,6 +61,15 @@ final class ProjectInspection {
     return result;
   }
 
+  static JSONObject roomSearch(String revision,JSONObject files,JSONObject q,String root) throws Exception {
+    if(!root.isEmpty()){
+      JSONObject scoped=new JSONObject();
+      for(String path:paths(files))if(path.startsWith(root))scoped.put(path,files.getString(path));
+      files=scoped;
+    }
+    return q.has("also") ? searchGroup(revision,files,q) : inspect("",revision,"",files,q);
+  }
+
   // Preserve single-query matching and limits. Share identical cited lines across literals.
   static JSONObject searchGroup(String revision,JSONObject files,JSONObject q) throws Exception {
     JSONArray extra=q.optJSONArray("also");

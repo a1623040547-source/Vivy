@@ -14,7 +14,7 @@ For certificate-pinned connections, a turn can reuse its validated TLS socket fa
 
 For external read-only room research, project_read accepts up to seven additional paths in also. The group reads one revision and records paths in the same transaction. A changed revision fails the group. Page partial files individually. Check with node bench/room-reads.mjs.
 
-The same read-only workers can search a literal plus up to seven related terms in project_search.also on one revision. Identical excerpts share citations. Missing terms and filename-only hints stay distinct. Broad groups fail explicitly and can be retried individually. Searches never register file reads.
+The same read-only workers can search a literal plus up to seven related terms in project_search.also on one revision. Single and grouped room searches stay in the selected directory and report project-relative paths. Identical excerpts share citations. Missing terms and filename-only hints stay distinct. Broad groups fail explicitly and can be retried individually. Searches never register file reads.
 
 Room notifications carry complete research replies up to 1,200 characters or 6 KiB including escaped metadata. For other results task_status returns up to 4,000 characters and marks truncation.
 

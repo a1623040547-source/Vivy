@@ -5,6 +5,15 @@ import java.io.IOException;
 
 final class GroupReadTest {
   public static void main(String[] args)throws Exception{
+    JSONObject tree=new JSONObject().put("a/one","target").put("ab/two","target outside");
+    for(boolean grouped:new boolean[]{false,true}){
+      JSONObject scoped=new JSONObject("{action:search,query:target,revision:r}");
+      if(grouped)scoped.put("also",new JSONArray().put("outside"));
+      JSONObject found=ProjectInspection.roomSearch("r",tree,scoped,"a/");
+      JSONArray rows=found.getJSONArray("matches");
+      if(rows.length()!=1 || !rows.getJSONObject(0).getString("path").equals("a/one") ||
+          found.toString().contains("ab/two"))throw new AssertionError(found);
+    }
     JSONObject demo=new JSONObject().put("board.kt","Open the board\nTap to add").put("nav.xml","menu");
     JSONObject query=new JSONObject("{query:'Open',also:['board','Tap','nav','tap','Tap'],revision:'r'}");
     JSONObject result=ProjectInspection.searchGroup("r",demo,query);
