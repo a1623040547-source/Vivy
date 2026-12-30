@@ -315,8 +315,8 @@ internal class Connections(private val host: Main) {
             }){Text(t("Enable","开启"))}})
         if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},
             title={Text(if(resume)t("Resume comparison?","继续对照？") else t("Compare models?","对照测试模型？"))},
-            text={Text(selected+"\n\n"+t("Two sample projects test listing, reading and search. Up to 24 model requests. For ten minutes you can resume without repeating completed samples. An interrupted sample may restart. Listed prices are zero, but quota or fees may apply. No private files or chats. Routing stays off.",
-                "在两个示例工程上测试列举、读取和搜索。最多 24 次请求，十分钟内续测跳过已完成样本，中断的样本可能重新发起。目录标价为零，仍可能消耗额度或计费。不读取私人文件或聊天，不会自动开启。"))},
+            text={Text(selected+"\n\n"+t("Two sample projects test listing, reading and search. Up to 24 model requests without interruptions. Resuming can add requests. For ten minutes you can resume without repeating completed samples. An interrupted sample may restart. Listed prices are zero, but quota or fees may apply. No private files or chats. Routing stays off.",
+                "在两个示例工程上测试列举、读取和搜索。不中断时最多 24 次请求，续测可能增加请求。十分钟内续测跳过已完成样本，中断的样本可能重新发起。目录标价为零，仍可能消耗额度或计费。不读取私人文件或聊天，不会自动开启。"))},
             dismissButton={TextButton(onClick={selected=""}){Text(t("Cancel","取消"))}},
             confirmButton={TextButton(enabled=free,onClick={
                 ResearchEvaluation.start(host.applicationContext,expected,selected,resume)
