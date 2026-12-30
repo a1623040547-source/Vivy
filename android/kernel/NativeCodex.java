@@ -163,6 +163,14 @@ final class NativeCodex {
   private final String chat, waitToken;
   private final boolean roomWindow;
   private final String roomPersona;
+  private final AtomicReference<NativeTools.Handoff> handoff=new AtomicReference<>();
+
+  private boolean subscribed(){
+    var ref=host.roomWindow;
+    RoomPort port=ref==null?null:ref.get();
+    return port!=null && task.equals(host.task.optString("taskId")) &&
+        port.receivesOrders(host.task.optString("roomOwner"));
+  }
   private final JSONObject submittedProject;
   private final AtomicReference<NativeTools.RoomTools> roomTools=new AtomicReference<>(NativeTools.RoomTools.ENTRY);
   private File previousCheckout;
@@ -531,6 +539,7 @@ final class NativeCodex {
           // Reconstruct disclosure from the current turn, including after process replacement.
           JSONArray input=source.getJSONArray("input");
           roomTools.updateAndGet(stage->stage.recover(input)).project(source);
+          if(subscribed())NativeTools.offerHandoff(source);
         }
         if(!tools.researchOnly && !tools.noteOnly) {
           String preferred="auto".equals(replyLanguage)
@@ -645,8 +654,14 @@ final class NativeCodex {
       boolean parkedShell=false;
       try (LocalStream stream = new LocalStream(s)) {
       byte[] result;
+      NativeTools.Handoff ready=handoff.getAndSet(null);
+      byte[] authored=ready==null || cached!=null || oneShot!=null || steering.get()!=null || !agents.isEmpty()
+          ?null:ready.finish(source.optJSONArray("input"),subscribed());
       try {
-      if(cached!=null) {
+      if(authored!=null){
+        result=authored;
+        log.event("feedback","ok",ready.job(),"room_handoff",0,0,0,0);
+      } else if(cached!=null) {
         if(!requireWait)throw new ModelFailure("changed");
         result=cached;
         log.event("recovery","ok","","reply_reused",0,0,result.length,0);
@@ -1469,16 +1484,16 @@ final class NativeCodex {
             boolean moving=creating||tool.equals("workspace_open");
             String problem="Check the workspace path and access.";
             try {
-              JSONObject args=p.getJSONObject("arguments");
+              JSONObject args=new JSONObject(p.getJSONObject("arguments").toString());
+              Object message=tool.equals("task_delegate") && !roomPersona.isEmpty()?args.remove("handoff"):null;
               tools.action(tool,new JSONObject(args.toString()));
               JSONObject here=tools.workspace;
               if(delegation) {
                 problem="Cannot bind assignment. Verify full access, background connection and the exact workspace and receipt.";
                 result=BackgroundWork.call(host,chat,task,tool,args,here);
                 if(foregroundRoom && receiptJob.isEmpty()){
-                  RoomPort port=host.roomWindow==null?null:host.roomWindow.get();
-                  if(port!=null)NativeTools.describeHandoff(result,host.task.optString("roomOrigin"),
-                      port.receivesOrders(host.task.optString("roomOwner")));
+                  NativeTools.describeHandoff(result,host.task.optString("roomOrigin"),subscribed());
+                  if(message!=null && !worker)handoff.set(NativeTools.Handoff.accepted(p.getString("callId"),message,result));
                 }
               } else if(creating){
                 problem="Current checkout has uncommitted edits. Finish them before creating a project.";

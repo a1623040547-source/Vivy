@@ -120,7 +120,9 @@ internal class RoomThreads(private val db:SQLiteDatabase) {
                 if(!row.moveToFirst())null else JSONObject().put("sourceUid",sourceUid)
                     .put("thread",row.getString(0)).put("job",row.getString(1)).put("seq",row.getInt(2))
                     .put("goal",row.getString(3)).put("status",row.getString(4))
-                    .put("text",row.getString(5).orEmpty()).put("comment",row.getString(6).orEmpty())
+                    // A handoff can finalize an already published paragraph. Keep its original ID.
+                    .put("text",row.getString(5)?.takeUnless{it==row.getString(6)}.orEmpty())
+                    .put("comment",row.getString(6).orEmpty())
                     .put("parts",parts(row.getString(0),row.getInt(2),row.getString(1)))
                     .put("connectionIssue",connectionIssue(row.getString(7)))
             }

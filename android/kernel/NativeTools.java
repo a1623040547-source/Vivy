@@ -362,6 +362,67 @@ final class NativeTools {
     return "ok";
   }
 
+  // Only the live provider projection gains this optional field. It changes neither
+  // the native session key nor the worker's assignment, revision or replay identity.
+  static void offerHandoff(JSONObject source) throws JSONException {
+    JSONArray tools=source.getJSONArray("tools");
+    for(int i=0;i<tools.length();i++){
+      JSONObject tool=tools.getJSONObject(i);
+      if(!"task_delegate".equals(tool.optString("name")) || !"function".equals(tool.optString("type")))continue;
+      JSONObject copy=new JSONObject(tool.toString());
+      copy.getJSONObject("parameters").getJSONObject("properties").put("handoff",
+          new JSONObject().put("type","string").put("maxLength",480).put("description",
+          "Finish this turn on acceptance with this short message in the user's language. Use for a single background assignment. The result returns separately."));
+      tools.put(i,copy);
+    }
+  }
+
+  record Handoff(String call,String job,String text) {
+    static Handoff accepted(String call, Object text, JSONObject result) {
+      if(call.isBlank() || !(text instanceof String message) || message.isBlank() || message.length()>480 ||
+          result.has("error") || !result.has("completion") || result.optString("job").isBlank() ||
+          !Set.of("Running","pending").contains(result.optString("status")))return null;
+      return new Handoff(call,result.optString("job"),message);
+    }
+
+    // A separate network request is unnecessary only when the model already
+    // wrote the reply and the exact call has been acknowledged by the runtime.
+    byte[] finish(JSONArray rows,boolean live) {
+      if(!live || rows==null || rows.length()<3)return null;
+      try{
+        int i=rows.length()-2;
+        JSONObject action=rows.getJSONObject(i), output=rows.getJSONObject(i+1);
+        if(!"function_call".equals(action.optString("type")) || !"task_delegate".equals(action.optString("name"))
+            || !"function_call_output".equals(output.optString("type")) || !call.equals(action.opt("call_id"))
+            || !call.equals(output.opt("call_id")))return null;
+        JSONObject args=action.optJSONObject("arguments");
+        if(args==null)args=new JSONObject(action.getString("arguments"));
+        if(!text.equals(args.opt("handoff")))return null;
+        Object value=output.opt("output");
+        if(value instanceof JSONArray parts && parts.length()==1)value=parts.getJSONObject(0).opt("text");
+        if(!(value instanceof String raw) || !equals(accepted(call,text,new JSONObject(raw))))return null;
+        // Do not cut off a parallel batch or an intervening user message.
+        String published=null;
+        while(--i>=0){
+          JSONObject prior=rows.getJSONObject(i);
+          String type=prior.optString("type");
+          if(type.equals("message") && prior.optString("role").equals("user") || type.equals("function_call_output"))break;
+          if(!type.equals("reasoning") && !type.equals("message"))return null;
+          if(published==null && "assistant".equals(prior.opt("role")) && "commentary".equals(prior.opt("phase"))){
+            Object body=prior.opt("content");
+            if(body instanceof JSONArray items && items.length()==1)body=items.getJSONObject(0).opt("text");
+            if(body instanceof String line && !line.isBlank())published=line;
+          }
+        }
+        if(i<0)return null;
+        // Relay the model's own words through the normal final-message lifecycle.
+        JSONObject choice=new JSONObject().put("finish_reason","stop")
+            .put("message",new JSONObject().put("content",published==null?text:published));
+        return new ChatWire().decode(new JSONObject().put("choices",new JSONArray().put(choice)));
+      }catch(Exception unknown){return null;}
+    }
+  }
+
   static void describeHandoff(JSONObject result,String source,boolean subscribed) throws JSONException {
     if(!subscribed || source.isBlank() || result.has("error") || result.optString("job").isEmpty()
         || !result.optString("origin").startsWith(source+"/")

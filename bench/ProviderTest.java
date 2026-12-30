@@ -167,6 +167,39 @@ final class ProviderTest {
     JSONObject all=new JSONObject().put("tools",offer).put("input",new JSONArray("[{role:user,content:hello}]"));
     room.workspace=new JSONObject("{path:'/vivy',id:'/vivy',revision:'7'}");
     JSONObject submitted=new JSONObject("{path:'/local/a',id:'owner/a',revision:'42'}");
+    JSONObject projectedHandoff=new JSONObject(all.toString());
+    NativeTools.offerHandoff(projectedHandoff);
+    check(projectedHandoff.toString().contains("handoff") && !all.toString().contains("\"handoff\""));
+    for(String mode:List.of("live","parts","published","lost","failed","parallel","newer","otherJob","otherCall","otherText","bad","steer")){
+      String text="我去核对一下。";
+      JSONObject accepted=new JSONObject("{job:task,origin:'owner/slot',status:pending}");
+      NativeTools.describeHandoff(accepted,"owner",true);
+      NativeTools.Handoff h=NativeTools.Handoff.accepted("a",text,accepted);
+      check(h!=null && NativeTools.Handoff.accepted("a","",accepted)==null);
+      JSONArray records=new JSONArray("[{type:message,role:user,content:question}]");
+      if(mode.equals("published"))records.put(new JSONObject("{type:message,role:assistant,phase:commentary,content:[{type:output_text,text:checking}]}"));
+      if(mode.equals("parallel"))records.put(new JSONObject("{type:function_call,name:project_read,call_id:sibling}"));
+      records.put(new JSONObject("{type:function_call,name:task_delegate,call_id:a}").put("arguments",
+          new JSONObject().put("handoff",mode.equals("otherText")?"guess":text).toString()));
+      if(mode.equals("otherJob"))accepted.put("job","elsewhere");
+      if(mode.equals("failed")){
+        accepted.put("error","schedule_unconfirmed");
+        check(NativeTools.Handoff.accepted("a",text,accepted)==null);
+      }
+      if(mode.equals("newer"))accepted.put("status","Completed");
+      JSONObject output=new JSONObject("{type:function_call_output,call_id:a}");
+      if(mode.equals("otherCall"))output.put("call_id","b");
+      output.put("output",mode.equals("parts")?new JSONArray().put(new JSONObject().put("text",accepted.toString())):
+          mode.equals("bad")?"?":accepted.toString());
+      records.put(output);
+      if(mode.equals("steer"))records.put(new JSONObject("{type:message,role:user,content:change}"));
+      String before=records.toString();
+      byte[] delivered=h.finish(records,!mode.equals("lost"));
+      check(records.toString().equals(before));
+      if(mode.equals("published"))check("checking".equals(ChatWire.validate(delivered)));
+      else if(Set.of("live","parts").contains(mode))check(text.equals(ChatWire.validate(delivered)));
+      else check(delivered==null);
+    }
     JSONObject delegated=new JSONObject(all.toString());
     room.scope(delegated,true,submitted);
     String info=delegated.getString("instructions");
