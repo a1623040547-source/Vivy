@@ -138,7 +138,7 @@ import org.json.JSONObject
                 val message=when(action){
                     "closeAll"->t("All tabs closed","已关闭全部标签页")
                     "cache"->t("Cache cleared","缓存已清除")
-                    "clear"->t("Site data and permissions cleared","已清除网站数据和授权")
+                    "clear"->t("Agent site data and permissions cleared","已清除网站数据和授权")
                     "revoke"->t("Access revoked","已撤销授权")
                     else->""
                 }
@@ -175,7 +175,7 @@ import org.json.JSONObject
         if(ask && ready)ConfirmAction(
             when(key){
                 "revoke"->t("Revoke access to $label?","撤销对 $label 的授权？")
-                "clear"->t("Clear site data?","清除网站数据？")
+                "clear"->t("Clear agent site data?","清除助手的网站数据？")
                 else->t("Close all agent tabs?","关闭全部 Agent 标签页？")
             },confirmation,
             when(key){
@@ -215,7 +215,7 @@ import org.json.JSONObject
         HorizontalDivider(Modifier.padding(start=34.dp))
         action("cache","folder",t("Clear cached files","清除缓存文件"),t("Keeps you signed in","保留网站登录状态"))
         HorizontalDivider(Modifier.padding(start=34.dp))
-        action("clear","delete",t("Clear site data","清除网站数据"),
+        action("clear","delete",t("Clear agent site data","清除助手的网站数据"),
             t("Signs you out and removes site permissions","退出网站登录并移除网站授权"),
             confirmation=t("Closes all agent tabs, signs out of websites and removes site permissions.",
                 "将关闭全部 Agent 标签页，退出网站登录并移除网站授权。"))

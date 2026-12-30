@@ -338,18 +338,19 @@ class WebBrowserActivity : ComponentActivity() {
                                 Text(t("Done", "已完成"))
                             }
                         } else {
-                            TextButton({ confirm = true }, enabled = !clearing) {
-                                Text(t("Clear site data", "清除网页登录状态"))
-                            }
+                            IconButton(onClick = { confirm = true }, enabled = !clearing,
+                                modifier = Modifier.semantics {
+                                    contentDescription = t("Clear this browser’s site data", "清除此浏览器的网站数据")
+                                }) { Glyph("delete", LocalContentColor.current, Modifier.size(20.dp)) }
                         }
                     }
                 }
             }
             if (confirm) AlertDialog(
                 onDismissRequest = { confirm = false },
-                title = { Text(t("Sign out of sites?", "退出网页登录？")) },
-                text = { Text(t("Clear cookies and website data in this browser.",
-                    "清除此浏览器中的 Cookie 和网站数据。")) },
+                title = { Text(t("Clear this browser’s site data?", "清除此浏览器的网站数据？")) },
+                text = { Text(t("You’ll sign out of sites in this browser. Agent tabs and sign-ins are unaffected.",
+                    "将退出此浏览器中的网站。助手的标签页和登录状态不受影响。")) },
                 confirmButton = { TextButton({ confirm = false; clearSites() }) { Text(t("Clear", "清除")) } },
                 dismissButton = { TextButton({ confirm = false }) { Text(t("Cancel", "取消")) } })
         }
