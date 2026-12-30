@@ -27,7 +27,7 @@ public final class TransitionAuditTest {
     gap.sample(100,1,40,12);
     verify(gap.verdict().equals("inconclusive") && gap.missed>0);
     verify(trace("exit",0,0,0).verdict().equals("inconclusive"));
-    for(String why:new String[]{"unsupported_surface","extra_window","frame_budget","settle_timeout","capture_failed"}) {
+    for(String why:new String[]{"unsupported_surface","extra_window","window_tag_on_main","unsupported_window","frame_budget","settle_timeout","capture_failed"}) {
       TransitionAudit partial=trace("stay",1,1,1);
       partial.incomplete(why);
       verify(partial.verdict().equals("inconclusive") && partial.gap.equals(why));

@@ -119,6 +119,7 @@ internal class PreviewTimeline(
         }
         visit((view.getChildAt(0) as RootForTest).semanticsOwner.rootSemanticsNode)
         if(windows) {
+            if(hits>0)audit.incomplete("window_tag_on_main")
             item.put("extraWindows",extras.size)
             for(window in extras) {
                 if(!visitWindow(window) { root,node ->
