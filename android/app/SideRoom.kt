@@ -343,7 +343,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null,citationLabel:String?=null,profileInput:Boolean=false):JSONObject? {
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null,citationLabel:String?=null,profileSent:Long=0L):JSONObject? {
         check(current() && visible() && host.gateway.ready())
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200 && persona.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
@@ -357,12 +357,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(host.roomAdmissions.putIfAbsent(admission,"")!=null)return null
         try {
             SessionLog.roomSubmit(host,sourceUid,goal.length,guidance.length)
-            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery,citationLabel,profileInput)
+            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery,citationLabel,profileSent)
         } finally { host.roomAdmissions.remove(admission) }
     }
 
     private suspend fun dispatch(roomId:String,sourceUid:String,goal:String,guidance:String,
-                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?,citationLabel:String?,profileInput:Boolean):JSONObject? {
+                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?,citationLabel:String?,profileSent:Long):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
         // Snapshot the sending page before any suspension. Detached agents keep
@@ -427,8 +427,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 throw e
             }
         }
-        val profileSent=System.currentTimeMillis()
-        val profileKey=if(profileInput && event==null && old==null && shareId.isEmpty() &&
+        val profileKey=if(profileSent in 1L..System.currentTimeMillis() && event==null && old==null && shareId.isEmpty() &&
             resumeJob.isEmpty() && delivery==null && citationLabel==null)
             sendingTarget?.optString("id")?.takeIf { it.isNotBlank() }?.let { "taste.$it" } else null
         val profile=if(profileKey==null)null else SkillUserSpace(host,room).data
