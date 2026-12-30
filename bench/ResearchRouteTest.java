@@ -100,6 +100,28 @@ final class ResearchRouteTest {
     check(!ResearchRoute.eligible(research,"",request,false));
     part.put("text",hit.toString());
     check(ResearchRoute.eligible(research,"",request,false));
+    // Parallel lookups may finish out of order, but each ID must resolve once.
+    JSONObject other=new JSONObject(call.toString()).put("call_id","other");
+    JSONObject reply=new JSONObject(result.toString()).put("call_id","other");
+    JSONArray parallel=new JSONArray().put(user).put(call).put(other).put(reply).put(result);
+    request.put("input",parallel);
+    check(ResearchRoute.eligible(research,"",request,false));
+    for(JSONArray broken:List.of(new JSONArray().put(user).put(result),
+        new JSONArray().put(user).put(call),new JSONArray().put(user).put(call).put(reply),
+        new JSONArray().put(user).put(result).put(call),
+        new JSONArray().put(user).put(call).put(result).put(result),
+        new JSONArray().put(user).put(call).put(call).put(result),
+        new JSONArray().put(user).put(call).put(result).put(call).put(result))){
+      check(!ResearchRoute.eligible(research,"",request.put("input",broken),false));
+    }
+    request.put("input",input);
+    for(Object id:List.of(JSONObject.NULL," ",42)){
+      result.put("call_id",id);
+      check(!ResearchRoute.eligible(research,"",request,false));
+    }
+    result.remove("call_id");
+    check(!ResearchRoute.eligible(research,"",request,false));
+    result.put("call_id","q");
     part.put("text",hit.put("more",true).toString());
     check(!ResearchRoute.eligible(research,"",request,false));
     call.put("name","project_read");

@@ -5,6 +5,7 @@ import org.json.*;
 
 // Volatile opt-in for one revision of one account. Never persisted in a project or checkpoint.
 final class ResearchRoute {
+  private static final Set<String> READERS=Set.of("project_list","project_read","project_search");
   private static final long TTL=10*60*1000L;
   record Catalog(String profile,String current,List<String> candidates,long checked,Map<String,Long> windows) {
     Catalog(String profile,String current,List<String> candidates,long checked){
@@ -103,7 +104,7 @@ final class ResearchRoute {
   static boolean eligible(NativeTools tools,String effort,JSONObject request,boolean media)throws Exception {
     if(!tools.researchOnly || !tools.external || tools.checkout || tools.planning || tools.noteOnly ||
         !effort.isEmpty() || media || request.has("model_override"))return false;
-    Set<String> expected=new HashSet<>(Arrays.asList("project_list","project_read","project_search"));
+    Set<String> expected=new HashSet<>(READERS);
     JSONArray specs=request.getJSONArray("tools");
     for(int i=0;i<specs.length();i++){
       JSONObject tool=specs.getJSONObject(i);
@@ -124,15 +125,20 @@ final class ResearchRoute {
       start--;
     }
     Map<String,String> calls=new HashMap<>();
+    Set<String> seen=new HashSet<>();
     for(int i=start;i<input.length();i++){
       JSONObject row=input.optJSONObject(i);
       if(row==null)continue;
-      String id=row.optString("call_id");
-      if(id.isEmpty())continue;
-      if("function_call".equals(row.opt("type")))calls.put(id,row.optString("name"));
-      if(!"function_call_output".equals(row.opt("type")))continue;
+      String type=row.optString("type");
+      if(!type.equals("function_call") && !type.equals("function_call_output"))continue;
+      if(!(row.opt("call_id") instanceof String id) || id.isBlank())return false;
+      if(type.equals("function_call")){
+        if(!seen.add(id))return false;
+        calls.put(id,row.optString("name"));
+        continue;
+      }
       String tool=calls.remove(id);
-      if(tool==null || !tool.startsWith("project_"))continue;
+      if(tool==null || !READERS.contains(tool))return false;
       Object output=row.opt("output");
       if(output instanceof JSONArray parts && parts.length()==1 && parts.optJSONObject(0)!=null)
         output=parts.optJSONObject(0).opt("text");
@@ -145,7 +151,7 @@ final class ResearchRoute {
         if("project_read".equals(tool) && !receipt.isNull("next"))return false;
       }catch(JSONException incomplete){return false;}
     }
-    return true;
+    return calls.isEmpty();
   }
 
   // Optional declarations can rule out a text tool exchange. Missing or
