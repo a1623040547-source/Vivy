@@ -349,7 +349,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null,citationLabel:String?=null):JSONObject? {
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null,citationLabel:String?=null,profileSent:Long=0L):JSONObject? {
         check(current() && visible() && host.gateway.ready())
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200 && persona.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
@@ -363,12 +363,12 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         if(host.roomAdmissions.putIfAbsent(admission,"")!=null)return null
         try {
             SessionLog.roomSubmit(host,sourceUid,goal.length,guidance.length)
-            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery,citationLabel)
+            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery,citationLabel,profileSent)
         } finally { host.roomAdmissions.remove(admission) }
     }
 
     private suspend fun dispatch(roomId:String,sourceUid:String,goal:String,guidance:String,
-                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?,citationLabel:String?):JSONObject? {
+                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?,citationLabel:String?,profileSent:Long):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
         // Snapshot the sending page before any suspension. Detached agents keep
@@ -433,6 +433,13 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 throw e
             }
         }
+        val profileKey=if(profileSent in 1L..System.currentTimeMillis() && event==null && old==null && shareId.isEmpty() &&
+            resumeJob.isEmpty() && delivery==null && citationLabel==null)
+            sendingTarget?.optString("id")?.takeIf { it.isNotBlank() }?.let { "taste.$it" } else null
+        val profile=if(profileKey==null)null else SkillUserSpace(host,room).data
+        val past=if(profile==null)"" else withContext(Dispatchers.IO) {
+            runCatching { RoomTaste.relevant(JSONObject(profile.getString(profileKey,"{}")!!),goal) }.getOrDefault("")
+        }
         if(w.tasks.busyForMessage() || w.requests.hasWork())return null
         check(current() && visible() && epoch==host.access.epoch() && model==host.gateway.profileKey() &&
             w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
@@ -440,6 +447,8 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         // Only compiled application code supplies the role. Never promote conversation data.
         val message=when {
             event!=null -> if(guidance.isBlank())goal else goal+"\n\n"+guidance
+            past.isNotEmpty() -> listOf(guidance,past,"Current user message:\n"+goal)
+                .filter { it.isNotBlank() }.joinToString("\n\n")
             guidance.isBlank() -> goal
             else -> guidance+"\n\nCurrent user message:\n"+goal
         }
@@ -468,6 +477,17 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             throw e
         } finally {w.agentReply=null;w.agentDelivery=null;w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
+        if(receipt!=null && profile!=null && profileKey!=null){
+            host.io.execute {
+                runCatching {
+                    synchronized(profile) {
+                        val state=JSONObject(profile.getString(profileKey,"{}")!!)
+                        if(RoomTaste.absorb(state,goal,sourceUid,profileSent))
+                            profile.edit().putString(profileKey,state.toString()).apply()
+                    }
+                }
+            }
+        }
         if(receipt!=null && shareId.isNotEmpty())endShare(roomId,shareId,true)
         return receipt ?:error("Core did not accept this turn")
     }

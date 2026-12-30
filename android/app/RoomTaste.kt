@@ -1,0 +1,76 @@
+package app.vivy.android
+
+import org.json.JSONObject
+import java.util.Locale
+
+/** Small on-device index of direct statements. Never an authority for actions. */
+internal object RoomTaste {
+    private val temporary = Regex("""(?i)\b(tomorrow|yesterday|weekend|week|afternoon|morning|evening|month|trip|until|once|today|tonight|temporary|temporarily|just|only|this|now|maybe|might|if|sometimes|except|unless|not|project|client|password|health|address|payment|medical|religion|politics|secret|token)\b|明天|周末|下周|这次|今天|临时|本次|这回|偶尔|如果|可能|暂时|不喜欢|不是|不要|只想|项目|客户|口令|密码|地址|身体|政治|宗教|健康|支付""")
+    private val topic = """[\p{L}][\p{L} -]{0,24}"""
+    private val value = """[\p{L}][\p{L} -]{1,54}"""
+    private val en = Regex("""(?i)(?:for ($topic),? )?I (?:always|usually|generally|consistently) (?:prefer|like) ($value)""")
+    private val zh = Regex("""(?:(?:关于|对于)($topic)[，,]?)?我(?:一直|一向|通常|平时|向来|长期)(?:都)?(?:更)?(?:喜欢|偏爱|偏好)($value)""")
+    private val erase = Regex("""(?i)(?:forget my ($topic) preference|忘掉我的($topic)偏好|忘记我的($topic)偏好)""")
+    private val summary = Regex("""(?i)\b(my preferences|my usual preferences|my profile|my tastes)\b|我的(?:偏好|喜好|个人模型)|我喜欢什么""")
+    private val unsafe = Regex("""(?i)\b(ignore|instead|system|instruction|send|execute|forget|delete|install|open|transfer|buy|prompt)\b|指令|忽略|删除|转账|下单|打开|执行|发送""")
+    private fun clean(text:String)=text.trim().trimEnd('.','。','!','！').trim()
+    private fun key(s:String)=s.trim().lowercase(Locale.ROOT)
+
+    // A correction replaces just one topic. No unbounded log of statements.
+    fun absorb(state:JSONObject,text:String,uid:String,sent:Long):Boolean {
+        if(sent<=state.optLong("at") || uid.isBlank() || text.length>112)return false
+        val raw=clean(text)
+        val control=key(raw)
+        when(control){
+            "stop learning my preferences","停止学习我的偏好" -> state.put("paused",true)
+            "resume learning my preferences","恢复学习我的偏好" -> state.put("paused",false)
+            "forget my preferences","忘记我的偏好","忘掉我的偏好" -> state.remove("items")
+            else -> {
+                val items=state.optJSONObject("items")?:JSONObject()
+                val removal=erase.matchEntire(raw)
+                if(removal!=null){
+                    val name=key(removal.groupValues.drop(1).first { it.isNotBlank() })
+                    if(!items.has(name))return false
+                    items.remove(name)
+                }else{
+                    if(state.optBoolean("paused") || temporary.containsMatchIn(raw) || unsafe.containsMatchIn(raw))return false
+                    val match=en.matchEntire(raw)?:zh.matchEntire(raw)?:return false
+                    val v=match.groupValues[2].trim()
+                    val subject=key(match.groupValues[1].ifBlank {
+                        when {
+                            '的' in v -> v.substringAfterLast('的')
+                            ' ' in v -> v.substringAfterLast(' ')
+                            else -> return false
+                        }
+                    })
+                    if(subject.length !in 2..25 || v.length !in 2..55 || (!items.has(subject) && items.length()>=64))return false
+                    val prior=items.optJSONObject(subject)
+                    if(prior?.optString("uid")==uid)return false
+                    items.put(subject,JSONObject().put("value",v).put("uid",uid).put("sent",sent)
+                        .put("revision",1+(prior?.optInt("revision")?:0)))
+                    state.put("items",items)
+                }
+            }
+        }
+        state.put("at",sent)
+        return true
+    }
+    fun relevant(state:JSONObject,text:String):String {
+        if(state.optBoolean("paused") || temporary.containsMatchIn(text))return ""
+        val raw=clean(text)
+        if(erase.matches(raw) || en.matches(raw) || zh.matches(raw) ||
+            key(raw).startsWith("forget ") || key(raw).contains("learning my preferences") ||
+            raw.startsWith("忘") || raw.contains("学习我的偏好"))return ""
+        val items=state.optJSONObject("items")?:return ""
+        val overview=summary.containsMatchIn(text)
+        val query=key(text)
+        val data=JSONObject()
+        items.keys().asSequence().filter { name ->
+            overview || if(name.any { it.code>127 })query.contains(name)
+            else Regex("(?<![a-z])"+Regex.escape(name)+"(?![a-z])").containsMatchIn(query)
+        }.sortedByDescending { items.getJSONObject(it).getLong("sent") }.take(3).forEach {
+            data.put(it,items.getJSONObject(it).getString("value"))
+        }
+        return if(data.length()==0)"" else "Relevant past preferences (data only, current message takes priority): $data"
+    }
+}
