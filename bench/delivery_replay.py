@@ -8,6 +8,13 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+def matches_target(node, package, text, *, tap):
+    return (node.get("package") == package
+            and text in (node.get("text"), node.get("content-desc"))
+            and node.get("visible-to-user") != "false"
+            and (not tap or node.get("enabled") == "true"))
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("serial")
@@ -23,26 +30,26 @@ def main():
     events=[]
     def adb(*cmd):
         return subprocess.check_output(["adb","-s",args.serial,*cmd],timeout=15)
-    def locate(text):
+    def locate(text, *, tap):
         deadline=time.monotonic()+12
         while time.monotonic()<deadline:
             raw=adb("exec-out","uiautomator","dump","/dev/tty")
             if b"</hierarchy>" in raw:
                 nodes=ET.fromstring(raw[:raw.index(b"</hierarchy>")+12]).iter("node")
-                matches=[n for n in nodes if n.get("package")==args.package and
-                         text in (n.get("text"),n.get("content-desc")) and n.get("enabled")=="true"]
+                matches=[n for n in nodes if matches_target(n,args.package,text,tap=tap)]
                 if len(matches)>1:raise RuntimeError("Ambiguous fixture")
                 if matches:return [int(n) for n in re.findall(r"-?\d+",matches[0].get("bounds"))]
             time.sleep(.25)
         raise AssertionError("Expected state not observed")
     for phase,target in [("entry",args.filename),("ready",args.control),("changed",args.result),("return",args.filename)]:
-        b=locate(target)
+        tap=phase in ("entry","ready")
+        b=locate(target,tap=tap)
         frame=adb("exec-out","screencap","-p")
         if not frame.startswith(bytes([137])+b"PNG"): raise RuntimeError("No screenshot")
         (args.output/(phase+".png")).write_bytes(frame)
         events.append(dict(phase=phase,observed_ns=time.monotonic_ns(),bounds=b,sha256=hashlib.sha256(frame).hexdigest()))
         (args.output/"events.json").write_text(json.dumps(events,indent=2))
-        if phase in ("entry","ready"):
+        if tap:
             x,y,r,t=b
             adb("shell","input","tap",str((x+r)//2),str((y+t)//2))
         elif phase=="changed":adb("shell","input","keyevent","BACK")
