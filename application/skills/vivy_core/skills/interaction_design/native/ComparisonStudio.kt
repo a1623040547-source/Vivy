@@ -86,8 +86,10 @@ private fun printStudy(night:Boolean):Bitmap {
     }
     val pair=photos ?: samples
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Text(if(photos==null)t("Dawn and dusk","晨曦与暮色") else t("Compare your photos","对照照片"),
-            style=MaterialTheme.typography.headlineSmall)
+        if(photos==null) Text(t("Dawn and dusk","晨曦与暮色"),style=MaterialTheme.typography.headlineSmall)
+        else SkillHeadingAction(t("Show sample","回到原图"),!loading,{photos=null;error=""}) {
+            Text(t("Compare your photos","对照照片"),style=MaterialTheme.typography.headlineSmall)
+        }
         key(photos){CompareImages(pair?.first,pair?.second,true,t("Drag the divider to compare.","拖动分界线对照两张图。"))}
         if(error.isNotEmpty()) Text(error,Modifier.semantics { liveRegion=LiveRegionMode.Polite },
             color=MaterialTheme.colorScheme.error)
@@ -96,7 +98,6 @@ private fun printStudy(night:Boolean):Bitmap {
         },enabled=!loading,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
             Text(if(loading)t("Opening photos…","正在打开照片…") else t("Choose two photos","选择两张照片"))
         }
-        if(photos!=null)TextButton(onClick={photos=null;error=""},enabled=!loading){Text(t("Show sample","回到原图"))}
         SkillNote(if(photos==null)t("In a supported chat, the same view lets you choose between two images.",
             "在支持图片对照的对话里，你可以告诉助手更喜欢哪一张。")
             else t("This preview stays on your device.","本地预览，不会发送到对话。"))

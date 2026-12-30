@@ -61,9 +61,9 @@ internal class WebModule : MessageProvider, BrowserService, SkillPages {
         WebSettingsPanel(host,zh)
         val resources=remember { host.skills.library.installed().find{it.id==id}?.resources.orEmpty() }
         if(resources.isNotEmpty()) {
-            var shown by remember { mutableStateOf(false) }
-            TextButton({shown=!shown}, contentPadding = PaddingValues(vertical = 8.dp)) { Text(if(zh)"可读资源" else "Readable resources") }
-            if(shown) for((key,description) in resources) SkillField(key,description)
+            Disclosure(if(zh)"可读资源" else "Readable resources") {
+                for((key,description) in resources) SkillField(key,description)
+            }
         }
     }
     override val id = "web"

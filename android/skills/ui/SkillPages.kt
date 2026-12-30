@@ -34,6 +34,19 @@ internal interface SkillPages {
     Text(text, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
 }
 
+// Keep the secondary action with its subject, even when either label wraps.
+@Composable internal fun SkillHeadingAction(label:String,enabled:Boolean,onClick:()->Unit,
+                                          heading:@Composable ()->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)){heading()}
+        TextButton(onClick,Modifier.widthIn(max=124.dp).heightIn(min=48.dp),enabled=enabled) {
+            Text(label,color=if(enabled) MaterialTheme.colorScheme.onSurface else
+                MaterialTheme.colorScheme.onSurface.copy(alpha=.38f))
+        }
+    }
+}
+
 @Composable internal fun SkillNote(text:String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 23.sp)
 }

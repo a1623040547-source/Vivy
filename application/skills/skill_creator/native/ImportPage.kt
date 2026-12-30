@@ -98,10 +98,12 @@ import kotlinx.coroutines.*
     Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (item != null) {
             val artwork = remember(item) { skillArtwork("application/skills/${item.id}/", item.files::get) }
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (artwork != null) SkillIcon(artwork, item.name, Modifier.size(34.dp))
-                SkillTitle(item.name)
+            SkillHeadingAction(t("Cancel import", "取消导入"), !loading, { selected = null; error = "" }) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (artwork != null) SkillIcon(artwork, item.name, Modifier.size(34.dp))
+                    SkillTitle(item.name)
+                }
             }
             val prior = review.previous(item)
             val document = item.source.endsWith("SKILL.md")
@@ -175,9 +177,10 @@ import kotlinx.coroutines.*
                     else -> t("Install skill", "安装技能")
                 })
             }
-            TextButton({ selected = null; error = "" }, enabled = !loading) { Text(t("Cancel import", "取消导入")) }
         } else if (repo != null) {
-            SkillTitle(t("Choose one skill", "选择一个技能"))
+            SkillHeadingAction(t("Change source", "更换来源"), !loading, { repository = null; error = "" }) {
+                SkillTitle(t("Choose one skill", "选择一个技能"))
+            }
             SkillNote(repo.origin.substringBefore(" @ ") + " · " + repo.origin.substringAfter(" @ ").take(8))
             fun title(id:String) = if (id=="SKILL.md") repo.origin.substringBefore(" @ ").substringAfterLast('/')
                 else id.removeSuffix("/SKILL.md").substringAfterLast('/')
@@ -194,7 +197,6 @@ import kotlinx.coroutines.*
                     HorizontalDivider()
                 }
             }
-            TextButton({ repository = null; error = "" }, enabled = !loading) { Text(t("Change source", "更换来源")) }
         } else {
             val snapshot = review.shelf.snapshot()
             val chat = t("Import or update in chat", "在会话中导入或更新")
