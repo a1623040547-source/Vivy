@@ -77,7 +77,8 @@ object WebBrowser {
 /** This process owns a separate WebView data directory and has no bridge to the worker. */
 class WebBrowserActivity : ComponentActivity() {
     private companion object { var initialized = false }
-    private var page: WebView? = null
+    private var page by mutableStateOf<WebView?>(null)
+    private var starting by mutableStateOf(true)
     private val appLink=WebAppLink()
     private var guided = false
     private var brief = ""
@@ -100,17 +101,23 @@ class WebBrowserActivity : ComponentActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
+        guided = intent.getBooleanExtra("guided", false)
+        if (guided) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        brief = intent.getStringExtra("brief").orEmpty()
+        setContent { Browser() }
+    }
+
+    // WebView initialization needs the main thread. Draw the browser controls first.
+    private fun openPage() {
+        if (!starting || isFinishing || isDestroyed) return
         try {
             if (!initialized) {
                 WebView.setDataDirectorySuffix("skills-browser")
                 WebView.setWebContentsDebuggingEnabled(false)
                 initialized = true
             }
-            guided = intent.getBooleanExtra("guided", false)
-            if (guided) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            brief = intent.getStringExtra("brief").orEmpty()
             page = createBrowser()
-            setContent { Browser() }
+            starting = false
             visit(intent)
         } catch (_: Exception) {
             android.widget.Toast.makeText(this, t("WebView unavailable", "浏览器不可用"),
@@ -121,7 +128,9 @@ class WebBrowserActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!clearing && !guided) visit(intent)
+        if (!clearing && !guided) {
+            if (starting) setIntent(intent) else visit(intent)
+        }
     }
 
     private fun visit(request: Intent) {
@@ -260,6 +269,11 @@ class WebBrowserActivity : ComponentActivity() {
 
     @Composable
     private fun Browser() {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            withFrameNanos { }
+            openPage()
+        }
         var editing by remember { mutableStateOf(false) }
         var address by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf(false) }
@@ -299,17 +313,18 @@ class WebBrowserActivity : ComponentActivity() {
                                         autoCorrectEnabled = false, imeAction = ImeAction.Go),
                                     keyboardActions = KeyboardActions(onGo = { go() }))
                                 LaunchedEffect(Unit) { focus.requestFocus() }
-                            } else Text(origin, Modifier.fillMaxWidth().clickable {
+                            } else Text(if (starting) t("Opening browser…", "正在打开浏览器…") else origin, Modifier.fillMaxWidth().clickable(enabled = !starting) {
                                 address = "https://$origin"
                                 editing = true
                             }.padding(vertical = 8.dp), fontSize = 15.sp, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
                         }
-                        TextButton(onClick = { if (editing) go() else page?.reload() }) {
+                        TextButton(enabled = !starting, onClick = { if (editing) go() else page?.reload() }) {
                             Text(if (editing) t("Go", "前往") else t("Reload", "刷新"))
                         }
                     }
-                    if (pageProgress in 1..99) LinearProgressIndicator({ pageProgress / 100f },
+                    if (starting) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                    else if (pageProgress in 1..99) LinearProgressIndicator({ pageProgress / 100f },
                         Modifier.fillMaxWidth().height(2.dp))
                     else HorizontalDivider(color = ink.copy(alpha = .08f))
                     if (guided && brief.isNotBlank()) {
@@ -338,7 +353,7 @@ class WebBrowserActivity : ComponentActivity() {
                                 Text(t("Done", "已完成"))
                             }
                         } else {
-                            IconButton(onClick = { confirm = true }, enabled = !clearing,
+                            IconButton(onClick = { confirm = true }, enabled = !starting && !clearing,
                                 modifier = Modifier.semantics {
                                     contentDescription = t("Clear this browser’s site data", "清除此浏览器的网站数据")
                                 }) { Glyph("delete", LocalContentColor.current, Modifier.size(20.dp)) }
