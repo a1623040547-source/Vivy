@@ -19,9 +19,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
@@ -114,14 +117,24 @@ internal fun RoomComparisonDetail(host:Main,owner:String,id:String,revision:Stri
     }
 }
 
+// A full-width portrait can exceed the height cap. aspectRatio would then
+// measure past the cap and center the overflow over the title and controls.
+private fun comparisonBounds(bounds:Constraints,ratio:Float,overlay:Boolean):Constraints {
+    val aspect=(if(overlay)ratio else ratio*2).coerceIn(.75f,3.5f)
+    val height=(bounds.maxWidth/aspect).roundToInt().coerceIn(bounds.minHeight,bounds.maxHeight)
+    return bounds.copy(minHeight=height,maxHeight=height)
+}
+
 @Composable
 internal fun CompareImages(left:Bitmap?,right:Bitmap?,slideFirst:Boolean=false,hint:String="") {
     var split by rememberSaveable { mutableFloatStateOf(.5f) }
     var width by remember { mutableIntStateOf(1) }
     var overlay by rememberSaveable { mutableStateOf(slideFirst) }
     val ratio=if(left==null || right==null)920f/800f else minOf(left.width.toFloat()/left.height,right.width.toFloat()/right.height)
-    val aspect=(if(overlay)ratio else ratio*2).coerceIn(.75f,3.5f)
-    val frame=Modifier.fillMaxWidth().heightIn(max=420.dp).aspectRatio(aspect)
+    val frame=Modifier.fillMaxWidth().heightIn(max=420.dp).layout { measurable,bounds ->
+        val child=measurable.measure(comparisonBounds(bounds,ratio,overlay))
+        layout(child.width,child.height) { child.placeRelative(0,0) }
+    }
     val shape=RoundedCornerShape(16.dp)
     val ground=MaterialTheme.colorScheme.onSurface.copy(alpha=.06f).compositeOver(MaterialTheme.colorScheme.surface)
     @Composable fun picture(bitmap:Bitmap,name:String,m:Modifier) =
