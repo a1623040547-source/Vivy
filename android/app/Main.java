@@ -13,7 +13,6 @@ import org.json.*;
 public class Main extends MutableContextWrapper implements androidx.lifecycle.LifecycleOwner {
   private static Main instance;
   private Main peer, peerOwner;
-  final Schedules.PowerWait powerWait = new Schedules.PowerWait(this);
   // A side application owns a persistent Core conversation distinct from both
   // the selected chat and any detached execution lease.
   private final Main[] foregroundAgents=new Main[2];
@@ -1050,7 +1049,6 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   private void shutdown() {
     if(destroyed)return;
     destroyed=true;
-    powerWait.close();
     // A worker can outlive its Android job. On independent shutdown its
     // queue still belongs to the original host, never a replacement peer.
     Main owner=peerOwner;

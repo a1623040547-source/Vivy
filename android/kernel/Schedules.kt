@@ -118,53 +118,67 @@ internal object Schedules {
     }
     private fun arm(c:Main,r:JSONObject) {
         val id=OFFSET+r.getInt("id")
+        PowerWait.forget(c,id)
         if(r.getString("state")!="armed" || blocked(c,r).isNotEmpty()) {
             scheduler(c).cancel(id)
             return
         }
         val delay=(r.getLong("due")-System.currentTimeMillis()).coerceAtLeast(0)
-        val job=base(c,id).setExtras(PersistableBundle().apply{ putInt("revision",r.getInt("revision")) })
+        register(c,id,r.getInt("revision"),delay,r.getInt("charging")==1,r.getInt("network")==1)
+    }
+    private fun register(c:Context,id:Int,revision:Int,delay:Long,charging:Boolean,network:Boolean) {
+        val job=base(c,id).setExtras(PersistableBundle().apply{ putInt("revision",revision) })
             .setMinimumLatency(delay)
-            // Do not grant an extra batching window after the requested time.
-            // Android may still defer a job. AgentJob rechecks all constraints.
             .setOverrideDeadline(delay)
-            .setRequiresCharging(r.getInt("charging")==1)
-            .setRequiredNetworkType(if(r.getInt("network")==1)JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_NONE)
+            .setRequiresCharging(charging)
+            .setRequiredNetworkType(if(network)JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_NONE)
             .build()
         check(scheduler(c).schedule(job)==JobScheduler.RESULT_SUCCESS){"Android could not schedule task"}
     }
-    // Android removes the deadline on retry. A charging job may then stay batched
-    // even after power returns. While alive, re-arm only the still-pending revision.
-    class PowerWait(private val host:Main):BroadcastReceiver() {
+    // A retried job loses its deadline and can stay batched after power returns.
+    // The process listener owns no Activity, database or user content. The OS job
+    // remains authoritative and survives process death even without this fast path.
+    private object PowerWait:BroadcastReceiver() {
         private val pending=mutableMapOf<Int,Int>()
-        fun observe(row:JSONObject){
-            if(row.optInt("charging")!=1 || host.getSystemService(BatteryManager::class.java)!!.isCharging)return
+        @Synchronized fun forget(c:Context,id:Int){
+            if(pending.remove(id)!=null && pending.isEmpty())c.applicationContext.unregisterReceiver(this)
+        }
+        @Synchronized fun observe(c:Context,id:Int,revision:Int){
+            val app=c.applicationContext
             if(pending.isEmpty()){
                 val filter=IntentFilter(BatteryManager.ACTION_CHARGING)
-                if(Build.VERSION.SDK_INT>=33)host.applicationContext.registerReceiver(this,filter,Context.RECEIVER_NOT_EXPORTED)
-                else host.applicationContext.registerReceiver(this,filter)
+                if(Build.VERSION.SDK_INT>=33)app.registerReceiver(this,filter,Context.RECEIVER_NOT_EXPORTED)
+                else app.registerReceiver(this,filter)
             }
-            pending[row.getInt("id")]=row.getInt("revision")
-        }
-        fun close(){
-            if(pending.isNotEmpty())host.applicationContext.unregisterReceiver(this)
-            pending.clear()
+            pending[id]=revision
+            // Recheck after registration and after JobService has released its lease.
+            Handler(Looper.getMainLooper()).post { refresh(app) }
         }
         override fun onReceive(context:Context,intent:Intent){
-            if(intent.action!=BatteryManager.ACTION_CHARGING || host.isDestroyed || pending.isEmpty())return
-            val waiting=pending.toMap()
-            close()
-            rows(host.versions.db).forEach { row ->
-                val id=row.getInt("id")
-                val rev=waiting[id] ?: return@forEach
-                if(row.getInt("revision")==rev && row.getString("state")=="armed" && satisfied(host,row) &&
-                    scheduler(host).getPendingJob(OFFSET+id)?.extras?.getInt("revision")==rev)
-                    runCatching { arm(host,row) }
+            if(intent.action==BatteryManager.ACTION_CHARGING)refresh(context.applicationContext)
+        }
+        @Synchronized private fun refresh(c:Context){
+            if(pending.isEmpty() || !c.getSystemService(BatteryManager::class.java)!!.isCharging)return
+            for((id,rev) in pending.toMap()){
+                forget(c,id)
+                runCatching {
+                    val job=scheduler(c).getPendingJob(id) ?: return@runCatching
+                    if(job.isRequireCharging && job.extras.getInt("revision")==rev)
+                        register(c,id,rev,0,true,job.requiredNetwork!=null)
+                }
             }
         }
     }
+    private fun waitForPower(c:Context,row:JSONObject):Boolean {
+        if(row.optInt("charging")==1 && System.currentTimeMillis()>=row.getLong("due") &&
+            !c.getSystemService(BatteryManager::class.java)!!.isCharging){
+            PowerWait.observe(c,OFFSET+row.getInt("id"),row.getInt("revision"))
+            return true
+        }
+        return false
+    }
     fun satisfied(c:Context,r:JSONObject):Boolean {
-        if(r.getInt("charging")==1 && !c.getSystemService(BatteryManager::class.java)!!.isCharging)return false
+        if(waitForPower(c,r))return false
         if(r.getInt("network")==1){
             val net=c.getSystemService(android.net.ConnectivityManager::class.java)!!
             val caps=net.getNetworkCapabilities(net.activeNetwork) ?: return false
@@ -177,9 +191,13 @@ internal object Schedules {
     fun retire(db:SQLiteDatabase,scope:String){
         db.execSQL("UPDATE $TABLE SET state='retired',revision=revision+1 WHERE state IN ('armed','waiting','paused') AND thread IN (SELECT thread FROM space_context WHERE scope=?)",arrayOf(scope))
     }
+    private fun cancelRule(a:Main,id:Int){
+        PowerWait.forget(a,id)
+        scheduler(a).cancel(id)
+    }
     fun prune(a:Main) {
         rows(a.versions.db).filter{it.optString("state")=="retired"}.forEach {
-            scheduler(a).cancel(it.getInt("id")+OFFSET)
+            cancelRule(a,it.getInt("id")+OFFSET)
         }
     }
     fun restore(a:Main) {
@@ -189,13 +207,14 @@ internal object Schedules {
                 val id=it.getInt("id")+OFFSET
                 val pending=scheduler(a).getPendingJob(id)
                 if(blocked(a,it).isNotEmpty()){
-                    if(pending!=null)scheduler(a).cancel(id)
+                    cancelRule(a,id)
                 } else if(pending?.extras?.getInt("revision")!=it.getInt("revision"))arm(a,it)
+                else waitForPower(a,it)
             }
         }
     }
     fun remove(a:Main,thread:String) {
-        rows(a.versions.db,thread).forEach {scheduler(a).cancel(OFFSET+it.getInt("id"))}
+        rows(a.versions.db,thread).forEach {cancelRule(a,OFFSET+it.getInt("id"))}
         a.versions.db.delete(TABLE,"thread=?", arrayOf(thread))
     }
     fun change(a:Main,thread:String,task:String,input:JSONObject):JSONObject {
@@ -234,7 +253,7 @@ internal object Schedules {
             when(op){
                 "delete"->{
                     db.delete(TABLE,"id=?", arrayOf(id.toString()))
-                    scheduler(a).cancel(id+OFFSET)
+                    cancelRule(a,id+OFFSET)
                 }
                 "pause","resume"->{
                     val previous=prior!!.getString("state")
