@@ -179,13 +179,17 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
                 db.rawQuery("SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='user'",keys).use { check(it.moveToFirst()) }
                 var next = 6
                 var existing = -1
+                var storedKind = kind
                 var count = 0
-                db.rawQuery("SELECT position,name FROM chat_attachments WHERE thread=? AND seq=? AND position>=6",keys).use {
+                db.rawQuery("SELECT position,name,kind FROM chat_attachments WHERE thread=? AND seq=? AND position>=6",keys).use {
                     while (it.moveToNext()) {
                         val pos = it.getInt(0)
                         val stored = it.getString(1)
                         next = maxOf(next,pos+1)
-                        if (name == stored) existing = pos
+                        if (name == stored) {
+                            existing = pos
+                            storedKind = it.getString(2)
+                        }
                         if (stored.startsWith("$source.")) count++
                     }
                 }
@@ -193,7 +197,7 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
                 check(dest == dest.canonicalFile && temp.setReadOnly() && temp.renameTo(dest))
                 if (existing < 0) db.execSQL("INSERT INTO chat_attachments VALUES(?,?,?,?,?,?)",
                     arrayOf(thread,seq,next,name,kind,thumb))
-                ref = Attachments.Ref(if(existing<0) next else existing,name,kind)
+                ref = Attachments.Ref(if(existing<0) next else existing,name,storedKind)
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
             host.runOnUiThread {
@@ -201,7 +205,7 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
                     items[seq]=(items[seq].orEmpty().filter { it.position!=ref.position }+ref).sortedBy { it.position }
                 }
             }
-            return JSONObject().put("status","ok").put("kind",kind).put("bytes",dest.length()).apply {
+            return JSONObject().put("status","ok").put("kind",ref.kind).put("bytes",dest.length()).apply {
                 if(document.isNotEmpty()) put("delivery",JSONObject().put("id",id).put("format",document)
                     .put("state","attached").put("verifiedByUser",false))
             }
