@@ -38,8 +38,7 @@ internal class LocalMediaSource private constructor(private val locate: () -> Fi
             RoomComparisons.file(host,owner,item,side)
         }
         fun roomDelivery(host:Main,item:RoomDocument):LocalMediaSource {
-            val verified=item.verifiedMedia(host)
-            return LocalMediaSource { item.mediaFile(host).also { check(it==verified) } }
+            return LocalMediaSource { item.verifiedMedia(host) }
         }
         fun roomSent(host:Main,owner:String,uid:String,entry:RoomShares.Sent) = LocalMediaSource {
             RoomShares.sentFile(host,owner,uid,entry)
