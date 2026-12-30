@@ -125,11 +125,11 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             t("Succeeded / results","成功 / 结果总数"))
         SkillBreakdown(host,m,zh)
         Column(Modifier.fillMaxWidth()){
-            HorizontalDivider()
             if(!aggregate){
+                HorizontalDivider()
                 val title=t("Diagnostic events","诊断事件")
                 val errorLabel=if(errors>0)t(if(errors==1)"1 error event" else "$errors error events","$errors 条错误记录") else t("All events","全部事件")
-                Detail(host,"list-filter",title,errorLabel,navigate={
+                DiagnosticsLink(host,title,errorLabel){
                     host.pages.open(title,paged=true){
                         val all=t("All","全部")
                         val only=t("Errors only","仅错误")
@@ -137,9 +137,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                             Diagnostics(log,zh,if(errors>0)it==0 else it==1)
                         }
                     }
-                }){}
+                }
             }
-            Detail(host,"activity",t("Detailed statistics","详细统计"),""){
+            Disclosure(t("Detailed statistics","详细统计")){
                 val requests=m.optInt("modelRequests")
                 SkillField(t("Model requests","模型请求"),requests.toString())
                 val cancelled=m.optInt("cancelledModels")
@@ -261,45 +261,36 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 }
             }
             if(days.size>1){
-                var expanded by remember(m){mutableStateOf(false)}
-                Column{
-                    HorizontalDivider()
-                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button){expanded=!expanded},
-                        verticalAlignment=Alignment.CenterVertically){
-                        Text(t("Daily breakdown","按日查看"),Modifier.weight(1f),fontWeight=FontWeight.Medium)
-                        Text(if(expanded)t("Hide","收起") else t("Show","展开"),color=muted,fontSize=14.sp)
-                    }
-                    androidx.compose.animation.AnimatedVisibility(expanded){
-                        Column{
-                            var limit by remember {mutableIntStateOf(7)}
-                            val brief=listOf(t("Done","完成"),t("Failed","失败"),t("Cancelled","取消"))
-                            @Composable fun line(date:String,values:List<String>,header:Boolean=false){
-                                Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
-                                    Text(date,Modifier.weight(1.35f),fontSize=14.sp,color=muted)
-                                    for(j in values.indices)Text(values[j],Modifier.weight(if(j==2)1.45f else 1f),
-                                        textAlign=TextAlign.End,fontSize=if(header)13.sp else 15.sp,
-                                        color=if(header)muted else if(j==1 && values[j]!="0")inks[j] else MaterialTheme.colorScheme.onSurface)
-                                }
+                Disclosure(t("Daily breakdown","按日查看"),remember(m){mutableStateOf(false)}){
+                    Column{
+                        var limit by remember {mutableIntStateOf(7)}
+                        val brief=listOf(t("Done","完成"),t("Failed","失败"),t("Cancelled","取消"))
+                        @Composable fun line(date:String,values:List<String>,header:Boolean=false){
+                            Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(date,Modifier.weight(1.35f),fontSize=14.sp,color=muted)
+                                for(j in values.indices)Text(values[j],Modifier.weight(if(j==2)1.45f else 1f),
+                                    textAlign=TextAlign.End,fontSize=if(header)13.sp else 15.sp,
+                                    color=if(header)muted else if(j==1 && values[j]!="0")inks[j] else MaterialTheme.colorScheme.onSurface)
                             }
-                            BoxWithConstraints(Modifier.fillMaxWidth()){
-                                val compact=maxWidth.value/LocalDensity.current.fontScale<300
-                                Column{
-                                    if(!compact)line("UTC",brief,true)
-                                    for((i,d) in days.take(limit).withIndex()){
-                                        HorizontalDivider()
-                                        val values=listOf("completed","failed","cancelled").map{d.optInt(it).toString()}
-                                        if(compact){
-                                            Text(dates[i],fontWeight=FontWeight.Medium,modifier=Modifier.padding(top=10.dp))
-                                            for(j in labels.indices)Row(Modifier.fillMaxWidth().padding(vertical=4.dp)){
-                                                Text(labels[j],Modifier.weight(1f),fontSize=14.sp,color=muted)
-                                                Text(values[j],fontSize=14.sp)
-                                            }
-                                        }else line(dates[i],values)
-                                    }
-                                }
-                            }
-                            if(limit<days.size)TextButton({limit+=7}){Text(t("Earlier days","更早日期"))}
                         }
+                        BoxWithConstraints(Modifier.fillMaxWidth()){
+                            val compact=maxWidth.value/LocalDensity.current.fontScale<300
+                            Column{
+                                if(!compact)line("UTC",brief,true)
+                                for((i,d) in days.take(limit).withIndex()){
+                                    HorizontalDivider()
+                                    val values=listOf("completed","failed","cancelled").map{d.optInt(it).toString()}
+                                    if(compact){
+                                        Text(dates[i],fontWeight=FontWeight.Medium,modifier=Modifier.padding(top=10.dp))
+                                        for(j in labels.indices)Row(Modifier.fillMaxWidth().padding(vertical=4.dp)){
+                                            Text(labels[j],Modifier.weight(1f),fontSize=14.sp,color=muted)
+                                            Text(values[j],fontSize=14.sp)
+                                        }
+                                    }else line(dates[i],values)
+                                }
+                            }
+                        }
+                        if(limit<days.size)TextButton({limit+=7}){Text(t("Earlier days","更早日期"))}
                     }
                 }
             }
@@ -311,14 +302,15 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         val list=m.optJSONArray("skills") ?: return
         val rows=remember(m){List(list.length()){list.getJSONObject(it)}.filter{it.optInt("toolsN")>0}.sortedByDescending{it.optInt("toolsN")}}
         if(rows.isEmpty())return
-        var all by remember {mutableStateOf(false)}
         Column(Modifier.fillMaxWidth()){
             HorizontalDivider()
+            val hasFailures=rows.any{it.optInt("toolsOk")<it.optInt("toolsN")}
             Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
-                Text(if(zh)"技能调用" else "Skill calls",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
-                Text(if(zh)"成功 / 回执" else "Succeeded / results",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if(zh)"技能调用" else "Skill calls",Modifier.weight(0.8f),fontWeight=FontWeight.SemiBold)
+                Text(if(zh)"成功 / 回执" else "Succeeded / results",Modifier.weight(1.2f),textAlign=TextAlign.End,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(hasFailures)Spacer(Modifier.width(28.dp))
             }
-            for(row in rows.take(if(all)rows.size else 3)){
+            @Composable fun skillRow(row:JSONObject){
                 val key=row.getString("id")
                 val skill=remember(key){host.skills.loggedSkill(key)}
                 val name=skill?.name.orEmpty().ifBlank{
@@ -326,7 +318,7 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                 }
                 val failed=row.optInt("toolsOk")<row.optInt("toolsN")
                 var expanded by remember(row){mutableStateOf(false)}
-                Row(Modifier.fillMaxWidth().then(if(failed) Modifier.clickable { expanded=!expanded }.heightIn(min=48.dp) else Modifier)
+                Row(Modifier.fillMaxWidth().then(if(failed) Modifier.semantics { stateDescription=foldState(zh,expanded) }.clickable(role=Role.Button){expanded=!expanded}.heightIn(min=48.dp) else Modifier)
                     .padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
                     skill?.let{host.skills.artwork(it.id,"icon")}?.let{icon->
                         SkillIcon(icon,name.take(1),Modifier.size(21.dp))
@@ -334,7 +326,11 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     }
                     Text(name,Modifier.weight(1f),fontSize=15.sp,lineHeight=21.sp)
                     Text("${row.optInt("toolsOk")} / ${row.optInt("toolsN")}",fontWeight=FontWeight.Medium)
-                    if(failed)Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).disclosureRotation(expanded))
+                    if(hasFailures){
+                        Spacer(Modifier.width(8.dp))
+                        if(failed)Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(20.dp).disclosureRotation(expanded))
+                        else Spacer(Modifier.width(20.dp))
+                    }
                 }
                 if(expanded){
                     var result by remember(row){mutableStateOf<Array<String>?>(null)}
@@ -352,8 +348,14 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     }else if(ready)SkillNote(if(zh)"原会话已不可用" else "Original chat unavailable")
                 }
             }
-            if(rows.size>3)TextButton({all=!all}){
-                Text(if(all){if(zh)"收起" else "Show less"} else if(zh)"查看全部 ${rows.size} 项" else "All ${rows.size} skills")
+            val shown=minOf(3,rows.size)
+            for(i in 0 until shown) skillRow(rows[i])
+            val extra=rows.size-shown
+            if(extra>0){
+                val label=if(zh)"其他技能 · $extra 项" else if(extra==1)"1 more skill" else "$extra more skills"
+                Disclosure(label,remember(m){mutableStateOf(false)}){
+                    Column { for(i in shown until rows.size) skillRow(rows[i]) }
+                }
             }
         }
     }
@@ -363,6 +365,9 @@ internal class ObservabilityModule : SkillModule, SkillPages {
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(350); slow=true }
         if (slow) SkillNote(if(zh)"正在读取记录…" else "Reading records…")
     }
+
+    private fun foldState(zh:Boolean,expanded:Boolean)=
+        if(zh){if(expanded)"已展开" else "已收起"} else if(expanded)"Expanded" else "Collapsed"
 
     @Composable private fun Diagnostics(log:SessionLog,zh:Boolean,errors:Boolean) {
         fun t(en:String,cn:String)=if(zh)cn else en
@@ -376,7 +381,8 @@ internal class ObservabilityModule : SkillModule, SkillPages {
                     val seq=row.getLong("seq")
                     var expanded by rememberSaveable(seq) { mutableStateOf(false) }
                     HorizontalDivider()
-                    Column(Modifier.fillMaxWidth().clickable { expanded=!expanded }.padding(vertical=12.dp)) {
+                    Column(Modifier.fillMaxWidth().semantics { stateDescription=foldState(zh,expanded) }
+                        .clickable(role=Role.Button){expanded=!expanded}.heightIn(min=48.dp).padding(vertical=12.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             val status = row.optString("status")
                             val title = when (row.optString("kind")) {
@@ -469,21 +475,16 @@ internal class ObservabilityModule : SkillModule, SkillPages {
             else "Latest evaluation per task. Active and cancelled tasks are excluded.")
     }
 
-    @Composable private fun Detail(host:Main, icon:String, label:String, summary:String, navigate:(()->Unit)?=null, body:@Composable ()->Unit) {
-        var expanded by remember { mutableStateOf(false) }
-        Column {
-            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){if(navigate!=null)navigate() else expanded=!expanded}.heightIn(min=56.dp)
-                .padding(vertical=10.dp), verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                SkillIcon(host.skills.artwork(id,icon),label,Modifier.size(20.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(label,fontWeight=FontWeight.Medium)
-                    if(summary.isNotBlank()) SkillNote(summary)
-                }
-                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).then(if(navigate!=null) Modifier.rotate(-90f) else Modifier.disclosureRotation(expanded)))
+    @Composable private fun DiagnosticsLink(host:Main,label:String,summary:String,navigate:()->Unit) {
+        Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=navigate).heightIn(min=56.dp)
+            .padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            SkillIcon(host.skills.artwork(id,"list-filter"),label,Modifier.size(20.dp))
+            Column(Modifier.weight(1f)){
+                Text(label,fontWeight=FontWeight.Medium)
+                SkillNote(summary)
             }
-            CollapseBody(expanded) { Column { body() } }
-            HorizontalDivider()
+            Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(20.dp).rotate(-90f))
         }
     }
 
