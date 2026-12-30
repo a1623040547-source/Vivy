@@ -318,6 +318,36 @@ internal class Attachments(private val host: Main) {
         launchPicker(true, "camera", screen)
     }
 
+    fun saveCamera(screen: ShellActivity, state: android.os.Bundle) {
+        val token = picker ?: return
+        if (token.camera === screen && current(token)) shot?.let {
+            state.putString("capture.key", it.key)
+            state.putString("capture.thread", token.thread)
+        }
+    }
+
+    fun restoreCamera(screen: ShellActivity, thread: String, key: String) {
+        if (host.thread != thread || selecting() || picker != null || approved != null) return
+        val token = Picker(thread, host.generation, true, "camera", screen)
+        picker = token
+        owner = token
+        copies.execute {
+            val draft = runCatching { CameraDraft.restore(screen.applicationContext, key) }.getOrNull()
+            host.runOnUiThread {
+                if (picker !== token || !current(token)) {
+                    finishCamera(token, false)
+                    return@runOnUiThread
+                }
+                shot = draft
+                try {
+                    checkNotNull(draft).register(screen) { finishCamera(token, it) }
+                } catch (_: Exception) {
+                    finishCamera(token, false)
+                }
+            }
+        }
+    }
+
     fun closeCamera(screen: ShellActivity) {
         val token = picker ?: return
         if (token.camera === screen) finishCamera(token, false)

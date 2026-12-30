@@ -531,6 +531,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     bars.setAppearanceLightStatusBars(true);
     bars.setAppearanceLightNavigationBars(true);
     start(state);
+    if (readyForQueue) owner.restoreCapture();
   }
   private void start(Bundle state){
     if(launch!=Launch.NEW){bindLaunch();return;}
@@ -818,6 +819,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         workspace.execute(() -> {
           if (versions.id == healthy) versions.put("healthy", Long.toString(healthy));
         });
+        if (screen != null) screen.restoreCapture();
         tasks.ready();
         readyForQueue=true;
         if (recoveryThread==null) {

@@ -8,9 +8,21 @@ import androidx.activity.ComponentActivity;
 /** The window attaches to one process-local workspace. A job can own it without a window. */
 public final class ShellActivity extends ComponentActivity {
   Main host;
+  private String captureKey, captureThread;
+
+  void restoreCapture() {
+    if (captureKey == null || captureThread == null) return;
+    host.attachments.restoreCamera(this,captureThread,captureKey);
+    captureKey = captureThread = null;
+  }
+
   final RoomPicker roomPicker = new RoomPicker(this);
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    if (state != null) {
+      captureKey = state.getString("capture.key");
+      captureThread = state.getString("capture.thread");
+    }
     host=Main.acquire(this);
     host.attach(this,state);
     if(state==null){
@@ -34,6 +46,10 @@ public final class ShellActivity extends ComponentActivity {
   protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     host.save(state);
+    if (captureKey != null) {
+      state.putString("capture.key",captureKey);
+      state.putString("capture.thread",captureThread);
+    } else host.attachments.saveCamera(this,state);
   }
   public boolean onKeyDown(int code,KeyEvent event) {
     return host.onKeyDown(code,event) || super.onKeyDown(code,event);
