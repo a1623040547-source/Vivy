@@ -27,6 +27,33 @@ internal class RoutineProgress(dir: File, task: JSONObject, call: JSONObject, pr
                 synchronized(lock) { files.listFiles()?.forEach { it.delete() } }
             }
         }
+        // Only consider a confirmed boundary in the same active, authorized workspace.
+        fun recover(host:Main) {
+            val task=host.task
+            val call=task.optJSONObject("skillCall") ?: return
+            fun eligible() = host.task===task && !host.running && !host.busy &&
+                !host.isDestroyed && !host.isFinishing && !host.hasCandidate() &&
+                task.optString("status")=="Interrupted" && task.has("checkpoint") && pending(task) &&
+                !task.optBoolean("manual") && !task.optBoolean("draftQuestion") &&
+                !task.has("distributionTarget") && !task.optBoolean("sentMedia") &&
+                task.optLong("base",-1)==host.versions.id && host.thread==task.optString("thread") &&
+                !host.attachments.hasPending() && !host.attachments.selecting() && !host.attachments.awaitingRequest() &&
+                host.gateway.ready() && host.gateway.profileKey()==task.optString("effortProfile") &&
+                host.access.full() && host.access.epoch()==call.optLong("accessEpoch",-1)
+            if (!eligible()) return
+            val target=host.space.target()
+            if (target.optBoolean("unavailable") || target.optString("id")!=task.optString("targetId")) return
+            val journal=RoutineProgress(host.noBackupFilesDir,task,call,target.getString("path"))
+            host.io.execute {
+                val confirmed=runCatching { synchronized(lock) {
+                    val state=journal.read()
+                    !state.has("started") && state.getJSONArray("steps").length()>0
+                } }.getOrDefault(false)
+                if (confirmed) host.runOnUiThread {
+                    if (eligible()) host.tasks.resumeTurn(task.getString("taskId"))
+                }
+            }
+        }
         fun pending(task: JSONObject): Boolean {
             val c = task.optJSONObject("skillCall") ?: return false
             return c.has("chainId") && !c.optBoolean("ended") &&

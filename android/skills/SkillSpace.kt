@@ -215,9 +215,11 @@ internal class SkillSpace(private val host: Main) {
         if (restoring) {
             val prior = host.task.optJSONObject("skillCall") ?: return reply(failure("unconfirmed"))
             if (!RoutineProgress.pending(host.task) || operation!=prior.optString("operation") ||
+                prior.optLong("accessEpoch",-1)!=host.access.epoch() ||
                 active.binding!=prior.optString("binding")) return reply(failure("unconfirmed"))
             call.put("chainId",prior.getString("chainId"))
         } else if (chain && request.has("then")) call.put("chainId",call.getString("callId"))
+        if (call.has("chainId")) call.put("accessEpoch",host.access.epoch())
         host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
         checkpoint("started")
         val guide = SkillGuide(host,source=module) { result ->

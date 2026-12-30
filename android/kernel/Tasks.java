@@ -165,6 +165,9 @@ final class Tasks {
         }
       }catch(Exception unavailable){a.message("Cannot reopen update receipt");}
     }
+    if (queued == null && RoutineProgress.Companion.pending(a.task)) {
+      try { RoutineProgress.Companion.recover(a); } catch (Exception ignored) { /* Keep explicit recovery. */ }
+    }
     if (queued == null && a.requests.restoring(pending) && a.gateway.ready()) {
       resumeTurn(a.task.optString("taskId"));
       return;
