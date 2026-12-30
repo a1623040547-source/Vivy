@@ -8,7 +8,8 @@ final class PreviewResult {
   static final String query="""
       (() => {
         const nodes = document.querySelectorAll('output[data-vivy-result]');
-        if (nodes.length !== 1) return null;
+        if (!nodes.length) return null;
+        if (nodes.length !== 1) return false;
         const el = nodes[0], rect = el.getBoundingClientRect();
         if (!rect.width || !rect.height || rect.bottom <= 0 || rect.right <= 0 ||
             rect.left >= innerWidth || rect.top >= innerHeight) return null;
@@ -17,7 +18,7 @@ final class PreviewResult {
           if (css.visibility !== 'visible' || +css.opacity === 0) return null;
         }
         const text = el.innerText.trim();
-        return text.length <= 160 ? text : null;
+        return text.length <= 160 ? text : false;
       })()
       """;
 

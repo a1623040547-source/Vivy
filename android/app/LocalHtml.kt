@@ -14,7 +14,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 internal class PreviewReader {
     var browser:WebView?=null
     suspend fun result():String? {
-        val page=browser ?: return null
+        val page=browser ?: return ""
         val raw=kotlinx.coroutines.withTimeoutOrNull(750) {
             kotlinx.coroutines.suspendCancellableCoroutine<String?> { c ->
                 page.evaluateJavascript(PreviewResult.query) { value ->
@@ -22,7 +22,8 @@ internal class PreviewReader {
                 }
             }
         }
-        return if(browser===page)PreviewResult.decode(raw) else null
+        if(browser!==page || raw==null)return ""
+        return if(raw=="null")null else PreviewResult.decode(raw).orEmpty()
     }
 }
 

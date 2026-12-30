@@ -24,9 +24,22 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     private val host = screen.host
     @Composable fun DeliveredDocuments(roomId:String,sourceUid:String,zh:Boolean, reply:((RoomDocument)->Boolean)?=null) =
         RoomDocuments(screen,this,scope(roomId),sourceUid,zh,reply)
+    // Resolve the original foreground mount even when the file came from a worker.
+    suspend fun canCite(document:RoomDocument, result:Boolean, mount:JSONObject?=host.space.target()):Boolean {
+        if(!current() || mount==null || mount.optBoolean("unavailable"))return false
+        val target=SessionLog.id(mount.optString("id"))
+        if(target.isEmpty())return false
+        return withContext(Dispatchers.IO) {
+            host.versions.db.rawQuery("""SELECT u.startMount FROM room_turns b
+                JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.startJob=b.job AND u.role='user'
+                WHERE b.scope=? AND b.origin=?""",arrayOf(document.owner,document.uid)).use {
+                it.moveToFirst() && (if(it.isNull(0)) !result else it.getString(0)==target)
+            }
+        }
+    }
     // Only native gestures can cite a delivery. Never forward HTML as instructions.
     suspend fun citation(roomId:String, document:RoomDocument):String {
-        check(current() && document.owner==scope(roomId))
+        check(current() && document.owner==scope(roomId) && canCite(document,document.previewResult.isNotEmpty()))
         withContext(Dispatchers.IO) {
             verifiedDocument(host,document.thread,document.seq,document.ref,document)
         }
@@ -287,6 +300,8 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             JSONObject().put("id",mount.getString("id")).put("path",mount.getString("path"))
                 .put("revision",mount.getString("revision"))
         }.getOrNull() else null
+        if(delivery!=null && resumeJob.isEmpty())
+            check(delivery.owner==owner && canCite(delivery,delivery.previewResult.isNotEmpty(),sendingTarget))
         val bound=agentTurn(roomId,sourceUid)
         if(bound!=null && resumeJob.isEmpty()){
             check(bound.getString("goal")==goal)

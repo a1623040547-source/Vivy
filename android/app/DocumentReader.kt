@@ -94,12 +94,18 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                                         reading=true
                                         scope.launch {
                                             try {
+                                                if(!port!!.canCite(room,false)){
+                                                    host.message(if(zh)"请在原工程中引用这份文件。" else "Reply from the original project.")
+                                                    return@launch
+                                                }
                                                 val value=if(preview) reader.result() else null
                                                 if(page.isShowing && bound()) {
-                                                    if(value!=null)snapshot=value
+                                                    if(value!=null)snapshot=if(port.canCite(room,true))value else ""
                                                     else if(reply(room))page.dismiss()
                                                 }
-                                            } finally { reading=false }
+                                            } catch(cancel:CancellationException){throw cancel}
+                                            catch(_:Exception){host.message(if(zh)"当前无法引用。" else "Reference unavailable.")}
+                                            finally { reading=false }
                                         }
                                     }
                                 },enabled=!reading) { Text(if(zh)"在对话中引用" else "Reply in chat") }
@@ -114,7 +120,12 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                                 snapshot=null
                                 if(page.isShowing && bound() && reply(room.copy(previewResult=result)))page.dismiss()
                             }
-                            AlertDialog(onDismissRequest={snapshot=null},
+                            if(value.isEmpty())AlertDialog(onDismissRequest={snapshot=null},
+                                title={Text(if(zh)"无法读取结果" else "Result unavailable")},
+                                text={Text(if(zh)"检查预览和来源工程，或仅引用文件。" else "Check the preview and its source project, or attach just the file.")},
+                                confirmButton={TextButton({snapshot=null}){Text(if(zh)"返回预览" else "Back to preview")}},
+                                dismissButton={TextButton({attach("")}){Text(if(zh)"仅引用文件" else "File only")}})
+                            else AlertDialog(onDismissRequest={snapshot=null},
                                 title={Text(if(zh)"将结果带入草稿？" else "Include this result in your draft?")},
                                 text={Text(value)},
                                 confirmButton={TextButton({attach(value)}){Text(if(zh)"附上结果" else "Include result")}},

@@ -16,7 +16,7 @@ final class TraceLinks {
     try(Cursor schema=db.rawQuery("PRAGMA table_info(turns)",null)){
       while(schema.moveToNext())columns.add(schema.getString(1));
     }
-    for(String column:new String[]{"startJob TEXT","startProject TEXT","startBase INTEGER","replyJob TEXT","recordedAt TEXT","deliveryReply TEXT"})
+    for(String column:new String[]{"startJob TEXT","startProject TEXT","startBase INTEGER","replyJob TEXT","recordedAt TEXT","deliveryReply TEXT","startMount TEXT"})
       if(!columns.contains(column.split(" ")[0]))db.execSQL("ALTER TABLE turns ADD COLUMN "+column);
     db.execSQL("CREATE INDEX IF NOT EXISTS reply_origin ON turns(thread,replyJob) WHERE replyJob IS NOT NULL");
     columns.clear();
@@ -32,6 +32,10 @@ final class TraceLinks {
   static void start(SQLiteDatabase db,String thread,int seq,JSONObject task) {
     String job=task.optString("taskId");
     if(job.isEmpty() || !task.has("base"))return;
+    JSONObject mount=task.optJSONObject("roomTarget");
+    if(task.optBoolean("roomForeground") && mount!=null && !mount.optString("id").isEmpty())
+      db.execSQL("UPDATE turns SET startMount=? WHERE thread=? AND seq=? AND role='user' AND startJob IS NULL",
+          new Object[]{SessionLog.id(mount.optString("id")),thread,seq});
     db.execSQL("UPDATE turns SET startJob=?,startProject=?,startBase=? WHERE thread=? AND seq=? AND role='user' AND startJob IS NULL",
         new Object[]{job,SessionLog.id(task.optString("projectId")),task.optLong("base"),thread,seq});
   }
