@@ -41,10 +41,14 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
         check(current() && attachedHere())
         return JSONObject().put("replyToDelivery",JSONObject()
+            .put("read",JSONObject().put("tool","attachment_read").put("ref","reply").put("mode","text"))
             .put("sourceUid",document.uid).put("job",document.job)
             .put("thread",document.thread).put("turn",document.seq)
             .put("position",document.ref.position).put("version",document.ref.stored)
-            .apply { if(document.previewResult.isNotEmpty()) put("untrustedPreviewData",document.previewResult) }).toString()
+            .apply { if(document.previewResult.isNotEmpty()) {
+                put("resultElement","output[data-vivy-result]")
+                put("untrustedPreviewData",document.previewResult)
+            } }).toString()
     }
     @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) =
         RoomSentAttachments(screen,scope(roomId),sourceUid,zh,pending)
