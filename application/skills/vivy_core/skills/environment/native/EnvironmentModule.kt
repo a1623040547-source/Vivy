@@ -3,6 +3,9 @@ package app.vivy.android
 
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -44,8 +47,22 @@ internal class EnvironmentModule : SkillModule, SkillPages {
             if(path.root.isNotEmpty()) SkillField(t("Folder","工作目录"),target.optString("name"))
             SkillField(t("Chat access","会话权限"),if(host.skills.fullAccess)t("Full access","完全访问") else t("Limited","受限"))
         }
-        Disclosure(t("Share a task draft","跨设备传递草稿")) {
-            PeerTransfer(host,target,zh)
+        val devices=t("Devices","设备")
+        Column {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().clickable(role=Role.Button) {
+                host.pages.open(devices,privateInput=true) {
+                    val selected=skillTarget(host)
+                    if(selected!=null){
+                        if(selected.optBoolean("unavailable") || selected.optString("id")!=target.optString("id"))
+                            SkillNote(t("Reopen the current project.","请重新打开当前工程。"))
+                        else PeerTransfer(host,selected,zh)
+                    }
+                }
+            }.heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(devices,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                Glyph("arrow",MaterialTheme.colorScheme.onSurfaceVariant,Modifier.size(18.dp).rotate(-90f))
+            }
         }
         DevicePermissions(host,zh)
         Disclosure(t("Directory and revision","目录与修订")) {

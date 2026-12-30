@@ -183,6 +183,16 @@ final class Sessions {
     }
   }
 
+  // For an explicit foreground preview, never search for a fallback in older messages.
+  String peerText(String thread, int seq, String expected) {
+    if (seq <= 0 || expected.isEmpty()) return "";
+    try (Cursor c = db.rawQuery(
+        "SELECT seq,body FROM turns WHERE thread=? AND role='user' ORDER BY seq DESC LIMIT 1",
+        new String[] {thread})) {
+      return c.moveToFirst() && c.getInt(0)==seq && expected.equals(c.getString(1)) ? expected : "";
+    }
+  }
+
   // Read the visible request, never the expanded instructions sent to a worker.
   String requestTitle(String thread, int seq) {
     if (seq <= 0) return "";

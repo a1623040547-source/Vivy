@@ -23,6 +23,11 @@ final class PeerDraft {
   static String slot(String thread,String path) {
     return "peer.link:"+thread.length()+":"+thread+":"+path;
   }
+  // Keep the one-line wire contract. Overlong drafts stay editable and cannot be sent.
+  static String preview(String text) {
+    return text.replaceAll("[\\r\\n\\t]+"," ").trim();
+  }
+
   static boolean valid(String text) {
     if (text == null || text.isEmpty() || text.length() > 400 || !text.trim().equals(text)) return false;
     boolean content=false;

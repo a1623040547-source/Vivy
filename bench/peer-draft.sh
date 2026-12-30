@@ -40,3 +40,19 @@ echo '}'
 } > "$out/Fixture.java"
 javac --release 17 -d "$out" android/bridge/PeerDraft.java "$out/Fixture.java" bench/PeerDraftTest.java
 java -ea -cp "$out" app.vivy.android.PeerDraftTest
+
+# Only the latest user row can supply a draft. Run the actual SQL across two chats.
+python3 - <<'PYTHON'
+from pathlib import Path
+import sqlite3,re
+s=Path("android/kernel/Sessions.java").read_text().split("String peerText(",1)[1]
+sql=re.search(r'"(SELECT [^"]+)"',s)[1]
+db=sqlite3.connect(":memory:")
+db.execute("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT)")
+db.executemany("INSERT INTO turns VALUES (?,?,?,?)", [
+    ("a",1,"user","prior"), ("a",2,"user","visible"), ("a",3,"assistant","response"),
+    ("b",4,"user","other")])
+assert db.execute(sql,("a",)).fetchall()==[(2,"visible")]
+assert not db.execute(sql,("c",)).fetchall()
+print("PASS preview source excludes earlier requests, assistant answers and other chats")
+PYTHON

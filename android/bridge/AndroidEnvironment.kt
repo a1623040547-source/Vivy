@@ -42,7 +42,7 @@ internal object AndroidEnvironment {
         "health.status" to "Check Android 14+ Health Connect read access for steps. No records or permission prompt.",
         "health.steps" to "Only for a user-requested step total. Inputs: source (exact Android package ID), startMs and endMs (Unix milliseconds, last 30 days), optional requestPermission=true. Ask for missing details. Requires foreground confirmation each time. No raw records. no_data is not zero. Never retry refusal.",
         "bluetooth.status" to "Adapter power state. Separate permissionStatus. No scan or connection.",
-        "surfaces.status" to "Home widgets and system surfaces. Long-press the Vivy tile to choose Open Vivy or Device storage. Unlock to use. Registration does not imply user placement. No persistent pairing. In Environment users can transfer a draft via a temporary same-Wi-Fi session after comparing codes, or share and paste manually. No remote execution.",
+        "surfaces.status" to "Home widgets and system surfaces. Long-press the Vivy tile to choose Open Vivy or Device storage. Unlock to use. Registration does not imply user placement. No persistent pairing. Environment → Devices lets the user review the current task text and share a draft. Receive via temporary same-Wi-Fi pairing with code comparison. No agent send or remote execution.",
         "surfaces.refresh" to "Refresh existing storage widgets without opening the app."
     )
     fun catalog(args:JSONObject):JSONObject{

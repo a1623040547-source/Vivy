@@ -2,6 +2,10 @@ package app.vivy.android;
 
 class PeerDraftTest {
   public static void main(String[] args) throws Exception {
+    assert PeerDraft.preview("  Review\r\n布局\tand spacing ").equals("Review 布局 and spacing");
+    String longText=PeerDraft.preview("a".repeat(399)+"😀");
+    assert longText.length()==401 && !PeerDraft.valid(longText);
+    assert !PeerDraft.valid(PeerDraft.preview("word\u202eend"));
     var note=PeerDraft.create("Review the layout / 复核布局");
     Fixture origin=new Fixture(), peer=new Fixture();
     var request=note.linked("");

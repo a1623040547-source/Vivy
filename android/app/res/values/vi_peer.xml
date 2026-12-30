@@ -1,5 +1,5 @@
 <resources>
-    <string name="vi_peer_share">Share</string>
+    <string name="vi_peer_share">Share draft</string>
     <string name="vi_peer_receive">Receive</string>
     <string name="vi_peer_chat">Chat</string>
     <string name="vi_peer_new_chat">New chat</string>
@@ -11,13 +11,13 @@
     <string name="vi_peer_idle">Use an idle chat with an empty composer. Check the project and try again.</string>
     <string name="vi_peer_add">Add to composer</string>
     <string name="vi_peer_draft_format">Paste the full Vivy draft including its ID.</string>
-    <string name="vi_peer_private">Leave out private details. On the other device, choose Receive and allow nearby or paste the shared message.</string>
-    <string name="vi_peer_summary">Task summary · up to 400 characters</string>
-    <string name="vi_peer_short_text">Use one short line of plain text.</string>
+    <string name="vi_peer_private">Review this text and remove private details. Files and chat history stay here.</string>
+    <string name="vi_peer_summary">Task draft</string>
+    <string name="vi_peer_short_text">Remove unsupported characters.</string>
     <string name="vi_peer_find">Find nearby</string>
     <string name="vi_peer_unconfirmed">Delivery unconfirmed.</string>
     <string name="vi_peer_share_error">Could not open sharing. Check the current chat.</string>
-    <string name="vi_peer_choose">Choose app…</string>
+    <string name="vi_peer_choose">Share text via another app…</string>
     <string name="vi_peer_connecting">Connecting over Wi-Fi…</string>
     <string name="vi_peer_sender">On the sending device choose this name within two minutes.</string>
     <string name="vi_peer_recipient">Choose the name shown on the receiving device.</string>
@@ -36,11 +36,14 @@
     <string name="vi_peer_revoked">Access closed. Previously viewed text cannot be recalled.</string>
     <string name="vi_peer_closed">Connection closed.</string>
     <string name="vi_peer_revoke">Revoke</string>
-    <string name="vi_peer_request">Request a result</string>
-    <string name="vi_peer_result">Return result</string>
+    <string name="vi_peer_request">Request a result nearby</string>
+    <string name="vi_peer_result">Return result nearby</string>
     <string name="vi_peer_await">Waiting for %1$s · Receive in this chat and project.</string>
     <string name="vi_peer_return">Reply to %1$s from this chat and project.</string>
     <string name="vi_peer_clear">Close request</string>
     <string name="vi_peer_review_request">Request %1$s · Review before adding.</string>
     <string name="vi_peer_review_result">Result %1$s · Only the original chat and project can accept.</string>
+    <string name="vi_peer_current">Current task</string>
+    <string name="vi_peer_manual">Use a shared message</string>
+    <string name="vi_peer_changed">The chat changed. Reopen Devices to review the current task.</string>
 </resources>
