@@ -2,6 +2,7 @@ package app.vivy.android
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,6 +14,15 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
+
+@Composable
+private fun ScheduleCondition(label:String, checked:Boolean, change:(Boolean)->Unit){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(checked,role=Role.Switch,onValueChange=change),
+        verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+        Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
+        Switch(checked,onCheckedChange=null)
+    }
+}
 
 /** Scheduling starts with a request in the current conversation. Management never needs a model. */
 internal fun openSchedules(host:Main){
@@ -41,25 +51,41 @@ internal fun openSchedules(host:Main){
             key(id){
                 val state=row.getString("state")
                 val period=row.getLong("period")/60000
+                var editing by remember {mutableStateOf(false)}
                 val info=listOfNotNull(
                     if(row.getString("event").isNotBlank())row.getString("event")
                     else DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(row.getLong("due"))),
                     if(period>0)t("Every $period min","每 $period 分钟")else null,
-                    if(row.getInt("network")==1)t("Online","联网")else null,
-                    if(row.getInt("charging")==1)t("Charging","充电时")else null
+                    if(!editing && row.getInt("network")==1)t("Online","联网")else null,
+                    if(!editing && row.getInt("charging")==1)t("Charging","充电时")else null
                 )
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    var editing by remember {mutableStateOf(false)}
+                    var network by remember {mutableStateOf(false)}
+                    var charging by remember {mutableStateOf(false)}
+                    var editRevision by remember {mutableIntStateOf(0)}
                     var draft by remember(row.getString("body")){ mutableStateOf(row.getString("body")) }
                     var deleting by remember{ mutableStateOf(false) }
                     fun change(action:String){
                         val input=JSONObject().put("id",id).put("action",action)
-                        if(action=="update")input.put("prompt",draft)
+                        if(action=="update")input.put("prompt",draft).put("network",network)
+                            .put("charging",charging).put("expectedRevision",editRevision)
                         runCatching{Schedules.manage(host,thread,input)}
                             .onSuccess{revision++;editing=false}
-                            .onFailure{host.message(t("Couldn’t change schedule","未能修改任务"))}
+                            .onFailure{
+                                revision++
+                                if(action=="update" && Schedules.rows(host.versions.db,thread)
+                                        .find{it.getInt("id")==id}?.getInt("revision")!=editRevision){
+                                    editing=false
+                                    host.message(t("Task changed. Reopen to edit.","任务已变化，请重新打开编辑。"))
+                                }else host.message(t("Couldn’t change schedule","未能修改任务"))
+                            }
                     }
-                    if(editing) OutlinedTextField(value=draft,onValueChange={draft=it},modifier=Modifier.fillMaxWidth())
+                    if(editing){
+                        OutlinedTextField(value=draft,onValueChange={draft=it},modifier=Modifier.fillMaxWidth(),
+                            label={Text(t("Task","任务"))},maxLines=4)
+                        ScheduleCondition(t("Require internet","需要联网"),network){network=it}
+                        ScheduleCondition(t("Only while charging","仅在充电时"),charging){charging=it}
+                    }
                     else Row(Modifier.fillMaxWidth()){
                         val name=row.getString("body")
                         var full by remember(name){mutableStateOf(false)}
@@ -77,10 +103,17 @@ internal fun openSchedules(host:Main){
                                 contentDescription=t("More options for ","更多选项，")+name.take(48)
                             }){Glyph("options",ink.copy(alpha=.7f),Modifier.size(19.dp))}
                             AnchoredMenu(options,{options=false}){
-                                if(state!="done" && state!="retired"){
+                                if(state in setOf("armed","waiting","paused")){
                                     DropdownMenuItem(text={Text(t("Edit task","编辑任务"))},
                                         leadingIcon={Glyph("edit",ink,Modifier.size(20.dp))},
-                                        onClick={options=false;editing=true})
+                                        onClick={
+                                            options=false
+                                            draft=name
+                                            network=row.getInt("network")==1
+                                            charging=row.getInt("charging")==1
+                                            editRevision=row.getInt("revision")
+                                            editing=true
+                                        })
                                     DropdownMenuItem(text={Text(if(state=="paused")t("Resume","恢复") else t("Pause","暂停"))},
                                         leadingIcon={Glyph("schedule",ink,Modifier.size(20.dp))},
                                         onClick={options=false;change(if(state=="paused")"resume" else "pause")})
@@ -117,7 +150,7 @@ internal fun openSchedules(host:Main){
                         {if(deleting){deleting=false;change("delete")}})
                     if(editing)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
                         TextButton({editing=false;draft=row.getString("body")}){Text(t("Cancel","取消"))}
-                        TextButton({change("update")}){Text(t("Save","保存"))}
+                        TextButton({change("update")},enabled=draft.isNotBlank()){Text(t("Save","保存"))}
                     }
                 }
                 HorizontalDivider()

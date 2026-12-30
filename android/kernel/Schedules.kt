@@ -241,7 +241,11 @@ internal object Schedules {
                     if(op=="create"){
                         require(!input.has("id") && !a.task.has("scheduledBy")){"Use update for existing schedules"}
                         id=db.insertOrThrow(TABLE,null,data).toInt()
-                    } else db.update(TABLE,data,"id=?",arrayOf(id.toString()))
+                    } else {
+                        val expected=input.optInt("expectedRevision",prior!!.getInt("revision"))
+                        check(db.update(TABLE,data,"id=? AND thread=? AND revision=?",
+                            arrayOf(id.toString(),thread,expected.toString()))==1){"Schedule changed. Read the current task before editing."}
+                    }
                 }
                 "signal"->{
                     val event=input.getString("event")
