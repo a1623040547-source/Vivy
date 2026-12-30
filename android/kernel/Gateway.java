@@ -451,12 +451,21 @@ final class Gateway {
     String profile=profileKey();
     if(!catalog.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()) || !present.getAsBoolean())
       throw new ModelFailure("changed");
-    ResearchRoute.Catalog fresh=researchModels(revision);
+    JSONObject prior=completed.optJSONObject(completed.length()-1);
+    if(prior!=null)catalog=catalog.retainWindows(candidate,prior.optLong("baseWindow"),prior.optLong("candidateWindow"));
+    ResearchRoute.Catalog refreshed=researchModels(revision);
+    if(!refreshed.current().equals(catalog.current()) || !refreshed.accepts(candidate,profile,refreshed.checked()))
+      throw new ModelFailure("changed");
+    ResearchRoute.Catalog fresh=refreshed.retainWindows(candidate,catalog.window(catalog.current()),catalog.window(candidate));
     ResearchTrial.Pair result=ResearchTrial.compare(fresh.current(),candidate,(model,request,wire)->{
       if(cancelled || !present.getAsBoolean() || !revision.equals(defaultRevision()) ||
           !fresh.accepts(candidate,profile,android.os.SystemClock.elapsedRealtime()))throw new ModelFailure("changed");
       return sendModel(request,revision,wire,null,null,sample->{},null,model);
-    },completed,commit);
+    },completed,rows->{
+      rows.getJSONObject(rows.length()-1).put("baseWindow",fresh.window(fresh.current()))
+          .put("candidateWindow",fresh.window(candidate));
+      commit.save(rows);
+    });
     return new ResearchRoute.Evidence(fresh,result);
   }
 

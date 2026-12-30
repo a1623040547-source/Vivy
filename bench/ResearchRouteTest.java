@@ -43,6 +43,45 @@ final class ResearchRouteTest {
     return new JSONObject("{pricing:{prompt:0,completion:'0.0',request:0},input_modalities:[text]}").put("id",id);
   }
 
+  static void refreshedCapabilities(JSONObject cfg,ResearchTrial.Pair passed)throws Exception {
+    JSONObject base=row("base").put("context_window",8192);
+    JSONObject alt=row("candidate").put("context_length",8192);
+    JSONArray rows=new JSONArray().put(base).put(alt);
+    JSONObject raw=new JSONObject().put("data",rows);
+    var tested=ResearchRoute.catalog("A",cfg,raw,1).checkedAt(1);
+    var proof=new ResearchRoute.Evidence(tested,passed);
+    var missing=new ResearchRoute.Catalog("A","base",List.of("candidate"),2);
+    check(proof.available(missing,"A",2));
+    check(missing.retainWindows("candidate",8192,8192).window("candidate")==8192);
+    // Unknown optional declarations are not a negative capability signal.
+    alt.put("supported_parameters",new JSONArray()).put("output_modalities",JSONObject.NULL);
+    check(proof.available(ResearchRoute.catalog("A",cfg,raw,2),"A",2));
+    alt.put("supported_parameters",new JSONArray("[temperature]"));
+    check(!proof.available(ResearchRoute.catalog("A",cfg,raw,2),"A",2));
+    alt.put("supported_parameters",new JSONArray("[temperature,tools]"));
+    alt.put("output_modalities",new JSONArray("[image]"));
+    check(!proof.available(ResearchRoute.catalog("A",cfg,raw,2),"A",2));
+    alt.remove("output_modalities");
+    alt.put("architecture",new JSONObject("{output_modalities:[audio]}"));
+    check(!proof.available(ResearchRoute.catalog("A",cfg,raw,2),"A",2));
+    alt.put("architecture",new JSONObject("{output_modalities:[audio,text]}"));
+    alt.put("context_length",16384);
+    rows.put(row("unrelated").put("context_window",256));
+    check(ResearchRoute.enable(proof,ResearchRoute.catalog("A",cfg,raw,2),"A",2));
+    base.put("context_window",4096);
+    check(!proof.available(ResearchRoute.catalog("A",cfg,raw,2),"A",2));
+    base.put("context_window",8192);
+    alt.put("context_length",512);
+    var reduced=ResearchRoute.catalog("A",cfg,raw,3);
+    check(reduced.candidates().contains("candidate") && !reduced.covers("candidate",8192));
+    try {
+      reduced.retainWindows("candidate",8192,8192);
+      throw new AssertionError("A saved comparison requires the original capacity");
+    } catch(IllegalArgumentException expected) {}
+    check(ResearchRoute.select(proof,"A",3,true,()->reduced)==null);
+    check(proof.revoked() && ResearchRoute.enabled("A",3)==null);
+  }
+
   static void delegation() throws Exception {
     JSONObject parent=new JSONObject().put("effort","high");
     JSONObject saved=new JSONObject(), replay=new JSONObject(), legacy=new JSONObject();
@@ -81,6 +120,7 @@ final class ResearchRouteTest {
     ResearchTrial.Pair result=ResearchTrial.compare("base","candidate",ResearchRouteTest::control);
     check(requests==24 && result.qualified() && result.baseline().correct()==0 && result.alternative().correct()==6);
     check(result.baseline().receipts()==6 && result.alternative().receipts()==6);
+    refreshedCapabilities(cfg,result);
     JSONArray saved=new JSONArray();
     int prior=requests;
     try {

@@ -105,7 +105,7 @@ internal object ResearchEvaluation {
                 val catalog=gateway.researchModels(revision)
                 check(valid())
                 val offer=if(renew && old!=null && old.ready(profile,catalog.checked()) &&
-                    old.pair().current()==catalog.current() && old.pair().candidate() in catalog.candidates())
+                    catalog.covers(old.catalog(),old.pair().candidate()) && old.pair().candidate() in catalog.candidates())
                     ResearchRoute.Evidence(old.catalog(),old.pair()) else old
                 result=previous.copy(stage=Stage.READY,catalog=catalog,proof=offer,reason="")
                 if(candidate.isNotEmpty()) {
@@ -129,7 +129,7 @@ internal object ResearchEvaluation {
                     require(age in 0L..600_000L)
                     val verified=proof.catalog()
                     val checked=minOf(verified.checked(),android.os.SystemClock.elapsedRealtime()-age)
-                    val bounded=ResearchRoute.Catalog(profile,verified.current(),verified.candidates(),checked)
+                    val bounded=verified.checkedAt(checked)
                     result=state.value.copy(stage=Stage.FINISHED,proof=ResearchRoute.Evidence(bounded,proof.pair()))
                 }
             } catch(e:Exception) {

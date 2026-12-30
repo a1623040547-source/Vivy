@@ -6,7 +6,29 @@ import org.json.*;
 // Volatile opt-in for one revision of one account. Never persisted in a project or checkpoint.
 final class ResearchRoute {
   private static final long TTL=10*60*1000L;
-  record Catalog(String profile,String current,List<String> candidates,long checked) {
+  record Catalog(String profile,String current,List<String> candidates,long checked,Map<String,Long> windows) {
+    Catalog(String profile,String current,List<String> candidates,long checked){
+      this(profile,current,candidates,checked,Map.of());
+    }
+    Catalog checkedAt(long time){return new Catalog(profile,current,candidates,time,windows);}
+    long window(String id){return windows.getOrDefault(id,0L);}
+    // A known reduction invalidates an earlier comparison. Missing metadata
+    // cannot tell us how many tokens the provider will accept.
+    boolean covers(String id,long tested){
+      return window(id)==0 || window(id)>=tested;
+    }
+    boolean covers(Catalog tested,String id){
+      return current.equals(tested.current) && covers(current,tested.window(current)) &&
+          covers(id,tested.window(id));
+    }
+    Catalog retainWindows(String id,long base,long candidate) {
+      if(!covers(current,base) || !covers(id,candidate))throw new IllegalArgumentException();
+      if((base==0 || window(current)>0) && (candidate==0 || window(id)>0))return this;
+      Map<String,Long> merged=new HashMap<>(windows);
+      if(base>0)merged.putIfAbsent(current,base);
+      if(candidate>0)merged.putIfAbsent(id,candidate);
+      return new Catalog(profile,current,candidates,checked,Map.copyOf(merged));
+    }
     boolean accepts(String id,String live,long now) {
       return profile.equals(live) && candidates.contains(id) && now>=checked && now-checked<TTL;
     }
@@ -30,7 +52,7 @@ final class ResearchRoute {
     }
     boolean available(Catalog latest,String profile,long now) {
       // Refreshing can disqualify an old result, never extend its lifetime.
-      return !revoked && ready(profile,now) && latest!=null && latest.current().equals(pair.current()) &&
+      return !revoked && ready(profile,now) && latest!=null && latest.covers(catalog,pair.candidate()) &&
           latest.accepts(pair.candidate(),profile,now);
     }
   }
@@ -59,9 +81,8 @@ final class ResearchRoute {
     try {
       if(refresh==null)return approval;
       Catalog fresh=refresh.get();
-      if(fresh.current().equals(approval.pair().current()) &&
-          fresh.accepts(approval.pair().candidate(),profile,Math.max(now,fresh.checked())) &&
-          enabled(profile,Math.max(now,fresh.checked()))==approval)return approval;
+      long checked=Math.max(now,fresh.checked());
+      if(approval.available(fresh,profile,checked) && enabled(profile,checked)==approval)return approval;
     } catch(Exception ignored){ /* Unknown prices disqualify this model. */ }
     disable(approval);
     return null;
@@ -91,10 +112,22 @@ final class ResearchRoute {
     return expected.isEmpty();
   }
 
-  // Unknown, partial, duplicated or nonzero metadata can never authorize a switch.
+  // Optional declarations can rule out a text tool exchange. Missing or
+  // unrecognized metadata still requires the normal paired tool trial.
+  private static boolean excludes(JSONArray values,String required) {
+    if(values==null || values.length()==0)return false;
+    for(int i=0;i<values.length();i++){
+      Object value=values.opt(i);
+      if(!(value instanceof String name) || name.isBlank() || required.equals(name))return false;
+    }
+    return true;
+  }
+
+  // Unknown, partial, duplicated or nonzero prices can never authorize a switch.
   static Catalog catalog(String profile,JSONObject cfg,JSONObject response,long now)throws Exception {
     String current=ConnectionBook.safe(cfg,"model");
     Set<String> seen=new HashSet<>(),accepted=new LinkedHashSet<>();
+    Map<String,Long> windows=new HashMap<>();
     JSONArray rows=response.getJSONArray("data");
     if(cfg.optBoolean("chatgpt") || response.optBoolean("has_more") || response.has("nextPageToken") ||
         rows.length()>1000)throw new ModelFailure("unsupported");
@@ -109,13 +142,18 @@ final class ResearchRoute {
       boolean free=true;
       for(Iterator<String> it=prices.keys();it.hasNext();)
         if(!prices.optString(it.next(),"").matches("0([.]0+)?"))free=false;
+      JSONObject architecture=row.optJSONObject("architecture");
+      if(excludes(row.optJSONArray("supported_parameters"),"tools") ||
+          excludes(row.optJSONArray("output_modalities"),"text") ||
+          architecture!=null && excludes(architecture.optJSONArray("output_modalities"),"text"))continue;
+      long context=row.optLong("context_window",row.optLong("context_length"));
+      if(context>0)windows.put(id,context);
       JSONArray modes=row.optJSONArray("input_modalities");
-      if(modes==null && row.optJSONObject("architecture")!=null)
-        modes=row.getJSONObject("architecture").optJSONArray("input_modalities");
+      if(modes==null && architecture!=null)modes=architecture.optJSONArray("input_modalities");
       for(int j=0;free && modes!=null && j<modes.length();j++)
         if("text".equals(modes.opt(j)))accepted.add(id);
     }
     if(!accepted.remove(current))accepted.clear();
-    return new Catalog(profile,current,List.copyOf(accepted),now);
+    return new Catalog(profile,current,List.copyOf(accepted),now,Map.copyOf(windows));
   }
 }
