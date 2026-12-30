@@ -84,9 +84,21 @@ final class Sessions {
     return text != null ? text : a.versions.get("composer", "");
   }
 
-  java.util.Map<Integer,JSONObject> takeTurns() {
+  java.util.Map<Integer,JSONObject> takeTurns() throws JSONException {
     var rows = initialTurns;
     initialTurns = null;
+    // Startup can finalize the interrupted turn after prefetch, before
+    // there is a live screen to receive finishTask's incremental update.
+    if (rows != null && a.task != null && !a.running) {
+      int seq = TurnStore.seq(a.task);
+      JSONObject cached = rows.get(seq);
+      if (cached != null && "Running".equals(cached.optString("status"))
+          && "Interrupted".equals(a.task.optString("status"))
+          && a.thread.equals(a.task.optString("thread"))
+          && cached.optString("taskId").equals(a.task.optString("taskId"))) {
+        rows.putAll(TurnStore.page(a,seq,seq));
+      }
+    }
     return rows;
   }
 
