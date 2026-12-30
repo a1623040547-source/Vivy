@@ -18,6 +18,7 @@ def region(start, end, text=store):
     return text[i:text.index(end, i)]
 
 
+receipts = (kernel.parent/"recovery/InstallReceipts.java").read_text()
 journal = (kernel.parent/"recovery/UpgradeJournal.java").read_text()
 identity = (kernel.parent/"compiler/AppIdentity.java").read_text()
 draft = (kernel.parent/"mobile/DraftExport.java").read_text()
@@ -68,7 +69,11 @@ class Migration {
       return c.moveToFirst()?c.getString(0):fallback;
     }
   }
+  static class InstallReceipts {
+""" + region("  static void save(", "  static JSONObject read(Main", receipts) + """
+  }
   static class AppIdentity {
+    static final String VIVY="test", LABEL="Vivy";
 """ + region("  static boolean acceptsInstallResult(", "  static boolean canResume(", identity) + """
   }
   static class DraftExport {
@@ -81,7 +86,7 @@ class Migration {
   static boolean callback(SQLiteDatabase db,int session,String state) throws Exception {
     Context context=new Context();
     String detail="test";
-""" + region("        JSONObject journal = read(db, KEY);", "        InstallReceipts.record(db,",journal) + """
+""" + region("        JSONObject journal = read(db, KEY);", "        TurnStore.status(db,",journal) + """
     return true;
   }
   public static void main(String[] args) throws Exception {
@@ -135,13 +140,15 @@ with tempfile.TemporaryDirectory() as tmp:
         CREATE TABLE chats(id TEXT PRIMARY KEY);
         CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,PRIMARY KEY(thread,seq));
     """)
-    # Exercise the journal decision and writes up to the receipt sinks, in one SQLite
+    # Exercise journal decisions and durable per-thread receipts in one SQLite
     # transaction. The foreground can have the same task ID or the same draft ref.
     db.executescript("""
+        CREATE TABLE install_receipts(thread TEXT,job TEXT,body TEXT,PRIMARY KEY(thread,job));
         CREATE TABLE pending_work(thread TEXT,job TEXT,base INTEGER,data TEXT,PRIMARY KEY(thread,job));
         CREATE TABLE work_refs(thread TEXT,job TEXT,revision TEXT,PRIMARY KEY(thread,job));
     """)
     for current,origin,owned,other,state,want in [
+        ("B","A",None,None,"installed","Installing"),
         ("B","A","rev:one","rev:two","cancelled","Draft saved"),
         ("B","A",None,"rev:one","failed","Paused"),
         ("B","A","rev:stale","rev:one","interrupted","Paused"),
@@ -151,7 +158,7 @@ with tempfile.TemporaryDirectory() as tmp:
         parked=current=="B"
         task=dict(thread=origin,taskId="install",status="Installing",manual=True,base=101,
                   requirement="Import",skillImport=dict(draftRef="rev:one"))
-        record=dict(task=task,taskId="install",target="test",session=17,state="submitted")
+        record=dict(task=task,taskId="install",target="test",version=701,session=17,state="confirming")
         values={"active":"101","upgrade":json.dumps(record),"task":json.dumps(dict(task,thread=current or origin))}
         if current:
             values["context.id"]=current
@@ -164,7 +171,16 @@ with tempfile.TemporaryDirectory() as tmp:
             db.execute("INSERT INTO chat_state VALUES('A','chat.status','Installing')")
             if owned:
                 db.execute("INSERT INTO chat_state VALUES('A','draft',?)",(owned,))
+        db.execute("INSERT INTO install_receipts VALUES('B','install','peer')")
+        db.execute("INSERT INTO install_receipts VALUES(?, 'install','previous')",(origin,))
+        db.execute("INSERT INTO install_receipts VALUES(?, 'later','queued')",(origin,))
         migrate(db,"callback",state)
+        rows=db.execute("SELECT thread,job,body FROM install_receipts ORDER BY rowid").fetchall()
+        assert len(rows)==3 and rows[0]==("B","install","peer") and rows[2]==(origin,"later","queued")
+        assert rows[1][:2]==(origin,"install")
+        item=json.loads(rows[1][2])
+        assert item["status"]==want and item["state"]==state and item["build"]==701
+        assert item["installed"]==(state=="installed") and not item["verified"]
         kv=dict(db.execute("SELECT k,v FROM kv"))
         saved=dict(db.execute("SELECT k,v FROM chat_state WHERE thread='A'"))
         if parked:
@@ -176,7 +192,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert db.execute("SELECT * FROM work_refs").fetchall()==expected
         assert db.execute("SELECT thread,job FROM pending_work").fetchall()==[r[:2] for r in expected]
         db.rollback()
-    print("PASS terminal journal callbacks, mounted/parked/initial drafts, sibling isolation and replay")
+    print("PASS late installer result, preserved receipt order, mounted/parked/initial drafts, sibling isolation and replay")
 
     db.execute(sql(queue,"CREATE TABLE IF NOT EXISTS task_queue"))
     owner=dict(thread="A",taskId="install",status="Installing")
