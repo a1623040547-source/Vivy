@@ -55,7 +55,8 @@ final class TaskNotifications {
               new String[]{thread, thread})) {
             if (!row.moveToFirst() || row.isNull(0)) return;
             JSONObject saved = new JSONObject(row.getString(0));
-            if (!TaskNotice.current(saved,job,result) || !thread.equals(saved.optString("thread"))) return;
+            if (!TaskNotice.current(saved,job,result) || !kind.equals(TaskNotice.kind(saved,thread,result,false))
+                || scheduled!=saved.has("scheduledBy") || rule!=saved.optInt("scheduledBy")) return;
           }
           if (scheduled || !Main.reading(thread)) post(c, thread, job, kind, rule, trace);
         } catch (Exception unavailable) {
@@ -97,13 +98,13 @@ final class TaskNotifications {
         .setContentText(zh ? "查看原会话" : "Open conversation")
         .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(redacted).setOnlyAlertOnce(true)
         .setAutoCancel(true).setContentIntent(tap).build();
-    routes.edit().putString("ticket:" + thread, token).putInt("rule:"+thread,rule).apply();
     manager.notify(thread, ID, notice);
-    trace.scheduled("ok","notification_posted",rule);
     // Tapping the newest notification should not erase another rule's delivery evidence.
-    SharedPreferences.Editor saved=routes.edit().putString("last:" + thread, receipt);
+    SharedPreferences.Editor saved=routes.edit().putString("last:" + thread, receipt)
+        .putString("ticket:" + thread, token).putInt("rule:"+thread,rule);
     if (rule>0) saved.putString(key,receipt);
     saved.apply();
+    trace.scheduled("ok","notification_posted",rule);
   }
 
   static synchronized String destination(Context c, Intent intent) {
