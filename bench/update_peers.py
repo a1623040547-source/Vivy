@@ -154,3 +154,41 @@ with tempfile.TemporaryDirectory() as tmp:
     assert db.execute("SELECT v FROM chat_state WHERE thread='E' AND k='draft'").fetchone()==("rev:work",)
     db.close()
     print("PASS replacement rollback, reopen, owner isolation, pending model, completed peer, queues and exclusions")
+
+    # F has a completed predecessor. Exercise the claim SQL used within
+    # Sessions.append, including an interrupted transaction and a late retry.
+    db=sqlite3.connect(path)
+    attachments=re.sub(r'"\s*\+\s*"', '', (kernel.parent/'app/Attachments.kt').read_text())
+    for stmt in ("CREATE TABLE IF NOT EXISTS queue_files","CREATE TRIGGER IF NOT EXISTS queue_cleanup"):
+        db.execute(sql(queue,stmt))
+    for stmt in ("CREATE TABLE IF NOT EXISTS imports","CREATE TABLE IF NOT EXISTS chat_attachments"):
+        db.execute(sql(attachments,stmt))
+    db.execute("INSERT INTO task_queue VALUES('later','F',1,'later','targetF','jobF',0,'','profile')")
+    db.execute("INSERT INTO queue_files VALUES('qF','F',0,'digest','fixture','note','text',NULL)")
+    db.commit()
+
+    def claim(seq):
+        db.execute("INSERT INTO turns VALUES('F',?,'user','next')",(seq,))
+        for stmt in ("INSERT INTO imports SELECT","INSERT INTO chat_attachments SELECT"):
+            db.execute(sql(queue,stmt),(seq,"qF","F"))
+        where=sql(queue[queue.index('    fun claim('):],"id=? AND thread=?")
+        if db.execute("DELETE FROM task_queue WHERE "+where,("qF","F")).rowcount!=1:
+            return False
+        db.execute(sql(queue,"UPDATE task_queue SET predecessor="),("qF","F"))
+        return True
+
+    assert claim(2)
+    db.close()  # no commit
+    db=sqlite3.connect(path)
+    assert db.execute("SELECT id FROM queue_files").fetchall()==[("qF",)]
+    assert claim(2)
+    db.commit()
+    assert not claim(3)
+    db.rollback()
+    assert db.execute("SELECT thread,seq FROM turns WHERE body='next'").fetchall()==[("F",2)]
+    assert db.execute("SELECT thread,seq,sha FROM imports").fetchall()==[("F",2,"digest")]
+    assert db.execute("SELECT thread,seq,name FROM chat_attachments").fetchall()==[("F",2,"note")]
+    assert not db.execute("SELECT id FROM queue_files").fetchall()
+    assert db.execute("SELECT id,predecessor FROM task_queue ORDER BY id").fetchall()==[("later","qF"),("qB","jobB")]
+    db.close()
+    print("PASS claim rollback and reopen, single receipt and attachment, next predecessor, sibling isolation")

@@ -41,9 +41,15 @@ class Gateway {
 object Schedules {
 """ + identity + """
 }
-data class Entry(val profile:String)
+data class Entry(val profile:String,val after:String="prior")
 class Queue(val gateway:Gateway){
     val host=this
+    var reviewing=false
+    val task=JSONObject().put("taskId","prior")
+    var started=false
+    fun start(){ started=true }
+    fun entries()=listOf(Entry("test"))
+""" + re.search(r"    companion object \{.*?\n    \}", queue, re.S)[0] + "\n" + queue[queue.index("    fun ready()"):queue.index("    fun matchesConnection")] + """
     fun save()=Entry("""+capture+""")
 """ + guard + """
     fun accepts(row:Entry)=!("""+condition+""")
@@ -54,6 +60,25 @@ fun main(){
     val old=Entry(original.gateway.profileKey())
     val g=Gateway()
     val q=Queue(g)
+    val allowed=setOf("Completed","Answered","Draft saved","Activated","Exported")
+    for(status in allowed + listOf("Cancelled","Running","Interrupted","Declined","Failed","Review required","Paused","Installing","Closed","")) {
+        q.started=false
+        q.task.put("status",status)
+        q.ready()
+        check(q.started==(status in allowed)) { status }
+    }
+    q.task.put("status","Activated").put("updateCall","install")
+    q.ready()
+    check(!q.started)
+    q.task.remove("updateCall")
+    q.task.put("taskId","other")
+    q.ready()
+    check(!q.started)
+    q.task.put("taskId","prior")
+    q.reviewing=true
+    q.ready()
+    check(!q.started)
+    println("PASS auto-advance statuses, pending activation receipt, predecessor and review")
     check(q.accepts(row) && q.accepts(old))
     g.revision="second"
     g.selected="B"
