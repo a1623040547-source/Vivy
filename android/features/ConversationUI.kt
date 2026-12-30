@@ -152,6 +152,11 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                 line(5,6,6,21); line(6,21,18,21); line(18,21,19,6)
                 line(10,10,10,17); line(14,10,14,17)
             }
+            "camera" -> {
+                box(2,6,20,14)
+                line(8,6,10,3); line(10,3,14,3); line(14,3,16,6)
+                drawCircle(color,4*u,point(12,13),style=Stroke(w))
+            }
             "photo" -> {
                 box(2,3,20,18)
                 drawCircle(color,1.7f*u,point(8,9))
@@ -365,10 +370,14 @@ internal fun ActionMenu(visible:Boolean,close:()->Unit,paper:Color,width:Int,
 
 @Composable
 private fun AttachmentMenu(s: ChatScreen, extensions: TextExtensions, visible:Boolean,
-                           close: () -> Unit, choose: (Boolean) -> Unit) {
+                           close: () -> Unit, takePhoto: () -> Unit, choose: (Boolean) -> Unit) {
     val ink = Color(s.spec.ink)
     val drafts=extensions.drafts.isNotEmpty() && s.draft.isNotBlank()
     ActionMenu(visible,close,Color(s.spec.paper),if(drafts) 286 else 200) {
+        DropdownMenuItem(
+            text={ Text(stringResource(R.string.vi_chat_camera)) },
+            leadingIcon={ Glyph("camera",ink,Modifier.size(21.dp)) },
+            onClick=takePhoto)
         for(photo in listOf(true,false)) {
             DropdownMenuItem(
                 text={ Text(stringResource(if(photo) R.string.vi_chat_photos else R.string.vi_chat_files)) },
@@ -974,7 +983,11 @@ private fun Composer(
                         },modifier = Modifier.size(48.dp).control(s, "@attach").semantics {
                             contentDescription=addLabel
                         }) { Glyph("add", ink,Modifier.size(20.dp)) }
-                        if (!s.trial) AttachmentMenu(s,extensions,add,{add=false}) { image ->
+                        if (!s.trial) AttachmentMenu(s,extensions,add,{add=false},takePhoto={
+                            add=false
+                            focus.clearFocus()
+                            if(s.current()) s.host.attachments.takePhoto()
+                        }) { image ->
                             add=false
                             focus.clearFocus()
                             if(s.current()) {

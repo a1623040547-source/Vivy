@@ -2,4 +2,5 @@
     <cache-path name="diagnostics" path="diagnostic-share/" />
     <cache-path name="media" path="media-share/" />
     <cache-path name="device_install" path="device-install/" />
+    <cache-path name="camera_draft" path="camera-draft/" />
 </paths>

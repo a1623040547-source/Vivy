@@ -40,7 +40,8 @@ internal class Attachments(private val host: Main) {
         private val copies=java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it,"Vivy imports") }
         private val firstOpen=java.util.concurrent.atomic.AtomicBoolean(true)
     }
-    private class Picker(val thread: String, val generation: Int, val photos: Boolean, val source: String)
+    private class Picker(val thread: String, val generation: Int, val photos: Boolean, val source: String,
+                         val camera: ShellActivity? = null)
     private class Approval(
         val items: List<AttachmentFiles.Item>, val thread: String, val generation: Int,
         val text: String
@@ -51,6 +52,7 @@ internal class Attachments(private val host: Main) {
     private var approved: Approval? = null
     private var owner by mutableStateOf<Any?>(null)
     private var picker: Picker? = null
+    private var shot: CameraDraft? = null
     private var loading: CancellationSignal? = null
     private val zh get() = host.resources.configuration.locales[0].language == "zh"
     var progress by mutableStateOf("")
@@ -69,6 +71,7 @@ internal class Attachments(private val host: Main) {
         // Only the foreground composer owns drafts. Recovery workers must never adopt them.
         if(host.recoveryThread==null) restoreDrafts()
         if(firstOpen.getAndSet(false))copies.execute{
+            runCatching{CameraDraft.prune(host.applicationContext)}
             runCatching{MediaShare.prune(host.cacheDir)}
             runCatching{AttachmentFiles(host).sweep()}
         }
@@ -192,6 +195,7 @@ internal class Attachments(private val host: Main) {
 
     /** Revoke in-flight grants without dropping another chat's unsent selection. */
     fun detach() {
+        picker?.camera?.let { closeCamera(it) }
         owner?.let { release(it) }
         val signal=loading
         loading = null
@@ -309,16 +313,59 @@ internal class Attachments(private val host: Main) {
     fun pick(source: String) = launchPicker(true, source)
     @JvmOverloads fun pickFile(source: String = "file") = launchPicker(false, source)
 
-    private fun launchPicker(photos: Boolean, source: String) {
+    fun takePhoto() {
+        val screen = host.permissionWindow() ?: return
+        launchPicker(true, "camera", screen)
+    }
+
+    fun closeCamera(screen: ShellActivity) {
+        val token = picker ?: return
+        if (token.camera === screen) finishCamera(token, false)
+    }
+
+    private fun finishCamera(token: Picker, success: Boolean) {
+        if (picker !== token) return
+        val draft = shot
+        shot = null
+        draft?.revoke(host)
+        try {
+            // Queue deletion behind the normal attachment copy, including cancellation and stale results.
+            accept(token, if (success && draft != null) Intent().setData(draft.uri) else null)
+        } finally {
+            if (draft != null) copies.execute { draft.discard() }
+        }
+    }
+
+    private fun launchPicker(photos: Boolean, source: String, camera: ShellActivity? = null) {
         if (selecting() || host.isFinishing || host.isDestroyed ||
             picker != null || approved != null || host.live == null || !host.live.current()) return
         if (items().size >= AttachmentFiles.MAX_ITEMS) {
             host.message(if (zh) "一条消息最多添加 6 项。" else "Add up to 6 attachments per message.")
             return
         }
-        val token = Picker(host.thread, host.generation, photos, source)
+        val token = Picker(host.thread, host.generation, photos, source, camera)
         picker = token
         owner = token
+        if (camera != null) {
+            copies.execute {
+                val draft = runCatching { CameraDraft.prepare(camera.applicationContext) }.getOrNull()
+                host.runOnUiThread {
+                    if (picker !== token || !current(token) || host.permissionWindow() !== camera) {
+                        if (draft != null) copies.execute { draft.discard() }
+                        finishCamera(token, false)
+                        return@runOnUiThread
+                    }
+                    shot = draft
+                    try {
+                        checkNotNull(draft).launch(camera) { finishCamera(token, it) }
+                    } catch (_: Exception) {
+                        finishCamera(token, false)
+                        host.message(if (zh) "无法打开相机。" else "Couldn't open the camera.")
+                    }
+                }
+            }
+            return
+        }
         try {
             val intent = pickerIntent(photos)
             host.startActivityForResult(intent, REQUEST_CODE)
@@ -331,9 +378,12 @@ internal class Attachments(private val host: Main) {
 
     fun result(code: Int, intent: Intent?) {
         val token = picker ?: return
+        if (token.camera == null) accept(token, intent.takeIf { code == Activity.RESULT_OK })
+    }
+
+    private fun accept(token: Picker, intent: Intent?) {
         picker = null
-        if (!current(token)) { release(token); return }
-        if (code != Activity.RESULT_OK || intent == null) { release(token); return }
+        if (!current(token) || intent == null) { release(token); return }
         val uris: Set<Uri>
         try {
             uris = selectedUris(intent)
@@ -353,7 +403,7 @@ internal class Attachments(private val host: Main) {
                 val staged = prior.toMutableList()
                 for ((index,uri) in uris.withIndex()) {
                     signal.throwIfCanceled()
-                    val item = files.read(token.thread,uri,token.photos,signal){done,total->
+                    val item = files.read(token.thread,uri,token.photos,signal,camera=token.camera!=null){done,total->
                         val part=if(total>0)"${done*100/total}%" else "${done/1024} KB"
                         host.runOnUiThread{if(loading===signal)progress="${index+1}/${uris.size} · $part"}
                     }
@@ -377,8 +427,10 @@ internal class Attachments(private val host: Main) {
                         return@runOnUiThread
                     }
                     saveDraft(staged) {
-                        val operation = if (token.photos) "attachment.pick" else "attachment.file"
-                        host.outcomes.observed(operation, token.source)
+                        if (token.camera == null) {
+                            val operation = if (token.photos) "attachment.pick" else "attachment.file"
+                            host.outcomes.observed(operation, token.source)
+                        }
                     }
                 }
             } catch (error: Throwable) {

@@ -42,5 +42,5 @@ public final class ShellActivity extends ComponentActivity {
   protected void onPause(){host.onPause(); super.onPause();}
   protected void onStop(){host.onStop(); super.onStop();}
   public void onTrimMemory(int level){super.onTrimMemory(level); if(host!=null)host.attachments.trim();}
-  protected void onDestroy(){roomPicker.close();if(host!=null)host.detach(this); super.onDestroy();}
+  protected void onDestroy(){roomPicker.close();if(host!=null){host.attachments.closeCamera(this);host.detach(this);} super.onDestroy();}
 }

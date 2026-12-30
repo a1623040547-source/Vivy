@@ -59,8 +59,14 @@ internal object AndroidDevices {
             "android.media.status" -> result("available").put("scope", "user_picker")
                 .put("requiresUserAction", true).put("operations", JSONArray())
                 .put("userActions", JSONArray().put("attachment.pick").put("attachment.file"))
-            "android.camera.status" -> result("unsupported", "capture_not_integrated")
-                .put("hardware", context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
+            "android.camera.status" -> {
+                val hardware = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+                val state = if (hardware) result("available") else result("unavailable", "no_camera_hardware")
+                state.put("scope", "composer_action").put("hardware", hardware)
+                    .put("requiresUserAction", true).put("handlerVerified", false)
+                    .put("operations", JSONArray())
+                    .put("userActions", if (hardware) JSONArray().put("attachment.camera") else JSONArray())
+            }
             else -> null
         }
     } catch (_: SecurityException) {

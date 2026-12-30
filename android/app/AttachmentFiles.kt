@@ -94,7 +94,7 @@ internal class AttachmentFiles(private val host:Main) {
             .replace(Regex("[\\p{C}]"), "").trim().takeLast(160).ifBlank { "Document" }
     }
 
-    fun read(thread:String,uri:Uri,photos:Boolean,signal:CancellationSignal,staging:File?=null,progress:(Long,Long)->Unit):Item {
+    fun read(thread:String,uri:Uri,photos:Boolean,signal:CancellationSignal,staging:File?=null,camera:Boolean=false,progress:(Long,Long)->Unit):Item {
         if(uri.scheme!="content" || uri.authority==null)throw IOException()
         val name=name(uri,signal)
         var mime=resolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
@@ -120,6 +120,8 @@ internal class AttachmentFiles(private val host:Main) {
                             if(n<0)break
                             if(n==0)throw IOException()
                             size+=n
+                            if(camera && size>CameraDraft.MAX_BYTES)
+                                throw Issue("照片超过 12 MB，请重拍较小的照片。","Photo exceeds 12 MB. Try a smaller photo.")
                             if(size>budget)throw Issue("存储空间不足。","Not enough local storage.")
                             out.write(block,0,n)
                             hash.update(block,0,n)
@@ -136,6 +138,11 @@ internal class AttachmentFiles(private val host:Main) {
             var pages=0
             var thumb:Bitmap?=null
             val format=when {
+                camera -> {
+                    thumb=decode(ImageDecoder.createSource(tmp),256,jpegOnly=true)
+                    mime="image/jpeg"
+                    "IMAGE"
+                }
                 mime.startsWith("audio/") || mime.startsWith("video/") ||
                     ext in setOf("m4a","mp3","wav","ogg","flac","aac","opus","mp4","mov","m4v","webm","3gp","mkv") -> {
                     val detected=try { MediaShare.playbackMime(tmp) } catch (_:Exception) { null }
@@ -210,7 +217,8 @@ internal class AttachmentFiles(private val host:Main) {
         require(uri.scheme=="content")
         return decode(ImageDecoder.createSource(host.contentResolver,uri),edge)
     }
-    private fun decode(source:ImageDecoder.Source,edge:Int)=ImageDecoder.decodeBitmap(source){decoder,info,_->
+    private fun decode(source:ImageDecoder.Source,edge:Int,jpegOnly:Boolean=false)=ImageDecoder.decodeBitmap(source){decoder,info,_->
+        if(jpegOnly)require(info.mimeType=="image/jpeg")
         val w=info.size.width
         val h=info.size.height
         require(w>0 && h>0 && w.toLong()*h<=64000000L)

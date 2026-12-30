@@ -1,0 +1,69 @@
+package app.vivy.android
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
+
+/** Single-use output. Never adopt a camera result URI, thumbnail or pending capture from another window. */
+internal class CameraDraft private constructor(private val file: File, val uri: Uri) {
+    private var launcher: ActivityResultLauncher<Uri>? = null
+
+    fun launch(screen: ShellActivity, done: (Boolean) -> Unit) {
+        val contract = object : ActivityResultContracts.TakePicture() {
+            override fun createIntent(context: Context, input: Uri): Intent =
+                super.createIntent(context, input).apply {
+                    clipData = ClipData.newRawUri("Photo", input)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+        }
+        val next = screen.activityResultRegistry.register(file.name, contract) { ok -> done(ok) }
+        launcher = next
+        next.launch(uri)
+    }
+
+    fun revoke(context: Context) {
+        // AndroidX removes the launched key after the result callback returns.
+        launcher?.let { pending -> android.os.Handler(android.os.Looper.getMainLooper()).post { pending.unregister() } }
+        launcher = null
+        runCatching { context.revokeUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    fun discard() { file.delete() }
+
+    companion object {
+        private const val DIR = "camera-draft"
+        const val MAX_BYTES = 12_000_000L
+
+        fun prepare(context: Context): CameraDraft {
+            val dir = File(context.cacheDir.canonicalFile, DIR)
+            check(dir.canonicalFile == dir && (dir.mkdirs() || dir.isDirectory))
+            val file = File.createTempFile("photo-", ".jpg", dir)
+            try {
+                return output(context, file)
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            }
+        }
+
+        private fun output(context: Context, file: File) = CameraDraft(file,
+            FileProvider.getUriForFile(context, context.packageName + ".diagnostics", file, "Camera.jpg"))
+
+        // Called once on the serial imports executor, before the first launch in a new process.
+        fun prune(context: Context) {
+            val dir = File(context.cacheDir.canonicalFile, DIR)
+            if (dir.canonicalFile != dir) return
+            dir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("photo-") && file.name.endsWith(".jpg")) {
+                    runCatching { output(context, file).revoke(context) }
+                    file.delete()
+                }
+            }
+        }
+    }
+}
