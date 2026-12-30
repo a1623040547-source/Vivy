@@ -100,6 +100,28 @@ public final class CompositionTest {
         .getJSONArray("members").getJSONObject(0).getString("id").equals("skill_creator"));
     JSONObject design=catalog.query(new JSONObject("{member:mobile_design}"),tools.definitions,"{}");
     check(design.toString().contains("session_log") && design.toString().contains("patterns"));
+    JSONObject ui=catalog.query(new JSONObject("{member:UI,refresh:true}"),tools.definitions,"{}")
+        .getJSONArray("members").getJSONObject(0);
+    check(ui.getString("id").equals("mobile_design") && ui.getJSONObject("actionSpecs").has("contrast")
+        && !ui.getJSONObject("actionSpecs").has("render") && !ui.has("searchAliases"));
+    for(String term:List.of("UI","UI design","contrast","animation","界面设计","动效","数据表达")){
+      JSONObject first=catalog.query(new JSONObject().put("query",term).put("refresh",true),tools.definitions,"{}")
+          .getJSONArray("members").getJSONObject(0);
+      check(first.getString("id").equals("mobile_design") && !first.has("searchAliases") && !first.has("actionSpecs"));
+    }
+    check(catalog.query(new JSONObject("{query:UI,refresh:true}"),tools.definitions,"{}")
+        .getJSONArray("members").toString().contains("ui_preview"));
+    JSONArray independent=new JSONArray("[{id:mobile_design,version:'1'}]");
+    JSONObject uiKey=new JSONObject("{member:ui}");
+    check(new CoreCatalog(independent,312,true,"Running",false,false,false)
+        .query(uiKey,tools.definitions,"{}").has("error"));
+    independent.put(new JSONObject("{id:vivy_core,members:[mobile_design]}"))
+        .put(new JSONObject("{id:ui,version:'1',reason:disabled}"));
+    JSONObject exact=new CoreCatalog(independent,312,true,"Running",false,false,false)
+        .query(uiKey,tools.definitions,"{}").getJSONArray("members").getJSONObject(0);
+    check(exact.getString("id").equals("ui") && !exact.getBoolean("available"));
+    check(!new CoreCatalog(apps,312,true,"Running",false,true,false)
+        .query(uiKey,tools.definitions,"{}").toString().contains("actionSpecs"));
     JSONObject interaction=catalog.query(new JSONObject("{member:interaction_design}"),tools.definitions,"{}")
         .getJSONArray("members").getJSONObject(0);
     check(interaction.getJSONObject("resources").has("interactions"));

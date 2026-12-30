@@ -19,6 +19,17 @@ final class CoreCatalog {
       if(m!=null)installed.put(m.optString("id"),m);
     }
   }
+  // Discovery only. A real in-scope id always wins, and calls still use the returned id.
+  private String resolveMember(String key) {
+    if(!key.equalsIgnoreCase("ui") || installed.containsKey(key))return key;
+    if(installed.containsKey("ui"))return "ui";
+    JSONObject core=installed.get(ID);
+    JSONArray members=core==null?null:core.optJSONArray("members");
+    if(members!=null && installed.containsKey("mobile_design"))
+      for(int i=0;i<members.length();i++)
+        if("mobile_design".equals(members.optString(i)))return "mobile_design";
+    return key;
+  }
   private static boolean offers(JSONArray definitions,String name) {
     for(int i=0;i<definitions.length();i++)if(name.equals(definitions.optJSONObject(i).optString("name")))return true;
     return false;
@@ -69,7 +80,7 @@ final class CoreCatalog {
         .put("scope","Public extension name or capability only");
   }
   JSONObject query(JSONObject request,JSONArray definitions,String build)throws JSONException {
-    String key=request.optString("member").trim();
+    String key=resolveMember(request.optString("member").trim());
     String q=request.optString("query").trim().toLowerCase(Locale.ROOT);
     int offset=Math.max(0,request.optInt("offset")),matched=0;
     JSONObject result=new JSONObject().put("catalog",ID).put("build",version);
@@ -78,7 +89,8 @@ final class CoreCatalog {
     visit(ID,reachable);
     reachable.addAll(installed.keySet());
     Map<String,Integer> scores=new HashMap<>();
-    for(String id:reachable)scores.put(id,score(q,id,installed.get(id)));
+    String preferred=resolveMember(q);
+    for(String id:reachable)scores.put(id,preferred.equals(id)?300:score(q,id,installed.get(id)));
     List<String> ordered=new ArrayList<>(reachable);
     if(!q.isEmpty())ordered.sort(Comparator.comparingInt((String id)->scores.get(id)).reversed());
     for(String id:ordered) {

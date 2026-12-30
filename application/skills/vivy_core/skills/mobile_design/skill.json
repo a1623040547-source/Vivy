@@ -8,6 +8,7 @@
   "runtime": "compiled",
   "description": "Design layouts, swipeable tabs, feedback and data displays",
   "descriptionZh": "设计布局、滑动切换的标签页、交互反馈和数据呈现",
+  "searchAliases": "UI design, user interface, design system, components, motion, animation, contrast, data visualization, 界面设计, 设计系统, 组件, 动效, 动画, 对比度, 数据表达, 数据可视化, 状态生命周期",
   "agentGuide": "Start from the task and the actual screen. Read the patterns resource for layout, motion and data. For tabs, use Tab pages and Tab checks to inspect the moving seam and indicator. Compare alternatives on identical inputs. Use contrast for flat sRGB pairs. For trusted code, inspect core_info(member=ui_preview) and use render with relevant states or steps; check covers logic. Compare real device frames for gestures and motion, session_log for timing. Report results, not test instructions.",
   "hostTools": [
     "session_log"

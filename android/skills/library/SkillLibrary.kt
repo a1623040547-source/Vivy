@@ -115,7 +115,7 @@ internal class LiveSkillSource(private val host: Main) : SkillSource {
                     entry.optString("placement") == "applications",root,
                     listOf("name","description").mapNotNull { key ->
                         entry.optString(if(zh) key else key+"Zh").trim().takeIf { it.isNotEmpty() && it!=label(key) }
-                    }.joinToString(" "))
+                    }.plus(entry.optString("searchAliases").take(256)).joinToString(" ").trim())
             }.getOrNull()
         }.toList()
         cached = next
