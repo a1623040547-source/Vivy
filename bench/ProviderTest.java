@@ -1086,8 +1086,8 @@ final class ProviderTest {
     JSONObject evidence=new JSONObject("{job:mine,status:Completed,reply:prepared,truncated:false,nextGoal:verify}");
     check(!full.offerStep("mine") && !full.receiptCall("mine","task_delegate",resume));
     for(String bad : List.of("{status:Cancelled}","{job:other}","{truncated:true}","{error:missing}","{reply:''}","{nextGoal:''}")){
-      JSONObject invalid=new JSONObject(evidence.toString()), patch=new JSONObject(bad);
-      for(String key:patch.keySet())invalid.put(key,patch.get(key));
+      JSONObject invalid=new JSONObject(evidence.toString()), stepOverride=new JSONObject(bad);
+      for(String key:stepOverride.keySet())invalid.put(key,stepOverride.get(key));
       full.observed("mine",invalid);
       check(!full.offerStep("mine"));
     }
@@ -1341,8 +1341,13 @@ final class ProviderTest {
       for(boolean room:new boolean[]{false,true}) {
         NativeTools parent=new NativeTools(true,app,false,null);
         if(room)parent.detachedWorkspace(true);
-        parent.delegation();
-        JSONObject schema=parent.definitions.getJSONObject(parent.definitions.length()-2).getJSONObject("inputSchema");
+        parent.delegation(room);
+        JSONObject schema=null;
+        for(int index=0;index<parent.definitions.length();index++){
+          JSONObject def=parent.definitions.getJSONObject(index);
+          if("task_delegate".equals(def.getString("name")))schema=def.getJSONObject("inputSchema");
+        }
+        check(schema!=null && schema.getJSONObject("properties").has("nextGoal")==room);
         JSONArray mandatory=schema.getJSONArray("required");
         check(schema.getJSONObject("properties").has("mode") && mandatory.length()==2 &&
             Set.of(mandatory.getString(0),mandatory.getString(1)).equals(Set.of("slot","goal")));

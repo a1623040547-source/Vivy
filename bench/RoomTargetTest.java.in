@@ -31,7 +31,7 @@ final class RoomTargetTest {
     String goal=args.optString("goal").trim();
     String owner="chat",thread="agent";
     JSONObject workspace=saved("/vivy","/vivy","1").put("session",thread);
-    JSONObject identity=new JSONObject();
+    JSONObject identity=new JSONObject(),step=null;
     // INSERT_PREFLIGHT
     bound=new JSONObject(identity.toString());
     return target;
