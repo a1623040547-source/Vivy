@@ -117,6 +117,31 @@ public final class RoomMessagesTest {
       db.execSQL("UPDATE room_orders SET state='forgotten'");
       check(history.roomMessages(new JSONObject("{job:work}"),OWNER,task,"project-key").has("error"));
       unavailable("{job:work}");
+      db.execSQL("ALTER TABLE turns ADD COLUMN deliveryReply TEXT");
+      db.execSQL("UPDATE turns SET deliveryReply='PDF draft' WHERE thread='r' AND seq=1");
+      db.execSQL("CREATE TABLE turn_public(thread TEXT,seq INTEGER,job TEXT,item TEXT,body TEXT)");
+      db.execSQL("INSERT INTO turn_public VALUES('r',1,'original','comment:1','first'),('r',1,'other','comment:2','internal')");
+      java.util.Set<String> shown=java.util.Set.of("now");
+      JSONArray earlier=RoomWindow.earlier(db,OWNER,"",shown);
+      check(earlier.length()==2 && earlier.getJSONObject(0).getString("input").equals("parallel"));
+      check(!earlier.toString().contains("internal") && !earlier.toString().contains("other-job"));
+      check(earlier.getJSONObject(1).getString("citation").equals("PDF draft"));
+      check(earlier.getJSONObject(1).getString("reply").equals("first\n\nlater answer"));
+      check(RoomWindow.earlier(db,OWNER,"alien",shown).length()==0);
+      for(int i=0;i<78;i++){
+        String id="past-"+i;
+        int seq=120+i;
+        db.execSQL("INSERT INTO room_turns VALUES(?,?,'r',?,?)",new Object[]{OWNER,id,id,seq});
+        db.execSQL("INSERT INTO turns(thread,seq,role,body,startJob) VALUES('r',?,'user',?,?)",new Object[]{seq,id,id});
+        db.execSQL("INSERT INTO turn_runs VALUES('r',?,?,'Answered','internal')",new Object[]{seq,id});
+      }
+      java.util.Set<String> window=new java.util.HashSet<>();
+      for(int i=14;i<78;i++)window.add("past-"+i);
+      JSONArray a=RoomWindow.earlier(db,OWNER,"",window);
+      check(a.length()==13 && a.getJSONObject(0).getString("uid").equals("past-13"));
+      JSONArray b=RoomWindow.earlier(db,OWNER,a.getJSONObject(11).getString("uid"),window);
+      check(b.getJSONObject(0).getString("uid").equals("past-1") && !b.toString().contains("past-2"));
+      System.out.println("Earlier display: 64 live rows, scoped cursor, original citation, concurrent lane and late reply passed");
       db.execSQL("DROP TABLE room_orders");
       db.execSQL("DROP TABLE room_agents");
       check(history.currentMessages(new JSONObject("{seq:1}")).getJSONArray("messages").length()==1);

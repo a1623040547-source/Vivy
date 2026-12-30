@@ -47,6 +47,51 @@ final class RoomWindow {
     }
   }
 
+  // Read-only display history. Never put the archive back into the live agent window.
+  // Scope the cursor as well as the rows. Concurrent lanes share the order of admission.
+  static JSONArray earlier(SQLiteDatabase db,String owner,String before,java.util.Set<String> visible) throws Exception {
+    if(visible.size()>64)throw new IllegalArgumentException();
+    java.util.List<String> args=new java.util.ArrayList<>();
+    args.add(owner);
+    String filter="";
+    if(!before.isEmpty()){
+      filter=" AND b.rowid<(SELECT rowid FROM room_turns WHERE scope=? AND origin=?)";
+      args.add(owner);
+      args.add(before);
+    }
+    if(!visible.isEmpty()){
+      filter+=" AND b.origin NOT IN ("+String.join(",",java.util.Collections.nCopies(visible.size(),"?"))+")";
+      args.addAll(visible);
+    }
+    JSONArray page=new JSONArray();
+    try(Cursor c=db.rawQuery("SELECT b.origin,u.body,u.recordedAt,u.deliveryReply,f.body,b.thread,b.seq,b.job FROM room_turns b "+
+        "JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent') "+
+        "JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "+
+        "JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job "+
+        "LEFT JOIN turns f ON f.thread=b.thread AND f.seq=(SELECT MAX(t.seq) FROM turns t "+
+        "WHERE t.thread=b.thread AND t.seq>b.seq AND t.role='assistant' AND t.replyJob=b.job) "+
+        "WHERE b.scope=?"+filter+" ORDER BY b.rowid DESC LIMIT 13",args.toArray(new String[0]))){
+      while(c.moveToNext()){
+        String id=c.getString(0),body=c.getString(1);
+        // Never attach an adjacent answer without an exact replyJob. Public
+        // commentary belongs to this turn even if its final answer was interrupted.
+        StringBuilder text=new StringBuilder();
+        String last=null;
+        try(Cursor part=db.rawQuery("SELECT body FROM turn_public WHERE thread=? AND seq=? AND job=? "+
+            "AND item LIKE 'comment:%' ORDER BY rowid",new String[]{c.getString(5),c.getString(6),c.getString(7)})){
+          while(part.moveToNext()){
+            last=part.getString(0);
+            if(last!=null && !last.isBlank())text.append(last).append("\n\n");
+          }
+        }
+        if(!c.isNull(4) && !c.getString(4).equals(last))text.append(c.getString(4));
+        page.put(new JSONObject().put("uid",id).put("input",body)
+            .put("at",c.getString(2)).put("citation",c.getString(3)).put("reply",text.toString().trim()));
+      }
+    }
+    return page;
+  }
+
   static String carry(SQLiteDatabase db, String chat, int seq, String nativeId, String project) throws Exception {
     if(seq<2)return "";
     try(Cursor c=db.rawQuery(

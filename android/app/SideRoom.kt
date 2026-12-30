@@ -169,6 +169,18 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         RoomComparisonDetail(host,scope(roomId),id,revision,{current() && visible()},onAnswer,onBack,recordedAnswer)
     }
 
+    suspend fun earlierMessages(roomId:String,before:String,shown:Set<String>):List<JSONObject> {
+        check(current())
+        val owner=scope(roomId)
+        val epoch=host.access.epoch()
+        val rows=withContext(Dispatchers.IO){
+            val page=RoomWindow.earlier(host.versions.db,owner,before,shown)
+            (0 until page.length()).map{page.getJSONObject(it)}
+        }
+        check(current() && host.access.epoch()==epoch)
+        return rows
+    }
+
     suspend fun agentTurn(roomId:String,sourceUid:String):JSONObject? {
         check(current() && visible())
         val owner=scope(roomId)
