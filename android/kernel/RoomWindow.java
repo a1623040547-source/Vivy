@@ -47,34 +47,94 @@ final class RoomWindow {
     }
   }
 
-  // Read-only display history. Never put the archive back into the live agent window.
-  // Scope the cursor as well as the rows. Concurrent lanes share the order of admission.
+  // Presentation only. Never feed retired cards, comments or controls into model history.
+  static void openDisplay(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_display(scope TEXT NOT NULL,origin TEXT NOT NULL,"+
+        "content TEXT NOT NULL,PRIMARY KEY(scope,origin))");
+    db.execSQL("CREATE INDEX IF NOT EXISTS display_room ON room_display(scope)");
+  }
+
+  // The caller keeps a durable outbox until this transaction returns. Replaying
+  // it must not replace a snapshot or change its cursor after process death.
+  static void retire(SQLiteDatabase db,String owner,JSONArray batch) throws Exception {
+    if(batch.length()==0)return;
+    db.beginTransaction();
+    try {
+      for(int i=0;i<batch.length();i++){
+        JSONObject row=batch.getJSONObject(i);
+        String id=row.getString("uid");
+        if(id.isBlank())throw new IllegalArgumentException();
+        db.execSQL("INSERT OR IGNORE INTO room_display(scope,origin,content) VALUES(?,?,?)",
+            new Object[]{owner,id,row.toString()});
+      }
+      db.setTransactionSuccessful();
+    } finally { db.endTransaction(); }
+  }
+
+  static boolean hasEarlier(SQLiteDatabase db,String owner,java.util.Set<String> visible)throws Exception{
+    return read(db,owner,"",visible,true).length()>0;
+  }
+
   static JSONArray earlier(SQLiteDatabase db,String owner,String before,java.util.Set<String> visible) throws Exception {
+    return read(db,owner,before,visible,false);
+  }
+
+  private static JSONArray read(SQLiteDatabase db,String owner,String before,java.util.Set<String> visible,boolean probe) throws Exception {
     if(visible.size()>64)throw new IllegalArgumentException();
     java.util.List<String> args=new java.util.ArrayList<>();
     args.add(owner);
-    String filter="";
-    if(!before.isEmpty()){
-      filter=" AND b.rowid<(SELECT rowid FROM room_turns WHERE scope=? AND origin=?)";
-      args.add(owner);
-      args.add(before);
-    }
+    String omit="";
     if(!visible.isEmpty()){
-      filter+=" AND b.origin NOT IN ("+String.join(",",java.util.Collections.nCopies(visible.size(),"?"))+")";
+      omit=" AND b.origin NOT IN ("+String.join(",",java.util.Collections.nCopies(visible.size(),"?"))+")";
       args.addAll(visible);
     }
     JSONArray page=new JSONArray();
-    try(Cursor c=db.rawQuery("SELECT b.origin,u.body,u.recordedAt,u.deliveryReply,f.body,b.thread,b.seq,b.job FROM room_turns b "+
+    // Display snapshots cover every eviction since upgrade, including local-only
+    // exchanges. Core rows from before upgrade form the older tail of the same list.
+    long cursor=Long.MAX_VALUE;
+    if(!before.isEmpty()){
+      try(Cursor c=db.rawQuery("SELECT rowid FROM room_display WHERE scope=? AND origin=?",new String[]{owner,before})){
+        cursor=c.moveToFirst()?c.getLong(0):0;
+      }
+    }
+    if(cursor>0){
+      args.add(Long.toString(cursor));
+      try(Cursor c=db.rawQuery("SELECT "+(probe?"1":"b.content")+" FROM room_display b WHERE b.scope=?"+
+          omit+" AND b.rowid<? ORDER BY b.rowid DESC LIMIT "+(probe?1:13),args.toArray(new String[0]))){
+        while(c.moveToNext()){
+          if(probe)return page.put(true);
+          page.put(new JSONObject(c.getString(0)));
+        }
+      }
+      args.remove(args.size()-1);
+      if(page.length()==13)return page;
+    }else{
+      omit+=" AND b.rowid<(SELECT rowid FROM room_turns WHERE scope=? AND origin=?)";
+      args.add(owner);
+      args.add(before);
+    }
+    String from=" FROM room_turns b "+
         "JOIN room_agents a ON a.thread=b.thread AND a.scope IN (b.scope,b.scope||'/concurrent') "+
         "JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "+
-        "JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job "+
-        "LEFT JOIN turns f ON f.thread=b.thread AND f.seq=(SELECT MAX(t.seq) FROM turns t "+
-        "WHERE t.thread=b.thread AND t.seq>b.seq AND t.role='assistant' AND t.replyJob=b.job) "+
-        "WHERE b.scope=?"+filter+" ORDER BY b.rowid DESC LIMIT 13",args.toArray(new String[0]))){
+        "JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job ";
+    String where=" WHERE b.scope=?"+omit+
+        " AND NOT EXISTS(SELECT 1 FROM room_display d WHERE d.scope=b.scope AND d.origin=b.origin) ORDER BY b.rowid DESC LIMIT ";
+    if(probe){
+      try(Cursor c=db.rawQuery("SELECT 1"+from+where+"1",args.toArray(new String[0]))){
+        return c.moveToFirst()?page.put(true):page;
+      }
+    }
+    // Before replyJob, only the opening exchange has a provably unique possible
+    // request. Never infer the owner of an unbound late or interleaved answer.
+    try(Cursor c=db.rawQuery("SELECT b.origin,u.body,u.recordedAt,u.deliveryReply,f.body,b.thread,b.seq,b.job"+from+
+        "LEFT JOIN turns f ON f.thread=b.thread AND f.role='assistant' AND f.seq=COALESCE("+
+        "(SELECT MAX(t.seq) FROM turns t WHERE t.thread=b.thread AND t.seq>b.seq AND t.role='assistant' AND t.replyJob=b.job),"+
+        "CASE WHEN b.seq=1 AND r.status IN ('Answered','Completed') THEN 2 END) "+
+        "AND (f.replyJob=b.job OR (f.replyJob IS NULL AND b.seq=1 AND f.seq=2 "+
+        "AND NOT EXISTS(SELECT 1 FROM room_turns other WHERE other.thread=b.thread AND other.seq=1 AND other.job<>b.job)))"+
+        where+(13-page.length()),args.toArray(new String[0]))){
       while(c.moveToNext()){
         String id=c.getString(0),body=c.getString(1);
-        // Never attach an adjacent answer without an exact replyJob. Public
-        // commentary belongs to this turn even if its final answer was interrupted.
         StringBuilder text=new StringBuilder();
         String last=null;
         try(Cursor part=db.rawQuery("SELECT body FROM turn_public WHERE thread=? AND seq=? AND job=? "+

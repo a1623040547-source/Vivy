@@ -121,6 +121,7 @@ public final class RoomMessagesTest {
       db.execSQL("UPDATE turns SET deliveryReply='PDF draft' WHERE thread='r' AND seq=1");
       db.execSQL("CREATE TABLE turn_public(thread TEXT,seq INTEGER,job TEXT,item TEXT,body TEXT)");
       db.execSQL("INSERT INTO turn_public VALUES('r',1,'original','comment:1','first'),('r',1,'other','comment:2','internal')");
+      RoomWindow.openDisplay(db);
       java.util.Set<String> shown=java.util.Set.of("now");
       JSONArray earlier=RoomWindow.earlier(db,OWNER,"",shown);
       check(earlier.length()==2 && earlier.getJSONObject(0).getString("input").equals("parallel"));
@@ -142,6 +143,44 @@ public final class RoomMessagesTest {
       JSONArray b=RoomWindow.earlier(db,OWNER,a.getJSONObject(11).getString("uid"),window);
       check(b.getJSONObject(0).getString("uid").equals("past-1") && !b.toString().contains("past-2"));
       System.out.println("Earlier display: 64 live rows, scoped cursor, original citation, concurrent lane and late reply passed");
+      String room="app/boundary";
+      db.execSQL("INSERT INTO room_agents VALUES('app/boundary','legacy')");
+      java.util.Set<String> live=new java.util.LinkedHashSet<>();
+      for(int i=1;i<=65;i++){
+        String uid="in"+i;
+        int seq=2*i-1;
+        db.execSQL("INSERT INTO room_turns VALUES(?,?,'legacy',?,?)",new Object[]{room,uid,uid,seq});
+        db.execSQL("INSERT INTO turns(thread,seq,role,body,startJob) VALUES('legacy',?,'user',?,?)",new Object[]{seq,uid,uid});
+        db.execSQL("INSERT INTO turn_runs VALUES('legacy',?,?,'Answered','internal')",new Object[]{seq,uid});
+        db.execSQL("INSERT INTO turns(thread,seq,role,body) VALUES('legacy',?,'assistant',?)",new Object[]{seq+1,"answer"+i});
+        if(i==65)live.remove("in1");
+        live.add(uid);
+        if(i>=63)check(RoomWindow.hasEarlier(db,room,live)==(i==65));
+      }
+      check(RoomWindow.earlier(db,room,"",live).getJSONObject(0).getString("reply").equals("answer1"));
+      db.execSQL("UPDATE turns SET replyJob='foreign' WHERE thread='legacy' AND seq=2");
+      check(RoomWindow.earlier(db,room,"",live).getJSONObject(0).getString("reply").isEmpty());
+      db.execSQL("UPDATE turns SET replyJob=NULL WHERE thread='legacy' AND seq=2");
+      live.remove("in2");
+      check(RoomWindow.earlier(db,room,"",live).getJSONObject(0).getString("reply").isEmpty());
+      JSONArray batch=new JSONArray();
+      for(int i=2;i<29;i++)batch.put(new JSONObject().put("uid",i==2?"in2":"local"+i)
+          .put("reply","verified"+i).put("citation","source"+i));
+      RoomWindow.retire(db,room,batch);
+      RoomWindow.retire(db,room,batch);
+      JSONArray firstPage=RoomWindow.earlier(db,room,"",live);
+      check(firstPage.getJSONObject(0).getString("uid").equals("local28"));
+      RoomWindow.retire(db,room,new JSONArray("[{uid:'arrived-later'}]"));
+      RoomWindow.retire(db,"else",new JSONArray("[{uid:'other-chat'}]"));
+      check(RoomWindow.earlier(db,room,"other-chat",live).length()==0);
+      JSONArray second=RoomWindow.earlier(db,room,firstPage.getJSONObject(11).getString("uid"),live);
+      check(second.getJSONObject(0).getString("uid").equals("local16"));
+      JSONArray third=RoomWindow.earlier(db,room,second.getJSONObject(11).getString("uid"),live);
+      check(third.length()==4 && third.getJSONObject(2).getString("reply").equals("verified2"));
+      check(third.getJSONObject(2).getString("citation").equals("source2"));
+      check(third.getJSONObject(3).getString("reply").equals("answer1"));
+      check(android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM turns WHERE thread='legacy' AND role='assistant' AND replyJob IS NULL",null)==65);
+      System.out.println("Display history passed: 63/64/65, legacy owner, ambiguous and wrong job, replay, mixed cursor, concurrent append and unchanged original rows");
       db.execSQL("DROP TABLE room_orders");
       db.execSQL("DROP TABLE room_agents");
       check(history.currentMessages(new JSONObject("{seq:1}")).getJSONArray("messages").length()==1);

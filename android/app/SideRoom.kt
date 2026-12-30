@@ -170,6 +170,19 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         RoomComparisonDetail(host,scope(roomId),id,revision,{current() && visible()},onAnswer,onBack,recordedAnswer)
     }
 
+    suspend fun prepareHistory(roomId:String,shown:Set<String>,pending:String):Boolean {
+        check(current())
+        val owner=scope(roomId)
+        val epoch=host.access.epoch()
+        val present=withContext(Dispatchers.IO){
+            val db=host.versions.db
+            RoomWindow.retire(db,owner,org.json.JSONArray(pending))
+            RoomWindow.hasEarlier(db,owner,shown)
+        }
+        check(current() && host.access.epoch()==epoch)
+        return present
+    }
+
     suspend fun earlierMessages(roomId:String,before:String,shown:Set<String>):List<JSONObject> {
         check(current())
         val owner=scope(roomId)
