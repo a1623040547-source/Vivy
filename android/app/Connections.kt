@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.*
@@ -399,7 +400,13 @@ internal class Connections(private val host: Main) {
             }){Text(if(resume)host.getString(R.string.vi_connection_resume) else host.getString(R.string.vi_connection_compare))}})
         val offers=listData?.candidates().orEmpty().filterNot { ready && proof?.pair()?.candidate()==it }
         val running=job.stage==ResearchEvaluation.Stage.RUNNING
-        LazyColumn(Modifier.fillMaxSize()) {
+        val rows=rememberLazyListState()
+        LaunchedEffect(failed) {
+            // The inline error is above the viewport on longer catalogues.
+            if(visible && failed && listData!=null && rows.firstVisibleItemIndex>0)
+                android.widget.Toast.makeText(host,R.string.vi_connection_refresh_failed,android.widget.Toast.LENGTH_SHORT).show()
+        }
+        LazyColumn(Modifier.fillMaxSize(),state=rows) {
             item(key="heading") {
               Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 if(running) {
