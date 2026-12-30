@@ -84,10 +84,12 @@ final class ProjectInspection {
     }
     JSONArray rows=new JSONArray(),misses=new JSONArray(),names=new JSONArray();
     JSONObject result=new JSONObject().put("revision",revision).put("matches",rows).put("misses",misses);
+    Set<String> hints=new LinkedHashSet<>();
     Map<List<Object>,JSONArray> citations=new LinkedHashMap<>();
     for(String term:terms){
       JSONObject part=inspect("",revision,"",files,new JSONObject().put("action","search").put("query",term));
       if(part.has("more") || part.has("morePaths"))throw new IOException("Narrow the search or query one term.");
+      if(part.has("hint"))hints.add(part.getString("hint"));
       if(part.has("paths"))names.put(new JSONObject().put("term",term).put("paths",part.getJSONArray("paths")));
       JSONArray hits=part.getJSONArray("matches");
       if(hits.length()==0 && !part.has("paths"))misses.put(term);
@@ -104,6 +106,10 @@ final class ProjectInspection {
       }
     }
     if(names.length()>0)result.put("filenameHints",names);
+    if(!hints.isEmpty()){
+      result.put("hint",String.join(" ",hints));
+      if(result.toString().length()>10486)result.remove("hint");
+    }
     String wire=result.toString();
     if(wire.length()>10486 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(wire))
       throw new IOException("Use fewer or narrower search terms.");

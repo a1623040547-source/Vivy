@@ -21,6 +21,14 @@ final class GroupReadTest {
     if(hits.length()!=2 || hits.getJSONObject(0).getJSONArray("terms").length()!=2 ||
         hits.getJSONObject(1).getInt("line")!=2 || !result.getJSONArray("misses").getString(0).equals("tap") ||
         result.getJSONArray("filenameHints").length()!=2)throw new AssertionError(result);
+    String hint=result.getString("hint");
+    if(!hint.contains("project_list") || !hint.contains("project_read"))throw new AssertionError(result);
+    JSONObject partial=ProjectInspection.searchGroup("r",demo,new JSONObject("{query:'Open',also:['absent','missing'],revision:'r'}"));
+    String fallback=partial.getString("hint");
+    if(!fallback.contains("project_list") || fallback.contains("project_read") ||
+        fallback.indexOf("project_list")!=fallback.lastIndexOf("project_list"))throw new AssertionError(partial);
+    if(ProjectInspection.searchGroup("r",demo,new JSONObject("{query:'Open',also:['board'],revision:'r'}")).has("hint"))
+      throw new AssertionError("Full literal matches should stay compact");
     for(String bad:new String[]{"[]","[' ']","[1]","[a,b,c,d,e,f,g,h]"}){
       try{ProjectInspection.searchGroup("r",demo,query.put("also",new JSONArray(bad)));throw new AssertionError();}
       catch(IOException expected){}
