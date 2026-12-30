@@ -148,7 +148,7 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
         val temp = File.createTempFile("event-", ".part",dir)
         try {
             val hash = MessageDigest.getInstance("SHA-256")
-            if (document.isEmpty()) hash.update("$job/$seq/".toByteArray())
+            if (document.isEmpty()) DeliveryReceipts.bindMedia(hash,job,seq)
             else DeliveredDocument.bind(hash,thread,seq,document)
             DigestOutputStream(temp.outputStream().buffered(),hash).use(write)
             require(temp.length() in 1..MAX)

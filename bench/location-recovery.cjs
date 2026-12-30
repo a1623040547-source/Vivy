@@ -31,6 +31,15 @@ function run(failure) {
   receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Plan a short trip. Use my location if available.'});
   const check = (operation,inputs) => receive('decision',{op:'invoke',name:'android.run',args:{operation,inputs}});
   const current='location.current', status='location.status';
+  if (failure.receipts) {
+    check('media.receipts',{});
+    receive('invoke',{status:'ok',receipts:[]});
+    check('media.deliver',{filename:'test.md',content:'sample'});
+    receive('invoke',{status:'ok',delivery:{id:'a'.repeat(64),state:'attached'}});
+    check('media.receipts',{});
+    assert.deepEqual(calls,['media.receipts','media.deliver','media.receipts']);
+    return;
+  }
   if (failure.permissionState==='first_request') {
     check(current);
     receive('invoke',failure);
@@ -111,3 +120,11 @@ run({status:'permission_required',permissionState:'first_request'});
 run({other:true});
 run({exports:true});
 console.log('Worker: equivalent flags deduplicated, missing permission can prompt, confirmed grant resumes once, unrelated operation keys preserved.');
+
+run({receipts:true});
+const guard = new Function('hostOperations',read('intelligence/interruption.js')+'\n;return preventReplay;')([['invoke']]);
+const resume = operation => guard({interruption:{completed:[],uncertain:['invoke']}},
+  {op:'invoke',name:'android.run',args:{operation}});
+resume('media.receipts');
+assert.throws(()=>resume('media.deliver'),/earlier attempt/);
+console.log('Delivery recheck after write and uncertain interruption, replay refused.');

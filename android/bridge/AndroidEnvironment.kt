@@ -36,6 +36,7 @@ internal object AndroidEnvironment {
         "media.clip" to "Remux local video and optional audio to MP4. path, startMs/endMs. Starts at preceding sync frame, reports actual sample times. Up to 120 seconds and 64 MiB.",
         "media.levels" to "Measure audio in a local file. path, optional startMs/endMs (120s, 64 MiB decoded), count 1–24 equal windows capped by duration in ms. RMS and peak dBFS, floor -96, null for gaps, no_samples if all empty. No transcription.",
         "media.audio" to "Extract an audio track. path, optional startMs/endMs, format m4a (default) or wav. Up to 120 seconds and 64 MiB.",
+        "media.receipts" to "Check explicit deliveries for this turn or a prior user seq from session_history. Optional id for one file. Only attached confirms local integrity. Never proves user viewing.",
         "media.deliver" to "Attach a finished local image, video or audio (64 MiB), or UTF-8 Markdown/HTML document (256 KiB, self-contained HTML with inline JS, no external resources) to this conversation. For optional room feedback use one visible <output data-vivy-result> with a short single-line result. Use path or, for new documents, filename and content together without a path. Use for requested deliverables, not intermediate observations. No external sharing.",
         "camera.status" to "Camera hardware and manual chat + → Camera action only. Handler unverified. No automatic capture.",
         "health.status" to "Check Android 14+ Health Connect read access for steps. No records or permission prompt.",
@@ -73,6 +74,10 @@ internal object AndroidEnvironment {
             if(!authorized())return JSONObject().put("status","cancelled")
             return try {
                 val files=AttachmentFiles(host)
+                if(operation=="receipts")return DeliveryReceipts.read(host.versions.db,
+                    java.io.File(files.mediaRoot(thread),"events"),thread,seq,SessionLog.of(host).project,
+                    host.agentScope,host.task.optJSONObject("roomTarget")?.optString("id")
+                        ?.takeIf{it.isNotEmpty()}?.let{SessionLog.id(it)},host.task,input,::authorized)
                 val path=host.space.target().getString("path")
                 val media=java.io.File(files.mediaRoot(thread),EnvironmentStore.hash(path))
                 val events=ChatArtifacts(host,thread,seq,job)
@@ -177,6 +182,8 @@ internal object AndroidEnvironment {
             host.task.optBoolean("planMode") || host.task.optBoolean("draftQuestion"))return reject("task_access")
         if(!scope.authorized())return reject("scope_changed")
         val name="android.$key"
+        if(key=="media.receipts" && args.has("inputs") && args.opt("inputs") !is JSONObject)
+            return reject("invalid_input")
         val input=args.optJSONObject("inputs") ?: JSONObject()
         if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)
         if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
