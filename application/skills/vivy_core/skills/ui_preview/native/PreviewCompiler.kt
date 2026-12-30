@@ -23,7 +23,7 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
         check(job.mkdirs())
         val kit=engine.tools()
         val sdk="$kit/android/android.jar"
-        val aapt=ctx.applicationInfo.nativeLibraryDir+"/libaapt2.so"
+        val aapt=ComponentInputs.builder(ctx).bin.path+"/libaapt2.so"
         val res=File(job,"res").apply { mkdir() }
         val src=File(job,"src").apply { mkdir() }
         val generated=File(dir,"generated")

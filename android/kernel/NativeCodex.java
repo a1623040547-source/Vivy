@@ -344,7 +344,7 @@ final class NativeCodex {
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
         (a.gateway.modelRevision()+"/"+a.task.optString("projectId")+"/"+tools.checkout+"/"+tools.definitions).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
-    binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
+    binary = ComponentInputs.runtime(a);
   }
 
   // No terminal input, host paths, environment or credentials from the model.
@@ -1198,7 +1198,7 @@ final class NativeCodex {
     pb.environment().put("CODEX_HOME",store.getCanonicalPath());
     File bin=new File(canonical,"bin");
     check(bin.mkdir());
-    Files.createSymbolicLink(new File(bin,"git").toPath(),new File(binary.getParent(),"libgit.so").toPath());
+    Files.createSymbolicLink(new File(bin,"git").toPath(),new File(host.getApplicationInfo().nativeLibraryDir,"libgit.so").toPath());
     pb.environment().put("PATH","/system/bin:"+bin);
     for (String who:new String[]{"AUTHOR","COMMITTER"}) {
       pb.environment().put("GIT_"+who+"_NAME","Vivy");
