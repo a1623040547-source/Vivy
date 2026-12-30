@@ -180,7 +180,6 @@ final class NativeCodex {
   private final AtomicReference<NativeTools.Handoff> handoff=new AtomicReference<>();
 
   // One NativeCodex instance per bound turn. Never share progress across jobs or worker threads.
-  private volatile String publishedRoomText;
 
   private boolean subscribed(){
     var ref=host.roomWindow;
@@ -689,7 +688,7 @@ final class NativeCodex {
       byte[] result;
       NativeTools.Handoff ready=handoff.getAndSet(null);
       byte[] authored=ready==null || cached!=null || oneShot!=null || steering.get()!=null || !agents.isEmpty()
-          ?null:ready.finish(source.optJSONArray("input"),subscribed(),publishedRoomText);
+          ?null:ready.finish(source.optJSONArray("input"),subscribed());
       try {
       if(authored!=null){
         result=authored;
@@ -1502,8 +1501,6 @@ final class NativeCodex {
             if ("commentary".equals(item.optString("phase"))) {
               preview.accept("");
               TurnStore.publish(host,chat,userSeq,task,"comment:"+item.getString("id"),item.getString("text"));
-              if(foregroundRoom && !worker && !item.getString("text").isBlank())
-                publishedRoomText=item.getString("text");
             } else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));

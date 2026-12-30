@@ -97,7 +97,7 @@ Filter by `kind`, `seq`, `subtree`, `after`, `limit`, `build`, or `skill` with a
 
 Schema 2 uses stable local identifiers for app, project, session, turn, and skill in `skill_call`. Build identifies the version. `metrics=true` counts filtered retained events, errors, model responses and total time, tool results, completed turn events, and verified installations. Count retries individually. Completion does not establish acceptance. Startup and crash events remain local to the global log.
 
-TurnStore keys public commentary by chat, original user message, task, and Core item ID. Stream independent UI entries, restore terminal content from storage, and group tool activity under the source turn. Core owns model history. Reading history never expands the model prompt.
+TurnStore keys public commentary by chat, original user message, task, and Core item ID. Stream independent UI entries, restore terminal content from storage, and group tool activity under the source turn. An accepted delegation delivers its own handoff after progress. RoomThreads suppresses identical final text while preserving distinct questions. Core owns model history. Reading history never expands the model prompt.
 
 [ChatDirectory](android/app/ChatDirectory.kt) orders headers by pin, update time, and row ID. Fetch 64 with one-row lookahead. Search loaded titles, paths, and names first, then scan batches until the next result or exhaustion. Fetch recent user summaries only for same-directory duplicates. Read committed headers and messages off the source-operation queue. Cancel stale reads on navigation. Index project heads by parent and merge.
 

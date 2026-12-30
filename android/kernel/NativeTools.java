@@ -455,7 +455,7 @@ final class NativeTools {
 
     // A separate network request is unnecessary only when the model already
     // wrote the reply and the exact call has been acknowledged by the runtime.
-    byte[] finish(JSONArray rows,boolean live,String previousParagraph) {
+    byte[] finish(JSONArray rows,boolean live) {
       if(!live || rows==null || rows.length()<3)return null;
       try{
         int i=rows.length()-2;
@@ -470,34 +470,18 @@ final class NativeTools {
         if(value instanceof JSONArray parts && parts.length()==1)value=parts.getJSONObject(0).opt("text");
         if(!(value instanceof String raw) || !equals(accepted(call,text,new JSONObject(raw))))return null;
         // Do not cut off a parallel batch or an intervening user message.
-        String published=null;
-        boolean crossedDiscovery=false;
         while(--i>=0){
           JSONObject prior=rows.getJSONObject(i);
           String type=prior.optString("type");
           if(type.equals("message") && prior.optString("role").equals("user"))break;
-          if(type.equals("function_call_output")){
-            // Only cross paired discovery calls. A steer or any other action starts a new context.
-            if(i==0 || published!=null || previousParagraph==null)break;
-            JSONObject lookup=rows.getJSONObject(i-1);
-            if(!"function_call".equals(lookup.opt("type")) || !"core_info".equals(lookup.opt("name"))
-                || lookup.optString("call_id").isEmpty() || !lookup.optString("call_id").equals(prior.opt("call_id")))break;
-            crossedDiscovery=true;
-            i--;
-            continue;
-          }
+          if(type.equals("function_call_output"))break;
           if(!type.equals("reasoning") && !type.equals("message"))return null;
-          if(published==null && "assistant".equals(prior.opt("role")) && "commentary".equals(prior.opt("phase"))){
-            Object body=prior.opt("content");
-            if(body instanceof JSONArray items && items.length()==1)body=items.getJSONObject(0).opt("text");
-            if(body instanceof String line && !line.isBlank())published=line;
-          }
         }
         if(i<0)return null;
-        if(crossedDiscovery && !previousParagraph.equals(published))published=null;
-        // Relay the model's own words through the normal final-message lifecycle.
+        // TurnStore already owns progress. The acknowledged call owns the final
+        // message, including any question that wasn't in the earlier progress.
         JSONObject choice=new JSONObject().put("finish_reason","stop")
-            .put("message",new JSONObject().put("content",published==null?text:published));
+            .put("message",new JSONObject().put("content",text));
         return new ChatWire().decode(new JSONObject().put("choices",new JSONArray().put(choice)));
       }catch(Exception unknown){return null;}
     }
