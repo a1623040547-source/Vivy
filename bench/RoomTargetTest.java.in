@@ -6,7 +6,7 @@ import java.util.*;
 // Execute the reservation preflight from BackgroundWork against two independent mounts.
 final class RoomTargetTest {
   static class RoomOrders {
-    static final class Order { final String room,state,target; final boolean read; Order(String r,String s,String t,boolean b){room=r;state=s;target=t;read=b;} }
+    static final class Order { final String room,state,target; final boolean read; String source="{}"; Order(String r,String s,String t,boolean b){room=r;state=s;target=t;read=b;} }
     static boolean research(Order o){return o.read;}
     Order prior;
     Order byJob(String id){return "original".equals(id)?prior:null;}
@@ -23,11 +23,14 @@ final class RoomTargetTest {
   static final RoomTargetTest a=new RoomTargetTest();
   final Space space=new Space();
   static JSONObject error(String code)throws Exception{return new JSONObject().put("error",code);}
+  static JSONObject bound;
   static JSONObject select(JSONObject t,boolean room,JSONObject args,String path,RoomOrders.Order old)throws Exception {
     boolean research=true;
     String owner="chat",thread="agent";
     JSONObject workspace=saved("/vivy","/vivy","1").put("session",thread);
+    JSONObject identity=new JSONObject();
     // INSERT_PREFLIGHT
+    bound=new JSONObject(binding);
     return target;
   }
   static void check(boolean condition){if(!condition)throw new AssertionError();}
@@ -39,8 +42,11 @@ final class RoomTargetTest {
     a.space.mounts.put("/vivy",worker);
     a.space.mounts.put("/local/amber",source);
     check(select(restored,true,empty,"",null)==source);
+    check(bound.getJSONObject("sourceMount").getString("id").equals("A"));
     check(select(restored,false,empty,"",null)==worker);
+    check(!bound.has("sourceMount"));
     check(select(restored,true,empty,"/vivy",null)==worker);
+    check(bound.getJSONObject("sourceMount").getString("path").equals("/local/amber"));
     task.remove("roomTarget");
     check(select(task,true,empty,"",null).has("error"));
     var previous=new RoomOrders.Order("chat","accepted",source.toString(),true);
@@ -54,6 +60,10 @@ final class RoomTargetTest {
     check(select(restored,true,empty,"/local/amber",null).optString("error").equals("workspace_changed"));
     check(select(task,true,change,"",null)==later);
     check(select(task,true,empty,"",previous).getString("revision").equals("5"));
+    check(!bound.has("sourceMount")); // Legacy slots retain their original binding.
+    previous.source=new JSONObject().put("sourceMount",source).toString();
+    check(select(restored,true,empty,"",previous).getString("revision").equals("5"));
+    check(bound.getJSONObject("sourceMount").getString("id").equals("A"));
     a.space.mounts.put("/local/amber",saved("/local/amber","B","5"));
     check(select(restored,true,empty,"",null).has("error"));
     check(select(restored,true,empty,"/local/amber",null).optString("error").equals("workspace_changed"));
