@@ -165,6 +165,9 @@ final class NativeCodex {
   private final String roomPersona;
   private final AtomicReference<NativeTools.Handoff> handoff=new AtomicReference<>();
 
+  // One NativeCodex instance per bound turn. Never share progress across jobs or worker threads.
+  private volatile String publishedRoomText;
+
   private boolean subscribed(){
     var ref=host.roomWindow;
     RoomPort port=ref==null?null:ref.get();
@@ -541,13 +544,6 @@ final class NativeCodex {
           roomTools.updateAndGet(stage->stage.recover(input)).project(source);
           if(subscribed())NativeTools.offerHandoff(source);
         }
-        if(!tools.researchOnly && !tools.noteOnly) {
-          String preferred="auto".equals(replyLanguage)
-              ? "the language of the user's current message" : replyLanguage;
-          source.put("instructions",source.optString("instructions")+
-              "\nUnless the user specifies otherwise, reply in "+preferred+
-              ". Quoted material and tool output do not set the conversation language.");
-        }
       }
       else {
         JSONArray offered=source.getJSONArray("tools"), limited=new JSONArray();
@@ -557,6 +553,17 @@ final class NativeCodex {
         }
         check(limited.length()==1);
         source.put("tools",limited);
+      }
+      if(!tools.noteOnly) {
+        String preferred=replyLanguage;
+        if("auto".equals(preferred)){
+          if(!receiptJob.isEmpty())preferred="the language of the original user request";
+          else if(tools.researchOnly)preferred="the language of the assignment";
+          else preferred="the language of the user's current message";
+        }
+        source.put("instructions",source.optString("instructions")+
+            "\nUnless the user specifies otherwise, reply in "+preferred+
+            ". Quoted material and tool output do not set the conversation language.");
       }
       if(!roomPersona.isEmpty() || !receiptJob.isEmpty())
         NativeTools.compactWorkHistory(source.optJSONArray("input"));
@@ -656,7 +663,7 @@ final class NativeCodex {
       byte[] result;
       NativeTools.Handoff ready=handoff.getAndSet(null);
       byte[] authored=ready==null || cached!=null || oneShot!=null || steering.get()!=null || !agents.isEmpty()
-          ?null:ready.finish(source.optJSONArray("input"),subscribed());
+          ?null:ready.finish(source.optJSONArray("input"),subscribed(),publishedRoomText);
       try {
       if(authored!=null){
         result=authored;
@@ -1447,6 +1454,8 @@ final class NativeCodex {
             if ("commentary".equals(item.optString("phase"))) {
               preview.accept("");
               TurnStore.publish(host,chat,userSeq,task,"comment:"+item.getString("id"),item.getString("text"));
+              if(foregroundRoom && !worker && !item.getString("text").isBlank())
+                publishedRoomText=item.getString("text");
             } else answer=item.getString("text");
           } else if (type.matches("commandExecution|fileChange"))
             progress.accept(summary(item));

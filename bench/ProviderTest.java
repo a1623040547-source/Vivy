@@ -170,7 +170,7 @@ final class ProviderTest {
     JSONObject projectedHandoff=new JSONObject(all.toString());
     NativeTools.offerHandoff(projectedHandoff);
     check(projectedHandoff.toString().contains("handoff") && !all.toString().contains("\"handoff\""));
-    for(String mode:List.of("live","parts","published","lost","failed","parallel","newer","otherJob","otherCall","otherText","bad","steer")){
+    for(String mode:List.of("live","parts","published","discovery","corrected","differentAction","lost","failed","parallel","newer","otherJob","otherCall","otherText","bad","steer")){
       String text="我去核对一下。";
       JSONObject accepted=new JSONObject("{job:task,origin:'owner/slot',status:pending}");
       NativeTools.describeHandoff(accepted,"owner",true);
@@ -178,6 +178,13 @@ final class ProviderTest {
       check(h!=null && NativeTools.Handoff.accepted("a","",accepted)==null);
       JSONArray records=new JSONArray("[{type:message,role:user,content:question}]");
       if(mode.equals("published"))records.put(new JSONObject("{type:message,role:assistant,phase:commentary,content:[{type:output_text,text:checking}]}"));
+      if(Set.of("discovery","corrected","differentAction").contains(mode)){
+        records.put(new JSONObject("{type:message,role:assistant,phase:commentary,content:investigating}"));
+        if(mode.equals("corrected"))records.put(new JSONObject("{type:message,role:user,content:change}"));
+        records.put(new JSONObject("{type:function_call,name:core_info,call_id:lookup}")
+            .put("name",mode.equals("differentAction")?"project_read":"core_info"));
+        records.put(new JSONObject("{type:function_call_output,call_id:lookup,output:catalog}"));
+      }
       if(mode.equals("parallel"))records.put(new JSONObject("{type:function_call,name:project_read,call_id:sibling}"));
       records.put(new JSONObject("{type:function_call,name:task_delegate,call_id:a}").put("arguments",
           new JSONObject().put("handoff",mode.equals("otherText")?"guess":text).toString()));
@@ -194,10 +201,16 @@ final class ProviderTest {
       records.put(output);
       if(mode.equals("steer"))records.put(new JSONObject("{type:message,role:user,content:change}"));
       String before=records.toString();
-      byte[] delivered=h.finish(records,!mode.equals("lost"));
+      String prior=switch(mode){
+        case "discovery","corrected","differentAction" -> "investigating";
+        case "live","parts" -> null;
+        default -> "prior";
+      };
+      byte[] delivered=h.finish(records,!mode.equals("lost"),prior);
       check(records.toString().equals(before));
-      if(mode.equals("published"))check("checking".equals(ChatWire.validate(delivered)));
-      else if(Set.of("live","parts").contains(mode))check(text.equals(ChatWire.validate(delivered)));
+      if(mode.equals("discovery"))check("investigating".equals(ChatWire.validate(delivered)));
+      else if(mode.equals("published"))check("checking".equals(ChatWire.validate(delivered)));
+      else if(Set.of("live","parts","corrected","differentAction").contains(mode))check(text.equals(ChatWire.validate(delivered)));
       else check(delivered==null);
     }
     JSONObject delegated=new JSONObject(all.toString());
