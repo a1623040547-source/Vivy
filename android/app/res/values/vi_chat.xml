@@ -18,4 +18,8 @@
     <string name="vi_task_choose">Choose a task</string>
     <string name="vi_task_gone">This task is no longer available. Choose another task.</string>
     <string name="vi_chat_latest">Go to latest</string>
+    <string name="vi_restore_conflict">Saved changes conflict with the current interface.</string>
+    <string name="vi_restore_review">Review changes</string>
+    <string name="vi_restore_explain">The rebuild will keep the current files listed above and restore the remaining changes. The original snapshot stays in history.</string>
+    <string name="vi_restore_keep">Keep current files and rebuild</string>
 </resources>

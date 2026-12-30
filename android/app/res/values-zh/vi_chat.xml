@@ -18,4 +18,8 @@
     <string name="vi_task_choose">选择任务</string>
     <string name="vi_task_gone">该任务已不可用，请重新选择。</string>
     <string name="vi_chat_latest">查看最新消息</string>
+    <string name="vi_restore_conflict">已保存的改动与当前界面有冲突。</string>
+    <string name="vi_restore_review">查看冲突</string>
+    <string name="vi_restore_explain">重新构建时将保留以上文件的当前版本，恢复其余改动。原始快照仍保存在历史记录中。</string>
+    <string name="vi_restore_keep">保留当前文件并重新构建</string>
 </resources>

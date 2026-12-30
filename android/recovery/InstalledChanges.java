@@ -9,10 +9,12 @@ import org.json.*;
 final class InstalledChanges {
   final boolean historical,overBudget;
   final String names;
+  final List<String> retained;
   final SkillImport candidate;
   final JSONObject live;
   final RuntimePackages packages;
-  private InstalledChanges(boolean historical,boolean overBudget,String names,SkillImport candidate,JSONObject live,RuntimePackages packages) {
+  private InstalledChanges(boolean historical,boolean overBudget,String names,SkillImport candidate,JSONObject live,RuntimePackages packages,Set<String> retained) {
+    this.retained=Collections.unmodifiableList(new ArrayList<>(retained));
     this.historical=historical;this.overBudget=overBudget;this.names=names;this.candidate=candidate;this.live=live;this.packages=packages;
   }
 
@@ -61,6 +63,7 @@ final class InstalledChanges {
           JSONObject lines=catalog.optJSONObject("lines"),states=catalog.optJSONObject("states");
           JSONObject state=states==null?null:states.optJSONObject(UpgradeJournal.digest(old));
           JSONObject members=state==null?null:state.getJSONObject("members");
+          Set<String> retained=new TreeSet<>();
           List<SkillImport> modules=new ArrayList<>();
           for(Map.Entry<String,String> member:versions.entrySet()) {
             String id=member.getKey(), version=member.getValue(), dir=roots.get(id);
@@ -86,8 +89,19 @@ final class InstalledChanges {
                   (!Objects.equals(old.opt(key),after.opt(key)) || key.startsWith(SkillImport.ROOT)))
                 throw new SkillImport.Conflict("conflict");
               JSONObject result=v.store.history.merge(before,next,after);
-              if(result.getJSONArray("conflicts").length()!=0)throw new SkillImport.Conflict("conflict");
+              JSONArray conflicts=result.getJSONArray("conflicts");
               next=result.getJSONObject("source");
+              for(int i=0;i<conflicts.length();i++) {
+                String path=conflicts.getString(i);
+                // A review may omit a saved presentation edit, never replace host code.
+                if(!path.matches("application/presentation/(screen|dialogs)[.]json") ||
+                    !before.has(path) || !after.has(path) || !now.has(path))
+                  throw new SkillImport.Conflict("conflict");
+                retained.add(path);
+                next.put(path,now.getString(path));
+              }
+              for(String path:retained)if(!Objects.equals(next.opt(path),now.opt(path)))
+                throw new SkillImport.Conflict("conflict");
             } else if(spec.has("sources")||spec.has("modules")||spec.has("rules"))
               throw new SkillImport.Conflict("unknown_base");
             // Retain local edits to the installed module. No remote download.
@@ -103,9 +117,9 @@ final class InstalledChanges {
           }
           next.put(SkillScope.FILE,pins.toString()+"\n");
           for(SkillImport item:modules)shelf.plan(item,next,null);
-          return new InstalledChanges(historical,false,title,new SkillImport(now,next,title,rev),now,shelf);
+          return new InstalledChanges(historical,false,title,new SkillImport(now,next,title,rev),now,shelf,retained);
         } catch(Exception conflict) {
-          return new InstalledChanges(historical,conflict instanceof SkillImport.Capacity,title,null,now,shelf);
+          return new InstalledChanges(historical,conflict instanceof SkillImport.Capacity,title,null,now,shelf,Collections.emptySet());
         }
       }
     }

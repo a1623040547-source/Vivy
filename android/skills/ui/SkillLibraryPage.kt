@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,20 +118,35 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         }
         val recovery: @Composable () -> Unit = {
             restore?.let { prior ->
+                val needsReview = prior.retained.isNotEmpty()
+                var reviewing by remember(prior) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp)) {
                     Text(prior.names,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
                     Text(if(prior.overBudget) t("The combined source exceeds the workspace limit. Your saved version is intact.","合并后的源码超过工作空间上限。原版本已保留。")
                         else if(prior.candidate==null) t("Previous version saved. Changes need review.","旧版本已保留，部分改动需要合并。")
+                        else if(needsReview) stringResource(R.string.vi_restore_conflict)
                         else if(prior.historical)t("From an older installation. Restore only if you still want these items.","来自较早的安装记录。仅在仍需要这些项目时恢复。")
                         else t("Rebuild with your saved apps and skills.","将已保存的应用和技能合并到当前版本。"),fontSize=14.sp)
+                    if(needsReview && reviewing) {
+                        prior.retained.forEach { path ->
+                            Text(path, Modifier.padding(vertical=8.dp),fontSize=15.sp,fontWeight=FontWeight.Medium)
+                        }
+                        Text(stringResource(R.string.vi_restore_explain),fontSize=14.sp)
+                        TextButton(onClick={reviewing=false}) { Text(stringResource(android.R.string.cancel)) }
+                    }
                     if(prior.candidate!=null) Button(onClick={
+                        if(needsReview && !reviewing) {
+                            reviewing=true
+                            return@Button
+                        }
                         if(s.current() && root.isShowing) runCatching {
                             check(prior.live===host.versions.live && prior.packages===library.shelf.snapshot())
                             draftBlocked = host.live?.draft?.isNotBlank() == true
                             if(!draftBlocked) host.tasks.installSkill(prior.candidate)
                         }.onFailure { issue=true }
                     },modifier=Modifier.padding(top=8.dp).fillMaxWidth()){
-                        Text(if(prior.historical)t("Restore from history","从历史版本恢复") else t("Restore together","一并恢复"))
+                        Text(if(needsReview) stringResource(if(reviewing) R.string.vi_restore_keep else R.string.vi_restore_review)
+                            else if(prior.historical)t("Restore from history","从历史版本恢复") else t("Restore together","一并恢复"))
                     }
                 }
             }
