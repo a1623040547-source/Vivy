@@ -891,7 +891,10 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           try { RoomExecution.INSTANCE.restore(this); }
           catch (Exception unavailable) { /* Keep the original lease for the next mount. */ }
         }
-        if(recoveryThread!=null)sessions.changed();
+        if(recoveryThread!=null) {
+          live.retireWorkerSurface();
+          sessions.changed();
+        }
         TaskWidget.refresh(this);
         UpgradeDestination.resume(this,pendingOutcome!=null);
         if(pendingOutcome!=null) openOutcome();

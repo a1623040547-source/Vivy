@@ -440,6 +440,14 @@ internal class ChatScreen private constructor(
         behavior.submit("start")
     }
 
+    // A detached worker still needs its first real layout for the startup check.
+    // Its messages remain observable by the foreground recovery page.
+    fun retireWorkerSurface() {
+        if (host.recoveryThread != null && checked && !trial && visit == null) {
+            view.setContent {}
+        }
+    }
+
     private fun mountScreen() {
         if (trial) {
             view.alpha = 0f
