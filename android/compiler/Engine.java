@@ -479,7 +479,7 @@ final class Engine {
             source.toString().getBytes(StandardCharsets.UTF_8));
       }
       File unsigned = new File(job, "unsigned.apk"), signed = new File(job, "signed.apk");
-      CheckedBuild checked=update?new CheckedBuild(home,context.getApplicationInfo().sourceDir+":"+version+
+      CheckedBuild checked=update?new CheckedBuild(home,inputs.identity()+":"+context.getApplicationInfo().sourceDir+":"+version+
           ":"+UpgradeJournal.digest(source)):null;
       if (checked==null || !checked.take(unsigned)) {
         packageSource(source,update,target,version,assets,unsigned);

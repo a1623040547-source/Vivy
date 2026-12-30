@@ -18,6 +18,8 @@ final class ComponentInputs {
     bin = new File(assets.getApplicationInfo().nativeLibraryDir);
   }
 
+  String identity() { return assets.getApplicationInfo().sourceDir; }
+
   InputStream open(String name) throws IOException {
     return assets.getAssets().open(name);
   }
@@ -61,6 +63,11 @@ final class ComponentInputs {
           String key = app.sourceDir + ":" + pin;
           if (!verified.contains(key)) {
             if (!pin.equals(digest(new File(app.sourceDir)))) continue;
+            if (role.equals("builder")) {
+              try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(app.sourceDir)) {
+                if (zip.getEntry("assets/kit.xz") == null || zip.getEntry("assets/kit.id") == null) continue;
+              }
+            }
             verified.add(key);
           }
           Context resources = host.createPackageContext(name, 0);
@@ -68,6 +75,7 @@ final class ComponentInputs {
           if (!app.sourceDir.equals(resolved.sourceDir)
               || !app.nativeLibraryDir.equals(resolved.nativeLibraryDir)) continue;
           ComponentInputs candidate = new ComponentInputs(resources);
+          if (role.equals("builder") && !new File(candidate.bin,"libaapt2.so").canExecute()) continue;
           if (new File(candidate.bin, executable).canExecute()) return candidate;
         } catch (Exception unavailable) {
           // The pinned prior revision remains eligible when a candidate disappears.

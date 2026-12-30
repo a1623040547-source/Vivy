@@ -244,6 +244,12 @@ public final class PersonalPackage {
         }
         if (host != null)
           try (ZipFile parent = new ZipFile(host)) {
+            ZipEntry pins = parent.getEntry("assets/components.properties");
+            if (pins != null) {
+              try (InputStream in = parent.getInputStream(pins)) {
+                archive.add(pins.getName(), in, null);
+              }
+            }
             for (String path :
                 new String[] {
                   "lib/arm64-v8a/libvivycore.so",
@@ -261,6 +267,7 @@ public final class PersonalPackage {
                   "lib/arm64-v8a/libjrun.so",
                   "lib/arm64-v8a/libaapt2.so"
                 }) {
+              if (pins != null && ProductContract.external(path)) continue;
               ZipEntry e = parent.getEntry(path);
               if (e == null) throw new IOException("Missing compiler input " + path);
               try (InputStream in = parent.getInputStream(e)) {
