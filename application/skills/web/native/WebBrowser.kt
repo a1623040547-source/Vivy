@@ -105,21 +105,7 @@ class WebBrowserActivity : ComponentActivity() {
         guided = intent.getBooleanExtra("guided", false)
         if (guided) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         brief = intent.getStringExtra("brief").orEmpty()
-        // This activity starts in a cold process. Let a platform view draw
-        // before initializing Compose and Chromium on the same main thread.
-        val opening = android.widget.TextView(this).apply {
-            text = t("Opening browser…", "正在打开浏览器…")
-            gravity = android.view.Gravity.CENTER
-            setTextColor(0xff191919.toInt())
-            setBackgroundColor(android.graphics.Color.WHITE)
-            textSize = 16f
-        }
-        setContentView(opening)
-        opening.postOnAnimation {
-            opening.post {
-                if (!isDestroyed && !isFinishing) setContent { Browser() }
-            }
-        }
+        setContent { Browser() }
     }
 
     // WebView initialization needs the main thread. Draw the browser controls first.

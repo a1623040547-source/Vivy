@@ -3,7 +3,7 @@
         <service android:name=".WebAgentService" android:exported="false" android:process=":web_agent" />
         <activity android:name=".WebAgentActivity" android:exported="false" android:process=":web_agent"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|density|fontScale" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".WebBrowserActivity" android:exported="false" android:process=":browser"
+        <activity android:name=".WebBrowserActivity" android:theme="@style/ViBrowser" android:exported="false" android:process=":browser"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|density|fontScale" android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
