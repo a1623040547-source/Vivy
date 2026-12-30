@@ -41,7 +41,7 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
 }
 
 @Composable internal fun ReadingEntry(s:ChatScreen,thread:String,seq:Int,zh:Boolean,
-                                     plan:String?=null,ref:Attachments.Ref?=null,room:RoomDocument?=null,port:RoomPort?=null) {
+                                     plan:String?=null,ref:Attachments.Ref?=null,room:RoomDocument?=null,port:RoomPort?=null,reply:((RoomDocument)->Boolean)?=null) {
     fun bound()=s.current() && (if(room==null) s.host.thread==thread else port?.current()==true)
     val html=ref?.stored?.endsWith(".html")==true
     require((plan!=null) != (ref!=null))
@@ -82,6 +82,11 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                             if(preview && bound())source=result.singleOrNull()?.text
                         }
                         val content=parts
+                        if(content?.isNotEmpty()==true && bound() && room!=null && reply!=null) {
+                            TextButton({
+                                if(page.isShowing && bound() && reply(room)) page.dismiss()
+                            }) { Text(if(zh)"在对话中引用" else "Reply in chat") }
+                        }
                         if(html && !preview && bound()) TextButton({preview=true}) {
                             Text(if(zh)"返回预览" else "Back to preview")
                         }

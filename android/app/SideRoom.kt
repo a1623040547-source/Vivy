@@ -22,8 +22,20 @@ internal interface SideRoom {
 /** Dispatch through an isolated lease only. Never submit to the mounted conversation. */
 internal class RoomPort(private val screen: ChatScreen, private val room:String) {
     private val host = screen.host
-    @Composable fun DeliveredDocuments(roomId:String,sourceUid:String,zh:Boolean) =
-        RoomDocuments(screen,this,scope(roomId),sourceUid,zh)
+    @Composable fun DeliveredDocuments(roomId:String,sourceUid:String,zh:Boolean, reply:((RoomDocument)->Boolean)?=null) =
+        RoomDocuments(screen,this,scope(roomId),sourceUid,zh,reply)
+    // Only native gestures can cite a delivery. Never forward HTML as instructions.
+    suspend fun citation(roomId:String, document:RoomDocument):String {
+        check(current() && document.owner==scope(roomId))
+        withContext(Dispatchers.IO) {
+            verifiedDocument(host,document.thread,document.seq,document.ref,document)
+        }
+        check(current() && attachedHere())
+        return JSONObject().put("replyToDelivery",JSONObject()
+            .put("sourceUid",document.uid).put("job",document.job)
+            .put("thread",document.thread).put("turn",document.seq)
+            .put("position",document.ref.position).put("version",document.ref.stored)).toString()
+    }
     @Composable fun SentAttachments(roomId:String,sourceUid:String,zh:Boolean,pending:(@Composable () -> Unit)?=null) =
         RoomSentAttachments(screen,scope(roomId),sourceUid,zh,pending)
     @Composable fun AttachmentButton(roomId:String,zh:Boolean,enabled:Boolean=true) =
