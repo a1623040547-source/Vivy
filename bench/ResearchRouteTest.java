@@ -43,7 +43,22 @@ final class ResearchRouteTest {
     return new JSONObject("{pricing:{prompt:0,completion:'0.0',request:0},input_modalities:[text]}").put("id",id);
   }
 
+  static void delegation() throws Exception {
+    JSONObject parent=new JSONObject().put("effort","high");
+    JSONObject saved=new JSONObject(), replay=new JSONObject(), legacy=new JSONObject();
+    ResearchRoute.bindEffort(saved,parent,null);
+    ResearchRoute.bindEffort(replay,parent.put("effort","low"),saved.toString());
+    check(saved.toString().equals(replay.toString()));
+    check("high".equals(ResearchRoute.workerEffort(replay,"")));
+    check("medium".equals(ResearchRoute.workerEffort(replay,"medium")));
+    ResearchRoute.bindEffort(legacy,parent,"{}");
+    check(legacy.length()==0 && ResearchRoute.workerEffort(legacy,"").isEmpty());
+    ResearchRoute.bindEffort(legacy,parent.put("effort",""),null);
+    check(legacy.length()==0);
+  }
+
   public static void main(String[] a)throws Exception{
+    delegation();
     JSONObject sample=new JSONObject().put("a/theme.xml","warm").put("b/theme.xml","cool");
     JSONObject search=new JSONObject().put("action","search").put("query","theme.xml");
     JSONObject paths=ProjectInspection.inspect("app","rev","title",sample,search);

@@ -453,6 +453,12 @@ final class Tasks {
         return;
       }
       if (!manual && !repair) a.gateway.beginTurn();
+      // Re-selecting the same sealed destination can change its ciphertext.
+      if (resume && a.task.has("roomOrigin") && a.task.optBoolean("readOnly")
+          && !a.task.optString("effort").isEmpty()) {
+        if (!RoomExecution.INSTANCE.resumable(a,a.task)) return;
+        a.task.put("effortProfile",a.gateway.profileKey());
+      }
       researchRoute=null;
       cache = manual ? new PromptCache("https://localhost", "offline") : a.gateway.promptCache();
       JSONObject dialogue = null, previous = null;
@@ -526,8 +532,11 @@ final class Tasks {
               .put("roomProfile",Schedules.INSTANCE.foregroundProfile(a.gateway));
         if(a.agentReceipt!=null && a.task.optBoolean("roomForeground"))
           a.task.put("roomReceipt",a.agentReceipt);
-        if (order!=null && RoomOrders.research(order))
+        if (order!=null && RoomOrders.research(order)) {
           a.task.put("readOnly",true).put("installExcluded",true).put("planMode",false);
+          a.task.put("effort",ResearchRoute.workerEffort(new JSONObject(order.source),
+              a.task.getString("effort")));
+        }
         if (order!=null) a.task.put("roomOwner",order.room)
             .put("roomOrigin",order.origin);
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);

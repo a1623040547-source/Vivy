@@ -67,6 +67,18 @@ final class ResearchRoute {
     return null;
   }
 
+  // A delegated worker starts a blank thread. Capture the parent's explicit
+  // setting once, preserving the exact source of an already reserved slot.
+  static void bindEffort(JSONObject identity, JSONObject task, String prior) throws JSONException {
+    String level=prior==null?task.optString("effort"):new JSONObject(prior).optString("manualEffort");
+    if(!level.isEmpty())identity.put("manualEffort",level);
+  }
+
+  // Connection identity is already sealed in the order lease.
+  static String workerEffort(JSONObject identity,String local) {
+    return local.isEmpty()?identity.optString("manualEffort"):local;
+  }
+
   static boolean eligible(NativeTools tools,String effort,JSONObject request,boolean media)throws Exception {
     if(!tools.researchOnly || !tools.external || tools.checkout || tools.planning || tools.noteOnly ||
         !effort.isEmpty() || media || request.has("model_override"))return false;
