@@ -17,10 +17,10 @@ internal class TaskQueue(private val host: Main) {
     var saving by mutableStateOf(false)
         private set
     private var launching: Entry? = null
-    private var reviewing = false
+    private var editingQueue = false
 
-    fun reviewing(open: Boolean) {
-        reviewing=open
+    fun editingQueue(open: Boolean) {
+        editingQueue=open
         if(!open && !host.isDestroyed && !host.isFinishing) host.frame.post {
             if(!host.isDestroyed && !host.isFinishing) ready()
         }
@@ -186,7 +186,7 @@ internal class TaskQueue(private val host: Main) {
     }
 
     fun ready() {
-        if(!reviewing && canContinue(host.task) &&
+        if(!editingQueue && canContinue(host.task) &&
             entries().firstOrNull()?.after==host.task.optString("taskId")) start()
     }
 

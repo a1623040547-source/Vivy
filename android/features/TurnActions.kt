@@ -106,6 +106,7 @@ import java.util.UUID
     Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).heightIn(max=maxHeight).animateContentSize(tween(150))){
         HorizontalDivider()
         if(edit!=null){
+            DisposableEffect(s){ q.editingQueue(true); onDispose { q.editingQueue(false) } }
             var text by remember(edit.id){mutableStateOf(edit.text)}
             val focus=remember(edit.id){androidx.compose.ui.focus.FocusRequester()}
             BackHandler { editor=null }
@@ -132,7 +133,6 @@ import java.util.UUID
             }
         }
         if(open){
-            DisposableEffect(s){ q.reviewing(true); onDispose { q.reviewing(false) } }
             if(edit==null){
                 BackHandler { open=false }
                 LazyColumn(Modifier.fillMaxWidth()){

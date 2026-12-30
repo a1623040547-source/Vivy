@@ -44,7 +44,7 @@ object Schedules {
 data class Entry(val profile:String,val after:String="prior")
 class Queue(val gateway:Gateway){
     val host=this
-    var reviewing=false
+    var editingQueue=false
     val task=JSONObject().put("taskId","prior")
     var started=false
     fun start(){ started=true }
@@ -75,10 +75,13 @@ fun main(){
     q.ready()
     check(!q.started)
     q.task.put("taskId","prior")
-    q.reviewing=true
+    q.editingQueue=true
     q.ready()
     check(!q.started)
-    println("PASS auto-advance statuses, pending activation receipt, predecessor and review")
+    q.editingQueue=false
+    q.ready()
+    check(q.started)
+    println("PASS auto-advance statuses, pending activation receipt, predecessor and edit release")
     check(q.accepts(row) && q.accepts(old))
     g.revision="second"
     g.selected="B"
