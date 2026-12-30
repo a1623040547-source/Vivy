@@ -229,19 +229,19 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    @Composable private fun Destination(title:String, icon:String, status:String, enabled:Boolean, open:()->Unit) {
+    @Composable private fun Destination(title:String, icon:String, status:String, enabled:Boolean, open:(()->Unit)?=null) {
         val colors=MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .clickable(enabled=enabled,role=Role.Button,onClick=open).heightIn(min=56.dp).padding(vertical=8.dp),
+            .then(if(open==null)Modifier else Modifier.clickable(enabled=enabled,role=Role.Button,onClick=open)).heightIn(min=56.dp).padding(vertical=8.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Glyph(icon,colors.onSurface,Modifier.size(20.dp))
             Text(title,Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
             Text(status,color=colors.onSurfaceVariant,fontSize=15.sp)
-            Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
+            if(open!=null)Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
         }
     }
 
-    @Composable private fun Routing(expected:String,enabled:Boolean,detail:Boolean=false,provider:String="",alternatives:List<String> = emptyList()) {
+    @Composable private fun Routing(expected:String,enabled:Boolean,detail:Boolean=false,provider:String="",alternatives:List<String> = emptyList(),visible:Boolean=true) {
         val profile=remember(expected){Gateway.profileKey(expected)}
         val live by ResearchEvaluation.state.collectAsState()
         val job=live.takeIf { it.profile==profile } ?: ResearchEvaluation.State(profile)
@@ -252,6 +252,7 @@ internal class Connections(private val host: Main) {
         val muted=MaterialTheme.colorScheme.onSurfaceVariant
         fun now()=android.os.SystemClock.elapsedRealtime()
         var active by remember { mutableStateOf(ResearchRoute.enabled(profile,now())) }
+        LaunchedEffect(visible,job,detail){active=ResearchRoute.enabled(profile,now())}
         val proof=job.proof
         var ready by remember(proof,job.catalog){mutableStateOf(proof?.available(job.catalog,profile,now())==true)}
         LaunchedEffect(active,proof,job.catalog){
@@ -274,6 +275,7 @@ internal class Connections(private val host: Main) {
             canResume && job.completed==total -> t("Results saved · Recheck availability","已保存结果 · 重新核实可用性")
             canResume -> t("Paused","已暂停")+" · "+job.completed+" / "+total
             ready -> t("Ready for read-only research","可用于只读调研")
+            proof!=null && job.catalog!=null && !job.catalog.candidates().contains(proof.pair().candidate()) -> t("Off · Model unavailable","关闭 · 模型不可用")
             proof?.ready(profile,now())==true -> t("Off · Check model availability","已关闭 · 请核实模型可用性")
             proof!=null && proof.pair().qualified() -> t("Off · Review expired results","已关闭 · 结果已过期")
             proof!=null -> t("Off · No verified improvement","已关闭 · 未验证到改善")
@@ -302,7 +304,7 @@ internal class Connections(private val host: Main) {
             else -> t("Price unknown","价格未知")
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            Text(if(job.stage==ResearchEvaluation.Stage.IDLE) status else summary,Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
+            Text(if(job.stage==ResearchEvaluation.Stage.IDLE || ready || active!=null) status else summary,Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
             if(active!=null || ready)Switch(checked=active!=null,onCheckedChange={ on ->
                 if(on)confirm=true else {ResearchRoute.disable(active);active=null}
             },enabled=active!=null || free,modifier=Modifier.semantics {
@@ -332,11 +334,22 @@ internal class Connections(private val host: Main) {
                 selected=""
             }){Text(if(resume)t("Resume","继续") else t("Start comparison","开始对照"))}})
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                (active ?: proof?.takeIf { ready })?.let { route ->
+                    Text(t("Read-only research","只读调研")+" · "+route.catalog().label(route.pair().candidate()),fontWeight=FontWeight.Medium)
+                    Text(t("Chats & edits","聊天和编辑")+" · "+provider)
+                    val until=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(
+                        java.util.Date(System.currentTimeMillis()+(route.catalog().checked()+600000L-now()).coerceAtLeast(0L)))
+                    Text(t("Valid until $until","有效期至 $until"),color=muted)
+                }
                 if(job.busy){
                     Text(t("Completed samples are saved. Keep Vivy open for foreground-only connections.","已保存完成的样本。如连接仅限前台，请保持应用开启。"),fontSize=14.sp,color=muted)
                     TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(t("Stop","停止"))}
                 }else {
-                    proof?.pair()?.let { pair ->
+                    if(proof!=null && job.catalog?.candidates()?.contains(proof.pair().candidate())==true){
+                        var show by remember(proof){mutableStateOf(false)}
+                        val pair=proof.pair()
+                        TextButton(onClick={show=!show}){Text(if(show)t("Hide results","收起结果") else t("View results","查看结果"))}
+                        if(show){
                         fun row(id:String,s:ResearchTrial.Score)=buildString {
                             append(label(id)).append(" · ").append(s.millis()).append(" ms\n")
                             if(s.receipts()>=0)append(t("Tool receipts ","工具回执 ")).append(s.receipts()).append("/").append(ResearchTrial.TASKS).append(" · ")
@@ -344,7 +357,8 @@ internal class Connections(private val host: Main) {
                         }
                         Text(row(pair.current(),pair.baseline())+"\n"+row(pair.candidate(),pair.alternative()),fontSize=14.sp)
                     }
-                    if(active==null){
+                    }
+                    if(active==null && !ready){
                         if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
                             "plan_background" -> t("Open Vivy and check again to resume.","请在前台重新检查后继续。")
                             "unsupported" -> t("Check access to your default model.","请检查默认模型访问权限。")
@@ -369,7 +383,15 @@ internal class Connections(private val host: Main) {
                         job.catalog?.let { list ->
                             var visible by remember(list){mutableIntStateOf(8)}
                             Text(t("Default","默认")+" · "+list.label(list.current())+" · "+cost(list.current()),fontSize=15.sp)
-                            if(list.unavailable()>0)Text(t("Unavailable connections","不可用连接")+" · "+list.unavailable(),color=muted)
+                            list.issues().forEach { (name,reason) ->
+                                val advice=when(reason){
+                                    "incompatible","unsupported" -> t("No compatible model","没有兼容模型")
+                                    "auth","configuration" -> t("Review connection","请检查连接设置")
+                                    "plan_background" -> t("Refresh with Vivy open","回前台刷新")
+                                    else -> t("Couldn’t load · Refresh to retry","无法加载，请刷新重试")
+                                }
+                                Text("$name · $advice",color=muted)
+                            }
                             if(list.candidates().isEmpty())Text(t("No alternative found. Check your saved connections.",
                                 "未发现可比较的模型，请检查已保存连接。"))
                             else Text(t("Choose a model to compare","选择模型进行对照"),fontWeight=FontWeight.Medium)
@@ -619,7 +641,7 @@ internal class Connections(private val host: Main) {
             Column {
                 val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
                 key(expected) {
-                    Routing(expected,!switching,provider=current,alternatives=others.values.map(::shortName))
+                    Routing(expected,!switching,provider=current,alternatives=others.values.map(::shortName),visible=page.active)
                     HorizontalDivider(Modifier.padding(vertical=10.dp))
                     var imageState by remember { mutableStateOf("") }
                     LaunchedEffect(page.active){
@@ -638,36 +660,34 @@ internal class Connections(private val host: Main) {
                         t("Audio","音频") to "audio","3D" to "layers")
                     for((name,icon) in types) {
                         val image=icon=="photo"
-                        Destination(name,icon,if(image)imageState else t("No adapter","无适配器"),!switching){
+                        if(!image || services.isEmpty()){
+                            Destination(name,icon,t("No adapter","无适配器"),false)
+                            continue
+                        }
+                        Destination(name,icon,imageState,!switching){
                             host.pages.open(name,privateInput=true){ child ->
-                                if(image && services.isNotEmpty()){
-                                    var saving by remember { mutableStateOf(false) }
-                                    services.forEach { option ->
-                                        option.Options(zh,!saving,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,modelName ->
-                                            if(!saving && child.isShowing){
-                                                saving=true
-                                                switching=true
-                                                scope.launch {
-                                                    try{
-                                                        // The image binding is part of the sealed connection revision.
-                                                        revision=commit {
-                                                            synchronized(ConnectionFolder::class.java){
-                                                                host.gateway.setImageRoute(expected,route,modelName)
-                                                                host.gateway.defaultRevision()
-                                                            }
+                                var saving by remember { mutableStateOf(false) }
+                                services.forEach { option ->
+                                    option.Options(zh,!saving,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,modelName ->
+                                        if(!saving && child.isShowing){
+                                            saving=true
+                                            switching=true
+                                            scope.launch {
+                                                try{
+                                                    // The image binding is part of the sealed connection revision.
+                                                    revision=commit {
+                                                        synchronized(ConnectionFolder::class.java){
+                                                            host.gateway.setImageRoute(expected,route,modelName)
+                                                            host.gateway.defaultRevision()
                                                         }
-                                                        if(child.isShowing)child.dismiss()
-                                                    }catch(e:CancellationException){throw e}
-                                                    catch(_:Exception){host.message(unavailable)}
-                                                    finally{saving=false;switching=false}
-                                                }
+                                                    }
+                                                    if(child.isShowing)child.dismiss()
+                                                }catch(e:CancellationException){throw e}
+                                                catch(_:Exception){host.message(unavailable)}
+                                                finally{saving=false;switching=false}
                                             }
                                         }
                                     }
-                                }else {
-                                    Text(t("No generator connected","未连接生成服务"),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                                    Text(t("No $name adapter is installed. Existing project routines can still run from chat.",
-                                        "尚未接入${name}适配器。现有项目流程仍可从聊天中调用。"),color=muted,fontSize=16.sp)
                                 }
                             }
                         }

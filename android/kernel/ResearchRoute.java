@@ -16,11 +16,15 @@ final class ResearchRoute {
     }
   }
   record Catalog(String profile,String current,List<String> candidates,long checked,Map<String,Long> windows,
-      Map<String,Target> targets,int unavailable) {
+      Map<String,Target> targets,int unavailable,Map<String,String> issues) {
+    Catalog(String profile,String current,List<String> candidates,long checked,Map<String,Long> windows,
+        Map<String,Target> targets,int unavailable){
+      this(profile,current,candidates,checked,windows,targets,unavailable,Map.of());
+    }
     Catalog(String profile,String current,List<String> candidates,long checked){
       this(profile,current,candidates,checked,Map.of(),Map.of(),0);
     }
-    Catalog checkedAt(long time){return new Catalog(profile,current,candidates,time,windows,targets,unavailable);}
+    Catalog checkedAt(long time){return new Catalog(profile,current,candidates,time,windows,targets,unavailable,issues);}
     String label(String id){return targets.containsKey(id)?targets.get(id).label():id.startsWith("@")?"":id;}
     String cost(String id){return targets.containsKey(id)?targets.get(id).cost():"unknown";}
     Target target(String id)throws ModelFailure {
@@ -44,7 +48,7 @@ final class ResearchRoute {
       Map<String,Long> merged=new HashMap<>(windows);
       if(base>0)merged.putIfAbsent(current,base);
       if(candidate>0)merged.putIfAbsent(id,candidate);
-      return new Catalog(profile,current,candidates,checked,Map.copyOf(merged),targets,unavailable);
+      return new Catalog(profile,current,candidates,checked,Map.copyOf(merged),targets,unavailable,issues);
     }
     boolean accepts(String id,String live,long now) {
       return profile.equals(live) && candidates.contains(id) && now>=checked && now-checked<TTL;
@@ -215,7 +219,7 @@ final class ResearchRoute {
     Map<String,Target> targets=new HashMap<>();
     Map<String,Long> windows=new HashMap<>();
     List<String> candidates=new ArrayList<>();
-    int unavailable=0;
+    Map<String,String> issues=new LinkedHashMap<>();
     for(var entry:accounts.entrySet()){
       String id=entry.getKey();
       if(selectedAccount!=null && !id.equals(active) && !id.equals(selectedAccount))continue;
@@ -232,11 +236,12 @@ final class ResearchRoute {
         local=catalog(profile,cfg,fetch.models(cfg),now);
       } catch(Exception failed) {
         if(id.equals(active))throw failed;
-        unavailable++;
+        String reason=failed instanceof ModelFailure mf?mf.code:"network";
+        issues.put(entry.getValue(),reason);
         continue;
       }
       if(id.equals(active) && !local.targets.containsKey(current))throw new ModelFailure("unavailable");
-      if(local.targets.isEmpty())unavailable++;
+      if(local.targets.isEmpty())issues.put(entry.getValue(),"incompatible");
       String baseline=id.equals(active)?local.target(current).price:targets.get(current).price;
       String binding=bind(id,cfg);
       String name=entry.getValue();
@@ -257,7 +262,7 @@ final class ResearchRoute {
         candidates.add(ref);
       }
     }
-    return new Catalog(profile,current,List.copyOf(candidates),now,Map.copyOf(windows),Map.copyOf(targets),unavailable);
+    return new Catalog(profile,current,List.copyOf(candidates),now,Map.copyOf(windows),Map.copyOf(targets),issues.size(),Collections.unmodifiableMap(issues));
   }
 
   private static Target describe(String id,JSONObject prices,boolean plan)throws Exception {
