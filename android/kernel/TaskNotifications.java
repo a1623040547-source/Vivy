@@ -89,10 +89,13 @@ final class TaskNotifications {
         .setData(new android.net.Uri.Builder().scheme("vivy-outcome").authority("chat").appendPath(thread).build())
         .putExtra("ticket", token).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     PendingIntent tap = PendingIntent.getActivity(c, ID, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    // A restricted lock screen gets no identifiers, conversation text or actions.
+    Notification redacted = new Notification.Builder(c, CHANNEL)
+        .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).build();
     Notification notice = new Notification.Builder(c, CHANNEL)
         .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title)
         .setContentText(zh ? "查看原会话" : "Open conversation")
-        .setVisibility(Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
+        .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(redacted).setOnlyAlertOnce(true)
         .setAutoCancel(true).setContentIntent(tap).build();
     routes.edit().putString("ticket:" + thread, token).putInt("rule:"+thread,rule).apply();
     manager.notify(thread, ID, notice);
@@ -118,7 +121,7 @@ final class TaskNotifications {
     if(thread==null)return; // A newer receipt may already own the slot.
     SharedPreferences routes=c.getSharedPreferences(CHANNEL,Context.MODE_PRIVATE);
     String job=routes.getString("last:"+thread,"").split("/",2)[0];
-    if(opened)new SessionLog("",thread,job).scheduled("ok","notification_opened",routes.getInt("rule:"+thread,0));
+    if(opened)new SessionLog("",thread,job).scheduled("ok","notification_navigation_requested",routes.getInt("rule:"+thread,0));
     routes.edit().remove("ticket:" + thread).remove("rule:"+thread).apply();
   }
 
