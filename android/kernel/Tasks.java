@@ -454,9 +454,9 @@ final class Tasks {
       }
       if (!manual && !repair) a.gateway.beginTurn();
       // Re-selecting the same sealed destination can change its ciphertext.
-      if (resume && a.task.has("roomOrigin") && a.task.optBoolean("readOnly")
+      if (resume && !manual && !repair && a.task.has("roomOrigin") && a.task.optBoolean("readOnly")
           && !a.task.optString("effort").isEmpty()) {
-        if (!RoomExecution.INSTANCE.resumable(a,a.task)) return;
+        if (!RoomExecution.INSTANCE.resumable(a,a.task)) { a.gateway.endTurn(); return; }
         a.task.put("effortProfile",a.gateway.profileKey());
       }
       researchRoute=null;
