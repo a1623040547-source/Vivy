@@ -399,6 +399,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             JSONObject().put("uid",it.uid).put("version",it.ref.stored).put("position",it.ref.position)
                 .put("job",it.job).put("thread",it.thread).put("seq",it.seq)
                 .put("mount",SessionLog.id(requireNotNull(sendingTarget).getString("id")))
+                .apply { if (it.previewResult.isNotEmpty()) put("untrustedPreviewData",it.previewResult) }
         }
         w.agentTarget=sendingTarget
         w.agentOrigin=sourceUid

@@ -153,6 +153,8 @@ internal fun citedText(host:Main,thread:String,job:String,args:org.json.JSONObje
     val bytes=verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc,job).toByteArray()
     if(!active())return missing().put("reason","inactive_task")
     val out=org.json.JSONObject().put("version",doc.ref.stored).put("bytes",bytes.size).put("untrusted",true)
+    // Return the confirmed selection only after verifying the exact cited version.
+    grant.optString("untrustedPreviewData").takeIf { it.isNotEmpty() }?.let { out.put("untrustedPreviewData",it) }
     if(args.optString("mode")=="info")return out
     if(args.optString("mode")!="text")return out.put("error","use_text_mode")
     if(args.has("sha256") && args.optString("sha256").isNotEmpty() &&
