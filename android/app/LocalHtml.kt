@@ -25,50 +25,48 @@ internal fun LocalHtml(body:String,zh:Boolean,read:()->Unit) {
         TextButton({failed=false;attempt++}){Text(if(zh)"重试" else "Retry")}
         return
     }
-    if(!ready) {
-        var waiting by remember { mutableStateOf(false) }
-        LaunchedEffect(attempt){kotlinx.coroutines.delay(200);waiting=true}
-        if(waiting)LinearProgressIndicator(Modifier.fillMaxWidth())
-    }
-    key(body,attempt) {
-        AndroidView(factory={ context ->
-            val view=try { WebView(context) } catch(_:Exception) {
-                failed=true
-                return@AndroidView android.view.View(context)
-            }
-            view.settings.apply {
-                allowFileAccess=false
-                allowContentAccess=false
-                blockNetworkLoads=true
-                domStorageEnabled=false
-                javaScriptCanOpenWindowsAutomatically=false
-                setSupportMultipleWindows(true)
-                mediaPlaybackRequiresUserGesture=true
-                javaScriptEnabled=true
-            }
-            view.isSaveEnabled=false
-            view.setDownloadListener { _,_,_,_,_ -> }
-            val address="https://appassets.androidplatform.net/"+java.util.UUID.randomUUID()+"/preview"
-            val headers=mapOf(
-                "Content-Security-Policy" to "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'",
-                "Cache-Control" to "no-store", "Referrer-Policy" to "no-referrer",
-                "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), payment=()")
-            view.webViewClient=object:WebViewClient() {
-                override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest)=true
-                override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest):WebResourceResponse? {
-                    if(r.isForMainFrame && r.method=="GET" && r.url.toString()==address)
-                        return WebResourceResponse("text/html","utf-8",200,"OK",headers,body.byteInputStream())
-                    if(!r.isForMainFrame && r.url.scheme=="data")return null
-                    return WebResourceResponse("text/plain","utf-8",403,"Blocked",emptyMap(),byteArrayOf().inputStream())
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        key(body,attempt) {
+            AndroidView(factory={ context ->
+                val view=try { WebView(context) } catch(_:Exception) {
+                    failed=true
+                    return@AndroidView android.view.View(context)
                 }
-                override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError){
-                    if(r.isForMainFrame)failed=true
+                view.settings.apply {
+                    allowFileAccess=false
+                    allowContentAccess=false
+                    blockNetworkLoads=true
+                    domStorageEnabled=false
+                    javaScriptCanOpenWindowsAutomatically=false
+                    setSupportMultipleWindows(true)
+                    mediaPlaybackRequiresUserGesture=true
+                    javaScriptEnabled=true
                 }
-                override fun onPageCommitVisible(v:WebView,url:String){if(url==address)ready=true}
-                override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean { failed=true;return true }
-            }
-            view.loadUrl(address)
-            view
-        },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? WebView)?.destroy() },update={})
+                view.isSaveEnabled=false
+                view.setDownloadListener { _,_,_,_,_ -> }
+                val address="https://appassets.androidplatform.net/"+java.util.UUID.randomUUID()+"/preview"
+                val headers=mapOf(
+                    "Content-Security-Policy" to "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'",
+                    "Cache-Control" to "no-store", "Referrer-Policy" to "no-referrer",
+                    "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), payment=()")
+                view.webViewClient=object:WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest)=true
+                    override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest):WebResourceResponse? {
+                        if(r.isForMainFrame && r.method=="GET" && r.url.toString()==address)
+                            return WebResourceResponse("text/html","utf-8",200,"OK",headers,body.byteInputStream())
+                        if(!r.isForMainFrame && r.url.scheme=="data")return null
+                        return WebResourceResponse("text/plain","utf-8",403,"Blocked",emptyMap(),byteArrayOf().inputStream())
+                    }
+                    override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError){
+                        if(r.isForMainFrame)failed=true
+                    }
+                    override fun onPageCommitVisible(v:WebView,url:String){if(url==address)ready=true}
+                    override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean { failed=true;return true }
+                }
+                view.loadUrl(address)
+                view
+            },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? WebView)?.destroy() },update={})
+        }
+        if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
