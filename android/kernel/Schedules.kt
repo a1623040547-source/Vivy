@@ -42,7 +42,14 @@ internal object Schedules {
     private const val TABLE = "agent_schedule"
     fun open(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS room_due(job TEXT PRIMARY KEY,thread TEXT NOT NULL,rule INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE(id INTEGER PRIMARY KEY AUTOINCREMENT,thread TEXT NOT NULL,target TEXT,profile TEXT,body TEXT,due INTEGER,period INTEGER,network INTEGER,charging INTEGER,event TEXT,state TEXT,job TEXT,last TEXT,revision INTEGER DEFAULT 1)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE(id INTEGER PRIMARY KEY AUTOINCREMENT,thread TEXT NOT NULL,target TEXT,profile TEXT,body TEXT,due INTEGER,period INTEGER,network INTEGER,charging INTEGER,event TEXT,state TEXT,job TEXT,last TEXT,revision INTEGER DEFAULT 1,pausedEvent INTEGER NOT NULL DEFAULT 0)")
+        fun legacy()=db.rawQuery("SELECT * FROM $TABLE LIMIT 0",null).use { it.getColumnIndex("pausedEvent")<0 }
+        if(!legacy())return
+        db.beginTransaction()
+        try {
+            if(legacy())db.execSQL("ALTER TABLE $TABLE ADD COLUMN pausedEvent INTEGER NOT NULL DEFAULT 0")
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
     private fun scheduler(c:Context) = c.getSystemService(JobScheduler::class.java)!!
     private fun base(c:Context,id:Int) = JobInfo.Builder(id,ComponentName(c,AgentJob::class.java))
@@ -126,6 +133,36 @@ internal object Schedules {
             .build()
         check(scheduler(c).schedule(job)==JobScheduler.RESULT_SUCCESS){"Android could not schedule task"}
     }
+    // Android removes the deadline on retry. A charging job may then stay batched
+    // even after power returns. While alive, re-arm only the still-pending revision.
+    class PowerWait(private val host:Main):BroadcastReceiver() {
+        private val pending=mutableMapOf<Int,Int>()
+        fun observe(row:JSONObject){
+            if(row.optInt("charging")!=1 || host.getSystemService(BatteryManager::class.java)!!.isCharging)return
+            if(pending.isEmpty()){
+                val filter=IntentFilter(BatteryManager.ACTION_CHARGING)
+                if(Build.VERSION.SDK_INT>=33)host.applicationContext.registerReceiver(this,filter,Context.RECEIVER_NOT_EXPORTED)
+                else host.applicationContext.registerReceiver(this,filter)
+            }
+            pending[row.getInt("id")]=row.getInt("revision")
+        }
+        fun close(){
+            if(pending.isNotEmpty())host.applicationContext.unregisterReceiver(this)
+            pending.clear()
+        }
+        override fun onReceive(context:Context,intent:Intent){
+            if(intent.action!=BatteryManager.ACTION_CHARGING || host.isDestroyed || pending.isEmpty())return
+            val waiting=pending.toMap()
+            close()
+            rows(host.versions.db).forEach { row ->
+                val id=row.getInt("id")
+                val rev=waiting[id] ?: return@forEach
+                if(row.getInt("revision")==rev && row.getString("state")=="armed" && satisfied(host,row) &&
+                    scheduler(host).getPendingJob(OFFSET+id)?.extras?.getInt("revision")==rev)
+                    runCatching { arm(host,row) }
+            }
+        }
+    }
     fun satisfied(c:Context,r:JSONObject):Boolean {
         if(r.getInt("charging")==1 && !c.getSystemService(BatteryManager::class.java)!!.isCharging)return false
         if(r.getInt("network")==1){
@@ -182,6 +219,7 @@ internal object Schedules {
                 row.put("registered",pending!=null && pending.extras.getInt("revision")==row.getInt("revision"))
             }
             blocked(a,row).takeIf{it.isNotEmpty()}?.let{row.put("blocked",it)}
+            row.remove("pausedEvent")
             row.remove("profile");row.remove("thread");row.remove("revision");row
         }))
         }
@@ -202,8 +240,20 @@ internal object Schedules {
                     val previous=prior!!.getString("state")
                     if(op=="resume")require(previous=="paused"){"Only paused tasks can resume"}
                     else require(previous in listOf("armed","waiting")){"Only pending tasks can pause"}
-                    val state=if(op=="pause")"paused" else if(prior.optString("event").isEmpty())"armed" else "waiting"
-                    db.execSQL("UPDATE $TABLE SET state=?,revision=revision+1 WHERE id=?", arrayOf<Any>(state,id))
+                    // Suspend the accepted occurrence, not just its subscription.
+                    val event=prior.optString("event").isNotEmpty()
+                    val pending=op=="pause" && event && previous=="armed"
+                    val state=when {
+                        op=="pause" -> "paused"
+                        event && prior.optInt("pausedEvent")==0 -> "waiting"
+                        else -> "armed"
+                    }
+                    val change=ContentValues().apply {
+                        put("state",state);put("pausedEvent",pending)
+                        put("revision",prior.getInt("revision")+1)
+                    }
+                    check(db.update(TABLE,change,"id=? AND thread=? AND revision=?",
+                        arrayOf(id.toString(),thread,prior.getString("revision")))==1){"Schedule changed"}
                 }
                 "create","update"->{
                     val previous=prior?.getString("state")
@@ -231,6 +281,7 @@ internal object Schedules {
                         put("network",input.optBoolean("network",prior?.optInt("network")==1))
                         put("charging",input.optBoolean("charging",prior?.optInt("charging")==1))
                         put("event",event)
+                        if(event!=prior?.optString("event"))put("pausedEvent",0)
                         put("state",when {
                             previous=="paused"->"paused"
                             event.isEmpty() || previous=="armed" && event==prior?.optString("event")->"armed"
