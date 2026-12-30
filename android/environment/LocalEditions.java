@@ -189,6 +189,17 @@ final class LocalEditions {
     return new LocalEditions(host,null).describe();
   }
 
+  static synchronized JSONObject preview(Main host,String project,String name,String version,int offset) throws Exception {
+    LocalEditions e=new LocalEditions(host,null);
+    if(!e.target.getString("id").equals(project) || offset<0)throw new IOException("Project changed");
+    JSONObject pair=e.lines.getJSONObject(name).getJSONObject(version);
+    JSONObject result=LocalHistory.changedPaths(e.tree(pair.getString("before")),e.tree(pair.getString("after")),offset);
+    JSONObject now=host.space.target();
+    if(!e.thread.equals(host.thread) || now.optBoolean("unavailable") || !now.getString("root").isEmpty()
+        || !project.equals(now.getString("id")))throw new IOException("Project changed");
+    return result;
+  }
+
   // The same Skill ID or display version alone does not prove source identity.
   // Keep the first immutable record. Later repository revisions use distinct local labels.
   private String releaseKey(JSONObject line,String version,String id,String source,String digest) throws Exception {
@@ -375,7 +386,7 @@ final class LocalEditions {
 
   private JSONObject run(JSONObject q,java.util.function.BooleanSupplier valid) throws Exception {
     String op=q.getString("action");
-    if(op.equals("versions_diff") && !target.getString("id").equals(host.task.optString("targetId")))
+    if(!target.getString("id").equals(host.task.optString("targetId")))
       return failure("stale","Project changed. Reopen its root and inspect editions.");
     String cursor="base_"+EnvironmentStore.hash(thread);
     if(op.equals("editions")){
@@ -442,10 +453,13 @@ final class LocalEditions {
     }
     if(!op.equals("apply_change")&&!op.equals("remove_change"))throw new IOException();
     String applied=op.equals("remove_change")?members(digest).optString(name):version;
+    if(op.equals("remove_change") && !q.optString("version").isEmpty() && !version.equals(applied))
+      return failure("stale","The selected version is no longer included. Read editions before removing a change.");
     JSONObject reply=compose(name,version,op.equals("remove_change"));
     JSONObject edits=(JSONObject)reply.remove("edits");
     if(edits==null)return reply;
     if(!valid.getAsBoolean() || !thread.equals(host.thread) ||
+        !target.getString("id").equals(host.task.optString("targetId")) ||
         !target.getString("id").equals(host.space.target().getString("id")))throw new IOException();
     if(self){
       host.space.checkEdits(edits);

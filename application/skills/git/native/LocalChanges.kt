@@ -33,10 +33,10 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
             "请在工作空间切回工程根目录，再管理本机版本。"))
         return
     }
-    Disclosure(t("Changes and versions","改动与版本")) { LocalHistoryRows(host,zh) }
+    Disclosure(t("Changes and versions","改动与版本")) { LocalHistoryRows(host,target,zh) }
 }
 
-@Composable private fun LocalHistoryRows(host:Main,zh:Boolean){
+@Composable private fun LocalHistoryRows(host:Main,target:JSONObject,zh:Boolean){
     fun t(en:String,cn:String)=if(zh)cn else en
     val compose = remember(host) { host.skills.workspace.chatDraft() }
     var refresh by remember { mutableIntStateOf(0) }
@@ -76,7 +76,11 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
         for (i in 0 until items.length()) {
             val item = items.getJSONObject(i)
             if (i > 0) HorizontalDivider()
-            key(item) { ChangeRow(item, data.has("build"), data.optBoolean("draft"), zh, compose) }
+            key(item) { ChangeRow(item, data.has("build"), data.optBoolean("draft"), zh, compose) { version ->
+                host.pages.open(t("Changed files","变更文件")) {
+                    SavedChanges(host,target,item,version,zh)
+                }
+            } }
         }
         TextButton({
             compose(t("Review the current project's changes and suggest how to save them separately. Show me the grouping first.",
@@ -93,7 +97,7 @@ internal fun LocalChanges(host: Main, target: JSONObject, zh: Boolean) {
 
 @Composable
 private fun ChangeRow(item: JSONObject, hostProject: Boolean, draft: Boolean, zh: Boolean,
-                      compose: (String) -> Unit) {
+                      compose: (String) -> Unit, preview: (String) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val name = item.getString("name")
     val latest = item.getString("version")
@@ -132,6 +136,11 @@ private fun ChangeRow(item: JSONObject, hostProject: Boolean, draft: Boolean, zh
             Glyph("arrow", muted, Modifier.size(20.dp).disclosureRotation(expanded))
         }
         AnchoredMenu(expanded, { expanded = false }, Modifier.widthIn(min = 200.dp, max = 304.dp)) {
+            DropdownMenuItem(text = { Text(t("View changed files","查看变更文件")) }, onClick = {
+                expanded = false
+                preview(workingVersion.ifBlank { activeVersion.ifBlank { latest } })
+            })
+            HorizontalDivider()
             Text(t("Draft a request in chat", "填入会话草稿"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelLarge, color = muted)
             val subject = JSONObject.quote(name)
@@ -160,6 +169,79 @@ private fun ChangeRow(item: JSONObject, hostProject: Boolean, draft: Boolean, zh
                     })
                 }
             }
+        }
+    }
+}
+
+@Composable private fun SavedChanges(host:Main,target:JSONObject,item:JSONObject,initial:String,zh:Boolean) {
+    fun t(en:String,cn:String)=if(zh)cn else en
+    val project=target.getString("id")
+    val name=item.getString("name")
+    val versions=item.getJSONArray("versions")
+    var version by remember { mutableStateOf(initial) }
+    var menu by remember { mutableStateOf(false) }
+    val colors=MaterialTheme.colorScheme
+    val scope=skillTarget(host) ?: return
+    if(scope.optBoolean("unavailable") || scope.optString("id")!=project || scope.optString("root").isNotEmpty()) {
+        SkillNote(t("Project changed. Reopen Git.","工程已切换，请重新打开 Git。"))
+        return
+    }
+    val title=listOf(target.optString("projectName"),target.optString("distinguish")).filter{it.isNotBlank()}.joinToString(" · ")
+    Text(title,color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text(name,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+        if(versions.length()==1) Text(version)
+        else Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd) {
+            TextButton({ menu=true }) {
+                Text(version,Modifier.weight(1f,fill=false))
+                Glyph("arrow",colors.onSurface,Modifier.size(20.dp).disclosureRotation(menu))
+            }
+            AnchoredMenu(menu,{menu=false},Modifier.widthIn(min=160.dp,max=304.dp)) {
+                for(i in versions.length()-1 downTo 0) {
+                    val label=versions.getString(i)
+                    DropdownMenuItem(text={ Text(label) },onClick={ version=label;menu=false })
+                }
+            }
+        }
+    }
+    var offset by remember(version) { mutableIntStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
+    val result by key(version,offset,scope,retry) {
+        produceState<Result<JSONObject>?>(null) {
+            value=withContext(host.workspace.asCoroutineDispatcher()) {
+                runCatching { host.skills.workspace.savedChanges(project,name,version,offset) }
+            }
+        }
+    }
+    val page=result?.getOrNull()
+    if(page==null) {
+        if(result==null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else {
+            SkillNote(t("Saved files unavailable.","暂时无法读取版本记录。"))
+            TextButton({retry++}) { Text(t("Retry","重试")) }
+        }
+        return
+    }
+    val rows=page.getJSONArray("changes")
+    val total=page.getInt("total")
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text(if(total==0)t("No changed files","无变更文件") else "${offset+1}–${offset+rows.length()} / $total",
+            Modifier.weight(1f),color=colors.onSurfaceVariant)
+        if(offset>0) TextButton({offset=(offset-16).coerceAtLeast(0)}) { Text(t("Previous","上一页")) }
+        if(page.has("nextOffset")) TextButton({offset=page.getInt("nextOffset")}) { Text(t("Next","下一页")) }
+    }
+    for(i in 0 until rows.length()) {
+        val file=rows.getJSONObject(i)
+        val status=when(file.getString("change")) {
+            "added" -> t("Added","新增")
+            "deleted" -> t("Deleted","删除")
+            else -> t("Modified","修改")
+        }
+        HorizontalDivider()
+        Column(Modifier.fillMaxWidth().padding(vertical=12.dp)) {
+            Text(file.getString("path"),style=MaterialTheme.typography.bodyLarge)
+            Text(status+if(file.getBoolean("binary"))t(" · Binary"," · 二进制") else "",
+                style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
         }
     }
 }

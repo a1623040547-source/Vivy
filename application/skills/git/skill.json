@@ -253,7 +253,7 @@
       ]
     },
     "remove_change": {
-      "description": "Reverse only this contribution. Only on explicit follow-up install requests use purpose=install with the previous name and removed version to revalidate without editing.",
+      "description": "Reverse this contribution. Pass its included version to reject stale requests. Only on explicit follow-up install requests use purpose=install with the previous name and removed version to revalidate without editing.",
       "effect": "localWrite",
       "fields": [
         "name",

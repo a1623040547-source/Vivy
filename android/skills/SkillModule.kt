@@ -128,6 +128,9 @@ internal class SkillWorkspace(private val host: Main) {
     }
 
     fun localVersions(): JSONObject = LocalEditions.list(host)
+    fun savedChanges(project:String,name:String,version:String,offset:Int): JSONObject =
+        LocalEditions.preview(host,project,name,version,offset)
+
     fun workingSource(): JSONObject {
         val target = WorkspacePath.resolve(host.space.target().getString("path"))
         return if (target.host()) target.snapshot(host.versions.draft) else host.space.snapshot()
