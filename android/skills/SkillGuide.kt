@@ -262,10 +262,14 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             return active.firstOrNull { it.id == "image_studio" && "generate" in it.actions }?.binding
         }
         val generation = generationBinding()
-        host.providers.capabilities(generation != null) { result ->
+        val epoch = host.access.epoch()
+        val preferences = if (automaticAccess && !host.task.optBoolean("readOnly")) host.space.exportScope() else null
+        host.providers.capabilities(generation != null, preferences) { result ->
             if (current()) {
                 if (result == null) fail("unavailable")
-                else if (!runCatching { origin == workspacePath && generation == generationBinding() }.getOrDefault(false))
+                else if (!runCatching { origin == workspacePath && generation == generationBinding() &&
+                    (result.optJSONObject("generation")?.has("preferredRoutines") != true ||
+                        preferences?.current() == true && epoch == host.access.epoch() && automaticAccess && !host.task.optBoolean("readOnly")) }.getOrDefault(false))
                     fail("stale")
                 else finish(JSONObject().put("ok", true).put("data", result))
             }

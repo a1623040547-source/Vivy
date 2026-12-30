@@ -666,11 +666,27 @@ internal class Connections(private val host: Main) {
                         }catch(e:CancellationException){throw e}
                         catch(_:Exception){t("Unavailable","不可用")}
                     }
+                    var media by remember { mutableStateOf<MediaPreferences.Selection?>(null) }
+                    LaunchedEffect(page.active){
+                        if(page.active)media=withContext(Dispatchers.IO){runCatching { MediaPreferences.read(host) }.getOrNull()}
+                    }
                     val types=listOf(t("Image","图像") to "photo",t("Video","视频") to "video",
                         t("Audio","音频") to "audio","3D" to "layers")
                     for((name,icon) in types) {
                         val image=icon=="photo"
-                        if(!image || services.isEmpty()){
+                        if(!image){
+                            val kind=if(icon=="layers") "3d" else icon
+                            val label=when {
+                                media?.valid?.containsKey(kind)==true -> t("Routine selected","已选 Routine")
+                                !media?.pins?.get(kind).isNullOrBlank() -> t("Review","需复核")
+                                else -> t("Not set","未设置")
+                            }
+                            Destination(name,icon,label,!switching){
+                                host.pages.open(name,privateInput=true){child -> MediaPicker(child,kind,name)}
+                            }
+                            continue
+                        }
+                        if(services.isEmpty()){
                             Destination(name,icon,t("No adapter","无适配器"),false)
                             continue
                         }
@@ -707,6 +723,72 @@ internal class Connections(private val host: Main) {
                 Folder(page,next,!switching)
             }
 
+        }
+    }
+
+    @Composable private fun MediaPicker(page:AppPage,kind:String,title:String) {
+        val scope=rememberCoroutineScope()
+        var state by remember { mutableStateOf<MediaPreferences.Selection?>(null) }
+        var options by remember { mutableStateOf(emptyList<MediaPreferences.Choice>()) }
+        var refresh by remember { mutableIntStateOf(0) }
+        var busy by remember { mutableStateOf(true) }
+        var error by remember { mutableStateOf("") }
+        LaunchedEffect(refresh){
+            busy=true
+            error=""
+            try {
+                val (selection,choices)=withContext(Dispatchers.IO){
+                    MediaPreferences.read(host) to MediaPreferences.choices(host,kind)
+                }
+                state=selection
+                options=choices
+            }catch(e:CancellationException){ throw e }
+            catch(_:Exception){ error=t("Check workspace access.","请检查工作区授权。") }
+            finally{busy=false}
+        }
+        val selection=state
+        fun choose(item:MediaPreferences.Choice?){
+            if(busy || selection==null)return
+            busy=true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO){MediaPreferences.save(host,selection,kind,item)}
+                    if(page.isShowing)page.dismiss()
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){error=t("Could not save. Refresh the list.","未保存，请刷新列表。")}
+                finally{busy=false}
+            }
+        }
+        Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Text(t("Workspace Routine","工作区 Routine"),style=MaterialTheme.typography.titleMedium)
+            if(error.isNotEmpty()){
+                Text(error,color=MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick={refresh++}){Text(t("Retry","重试"))}
+            }else if(busy){
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }else if(selection!=null){
+                val selected=selection.valid[kind]
+                val pinned=!selection.pins[kind].isNullOrEmpty()
+                if(pinned && selected==null)Text(t("The saved Routine changed or is unavailable. Select again before use.","原 Routine 已变更或不可用，请重新选择。"),color=MaterialTheme.colorScheme.error)
+                if(options.isEmpty()){
+                    Text(t("No $title Routine here yet.","尚无$title Routine。"))
+                    Text(t("Use Skill Creator to save a shared Routine with output “$kind”, then refresh.","使用 Skill Creator 保存 output 为 $kind 的共享 Routine 后刷新。"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick={refresh++}){Text(t("Refresh","刷新"))}
+                }else{
+                    Text(t("Suggest a Routine to the agent. Selecting one does not run or verify it.","向助手推荐 Routine。选择不会执行或验证它。"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.selectableGroup()){
+                        for(item in options)Row(Modifier.fillMaxWidth().selectable(item==selected,role=Role.RadioButton){choose(item)}.padding(vertical=12.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            RadioButton(item==selected,onClick=null)
+                            Column(Modifier.weight(1f)){
+                                Text(item.name,fontWeight=FontWeight.Medium)
+                                Text(item.description,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if(pinned) TextButton(onClick={choose(null)}){Text(t("Clear selection","清除选择"))}
+            }
         }
     }
 

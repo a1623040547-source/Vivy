@@ -183,6 +183,19 @@ final class RoutineTest {
     System.out.println("PASS same-owner pipeline: exact empty/nonempty, skipped suffix, stdin, ordered proofs, preflight, stale/revoked/timeout and malformed receipt");
   }
   public static void main(String[] ignored)throws Exception {
+    {
+      JSONObject doc=new JSONObject().put("description","Example").put("prompt","Private body");
+      JSONObject edit=new JSONObject().put("name","sample").put("document",doc);
+      RoutineFiles media=new RoutineFiles("root","demo");
+      media.add("sample.json",()->RoutineFiles.candidate(edit));
+      for(String kind:new String[]{"audio","video","3d"}){
+        doc.put("output",kind);
+        JSONObject row=media.inspect(new JSONObject()).getJSONArray("routines").getJSONObject(0);
+        check(kind.equals(row.getString("output")) && !row.has("prompt"));
+      }
+      doc.put("output","unknown");
+      reject(()->RoutineFiles.candidate(edit));
+    }
     pipeline();
     JSONObject source=new JSONObject().put("description","Count lines").put("prompt","Review input").put("android","wc -l");
     JSONObject request=new JSONObject().put("name","count").put("document",source);

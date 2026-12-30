@@ -173,6 +173,8 @@ final class SharedSpace {
     private final String path = currentProject();
     private final String binding = bound();
 
+    String workspaceId() { return id; }
+
     boolean current() {
       return !closed && grant != null && !id.isEmpty() && grant.equals(uri) &&
           id.equals(prefs.getString("id", "")) && grant.toString().equals(prefs.getString("tree", "")) &&

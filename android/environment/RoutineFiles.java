@@ -44,7 +44,7 @@ final class RoutineFiles {
     do {
       if (in.nextClean() != '"') throw new JSONException("Key");
       String key = in.nextString('"');
-      if (!key.matches("description|prompt|android|java|jni") || doc.has(key)
+      if (!key.matches("description|prompt|android|java|jni|output") || doc.has(key)
           || in.nextClean() != ':' || in.nextClean() != '"') throw new JSONException("Field");
       String value = in.nextString('"');
       if (value.trim().isEmpty() || value.indexOf(0)>=0) throw new JSONException("Empty field");
@@ -55,6 +55,8 @@ final class RoutineFiles {
         !doc.has("prompt") || doc.getString("description").length()>180 ||
         doc.optString("android").length()>1024 || doc.optString("android").matches("(?s).*[\\p{Cf}\\p{Cc}].*"))
       throw new JSONException("Invalid routine");
+    if(doc.has("output") && !doc.getString("output").matches("video|audio|3d"))
+      throw new JSONException("Invalid media output");
     if(doc.has("jni")){
       String ref=doc.getString("jni");
       if(doc.has("java") || doc.has("android") || !ref.matches("[a-z][a-z0-9_]{0,30}@[1-9][0-9]{0,18}/"+NAME))
@@ -332,6 +334,7 @@ final class RoutineFiles {
       JSONObject row=new JSONObject().put("name",id);
       try {
         JSONObject doc=load(id);
+        if(doc.has("output"))row.put("output",doc.getString("output"));
         row.put("description",doc.getString("description")).put("script",doc.has("android"));
         if(doc.has("jni"))row.put("jni",doc.getString("jni"));
         if(doc.has("java"))row.put("program",true);

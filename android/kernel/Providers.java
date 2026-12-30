@@ -70,7 +70,7 @@ final class Providers {
   }
 
   // Snapshot the same task and model catalog used by the live turn. Never refresh or probe here.
-  void capabilities(boolean generationInScope, java.util.function.Consumer<JSONObject> deliver) {
+  void capabilities(boolean generationInScope, SharedSpace.ExportScope preferences, java.util.function.Consumer<JSONObject> deliver) {
     syncRevision();
     String expected = revision;
     Gateway transport = a.gateway.transport();
@@ -86,6 +86,7 @@ final class Providers {
         boolean hasDefault = image != null
             && transport.imageModel().matches("[a-zA-Z0-9._:/-]{1,120}");
         reply = ConnectionCapabilities.describe(cfg, modelId, effort, cached, generationInScope, image, hasDefault);
+        if (preferences != null) MediaPreferences.describe(a,reply.getJSONObject("generation"),preferences);
         reply.getJSONObject("smartRouting").put("enabled",
             ResearchRoute.enabled(transport.profileKey(),SystemClock.elapsedRealtime())!=null)
             .put("scope","delegated_read_only_project_research");

@@ -50,7 +50,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "save_routine": {
-      "description": "Edit root or skill/<id> with lowercase name and digest or new. document {description,prompt} may add one: android (shell), java (package-free public class Program with public static String run(String input)), or jni (bound deviceId@versionCode/entry). For apps use project_edit. No host rebuild.",
+      "description": "Edit root or skill/<id> by name and digest or new. document {description,prompt} accepts one of android (shell), java (public class Program with public static String run(String input)), jni (deviceId@versionCode/entry). Root output: video, audio or 3d for Connection. Apps use project_edit. No rebuild.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","document"],
       "required": ["owner","name","digest","document"],
