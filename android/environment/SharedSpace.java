@@ -167,6 +167,35 @@ final class SharedSpace {
     return h.data(entry);
   }
 
+  final class ExportScope {
+    private final String id = prefs == null ? "" : prefs.getString("id", "");
+    private final Uri grant = uri;
+    private final String path = currentProject();
+    private final String binding = bound();
+
+    boolean current() {
+      return !closed && grant != null && !id.isEmpty() && grant.equals(uri) &&
+          id.equals(prefs.getString("id", "")) && grant.toString().equals(prefs.getString("tree", "")) &&
+          path.equals(currentProject()) && binding.equals(bound()) && granted(grant);
+    }
+
+    JSONObject exchange(String action, JSONObject input,
+        java.util.function.BooleanSupplier live) throws Exception {
+      WorkspacePath project = WorkspacePath.resolve(path);
+      if (project.local()) return new JSONObject().put("status","unavailable").put("reason","local_project");
+      if (id.isEmpty() || !connected() || grant == null || !granted(grant))
+        return new JSONObject().put("status","unavailable").put("reason","choose_writable_workspace");
+      if (!current() || !id.equals(active().scope) || (!project.host() && !id.equals(binding)))
+        throw new SecurityException();
+      if (!project.host()) active().one("app/" + project.project);
+      WorkspaceTree tree = routineTree();
+      if (!id.equals(tree.id)) throw new SecurityException();
+      return tree.exchange(project.path, action, input, () -> live.getAsBoolean() && current());
+    }
+  }
+
+  ExportScope exportScope() { return new ExportScope(); }
+
   WorkspaceTree routineTree() throws Exception {
     String scope=active().scope;
     WorkspaceTree tree=WorkspaceTree.open(a,uri,false);

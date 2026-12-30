@@ -182,13 +182,93 @@ final class WorkspaceTree {
     return dir;
   }
 
+  private static final Object exportWriter = new Object();
+
+  private Entry child(Uri parent, String name) throws IOException {
+    Entry match = null;
+    for (Entry e : children(resolver, parent)) {
+      if (!name.equalsIgnoreCase(e.name)) continue;
+      if (match != null || !name.equals(e.name)) throw new IOException("Ambiguous name");
+      match = e;
+    }
+    return match;
+  }
+
+  JSONObject exchange(String project, String action, JSONObject input,
+      java.util.function.BooleanSupplier live) throws Exception {
+    synchronized (exportWriter) {
+      entries();
+      String directory = "Files-" + EnvironmentStore.hash(project).substring(0, 24);
+      JSONObject result = new JSONObject().put("directory", directory).put("status", "ok");
+      boolean create = action.equals("files.create");
+      Entry existing = child(folder, directory);
+      if (existing != null && !existing.directory) throw new IOException("Expected folder");
+      if (!live.getAsBoolean()) throw new SecurityException();
+      Uri dir = existing != null ? existing.uri :
+          create ? createChild(resolver, folder, Document.MIME_TYPE_DIR, directory) : null;
+      if (action.equals("files.list")) {
+        List<String> names = new ArrayList<>();
+        if (dir != null) for (Entry e : children(resolver, dir))
+          if (!e.directory && SharedText.allowed(e.name)) names.add(e.name);
+        Collections.sort(names);
+        int start = Math.min(input.optInt("offset", 0), names.size());
+        int end = Math.min(start + 64, names.size());
+        if (end < names.size()) result.put("nextOffset", end);
+        return result.put("created", dir != null).put("count", names.size())
+            .put("names", new org.json.JSONArray(names.subList(start, end)));
+      }
+      String name = input.getString("name");
+      result.put("name", name);
+      Entry file = dir == null ? null : child(dir, name);
+      if (!create) {
+        if (file == null || file.directory) return result.put("status","error").put("reason","not_found");
+        try {
+          return result.put("text", boundedText(file.uri, SharedText.LIMIT));
+        } catch (JSONException e) {
+          return result.put("status","error").put("reason","expected_utf8_up_to_16KiB");
+        }
+      }
+      if (file != null) return result.put("status","error").put("reason","already_exists");
+      String body = input.getString("text");
+      byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+      String ext = name.substring(name.lastIndexOf('.') + 1);
+      String type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+      if (!live.getAsBoolean()) throw new SecurityException();
+      Uri stage = createChild(resolver, dir, type == null ? "application/octet-stream" : type,
+          "_pending-" + UUID.randomUUID() + "." + ext);
+      try {
+        try (OutputStream out = resolver.openOutputStream(stage, "w")) {
+          if (out == null) throw new IOException("Provider unavailable");
+          out.write(bytes);
+        }
+        if (!body.equals(boundedText(stage, SharedText.LIMIT)) || child(dir, name) != null)
+          throw new IOException("Cannot publish");
+        if (!live.getAsBoolean()) throw new SecurityException();
+        Uri published = DocumentsContract.renameDocument(resolver, stage, name);
+        if (published == null) throw new IOException("Rename unavailable");
+        stage = null;
+        Entry saved = child(dir, name);
+        if (saved == null || !published.equals(saved.uri) ||
+            !body.equals(boundedText(saved.uri, SharedText.LIMIT))) throw new IOException("Check file");
+        return result.put("bytes", bytes.length).put("verified", true);
+      } finally {
+        if (stage != null) try { DocumentsContract.deleteDocument(resolver, stage); }
+        catch (Exception ignored) { /* Only our private staging document. */ }
+      }
+    }
+  }
+
   private String routineText(Uri uri) throws Exception {
+    return boundedText(uri, RoutineFiles.LIMIT);
+  }
+
+  private String boundedText(Uri uri, int limit) throws Exception {
     try (InputStream in=resolver.openInputStream(uri)) {
-      if (in==null) throw new IOException("Routine unavailable");
+      if (in==null) throw new IOException("Document unavailable");
       ByteArrayOutputStream data=new ByteArrayOutputStream();
       byte[] buf=new byte[4096];
       for (int n; (n=in.read(buf))!=-1;) {
-        if (data.size()+n>RoutineFiles.LIMIT) throw new JSONException("Size");
+        if (data.size()+n>limit) throw new JSONException("Size");
         data.write(buf,0,n);
       }
       try { return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data.toByteArray())).toString(); }

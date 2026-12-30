@@ -12,6 +12,9 @@ internal object AndroidEnvironment {
         "ssh.get" to "SFTP download. Inputs ref, name (simple file in approved directory). Returns base64 up to 16 KiB.",
         "ssh.put" to "SFTP upload new file. Inputs ref, name (simple filename), base64 up to 16 KiB.",
         "ssh.close" to "Release this task's SSH ref. Inputs ref.",
+        "files.list" to "List up to 64 text exports in the current project’s user-selected shared workspace. Optional offset from nextOffset. No access to device-only projects.",
+        "files.read" to "Read one shared UTF-8 export up to 16 KiB by name in this project.",
+        "files.create" to "Save user-requested shared text. Inputs name (simple .txt/.md/.json/.csv), text (UTF-8 up to 16 KiB). Creates project folder as needed. Never overwrites. No secrets.",
         "apps.list" to "Visible apps only. Optional query, offset, limit.",
         "apps.open" to "Request launch in foreground for the user's chosen package. Optional web url.",
         "location.request" to "Request approximate permission only. No coordinates. To get a requested fix use location.current.",
@@ -45,6 +48,7 @@ internal object AndroidEnvironment {
     // Capture the originating UI on dispatch. Leaving and returning is a new visit.
     class Scope(private val host:Main,args:JSONObject) {
         private val key=args.optString("operation")
+        val exportScope=if(key.startsWith("files."))host.space.exportScope() else null
         private val locationLog=if(key=="location.current")SessionLog.of(host) else null
         private val started=android.os.SystemClock.elapsedRealtime()
         private val job=host.task.optString("taskId")
@@ -120,6 +124,8 @@ internal object AndroidEnvironment {
             return result
         }
         private fun publishChecked(answer:JSONObject):JSONObject {
+            if(exportScope!=null && answer.optString("status")=="ok" && !exportScope.current())
+                return JSONObject().put("status","unavailable").put("reason","workspace_access_changed")
             val sample=key=="location.current" || key=="location.status" || key=="sensors.read"
             if(!authorized() || (sample && current()==null)) {
                 // Never forward coordinates across visits. Preserve a non-data failure
@@ -161,6 +167,12 @@ internal object AndroidEnvironment {
         val input=args.optJSONObject("inputs") ?: JSONObject()
         if(key.startsWith("media.") && key!="media.status")return scope.media(key.substringAfter('.'),input)
         if(key.startsWith("ssh."))return AndroidSsh.call(host,scope,key.substringAfter('.'),input)
+        if(key.startsWith("files.")) {
+            if(!SharedText.valid(key,input)) return reject("invalid_shared_text_request")
+            return try { scope.exportScope!!.exchange(key,input,scope::authorized) }
+            catch (_:SecurityException) { reject("workspace_access_changed") }
+            catch (_:Exception) { reject("workspace_io_error").put("next","check_folder_and_list_before_retry") }
+        }
         if(key=="calendar.draft") {
             return try {
                 onMain {
