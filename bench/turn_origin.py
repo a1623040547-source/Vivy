@@ -37,11 +37,17 @@ with tempfile.TemporaryDirectory() as root:
     insert = sql("INSERT INTO turns(", sessions)
     assert db.execute("SELECT recordedAt FROM turns WHERE thread='legacy'").fetchone() == (None,)
     start = sql("UPDATE turns SET startJob")
+    mount = sql("UPDATE turns SET startMount")
+    snapshot = (kernel.parent / "environment/DocumentSnapshot.kt").read_text()
+    source = re.search(r'"""(SELECT u.startMount.*?)"""', snapshot, re.S)[1]
+    db.execute(sql("CREATE TABLE IF NOT EXISTS room_turns", sessions))
     export = sql("SELECT t.thread,t.seq,")
     own = sql("SELECT COALESCE(r.job,")
     with db:
         db.execute("INSERT INTO chats VALUES ('chat')")
         db.execute(insert, ("chat", 1, "user", "first", "2026-12-13T09:10+08:00"))
+        db.execute(mount, ("A", "chat", 1))
+        db.execute("INSERT INTO room_turns VALUES ('room','origin','chat','first',1)")
         db.execute(start, ("first", "project", 1, "chat", 1))
     assert db.execute(own, ("chat", 1)).fetchone()[:5] == ("first", 1, "project", None, None)
     assert db.execute(own, ("legacy", 1)).fetchone()[:3] == ("old-job", 4, None)
@@ -58,6 +64,10 @@ with tempfile.TemporaryDirectory() as root:
         db.execute(insert, ("chat", 3, "user", "cancelled", "2026-12-13T09:10+08:00"))
         db.execute(start, ("second", "project", 2, "chat", 3))
         db.execute("INSERT INTO turn_runs VALUES ('chat',3,'second',10)")
+    db.execute(mount, ("B", "chat", 1))
+    assert db.execute(source, ("room", "origin")).fetchone() == ("A",)
+    assert not db.execute(source, ("other", "origin")).fetchone()
+    assert not db.execute(source, ("room", "other")).fetchone()
     refs = {r[1]: r for r in db.execute(export) if r[0] == "chat"}
     assert refs[1][3:8] == (1, "first", "project", "provider", "native")
     assert refs[3][2:8] == ("second", 2, None, "project", None, None)

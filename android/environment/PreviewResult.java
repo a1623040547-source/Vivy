@@ -12,10 +12,10 @@ final class PreviewResult {
         if (nodes.length !== 1) return false;
         const el = nodes[0], rect = el.getBoundingClientRect();
         if (!rect.width || !rect.height || rect.bottom <= 0 || rect.right <= 0 ||
-            rect.left >= innerWidth || rect.top >= innerHeight) return null;
+            rect.left >= innerWidth || rect.top >= innerHeight) return false;
         for (let p = el; p; p = p.parentElement) {
           const css = getComputedStyle(p);
-          if (css.visibility !== 'visible' || +css.opacity === 0) return null;
+          if (css.visibility !== 'visible' || +css.opacity === 0) return false;
         }
         const text = el.innerText.trim();
         return text.length <= 160 ? text : false;
