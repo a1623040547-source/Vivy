@@ -183,8 +183,10 @@ function next(result, failed = false) {
     const receipt = JSON.stringify(s.skillAttempt ? [s.skillAttempt,result] : result);
     // Project search may return identical empty receipts for different queries.
     // Distinguish those probes without renewing the evidence budget.
-    const row = s.projectId && s.lastOp === "search" && s.lastAction ?
-      JSON.stringify(String(JSON.parse(s.lastAction).query ?? "").trim()) + receipt : receipt;
+    const projectAction = s.projectId && s.lastAction &&
+      (s.lastOp === "project" || s.lastOp === "search") ? JSON.parse(s.lastAction) : null;
+    const row = projectAction && (s.lastOp === "search" || projectAction.action === "search") ?
+      JSON.stringify(String(projectAction.query ?? "").trim()) + receipt : receipt;
     const reading = !failed && ["read","search","list","git_diff","git_grep"].includes(s.lastOp);
     if (!reading) {
       s.repeatedReads = 0;

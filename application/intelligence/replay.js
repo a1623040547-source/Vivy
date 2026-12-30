@@ -31,6 +31,7 @@ function replayCandidate(snapshot) {
     switch (q.op) {
       case "project": {
         const project = state.project;
+        if (q.action === "search") return {revision:project.revision, matches:[]};
         if (q.action === "read" && q.path === path)
           return { path, body:counter, revision:project.revision };
         if (q.action !== "edit") throw Error("Unexpected project operation");
@@ -167,6 +168,13 @@ function replayCandidate(snapshot) {
   choose({op:"answer", text:"Explained"});
   expect(!projectEdits && answers.length === 5, "project inspection stays read only");
   emit("start",{steps:0,profile:state.provider,messages:[],readOnly:true,researchOnly:true,requirement:"Inspect the project"});
+  for (const query of ["first","second","third"]) {
+    choose({op:"project",action:"search",query});
+    if (answers.length !== 5 || observation().repeat || observation().matches?.length !== 0)
+      throw Error("Distinct empty project searches must remain separate observations");
+  }
+  choose({op:"project",action:"search",query:"third"});
+  if (!observation().repeat) throw Error("Repeated project searches must still be flagged");
   choose({op:"project", action:"read",path});
   expect(observation().body === counter, "research reads selected project");
   choose(edit);
