@@ -10,7 +10,73 @@ final class RoutineTest {
     catch (JSONException | IllegalArgumentException | ConcurrentModificationException | java.io.IOException expected) {}
   }
   static void check(boolean b){ if(!b) throw new AssertionError(); }
+  static void pipeline() throws Exception {
+    RoutineFiles files=new RoutineFiles("root","shared");
+    String count="{\"description\":\"Count\",\"prompt\":\"Count lines\",\"android\":\"wc -l\"}";
+    String[] live={count};
+    files.add("lines.json",()->live[0]);
+    files.add("echo.json",()->count.replace("wc -l","cat"));
+    files.add("java.json",()->count.replace("android","java"));
+    files.add("jni.json",()->count.replace("android","jni").replace("wc -l","arithmetic@1/multiply"));
+    class Steps implements RoutineFiles.Runner {
+      String mode="";
+      int executed;
+      JSONObject ref(String id)throws Exception{
+        JSONObject row=files.inspect(new JSONObject().put("name",id));
+        return new JSONObject().put("name",id).put("digest",row.getString("digest"));
+      }
+      public String refusal(RoutineFiles.Invocation call)throws Exception{
+        if(mode.equals("revoked") && executed==1)throw new SecurityException();
+        return mode.equals("approval") && call.jni!=null?"approval_required":null;
+      }
+      public JSONObject execute(RoutineFiles.Invocation call)throws Exception{
+        files.requireCurrent(call);
+        executed++;
+        if(mode.equals("stale") && executed==1)live[0]=count.replace("wc -l","wc -c");
+        if(mode.equals("timeout") && executed==2)return call.receipt(new JSONObject().put("status","timeout"));
+        if(mode.equals("bad"))return new JSONObject().put("ok",true);
+        String out=call.program()?"java:"+call.stdin:call.jni!=null?"jni:"+call.stdin:
+            call.command().equals("cat") ? call.stdin : Long.toString(call.stdin.chars().filter(c->c=='\n').count());
+        return call.receipt(new JSONObject().put("status","ok").put("output",out));
+      }
+    }
+    Steps steps=new Steps();
+    String input="alpha\n复核\n";
+    JSONObject args=steps.ref("echo").put("owner","current").put("input",new JSONObject().put("stdin",input));
+    JSONObject single=files.run(args,"root",steps);
+    check(single.getJSONObject("data").getString("output").equals(input));
+    steps.executed=0;
+    args.put("then",new JSONArray().put(steps.ref("lines")));
+    JSONObject success=files.run(args,"root",steps);
+    check(steps.executed==2 && success.getBoolean("verified") && success.getJSONObject("data").getString("output").equals("2"));
+    check(!success.toString().contains("alpha") && success.getJSONObject("data").getJSONArray("steps").length()==2);
+    check(!success.getString("proof").equals(single.getString("proof")));
+    check(success.getString("proof").equals(files.run(args,"root",steps).getString("proof")));
+    steps.executed=0;
+    for(Object bad:new Object[]{new JSONArray(),true,new JSONArray().put(steps.ref("echo")).put(steps.ref("lines")).put(steps.ref("lines")),
+        new JSONArray().put(steps.ref("lines").put("owner","root")),new JSONArray().put(steps.ref("lines").put("input","bad")),
+        new JSONArray().put(steps.ref("lines").put("digest","0".repeat(64)))})
+      reject(()->files.run(args.put("then",bad),"root",steps));
+    check(steps.executed==0);
+    args.put("then",new JSONArray().put(steps.ref("java")).put(steps.ref("jni")));
+    steps.mode="approval";
+    check(files.run(args,"root",steps).getString("code").equals("approval_required") && steps.executed==0);
+    steps.mode="";
+    check(files.run(args,"root",steps).getJSONObject("data").getString("output").equals("jni:java:"+input));
+    args.put("then",new JSONArray().put(steps.ref("lines")).put(steps.ref("echo")));
+    for(String mode:new String[]{"bad","revoked","timeout","stale"}){
+      steps.executed=0;
+      steps.mode=mode;
+      JSONObject failed=files.run(args,"root",steps);
+      check(!failed.getBoolean("ok") && !failed.has("proof") && !failed.has("verified"));
+      check(steps.executed==(mode.equals("timeout")?2:1));
+      if(!mode.equals("bad"))check(failed.getString("code").equals("partial") &&
+          failed.getJSONObject("data").getInt("failedStep")==2);
+    }
+    System.out.println("PASS same-owner pipeline: stdin, ordered proofs, preflight, stale/revoked/timeout and malformed receipt");
+  }
   public static void main(String[] ignored)throws Exception {
+    pipeline();
     JSONObject source=new JSONObject().put("description","Count lines").put("prompt","Review input").put("android","wc -l");
     JSONObject request=new JSONObject().put("name","count").put("document",source);
     String raw=RoutineFiles.candidate(request);

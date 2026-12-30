@@ -2,6 +2,12 @@
 
 Vivy runs chat, software development, and applications on the same Android device. A project directory determines the source and instructions in scope. A chat carries the work’s context. Installation or activation determines what the user runs. Update these contracts alongside changes to the implementation.
 
+## Routine pipelines
+
+Use one `skill_creator.run_routine` call with the usual `owner`, `name`, `digest` and optional `input: {stdin: "..."}`. To continue in the same owner add `then: [{name: "count", digest: "..."}]` with one or two reviewed references. Discover exact digests with `routine` first. Each isolated step receives the previous step’s output as plain stdin. No templating, extra model turns or implicit approvals. Java and JNI keep their existing version and provider checks.
+
+The host validates the full plan first and checks live permissions and revisions at dispatch. Success returns `data.output` and ordered `data.steps` with names, revisions and proofs. The combined proof binds the ordered step proofs, not output quality. On a later failure `partial` identifies the one-based `data.failedStep` and cause. Earlier executions are not rolled back. Inspect before retrying. Test with `bash bench/protocol.sh <json.jar>` and `node bench/routine-chain.mjs`.
+
 ## Startup
 
 Launcher icons come from `android/app/res`. Main uses ViStart to continue the system splash with the monochrome mark and “Sing my pleasure” in `vi_pending`. Storage and workspace restoration run in the background. The placeholder fades on first layout or disappears immediately with animations disabled. Storage errors allow retry or exit. Version recovery can remount the installed interface while retaining data and edited drafts. Explicit reset and historical restore remain separate. None replaces the installed APK. Warm returns restore the current view.

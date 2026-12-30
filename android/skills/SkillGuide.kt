@@ -139,6 +139,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         val target=host.space.target()
         val origin=target.getString("path")
         val mount=WorkspacePath.resolve(origin)
+        val epoch=host.access.epoch()
         val currentOwner=if(mount.host()) "root" else mount.mount
         val owner=when(val id=request.optString("owner","current")){
             "current" -> currentOwner
@@ -166,31 +167,46 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                     "save_routine" -> RoutineFiles.receipt(action,host.space.routineTree().saveRoutine(owner,request,::allowed),"")
                     "run_routine" -> {
                         val files=host.space.routines(owner)
-                        val call=files.prepare(request,currentOwner)
-                        if(call.jni!=null){
-                            if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
-                            RoutineDevice.run(host,call){
-                                allowed() && origin==workspacePath &&
-                                    (!owner.startsWith("skill/") || host.skills.library.forTurn().any {
-                                        it.id==owner.removePrefix("skill/")
-                                    })
+                        fun live()=allowed() && epoch==host.access.epoch() &&
+                            host.space.target().let { !it.optBoolean("unavailable") &&
+                                it.optString("id")==target.getString("id") && it.optString("path")==origin } &&
+                            (!owner.startsWith("skill/") || host.skills.library.forTurn().any {
+                                it.id==owner.removePrefix("skill/")
+                            })
+                        val providers=mutableMapOf<String,String>()
+                        files.run(request,currentOwner,object:RoutineFiles.Runner {
+                            override fun refusal(call:RoutineFiles.Invocation):String? {
+                                if(!live())throw SecurityException()
+                                if(!call.program() && call.jni==null) {
+                                    call.command()
+                                    return null
+                                }
+                                if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
+                                val hash=if(call.jni!=null) {
+                                    val ep=RoutineDevice.resolve(host,call.jni) ?: return "provider_unavailable"
+                                    providers.getOrPut(call.digest){ep.fingerprint}
+                                } else call.sourceDigest
+                                return if(RoutineApprovals.permits(host,owner,call.name,call.digest,hash)) null
+                                    else "approval_required"
                             }
-                        }else if(call.program()){
-                            if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
-                            files.requireCurrent(call)
-                            if(!RoutineApprovals.permits(host,owner,call.name,call.digest,call.sourceDigest))
-                                SkillSpace.failure("approval_required")
-                            else RoutineProgram.shared.invoke(host,call,{ host.space.routines(owner) }) { revision, hash ->
-                                allowed() && origin==workspacePath &&
-                                    (!owner.startsWith("skill/") || host.skills.library.forTurn().any {
-                                        it.id==owner.removePrefix("skill/")
-                                    }) && RoutineApprovals.permits(host,owner,call.name,revision,hash)
+
+                            override fun execute(call:RoutineFiles.Invocation):JSONObject {
+                                if(call.jni!=null) return RoutineDevice.run(host,call) {
+                                    live() && RoutineDevice.resolve(host,call.jni)?.fingerprint==providers[call.digest]
+                                }
+                                if(call.program()) return RoutineProgram.shared.invoke(host,call,
+                                    { host.space.routines(owner) }) { revision,hash ->
+                                    live() && RoutineApprovals.permits(host,owner,call.name,revision,hash)
+                                }
+                                fun checkShell() {
+                                    if(!live())throw SecurityException()
+                                    host.space.routines(owner).requireCurrent(call)
+                                }
+                                val raw=NativeProbe.shell(host,call.command(),call.stdin,::checkShell)
+                                checkShell()
+                                return call.receipt(JSONObject(raw))
                             }
-                        }else{
-                            val command=call.command()
-                            if(!allowed())throw SecurityException()
-                            call.receipt(JSONObject(NativeProbe.shell(host,command,call.stdin)))
-                        }
+                        })
                     }
                     else -> throw IllegalArgumentException()
                 }
@@ -204,7 +220,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             }
             host.runOnUiThread {
                 if(current()){
-                    if(!allowed() || origin!=workspacePath)fail("stale") else finish(result)
+                    if(!allowed() || origin!=workspacePath || action=="run_routine" && epoch!=host.access.epoch())fail("stale") else finish(result)
                 }
             }
         }

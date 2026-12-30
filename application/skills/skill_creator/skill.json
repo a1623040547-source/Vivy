@@ -58,10 +58,10 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "run_routine": {
-      "description": "Run without updating Skill or APK. Pass reviewed owner, name, digest and optional input {stdin:string}. Java and JNI need version approval in Skill Creator > Routines. Use current app for project programs. Isolated execution. Proof binds revision and stdin. Verify output separately.",
+      "description": "Run reviewed owner/name/digest with optional input {stdin:string}. Optional then: 1–2 {name,digest} steps under the same owner. Each output becomes the next stdin. Stops on error. Java/JNI require version approval and current project for app programs. Verify final data.output.",
       "effect": "localWrite",
-      "fields": ["owner","name","digest","input"],
-      "format": {"input":"json"},
+      "fields": ["owner","name","digest","input","then"],
+      "format": {"input":"json","then":"json"},
       "required": ["owner","name","digest"],
       "evidence": "receipt",
       "expected": ["executed"],

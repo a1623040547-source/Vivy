@@ -130,7 +130,75 @@ final class RoutineFiles {
     if(!owner.equals(call.owner))throw new SecurityException();
     JSONObject live=load(call.name);
     if(live.optBoolean("recoveryOnly") || !call.digest.equals(live.getString("digest")) ||
-       !call.sourceDigest.equals(live.optString("sourceDigest")))throw new ConcurrentModificationException();
+       !Objects.equals(call.sourceDigest,live.opt("sourceDigest")))throw new ConcurrentModificationException();
+  }
+
+  interface Runner {
+    String refusal(Invocation call) throws Exception;
+    JSONObject execute(Invocation call) throws Exception;
+  }
+
+  // Admit every reference before starting. Only text passes between steps, never command
+  // arguments, a different owner, or permission to execute the next saved version.
+  JSONObject run(JSONObject request,String currentOwner,Runner runner) throws Exception {
+    Invocation first=prepare(request,currentOwner);
+    if(!request.has("then")){
+      String reason=runner.refusal(first);
+      return reason==null ? runner.execute(first) : new JSONObject().put("ok",false).put("code",reason);
+    }
+    JSONArray then=request.optJSONArray("then");
+    if(then==null || then.length()<1 || then.length()>2)throw new IllegalArgumentException("Expected one or two steps");
+    List<Invocation> plan=new ArrayList<>();
+    plan.add(first);
+    for(int i=0;i<then.length();i++){
+      JSONObject ref=then.getJSONObject(i);
+      if(ref.length()!=2 || !(ref.opt("name") instanceof String) || !(ref.opt("digest") instanceof String))
+        throw new IllegalArgumentException("Expected name and digest only");
+      plan.add(prepare(new JSONObject().put("owner",owner).put("name",ref.get("name"))
+          .put("digest",ref.get("digest")),currentOwner));
+    }
+    for(Invocation step:plan){
+      String reason=runner.refusal(step);
+      if(reason!=null)return new JSONObject().put("ok",false).put("code",reason);
+    }
+    StringBuilder revisions=new StringBuilder("routine-chain-v1"), proofs=new StringBuilder("routine-chain-v1");
+    JSONArray steps=new JSONArray();
+    String text=first.stdin;
+    for(Invocation step:plan){
+      String failure;
+      try {
+        Invocation call=step==first ? first : prepare(new JSONObject().put("owner",owner)
+            .put("name",step.name).put("digest",step.digest).put("input",new JSONObject().put("stdin",text)),currentOwner);
+        failure=runner.refusal(call);
+        if(failure==null){
+          JSONObject reply=runner.execute(call);
+          if(reply.optBoolean("ok")){
+            JSONObject data=reply.getJSONObject("data");
+            String proof=reply.getString("proof");
+            if(!reply.optBoolean("verified") || !"executed".equals(reply.opt("status")) ||
+                !call.digest.equals(reply.opt("revision")) || !proof.matches("[0-9a-f]{64}") ||
+                !owner.equals(data.opt("owner")) || !call.name.equals(data.opt("name")) ||
+                !(data.opt("output") instanceof String output) || !StandardCharsets.UTF_8.newEncoder().canEncode(output))
+              throw new IOException("Unconfirmed step");
+            text=output;
+            steps.put(new JSONObject().put("name",call.name).put("revision",call.digest).put("proof",proof));
+            revisions.append('\n').append(call.digest);
+            proofs.append('\n').append(proof);
+            continue;
+          }
+          failure=reply.optString("code","unconfirmed");
+        }
+      } catch(Exception e) {
+        failure=e instanceof SecurityException ? "denied" :
+            e instanceof ConcurrentModificationException ? "stale" : "unconfirmed";
+      }
+      return new JSONObject().put("ok",false).put("code",steps.length()==0?failure:"partial")
+          .put("data",new JSONObject().put("steps",steps).put("failedStep",steps.length()+1).put("cause",failure));
+    }
+    return new JSONObject().put("ok",true).put("verified",true).put("status","executed")
+        .put("revision",Gateway.hash(revisions.toString().getBytes(StandardCharsets.UTF_8)))
+        .put("proof",Gateway.hash(proofs.toString().getBytes(StandardCharsets.UTF_8)))
+        .put("data",new JSONObject().put("owner",owner).put("steps",steps).put("output",text));
   }
 
   // Same revision and input count as one check, even when the command prints a timestamp.

@@ -185,6 +185,11 @@ function skillEffectId(spec,request) {
 
 function skillRequest(namespace,action,spec,input) {
   const request = {namespace,action};
+  // A stale catalog must not silently turn a pipeline into its first write.
+  if (namespace === "skill_creator" && action === "run_routine" &&
+      Object.prototype.hasOwnProperty.call(input,"then") &&
+      (input.then == null || !spec.fields.includes("then")))
+    throw Error("Expected a supported Routine step list.");
   for (const name of spec.fields) {
     if (input[name] == null) continue;
     const format = spec.format?.[name];
