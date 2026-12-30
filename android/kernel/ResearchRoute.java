@@ -16,10 +16,15 @@ final class ResearchRoute {
       return pair.qualified() && pair.alternative().correct()==ResearchTrial.TASKS &&
           catalog.current().equals(pair.current()) && catalog.accepts(pair.candidate(),profile,now);
     }
+    boolean available(Catalog latest,String profile,long now) {
+      // Refreshing can disqualify an old result, never extend its lifetime.
+      return ready(profile,now) && latest!=null && latest.current().equals(pair.current()) &&
+          latest.accepts(pair.candidate(),profile,now);
+    }
   }
   private static volatile Evidence active;
-  static synchronized boolean enable(Evidence result,String profile,long now){
-    if(result==null || !result.ready(profile,now))return false;
+  static synchronized boolean enable(Evidence result,Catalog latest,String profile,long now){
+    if(result==null || !result.available(latest,profile,now))return false;
     active=result;
     return true;
   }

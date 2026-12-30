@@ -74,7 +74,17 @@ final class ResearchRouteTest {
     requests=prior;
     ResearchRoute.Evidence evidence=new ResearchRoute.Evidence(list,result);
     check(ResearchRoute.enabled("A",2)==null);
-    check(!ResearchRoute.enable(evidence,"B",2) && ResearchRoute.enable(evidence,"A",2));
+    // A later availability check can remove a candidate despite a still-valid score.
+    var unavailable=new ResearchRoute.Catalog("A","base",List.of(),2);
+    var changed=new ResearchRoute.Catalog("A","other",List.of("candidate"),2);
+    var refreshed=new ResearchRoute.Catalog("A","base",List.of("candidate"),2);
+    check(evidence.ready("A",2) && !evidence.available(unavailable,"A",2));
+    check(!ResearchRoute.enable(evidence,unavailable,"A",2));
+    check(!ResearchRoute.enable(evidence,changed,"A",2));
+    check(!ResearchRoute.enable(evidence,null,"A",2));
+    check(!ResearchRoute.enable(evidence,refreshed,"A",600001));
+    check(ResearchRoute.enabled("A",2)==null && evidence.available(refreshed,"A",2));
+    check(!ResearchRoute.enable(evidence,list,"B",2) && ResearchRoute.enable(evidence,list,"A",2));
     check(ResearchRoute.enabled("A",3)==evidence && ResearchRoute.enabled("B",3)==null);
     check(ResearchRoute.enabled("A",600001)==null);
     NativeTools research=new NativeTools(false,true,true,false,null);
@@ -90,10 +100,10 @@ final class ResearchRouteTest {
     check(ResearchRoute.select(evidence,"A",3,false,()->{throw new AssertionError();})==null);
     check(ResearchRoute.select(evidence,"A",3,true,()->{throw new java.io.IOException();})==null);
     check(ResearchRoute.enabled("A",3)==null);
-    check(ResearchRoute.enable(evidence,"A",3));
+    check(ResearchRoute.enable(evidence,list,"A",3));
     check(ResearchRoute.select(evidence,"A",3,true,()->new ResearchRoute.Catalog("A","base",List.of(),4))==null);
     check(ResearchRoute.enabled("A",4)==null);
-    check(ResearchRoute.enable(evidence,"A",5));
+    check(ResearchRoute.enable(evidence,list,"A",5));
     ResearchRoute.disable(evidence);
     check(ResearchRoute.enabled("A",4)==null);
     rows.getJSONObject(1).getJSONObject("pricing").put("completion","0.01");

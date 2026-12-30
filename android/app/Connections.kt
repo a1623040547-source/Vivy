@@ -263,12 +263,13 @@ internal class Connections(private val host: Main) {
         fun now()=android.os.SystemClock.elapsedRealtime()
         var active by remember { mutableStateOf(ResearchRoute.enabled(profile,now())) }
         val proof=job.proof
-        var ready by remember(proof){mutableStateOf(proof?.ready(profile,now())==true)}
-        LaunchedEffect(active,proof){
+        var ready by remember(proof,job.catalog){mutableStateOf(proof?.available(job.catalog,profile,now())==true)}
+        LaunchedEffect(active,proof,job.catalog){
+            if(!ready)confirm=false
             while(active!=null || ready){
                 delay(1000)
                 active=ResearchRoute.enabled(profile,now())
-                ready=proof?.ready(profile,now())==true
+                ready=proof?.available(job.catalog,profile,now())==true
                 if(!ready)confirm=false
             }
         }
@@ -283,6 +284,7 @@ internal class Connections(private val host: Main) {
             canResume && job.completed==total -> t("Results saved · Recheck availability","已保存结果 · 重新核实可用性")
             canResume -> t("Paused","已暂停")+" · "+job.completed+" / "+total
             ready -> t("Ready for read-only research","可用于只读调研")
+            proof?.ready(profile,now())==true -> t("Off · Check model availability","已关闭 · 请核实模型可用性")
             proof!=null && proof.pair().qualified() -> t("Off · Review expired results","已关闭 · 结果已过期")
             proof!=null -> t("Off · No verified improvement","已关闭 · 未验证到改善")
             job.catalog!=null -> t("Off · Review available models","已关闭 · 查看可用模型")
@@ -310,7 +312,9 @@ internal class Connections(private val host: Main) {
                 "自核价起最多十分钟，此模型可接收新委派的只读任务和工程片段，可能消耗额度。聊天、编辑与手动选择不变。"))},
             dismissButton={TextButton(onClick={confirm=false}){Text(t("Cancel","取消"))}},
             confirmButton={TextButton(enabled=free && ready,onClick={
-                if(expected==host.gateway.defaultRevision() && ResearchRoute.enable(proof,profile,now()))active=proof
+                val current=ResearchEvaluation.state.value
+                if(!current.busy && current.proof===proof && expected==host.gateway.defaultRevision() &&
+                    ResearchRoute.enable(proof,current.catalog,profile,now()))active=proof
                 confirm=false
             }){Text(t("Enable","开启"))}})
         if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},

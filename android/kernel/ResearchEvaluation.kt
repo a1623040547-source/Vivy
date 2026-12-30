@@ -91,7 +91,7 @@ internal object ResearchEvaluation {
         val gateway=Gateway(app)
         worker=gateway
         val previous=state.value.takeIf { it.profile==profile } ?: State(profile)
-        state.value=previous.copy(stage=Stage.DISCOVERY,reason="")
+        state.value=previous.copy(stage=Stage.DISCOVERY,catalog=null,reason="")
         scope.launch {
             fun valid() = !gateway.cancelled && gateway.defaultRevision()==revision &&
                 gateway.modelRevision()==revision
