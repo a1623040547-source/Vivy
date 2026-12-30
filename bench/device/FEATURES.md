@@ -76,6 +76,14 @@ Run `bench/preview_timeline.sh` for the evaluator alone. In an isolated Android 
 
 Run stable, blink and jump modes. Expect pass, target_disappeared and position_jump respectively, even though the final frames match. A failure must stop at step 0. Check the zero-based failure index and neighboring samples in timeline.index. Repeat with images:true inside timeline only for visual inspection. The optional sheet is row-major. Set surface to popup or ime and require inconclusive. Check the actual Pin/Unpin popup separately on an authorized device, including exit and reopening. No Compose-only result certifies a system window, physical display, input focus or actual display frame rate.
 
+For a separate Compose popup, use the same file with the following inputs.
+
+```json
+{"component":"probe.MenuProbe","files":["TransitionProbe.kt"],"width":360,"height":640,"data":{"blink":true},"steps":[{"action":"tap","tag":"pin","timeline":{"surface":"compose_windows","tag":"pin","phase":"exit","frames":90,"observeMs":430}},{"action":"expect","label":"Pinned"}]}
+```
+
+Expect one popup match before dispatch, then a disappearance and a brief return (`visibility_reversed`). Set `blink` to false to verify a single exit and the pinned row. Watch `row` with phase `stay` as a negative control. A main-view tag must yield `window_tag_on_main`, never a passing popup check.
+
 Compare warm runs of the same stable case without timeline, with state only and with images. Alternate order and compare median render_ms and total_ms, sampleCpuUs, maxSampleUs, estimatedMissed, bitmapBytes and indexBytes plus sheetBytes. Record preview-process peak memory separately. Compare serialized tool receipt bytes and provider input usage without observe. The default returns summaries and local references, no sampled images or frame arrays. Treat gaps or budget exhaustion as incomplete coverage. Never attribute sampler overhead to UI jank.
 
 ### Agent outcomes
