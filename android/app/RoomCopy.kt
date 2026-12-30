@@ -6,16 +6,24 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 
 /** Copy the original message only on a gesture. Never inspect existing clipboard contents. */
 internal fun copyRoomText(context: Context, text: String, zh: Boolean): Boolean {
@@ -34,15 +42,42 @@ internal fun copyRoomText(context: Context, text: String, zh: Boolean): Boolean 
 }
 
 @Composable
-internal fun RoomReplyCopy(text: String, zh: Boolean, tint: Color, modifier: Modifier = Modifier) {
-    if (text.isBlank()) return
+internal fun RoomReplyActions(
+    text: String?, zh: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit
+) {
+    if (text.isNullOrBlank()) {
+        Box(modifier) { content() }
+        return
+    }
     val context = LocalContext.current
-    var taps by remember(text) { mutableIntStateOf(0) }
-    if (taps != 0) LaunchedEffect(taps, text) { delay(1400); taps = 0 }
-    IconButton(onClick = { taps = if (copyRoomText(context, text, zh)) taps + 1 else 0 },
-        modifier = modifier.size(48.dp).semantics {
-            contentDescription = if (zh) "复制回复" else "Copy reply"
-        }) {
-        Glyph(if (taps == 0) "copy" else "check", tint, Modifier.size(19.dp))
+    val haptics = LocalHapticFeedback.current
+    val label = if (zh) "复制回复" else "Copy reply"
+    var anchor by remember(text) { mutableStateOf<Offset?>(null) }
+    fun copy(): Boolean {
+        anchor = null
+        val copied = copyRoomText(context, text, zh)
+        if (copied && Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(context, if (zh) "已复制" else "Copied", Toast.LENGTH_SHORT).show()
+        }
+        return copied
+    }
+    Box(modifier.semantics {
+        customActions = listOf(CustomAccessibilityAction(label, ::copy))
+    }) {
+        // A sibling behind the text receives only hits outside the native selection surface.
+        Box(Modifier.matchParentSize().pointerInput(text) {
+            detectTapGestures(onLongPress = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                anchor = it
+            })
+        })
+        SelectionActions(listOf(SelectionAction(label) { copy() }), content)
+        anchor?.let { point ->
+            Box(Modifier.offset { IntOffset(point.x.roundToInt(), point.y.roundToInt()) }) {
+                DropdownMenu(expanded = true, onDismissRequest = { anchor = null }) {
+                    DropdownMenuItem(text = { Text(label) }, onClick = { copy() })
+                }
+            }
+        }
     }
 }
