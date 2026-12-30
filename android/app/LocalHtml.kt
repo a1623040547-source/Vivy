@@ -2,7 +2,7 @@ package app.vivy.android
 
 import android.annotation.SuppressLint
 import android.webkit.*
-import androidx.core.view.doOnLayout
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,12 +58,22 @@ internal fun LocalHtml(body:String,zh:Boolean) {
                     override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError){
                         if(r.isForMainFrame)failed=true
                     }
-                    override fun onPageCommitVisible(v:WebView,url:String){if(url==address)ready=true}
+                    override fun onPageFinished(v:WebView,url:String){
+                        if(url==address)android.util.Log.i("PreviewStage","finished width="+v.width+" height="+v.height+" content="+v.contentHeight)
+                    }
+                    override fun onPageCommitVisible(v:WebView,url:String){if(url==address){ready=true;android.util.Log.i("PreviewStage","visible")}}
                     override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean { failed=true;return true }
                 }
-                view.doOnLayout { view.loadUrl(address) }
-                view
-            },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? WebView)?.destroy() },update={})
+                // Keep the browser in a native parent with a bounded layout throughout page transitions.
+                FrameLayout(context).apply {
+                    addView(view, FrameLayout.LayoutParams(-1,-1))
+                    view.loadUrl(address)
+                }
+            },modifier=Modifier.fillMaxSize().clipToBounds(),onRelease={ (it as? FrameLayout)?.let { parent ->
+                val browser = parent.getChildAt(0) as? WebView
+                parent.removeAllViews()
+                browser?.destroy()
+            } },update={})
         }
         if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
