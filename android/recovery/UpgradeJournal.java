@@ -186,7 +186,7 @@ final class UpgradeJournal {
         String thread = journal.getJSONObject("task").getString("thread");
         JSONObject stopped = null;
         if ("Paused".equals(status)) {
-          JSONObject task = read(db, "task");
+          JSONObject task = ownerTask(db, thread);
           if (task.optString("taskId").equals(journal.getString("taskId"))
               && thread.equals(task.optString("thread"))
               && "Installing".equals(task.optString("status"))) {
@@ -194,7 +194,12 @@ final class UpgradeJournal {
             task.put("status", status)
                 .put("result", "Android installation " + state)
                 .put("summary", "Android installation " + state);
-            db.execSQL("UPDATE kv SET v=? WHERE k='task'", new Object[] {task.toString()});
+            if (thread.equals(dbThread(db))) {
+              db.execSQL("UPDATE kv SET v=? WHERE k='task'", new Object[] {task.toString()});
+            } else {
+              db.execSQL("UPDATE chat_state SET v=? WHERE thread=? AND k='task'", new Object[] {task.toString(), thread});
+              db.execSQL("INSERT OR REPLACE INTO chat_state VALUES(?,'chat.status',?)", new Object[] {thread, status});
+            }
             stopped = task;
           }
         }
@@ -218,8 +223,10 @@ final class UpgradeJournal {
   private static boolean retainImport(SQLiteDatabase db, JSONObject task) throws Exception {
     if (!task.has("skillImport")) return false;
     JSONObject job;
-    try (Cursor row = db.rawQuery("SELECT v, (SELECT v FROM kv WHERE k='active') FROM kv WHERE k='draft'", null)) {
-      if (!row.moveToFirst()) return false;
+    String origin = task.getString("thread");
+    try (Cursor row = db.rawQuery("SELECT CASE WHEN COALESCE((SELECT v FROM kv WHERE k='context.id'),'initial')=? THEN (SELECT v FROM kv WHERE k='draft') ELSE (SELECT v FROM chat_state WHERE thread=? AND k='draft') END, (SELECT v FROM kv WHERE k='active')",
+        new String[] {origin, origin})) {
+      if (!row.moveToFirst() || row.isNull(0)) return false;
       job = DraftExport.stoppedImport(task, row.getString(0), row.getLong(1));
     }
     if (job == null) return false;
@@ -229,6 +236,20 @@ final class UpgradeJournal {
     db.execSQL("INSERT OR REPLACE INTO work_refs VALUES(?,?,?)",
         new Object[]{thread,owner,job.getString("revision")});
     return true;
+  }
+
+  // Session switches move the mounted task between kv and chat_state atomically.
+  private static JSONObject ownerTask(SQLiteDatabase db, String thread) throws Exception {
+    try (Cursor row = db.rawQuery("SELECT CASE WHEN COALESCE((SELECT v FROM kv WHERE k='context.id'),'initial')=? THEN (SELECT v FROM kv WHERE k='task') ELSE (SELECT v FROM chat_state WHERE thread=? AND k='task') END",
+        new String[] {thread, thread})) {
+      return row.moveToFirst() && !row.isNull(0) ? new JSONObject(row.getString(0)) : new JSONObject();
+    }
+  }
+
+  private static String dbThread(SQLiteDatabase db) {
+    try (Cursor row = db.rawQuery("SELECT v FROM kv WHERE k='context.id'", null)) {
+      return row.moveToFirst() ? row.getString(0) : "initial";
+    }
   }
 
   private static JSONObject read(SQLiteDatabase db, String key) throws Exception {
@@ -278,7 +299,7 @@ final class UpgradeJournal {
         state = "interrupted";
       }
       if (!state.matches("cancelled|failed|interrupted")) return;
-      JSONObject saved = read(v.db, "task");
+      JSONObject saved = ownerTask(v.db, a.thread);
       if (!a.task.getString("taskId").equals(saved.getString("taskId"))) return;
       a.task = saved;
       a.busy = false;
@@ -304,7 +325,7 @@ final class UpgradeJournal {
     if(!"permission".equals(h.optString("state")) || h.optLong("version")!=v.code
         || !Updates.matchesInstalled(c,h) || !digest(incoming).equals(h.optString("source"))
         || !Updates.apkDigest(new java.io.File(c.getApplicationInfo().sourceDir)).equals(h.optString("apkSha256")))return;
-    JSONObject t=read(v.db,"task");
+    JSONObject t=ownerTask(v.db,h.getJSONObject("task").getString("thread"));
     if("Installing".equals(t.optString("status")) && !t.optBoolean("userStopped")
         && h.getString("taskId").equals(t.optString("taskId"))
         && h.getJSONObject("task").getString("thread").equals(t.optString("thread")))
@@ -429,6 +450,7 @@ final class UpgradeJournal {
         .put("state",h.getString("state")).put("sourceDigest",h.getString("source"))
         .put("apkSha256",h.getString("apkSha256")).put("goal",t.getString("requirement"))
         .put("checksPassed",h.getJSONObject("verification").optBoolean("passed"))
+        .put("externalEffectsTested",false).put("sourcePage",t.optJSONObject("sourcePage"))
         .put("diagnostic",h.getJSONObject("verification").optString("evidence").substring(0,
             Math.min(1600,h.getJSONObject("verification").optString("evidence").length())));
     JSONObject next=new JSONObject(t.toString()).put("installedReceipt",receipt).put("reviewInstalled",true);

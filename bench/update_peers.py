@@ -1,9 +1,10 @@
 """Run the seed migration and queue SQL against a persistent two-chat database.
 Usage: python3 bench/update_peers.py /path/to/org.json.jar (JDK 17).
-The host shim supplies Android's Cursor API only. No PackageInstaller or model.
+Set KOTLINC to also exercise the Kotlin room return address.
+The shim supplies Cursor and excludes Android receipt/UI sinks. No PackageInstaller or model.
 """
 from pathlib import Path
-import json, re, sqlite3, subprocess, sys, tempfile
+import json, os, re, sqlite3, subprocess, sys, tempfile
 
 kernel = Path(__file__).resolve().parents[1] / "android/kernel"
 store = (kernel / "TurnStore.java").read_text()
@@ -12,9 +13,14 @@ queue = (kernel / "TaskQueue.kt").read_text()
 requests = (kernel / "ChatRequests.java").read_text()
 
 
-def region(start, end):
-    i = store.index(start)
-    return store[i:store.index(end, i)]
+def region(start, end, text=store):
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+journal = (kernel.parent/"recovery/UpgradeJournal.java").read_text()
+identity = (kernel.parent/"compiler/AppIdentity.java").read_text()
+draft = (kernel.parent/"mobile/DraftExport.java").read_text()
 
 
 source = """
@@ -28,12 +34,14 @@ class Migration {
     boolean moveToFirst(){at=0;return rows.length()>0;}
     boolean moveToNext(){return ++at<rows.length();}
     String getString(int idx){return rows.getJSONArray(at).getString(idx);}
+    boolean isNull(int idx){return rows.getJSONArray(at).isNull(idx);}
+    long getLong(int idx){return rows.getJSONArray(at).optLong(idx);}
     public void close(){}
   }
   static class SQLiteDatabase {
     Scanner input=new Scanner(System.in);
     Cursor rawQuery(String sql,Object[] args) {
-      System.out.println(new JSONArray().put(sql).put(new JSONArray(args)));
+      System.out.println(new JSONArray().put(sql).put(args==null?new JSONArray():new JSONArray(args)));
       return new Cursor(new JSONArray(input.nextLine()));
     }
     void execSQL(String sql,Object[] args){rawQuery(sql,args);}
@@ -60,9 +68,30 @@ class Migration {
       return c.moveToFirst()?c.getString(0):fallback;
     }
   }
+  static class AppIdentity {
+""" + region("  static boolean acceptsInstallResult(", "  static boolean canResume(", identity) + """
+  }
+  static class DraftExport {
+""" + region("  static JSONObject stoppedImport(", "  // Keep established", draft) + """
+  }
+  static class Context { String getPackageName(){return "test";} }
+  static class Main extends Context {JSONObject task; String thread;}
+  static final String KEY="upgrade";
+""" + region("  private static boolean retainImport(", "  // The installer", journal) + """
+  static boolean callback(SQLiteDatabase db,int session,String state) throws Exception {
+    Context context=new Context();
+    String detail="test";
+""" + region("        JSONObject journal = read(db, KEY);", "        InstallReceipts.record(db,",journal) + """
+    return true;
+  }
   public static void main(String[] args) throws Exception {
     Migration m=new Migration();
     Versions v=m.a.versions;
+    if(args.length>1) {
+      if(callback(v.db,18,args[1]) || !callback(v.db,17,args[1]) || callback(v.db,17,args[1]))
+        throw new AssertionError("expected exactly one accepted callback");
+      return;
+    }
     if(args.length>0) externalUpdate(v,101,700); else upgradePeers(v,101);
     Cursor c=v.db.rawQuery("SELECT v FROM chat_state WHERE thread='B' AND k='task'",new Object[]{});
     c.moveToFirst();
@@ -82,7 +111,7 @@ class Migration {
 
 
 def migrate(db,*mode):
-    with subprocess.Popen(["java","-cp",sys.argv[1],str(test),*mode], text=True,
+    with subprocess.Popen(["java","-cp",os.pathsep.join([sys.argv[1],tmp]),"Migration",*mode], text=True,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         for line in p.stdout:
             sql, args = json.loads(line)
@@ -97,6 +126,7 @@ def sql(text, prefix):
 with tempfile.TemporaryDirectory() as tmp:
     test=Path(tmp,"Migration.java")
     test.write_text(source)
+    subprocess.run(["javac","-cp",sys.argv[1],str(test)],check=True)
     path=Path(tmp,"versions")
     db=sqlite3.connect(path)
     db.executescript("""
@@ -105,6 +135,49 @@ with tempfile.TemporaryDirectory() as tmp:
         CREATE TABLE chats(id TEXT PRIMARY KEY);
         CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,PRIMARY KEY(thread,seq));
     """)
+    # Exercise the journal decision and writes up to the receipt sinks, in one SQLite
+    # transaction. The foreground can have the same task ID or the same draft ref.
+    db.executescript("""
+        CREATE TABLE pending_work(thread TEXT,job TEXT,base INTEGER,data TEXT,PRIMARY KEY(thread,job));
+        CREATE TABLE work_refs(thread TEXT,job TEXT,revision TEXT,PRIMARY KEY(thread,job));
+    """)
+    for current,origin,owned,other,state,want in [
+        ("B","A","rev:one","rev:two","cancelled","Draft saved"),
+        ("B","A",None,"rev:one","failed","Paused"),
+        ("B","A","rev:stale","rev:one","interrupted","Paused"),
+        ("A","A","rev:one",None,"failed","Draft saved"),
+        (None,"initial","rev:one",None,"cancelled","Draft saved"),
+    ]:
+        parked=current=="B"
+        task=dict(thread=origin,taskId="install",status="Installing",manual=True,base=101,
+                  requirement="Import",skillImport=dict(draftRef="rev:one"))
+        record=dict(task=task,taskId="install",target="test",session=17,state="submitted")
+        values={"active":"101","upgrade":json.dumps(record),"task":json.dumps(dict(task,thread=current or origin))}
+        if current:
+            values["context.id"]=current
+        active_draft=other if parked else owned
+        if active_draft:
+            values["draft"]=active_draft
+        db.executemany("INSERT INTO kv VALUES(?,?)",values.items())
+        if parked:
+            db.execute("INSERT INTO chat_state VALUES('A','task',?)",(json.dumps(task),))
+            db.execute("INSERT INTO chat_state VALUES('A','chat.status','Installing')")
+            if owned:
+                db.execute("INSERT INTO chat_state VALUES('A','draft',?)",(owned,))
+        migrate(db,"callback",state)
+        kv=dict(db.execute("SELECT k,v FROM kv"))
+        saved=dict(db.execute("SELECT k,v FROM chat_state WHERE thread='A'"))
+        if parked:
+            assert kv["task"]==values["task"] and kv.get("draft")==other
+            assert saved["chat.status"]==want and saved.get("draft")==owned
+        assert json.loads((saved if parked else kv)["task"])["status"]==want
+        assert json.loads(kv["upgrade"])["state"]==state
+        expected=[(origin,"install","one")] if want=="Draft saved" else []
+        assert db.execute("SELECT * FROM work_refs").fetchall()==expected
+        assert db.execute("SELECT thread,job FROM pending_work").fetchall()==[r[:2] for r in expected]
+        db.rollback()
+    print("PASS terminal journal callbacks, mounted/parked/initial drafts, sibling isolation and replay")
+
     db.execute(sql(queue,"CREATE TABLE IF NOT EXISTS task_queue"))
     owner=dict(thread="A",taskId="install",status="Installing")
     for key,data in [("context.id","A"),("task",json.dumps(owner)),("upgrade",json.dumps(
@@ -192,3 +265,68 @@ with tempfile.TemporaryDirectory() as tmp:
     assert db.execute("SELECT id,predecessor FROM task_queue ORDER BY id").fetchall()==[("later","qF"),("qB","jobB")]
     db.close()
     print("PASS claim rollback and reopen, single receipt and attachment, next predecessor, sibling isolation")
+
+# Preserve the original JDK-only invocation. On Kotlin builds compile the actual
+# destination policy against an in-memory preference store and an open recorder.
+if os.getenv("KOTLINC"):
+    destination=(kernel.parent/"app/UpgradeDestination.kt").read_text()
+    fixture=re.sub(r"^import android\.content\..*$","",destination,flags=re.M)+"""
+object Context { const val MODE_PRIVATE=0 }
+object Intent { const val ACTION_MAIN="main" }
+object SessionLog { fun id(key:String)=key }
+object RoomOutcome { fun openApplication(a:Main,id:String){ a.opened.add(id) } }
+class Pref {
+    var value:String?=null
+    fun edit()=this
+    fun getString(k:String,d:String?)=value
+    fun putString(k:String,v:String?)=also{value=v}
+    fun remove(k:String)=also{value=null}
+    fun apply(){}
+}
+class Main(val pref:Pref,var code:Long) {
+    val versions=this; val live=this; val pages=this; val space=this; val intent=this
+    val top get()=this
+    var applicationId="ophelia"; var thread="A"; var project="studio"
+    var trial=false; var active=false; var isShowing=true; var visible=true
+    var recoveryThread:String?=null; var action=Intent.ACTION_MAIN
+    val opened=mutableListOf<String>()
+    fun visible()=visible
+    fun permissionWindow()=this
+    fun currentProject()=project
+    fun getSharedPreferences(name:String,mode:Int)=pref
+    fun startupEvent(kind:String,status:String){error("unexpected error")}
+}
+fun main(){
+    for(test in listOf("upgrade","same","older","thread","project","explicit","trial","active","share","hidden")){
+        val p=Pref()
+        UpgradeDestination.pause(Main(p,700).apply{active=true; isShowing=test!="hidden"})
+        val next=Main(p,701)
+        when(test){
+            "same"->next.code=700
+            "older"->next.code=699
+            "thread"->next.thread="B"
+            "project"->next.project="other"
+            "trial"->next.trial=true
+            "active"->next.active=true
+            "share"->next.action="send"
+        }
+        next.visible=false
+        UpgradeDestination.resume(next,false)
+        check(next.opened.isEmpty())
+        next.visible=true
+        UpgradeDestination.resume(next,test=="explicit")
+        check(next.opened==if(test=="upgrade")listOf("ophelia") else emptyList<String>()){test}
+        val again=Main(p,702)
+        UpgradeDestination.resume(again,false)
+        check(again.opened.isEmpty()){test}
+    }
+    println("PASS destination one-shot upgrade, delayed visibility, identity and explicit route precedence")
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        jar=str(Path(sys.argv[1]).resolve())
+        Path(tmp,"Return.kt").write_text(fixture)
+        subprocess.run(["bash",os.environ["KOTLINC"],"-nowarn","-cp",jar,"Return.kt",
+                        "-include-runtime","-d","return.jar"],cwd=tmp,check=True)
+        subprocess.run(["java","-cp",os.pathsep.join(["return.jar",jar]),
+                        "app.vivy.android.ReturnKt"],cwd=tmp,check=True)

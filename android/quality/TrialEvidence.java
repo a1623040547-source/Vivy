@@ -183,7 +183,8 @@ final class TrialEvidence {
       for (int i = 0; i < list.length(); i++) {
         JSONObject step = list.getJSONObject(i);
         String op = step.getString("op");
-        if (!op.matches("expect|absent|actionable|placed|bound|retained|tool|fixture|probe"))
+        // Enabled controls are preconditions. They establish no result, even on a live screen.
+        if (!op.matches("expect|absent|placed|bound|retained|tool|fixture|probe"))
           continue;
         String key = identity(step);
         String status = needsInstall ? "pendingInstall" : "planned";

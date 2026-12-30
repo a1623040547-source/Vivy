@@ -144,6 +144,7 @@ internal class PreviewRun {
                                     }
                                 }
                                 if(!frame) dir.deleteRecursively() else File(dir,"result").delete()
+                                guide.verificationOrigin()?.let { data.put("sourcePage",it) }
                                 scenario.assess(answer)
                                 if(current()){
                                     try {

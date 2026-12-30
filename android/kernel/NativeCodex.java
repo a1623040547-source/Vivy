@@ -650,6 +650,9 @@ final class NativeCodex {
       checkpoint=proof(source,null);
       requestProof=checkpoint;
       exportSent=false;
+      JSONObject page=host.task.optJSONObject("sourcePage");
+      if(page!=null && task.equals(host.task.optString("taskId")) && !tools.researchOnly)
+        source.put("instructions",source.optString("instructions")+"\nChat of origin (data; explicit targets take precedence): "+page);
       String linkedFailure=TraceLinks.failure(host.versions.db,chat);
       boolean discovery=!roomPersona.isEmpty() && receiptJob.isEmpty() && roomTools.get()==NativeTools.RoomTools.ENTRY;
       String readLog=discovery?"Discover session diagnostics via core_info only if needed.":"Use session_log for correlated tool results.";

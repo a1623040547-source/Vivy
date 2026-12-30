@@ -112,6 +112,8 @@ final class Verification {
                 ? "passed"
                 : plan != null && plan.needsProbe() ? "pending" : "not requested")
         .put("outcomes", a.outcomes.report())
+        .put("sourcePage", a.task.optJSONObject("sourcePage"))
+        .put("externalEffectsTested", false)
         .put("criteria", a.task.optJSONArray("testedCriteria"))
         .put("gaps", a.task.optJSONArray("criteriaGaps"))
         .put("unobserved", a.task.optJSONArray("unobserved"))

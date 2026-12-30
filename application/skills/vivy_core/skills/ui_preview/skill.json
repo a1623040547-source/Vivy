@@ -25,7 +25,7 @@
   ],
   "actionSpecs": {
     "render": {
-      "description": "Render Compose offscreen. Up to 16 steps by unique label/tag: tap, input(text), scroll(dy dp), expect(visible) or drag(x,y,toX,toY in dp,durationMs 64..1500). Use step.timeline to test transitions.",
+      "description": "Render trusted Compose offscreen. Up to 16 steps by unique label/tag: tap, input(text), scroll(dy dp), expect(visible), drag(x,y,toX,toY dp,durationMs 64..1500). ok means rendered. actionAccepted covers gestures, assertionsPassed covers expect/timeline. effectVerified=false: verify external effects separately.",
       "effect": "read",
       "fields": [
         "component",
@@ -52,7 +52,7 @@
       }
     },
     "check": {
-      "description": "Run a trusted top-level Kotlin function returning Boolean in the current project. Supply function (fully qualified), files (source paths) and optional data for a JSONObject parameter. A false return or exception fails the check.",
+      "description": "Run a trusted top-level Kotlin Boolean test in the current project. Supply fully qualified function, source files and optional data (JSONObject). assertionsPassed covers the test and case limits only. effectVerified=false: verify external effects independently.",
       "effect": "read",
       "fields": [
         "function",
@@ -73,7 +73,7 @@
       }
     },
     "runs": {
-      "description": "Current project folder across chats. List five recent summaries (offset=next), or pass run_id for revision, selected source hash, environment, measurements and surviving local artifact paths. Cache only. Compare inputs before reusing historical evidence.",
+      "description": "Current project across chats. List five summaries (offset=next), or use run_id for revision, source hash, environment, measurements and surviving artifacts. Cache only. Compare inputs. Rendered or asserted does not prove external effects.",
       "effect": "read",
       "fields": [
         "run_id",

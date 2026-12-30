@@ -168,7 +168,7 @@ final class NativeTools {
     String expected=" Supply changed preview settings in expected, or {sourceOnly:true} for source edits without preview changes.";
     add("agent_test","Replay Vivy worker scenarios from the draft in an isolated runtime. Synthetic actions only, no installation or real provider.","{}");
     add("verify_live","Run existing checks against active Vivy, without staged edits. Supply checks and liveChecks arrays. liveChecks are read-only: op visible, absent, actionable, expect (text/value), placed or bound with an existing screen selector. Use the current screen only. An install receipt cannot prove interaction.","{checks:array,liveChecks:array}");
-    add("check_build","Verify edits using the built-in Android compiler or runtime preview, without installation. Supply an observable criterion and checks such as [{op:actionable,selector:requirement,criterion:1}].","{criterion:string,checks:array}");
+    add("check_build","Verify edits using the built-in Android compiler or runtime preview, without installation. Test an observable result per criterion. actionable only checks availability. External effects need separate device evidence.","{criterion:string,checks:array}");
     add("install_update","Verify the current Vivy draft, including saved edits from earlier turns, compile and sign it on device, then request Android installation. No new edit or shell Gradle needed. An APK or pending install is not installed."+expected,"{expected:object}");
     add("export_apk","Export the current draft, including edits already present in this chat, to private project storage without installation."+expected,"{expected:object}");
     // Stable Core definitions preserve the thread across project reference changes.

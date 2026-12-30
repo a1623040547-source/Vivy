@@ -95,6 +95,10 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             TurnStore.publish(host,thread,messageSeq,job,"render",token)
     }
     val taskKey get()=job
+    fun verificationOrigin():JSONObject? {
+        if(source?.id!="ui_preview" || page!=null || !current())return null
+        return host.task.optJSONObject("sourcePage")?.let { JSONObject(it.toString()) }
+    }
     /** Same worker hold as SkillStep, with choices owned by the inline provider. */
     fun holdMessage():()->Boolean {
         check(current() && page==null && source is MessageSource)

@@ -58,6 +58,7 @@ final class BackgroundWork {
     if(args.has("revises"))identity.put("revises",args.getString("revises"));
     RoomOrders.Order old=orders.find(owner,origin);
     if(old!=null && old.state.matches("cancelled|forgotten"))return error(old.state);
+    identity.put("sourcePage",(old==null?t:new JSONObject(old.source)).optJSONObject("sourcePage"));
     if(editReply){
       // Replay an accepted order unchanged. A new revision takes its instruction
       // from the user turn, never from a model summary of an older attachment.
@@ -164,6 +165,7 @@ final class BackgroundWork {
     if(o==null || !owner.equals(o.room) || orders.reviewer(id) || "forgotten".equals(o.state))return error("unknown_job");
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     result.remove("goalTruncated");
+    if(o.source!=null)result.put("sourcePage",new JSONObject(o.source).optJSONObject("sourcePage"));
     if(o.source!=null)result.put("requestedAt",RoomWindow.requestedAt(a.versions.db,owner,o.origin,new JSONObject(o.source)));
     if(RoomOrders.research(o))orders.attachReads(o,result);
     RoomReview.attach(a,orders,o,result);

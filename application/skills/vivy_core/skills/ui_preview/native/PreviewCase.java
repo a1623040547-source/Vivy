@@ -50,6 +50,41 @@ final class PreviewCase {
   }
   private static void require(boolean ok,String message) {if(!ok)throw new IllegalArgumentException(message);}
   void assess(JSONObject receipt) throws JSONException {
+    assessBaseline(receipt);
+    JSONObject data=receipt.optJSONObject("data");
+    if(data==null)return;
+    boolean logic=request.has("function");
+    JSONArray steps=request.optJSONArray("steps"), results=data.optJSONArray("steps");
+    boolean action=false, accepted=true, asserted=logic, complete=true;
+    if(!logic && steps!=null) {
+      for(int i=0;i<steps.length();i++) {
+        JSONObject step=steps.optJSONObject(i);
+        JSONObject result=results==null?null:results.optJSONObject(i);
+        String op=step==null?"":step.optString("action");
+        boolean match=result!=null && op.equals(result.optString("action"))
+            && Boolean.TRUE.equals(result.opt("accepted"));
+        complete &= match;
+        if("expect".equals(op))asserted=true;
+        else {
+          action=true;
+          accepted &= match;
+          if(step!=null && step.has("timeline")) {
+            asserted=true;
+            JSONObject timeline=data.optJSONObject("timeline");
+            complete &= timeline!=null && "pass".equals(timeline.optString("verdict"));
+          }
+        }
+      }
+    }
+    // A rendered frame, an accepted gesture and even a matching UI label cannot prove an external effect.
+    boolean pass=receipt.optBoolean("ok") && !data.optBoolean("settle_timeout")
+        && !data.has("failedStep") && complete && (!logic || Boolean.TRUE.equals(data.opt("passed")));
+    data.put("actionAccepted",action && accepted)
+        .put("assertionsPassed",asserted && pass)
+        .put("effectVerified",false);
+  }
+
+  private void assessBaseline(JSONObject receipt) throws JSONException {
     if(path.isEmpty()||!receipt.optBoolean("ok"))return;
     JSONObject data=receipt.getJSONObject("data");
     boolean pass=request.has("function")?Boolean.TRUE.equals(data.opt("passed")):!data.optBoolean("settle_timeout");

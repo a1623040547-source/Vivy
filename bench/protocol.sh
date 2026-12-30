@@ -64,7 +64,7 @@ java -cp "$1:$out" app.vivy.android.RoutingReviewTest
 java -cp "$1:$out" app.vivy.android.RoutingTrialTest
 sed -n '/^    if(old!=null && old.state.matches/,/^    \/\/ An accepted tool call/p' android/kernel/BackgroundWork.java > "$out/target.inc"
 sed "/INSERT_PREFLIGHT/r $out/target.inc" bench/RoomTargetTest.java.in > "$out/RoomTargetTest.java"
-javac -cp "$1:$out" -d "$out" "$out/RoomTargetTest.java"
+javac -cp "$1:$out" -d "$out" android/kernel/ChatOrigin.java "$out/RoomTargetTest.java"
 java -cp "$1:$out" app.vivy.android.RoomTargetTest
 java -cp "$1:$out" app.vivy.android.ResearchRouteTest
 java -cp "$1:$out" app.vivy.android.RouteEvaluationTest
@@ -101,3 +101,13 @@ javac -cp "$1" -d "$out" android/environment/PreviewResult.java bench/PreviewRes
 java -cp "$1:$out" app.vivy.android.PreviewResultTest
 javac -cp "$1" -d "$out" android/kernel/RoomEvidence.java bench/RoomEvidenceTest.java
 java -cp "$1:$out" app.vivy.android.RoomEvidenceTest
+
+# Run the production coverage logic without booting the Android execution backends.
+{
+  echo 'package app.vivy.android; import org.json.*; import java.util.*; import java.nio.charset.StandardCharsets; final class TrialEvidence {'
+  sed -n '/^  final JSONArray results/,/^  static void validate/{ /^  static void validate/!p; }' android/quality/TrialEvidence.java
+  sed -n '/^  void missing(/,/^  private String invoke/{ /^  private String invoke/!p; }' android/quality/TrialEvidence.java
+  sed -n '/^  static String identity(/,$p' android/quality/TrialEvidence.java
+} > "$out/TrialEvidence.java"
+javac -cp "$1:$out" -d "$out" "$out/TrialEvidence.java" bench/TrialOutcomeTest.java
+java -cp "$1:$out" app.vivy.android.TrialOutcomeTest
