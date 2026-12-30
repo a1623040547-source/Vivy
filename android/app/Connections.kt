@@ -432,6 +432,14 @@ internal class Connections(private val host: Main) {
                         }
                     }
                     if(active==null){
+                        if(canResume && job.catalog?.candidates()?.contains(job.candidate)==true)
+                            Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(if(job.completed==total)host.getString(R.string.vi_connection_recheck_saved) else host.getString(R.string.vi_connection_resume_compare))}
+                        if(proof==null){
+                            Text(host.getString(R.string.vi_connection_default),color=muted,fontSize=14.sp)
+                            Text(listData?.let { label(it.current()) } ?: model,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                            listData?.let { Text(cost(it.current()),color=muted) }
+                            HorizontalDivider()
+                        }
                         if(failed && listData==null)Text(when(job.reason){
                             "foreground","plan_background" -> host.getString(R.string.vi_connection_resume_help)
                             "auth","configuration" -> host.getString(R.string.vi_connection_check_settings)
@@ -441,15 +449,8 @@ internal class Connections(private val host: Main) {
                             "changed" -> host.getString(R.string.vi_connection_stale)
                             else -> host.getString(R.string.vi_connection_network_error)
                         },fontSize=15.sp,color=MaterialTheme.colorScheme.error)
-                        if(canResume && job.catalog?.candidates()?.contains(job.candidate)==true)
-                            Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(if(job.completed==total)host.getString(R.string.vi_connection_recheck_saved) else host.getString(R.string.vi_connection_resume_compare))}
-                        if(proof==null){
-                            Text(host.getString(R.string.vi_connection_default),color=muted,fontSize=14.sp)
-                            Text(listData?.let { label(it.current()) } ?: model,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-                            listData?.let { Text(cost(it.current()),color=muted) }
-                            HorizontalDivider()
-                        }
-                        Text(host.getString(R.string.vi_connection_compare_model),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                        if(offers.isNotEmpty() && !failed && !discovery && free && job.catalog!=null)
+                            Text(host.getString(R.string.vi_connection_compare_model),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
                         if(discovery) {
                             Text(host.getString(R.string.vi_connection_route_loading),color=muted)
                             if(listData==null) repeat(3){

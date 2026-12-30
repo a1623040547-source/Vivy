@@ -49,19 +49,26 @@ def bounds(n):
 app = screen("app.vivy.android.dev")
 if not any(n["text"] == role for n in app):
     raise SystemExit("Wrong chat page")
-copies = [n for n in app if n["content-desc"] == "Copy reply" and n["enabled"] == "true"]
-x, y, right, bottom = bounds(max(copies, key=lambda n: bounds(n)[1]))
-# Rich rendering splits the heading, quote and list into separate accessibility nodes.
-# Anchor to this reply's avatar, then require the last block beside its trailing icon.
-avatars = {"Ophelia": "Open Ophelia", "Matsumoto": "Conversation & privacy"}
-start = max((bounds(n)[1] for n in app if n["content-desc"].startswith(avatars[role])
-             and bounds(n)[1] < bottom), default=0)
-body = [n for n in app if n["text"] and start <= bounds(n)[1] < bottom
-        and bounds(n)[2] <= x]
-if not any(n["text"].startswith(marker) for n in body) or not any(bounds(n)[3] >= y for n in body):
-    raise SystemExit("Expected a synthetic response adjacent to the copy control")
-for _ in range(2):
-    shell("input", "tap", (x+right)//2, (y+bottom)//2)
+if any(n["content-desc"] == "Copy reply" for n in app):
+    raise SystemExit("Unexpected permanent reply action")
+# Press inside the bubble inset, outside the native text selection surface.
+# The fixture marker must be visible, not just another block in a long reply.
+targets = [n for n in app if n["text"].startswith(marker)]
+if len(targets) != 1:
+    raise SystemExit("Scroll to the unique synthetic response before testing")
+x, y, right, bottom = bounds(targets[0])
+density = int(re.findall(r"density: (\d+)", shell("wm","density"))[-1])
+px, py = x-round(6*density/160), (y+bottom)//2
+if px <= 0 or py <= 0:
+    raise SystemExit("Fixture has no visible inset")
+shell("input", "swipe", px, py, px, py, 800)
+time.sleep(.5)
+actions = [n for n in screen("app.vivy.android.dev")
+           if n["text"] == "Copy reply" and n["enabled"] == "true"]
+if len(actions) != 1:
+    raise SystemExit("Missing or ambiguous contextual reply action")
+x, y, right, bottom = bounds(actions[0])
+shell("input", "tap", (x+right)//2, (y+bottom)//2)
 time.sleep(.4)
 editor = "dev.synthetic.pastecheck"
 shell("am", "start", "--user", profile, "-n", editor+"/.Paste")
