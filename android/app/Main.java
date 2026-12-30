@@ -530,12 +530,14 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
   void save(Bundle state) {
+    state.putInt("device.install.next",skills.getDeviceInstall().getNextRequest());
     if(pendingOutcome!=null)state.putParcelable("outcome.pending",pendingOutcome);
     if(awaitingLogDestination)state.putString("diagnostic",logTicket);
     if (gateway != null) state.putString("modelWait", requests.recreation());
   }
 
   void attach(ShellActivity owner,Bundle state) {
+    if(state!=null)skills.getDeviceInstall().restoreCursor(state.getInt("device.install.next"));
     releaseFrame();
     screen=owner;
     setBaseContext(owner);

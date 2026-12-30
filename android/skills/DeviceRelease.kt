@@ -295,7 +295,12 @@ internal class DeviceInstallRoute {
     // between callers, even if both requested the same artifact.
     private val reserved=java.util.concurrent.atomic.AtomicBoolean()
     private var pending:Pair<Int,(Int)->Unit>?=null
-    private var next=22400
+    // Restore the request cursor only. A recreated host must not inherit consent or a callback.
+    var nextRequest=22400
+        private set
+    fun restoreCursor(cursor:Int) {
+        if(cursor in nextRequest..24400) nextRequest=cursor
+    }
     fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, writable:()->Boolean) {
         val host=guide.host
         result.put("previousVersionCode",result.get("installedVersionCode"))
@@ -345,7 +350,7 @@ internal class DeviceInstallRoute {
                     !host.visible() -> "background"
                     !host.hasWindow() -> "window_unavailable"
                     pending!=null -> "busy"
-                    next>=24400 -> "request_limit"
+                    nextRequest>=24400 -> "request_limit"
                     asked && file==null -> "permission_denied"
                     else -> null
                 }
@@ -353,7 +358,7 @@ internal class DeviceInstallRoute {
                     file?.delete()
                     return@runOnUiThread failure(ReleaseIssue(issue))
                 }
-                val code=next++
+                val code=nextRequest++
                 pending=code to { outcome:Int ->
                     kotlin.concurrent.thread(name="DeviceReceipt") {
                         file?.delete()
