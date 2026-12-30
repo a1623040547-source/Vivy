@@ -25,6 +25,28 @@ final class DiskUsage {
     return sum[0];
   }
 
+  static JSONObject run(Main host,boolean clean,JSONObject args,String thread,String job) throws Exception {
+    if(!args.has("logBeforeMs") && !args.has("logPreview"))return run(host,clean);
+    Object value=args.opt("logBeforeMs");
+    if(!(value instanceof Long || value instanceof Integer) || clean!=args.has("logPreview")
+        || clean && (!(args.opt("logPreview") instanceof String) || args.getString("logPreview").isBlank()))
+      return new JSONObject().put("error","log_preview_required");
+    long before=args.getLong("logBeforeMs");
+    if(before<=0 || before>System.currentTimeMillis())return new JSONObject().put("error","invalid_log_cutoff");
+    JSONObject task=host.task;
+    if(task==null || !thread.equals(host.thread) || !job.equals(task.optString("taskId")))
+      return new JSONObject().put("error","log_scope_changed");
+    long epoch=host.access.epoch();
+    SessionLog scope=SessionLog.forTask(host,thread,task);
+    Set<String> completed=new HashSet<>();
+    try(android.database.Cursor c=host.versions.db.rawQuery(LogRetention.COMPLETED,new String[]{scope.project})){
+      while(c.moveToNext())completed.add(SessionLog.id(c.getString(0))+"/"+SessionLog.id(c.getString(1)));
+    }
+    return scope.trim(before,completed,clean?args.getString("logPreview"):null,
+        ()->task==host.task && thread.equals(host.thread) && !task.optBoolean("userStopped")
+            && host.access.epoch()==epoch && host.access.automatic());
+  }
+
   static JSONObject run(Main host,boolean clean) throws Exception {
     File root=host.getNoBackupFilesDir().getCanonicalFile(),cache=host.getCacheDir().getCanonicalFile();
     JSONObject out=new JSONObject().put("unit","bytes").put("operation",clean?"cleanup":"usage")

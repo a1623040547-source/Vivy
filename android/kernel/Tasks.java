@@ -565,6 +565,14 @@ final class Tasks {
               && mount.getString("path").equals(target.getString("path")))
             a.task.put("documentReply",binding.optJSONObject("documentReply"));
         }
+        if (order!=null) {
+          JSONObject origin=new JSONObject(order.source);
+          a.task.put("sourcePage",origin.optJSONObject("sourcePage"));
+        } else if (a.recoveryThread==null || a.task.optBoolean("roomForeground")) {
+          JSONObject mount=a.task.optJSONObject("roomTarget");
+          a.task.put("sourcePage",ChatOrigin.page(a.task.optString("roomOwner"),a.thread,
+              mount==null?a.task.optString("targetId"):mount.optString("id")));
+        }
         if (executionPlanSeq != 0) a.task.put("executionPlanSeq",executionPlanSeq);
         if (note) a.task.put("localReviewJob",a.task.getString("taskId"));
         if(order!=null && RoomOrders.research(order) && !a.task.has("reviewPath") && !project.isEmpty() && !a.attachments.hasPending()

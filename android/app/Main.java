@@ -887,6 +887,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
         }
         if(recoveryThread!=null)sessions.changed();
         TaskWidget.refresh(this);
+        UpgradeDestination.resume(this,pendingOutcome!=null);
         if(pendingOutcome!=null) openOutcome();
         else if(foreground && !running && !busy) sessions.restoreVisit();
         if(idleAfterMount)ui.post(this::releaseIdle);
@@ -1053,6 +1054,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     restoreWindow();
     if (preview != null) preview.resumeInstallLayout();
     if(frame!=null && opening!=null)frame.invalidate();
+    if (readyForQueue) UpgradeDestination.resume(this,pendingOutcome!=null);
     openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);
@@ -1061,6 +1063,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   }
 
   protected void onPause() {
+    if (readyForQueue) UpgradeDestination.pause(this);
     standby.exit();
     foreground = false;
     foregroundEpoch++;

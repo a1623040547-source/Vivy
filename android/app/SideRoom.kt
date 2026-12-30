@@ -222,8 +222,23 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         check(current() && visible())
         val owner=scope(roomId)
         val compare=(host.skills.module(room) as? SideRoom)?.supportsComparisons==true
+        val chinese=host.outcomes.chinese()
         suspend fun stored():JSONObject?=withContext(Dispatchers.IO) {
             RoomThreads(host.versions.db).receipt(owner,sourceUid)?.also { row ->
+                if(row.optString("text").isBlank() && row.optString("comment").isBlank() &&
+                    row.getJSONArray("parts").length()==0 && row.optString("status") in
+                    setOf("Activated","Awaiting evidence","Interrupted","Paused","Draft saved")) {
+                    val item=InstallReceipts.read(host.versions.db,row.getString("thread"),row.getString("job"))
+                    if(item!=null && item.optInt("seq",-1)==row.getInt("seq")) {
+                        row.put("installation",item)
+                        if(item.optBoolean("installed")) {
+                            val target=item.getString("label")+" "+item.getLong("build")
+                            row.put("text",InstallReceipts.display(row,Distribution.submitting(target,chinese)))
+                        } else if(item.optBoolean("retryable")) {
+                            row.put("text",if(chinese)"安装未完成。" else "Installation did not finish.")
+                        }
+                    }
+                }
                 if(compare && row.optString("status") in listOf("Answered","Completed","Activated","Draft saved","Exported")) {
                     val comparisons=RoomComparisons.list(host,owner,sourceUid)
                     if(comparisons.length()>0)row.put("comparisons",comparisons)
@@ -607,7 +622,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
     }
     val projectKey: String get() = target.ifBlank { "chat/" + thread }
     private var attached:AppPage?=null
-    fun attach(page:AppPage){ if(attached==null)attached=page }
+    fun attach(page:AppPage){ if(attached==null){ attached=page;page.applicationId=room } }
     @Composable fun RoomTitle(content: @Composable () -> Unit) {
         val page = attached ?: return
         val current = androidx.compose.runtime.rememberUpdatedState(content)
@@ -687,14 +702,15 @@ internal object RoomOutcome {
     // null denotes an ordinary conversation. A missing room must never fall through to chat.
     @JvmStatic fun open(host:Main,thread:String):Boolean? {
         val owner=RoomThreads(host.versions.db).ownerOf(thread) ?: return null
-        val id=owner.substringBefore('/')
+        return openApplication(host,owner.substringBefore('/'))
+    }
+    fun openApplication(host:Main,id:String):Boolean {
         val entry=host.skills.library.installed().singleOrNull {
             it.id==id && it.visible && it.application && !it.portable
         } ?:return false
-        val target=host.skills.module(id) as? SideRoom ?:return false
-        val port=RoomPort(host.live,id)
+        if(host.skills.module(id) !is SideRoom || !host.live.current())return false
         host.pages.clear()
-        host.pages.open(entry.name,scroll=false){ port.attach(it);target.Content(host,port,host.outcomes.chinese()) }
-        return true
+        openSkillLibrary(host.live,applications=true,directId=entry.id)
+        return host.pages.active
     }
 }

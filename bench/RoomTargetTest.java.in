@@ -44,6 +44,19 @@ final class RoomTargetTest {
     JSONObject change=new JSONObject().put("revises","original");
     a.space.mounts.put("/vivy",worker);
     a.space.mounts.put("/local/amber",source);
+    for(String app:new String[]{"vivy","ophelia","matsumoto"}){
+      boolean role=!"vivy".equals(app);
+      JSONObject page=ChatOrigin.page(role?app+"/topic/concurrent":"","source","A");
+      JSONObject t=new JSONObject(task.toString()).put("sourcePage",page);
+      check(select(t,role,empty,"/vivy",null)==worker);
+      JSONObject origin=bound.getJSONObject("sourcePage");
+      check(app.equals(origin.getString("applicationId")) && "chat".equals(origin.getString("pageId"))
+          && "A".equals(origin.getString("projectId"))
+          && (role?"topic/concurrent":"source").equals(origin.getString("session")));
+      RoomOrders.Order old=new RoomOrders.Order("chat","pending",worker.toString(),true);
+      select(t,role,empty,"/vivy",old);
+      check(!bound.has("sourcePage"));
+    }
     check(select(restored,true,empty,"",null)==source);
     check(bound.getJSONObject("sourceMount").getString("id").equals("A"));
     check(select(restored,false,empty,"",null)==worker);

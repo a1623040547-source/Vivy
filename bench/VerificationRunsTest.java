@@ -11,7 +11,31 @@ public final class VerificationRunsTest {
   static void reject(Attempt attempt) throws Exception {
     try{attempt.run();throw new AssertionError();}catch(IOException|IllegalArgumentException|JSONException expected){}
   }
+  static void evidence(String input,String output,boolean action,boolean assertions) throws Exception {
+    PreviewCase test=new PreviewCase(new JSONObject(input),new JSONObject(),false);
+    JSONObject receipt=new JSONObject(output);
+    boolean original=receipt.getBoolean("ok");
+    test.assess(receipt);
+    JSONObject data=receipt.getJSONObject("data");
+    check(receipt.getBoolean("ok")==original);
+    check(data.getBoolean("actionAccepted")==action && data.getBoolean("assertionsPassed")==assertions);
+    check(!data.getBoolean("effectVerified"));
+  }
   public static void main(String[] args) throws Exception {
+    String tap="{component:'demo.Copy',steps:[{action:tap,tag:copy}]}";
+    String observed="{component:'demo.Copy',steps:[{action:tap,tag:copy},{action:expect,label:Copied}]}";
+    String steps="[{action:tap,accepted:true},{action:expect,accepted:true}]";
+    evidence("{component:'demo.Copy'}","{ok:true,data:{}}",false,false);
+    evidence(tap,"{ok:true,data:{steps:[{action:tap,accepted:true}],nodes:[{label:Copied}]}}",true,false);
+    evidence(observed,"{ok:true,data:{steps:"+steps+",effectVerified:true}}",true,true);
+    evidence(observed,"{ok:true,data:{steps:"+steps+",settle_timeout:true}}",true,false);
+    evidence(observed,"{ok:false,data:{steps:[{action:tap,accepted:true},{action:expect,accepted:false}]}}",true,false);
+    evidence(tap,"{ok:false,data:{stale:true}}",false,false);
+    String trace="{component:'demo.Copy',steps:[{action:tap,tag:copy,timeline:{tag:feedback}}]}";
+    evidence(trace,"{ok:true,data:{steps:[{action:tap,accepted:true}],timeline:{verdict:pass}}}",true,true);
+    evidence(trace,"{ok:false,data:{steps:[{action:tap,accepted:true}],timeline:{verdict:inconclusive}}}",true,false);
+    evidence("{function:'demo.Check'}","{ok:true,data:{passed:true}}",false,true);
+    evidence("{function:'demo.Check'}","{ok:false,data:{passed:false}}",false,false);
     File cache=new File(args[0]);
     JSONObject q=new JSONObject("{component:'demo.Send',scenario:'send',files:['Send.kt']}");
     String path="files/verification/send.json";
@@ -28,6 +52,8 @@ public final class VerificationRunsTest {
     JSONObject render=new JSONObject("{ok:true,data:{nodes:[{label:'private-text'}],steps:[{action:tap,accepted:true},{action:expect,accepted:true}]}}");
     scenario.assess(render);
     check(render.getJSONObject("data").getJSONObject("baseline").getBoolean("passed"));
+    check(render.getJSONObject("data").getBoolean("assertionsPassed"));
+    check(!render.getJSONObject("data").getBoolean("effectVerified"));
     JSONObject missing=new JSONObject("{ok:true,data:{steps:[{action:tap,accepted:true}]}}");
     scenario.assess(missing);
     check(!missing.getBoolean("ok"));
@@ -39,6 +65,7 @@ public final class VerificationRunsTest {
       if(wall>=0)answer.getJSONObject("data").put("sample",new JSONObject().put("wallMs",wall));
       test.assess(answer);
       check(answer.getBoolean("ok")== (wall==20));
+      check(answer.getJSONObject("data").getBoolean("assertionsPassed")== (wall==20));
     }
     JSONObject target=new JSONObject("{id:'local',path:'/local/demo',revision:'r1'}");
     String id=UUID.randomUUID().toString(),sha=VerificationRuns.source(snapshot);

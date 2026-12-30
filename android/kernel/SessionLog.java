@@ -40,6 +40,9 @@ final class SessionLog {
       try {
         try { runningBuild=version.call(); } catch(Exception unavailable) { runningBuild=0; }
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException();
+        // A killed process may leave a staged replacement. Never promote it on restart.
+        File[] abandoned=dir.listFiles((d,n)->n.matches("log-trim-[0-9]+[.]tmp"));
+        if(abandoned!=null)for(File temp:abandoned)temp.delete();
         File[] files=segments();
         if(files.length>0) {
           File last=files[files.length-1];
@@ -272,12 +275,34 @@ final class SessionLog {
       return result;
     }).get(5,TimeUnit.SECONDS);
   }
+  // Scans and staging stay off the append lane. Only sealed-file swaps run on it.
+  private static final Object retentionLock=new Object();
+  JSONObject trim(long before,Set<String> completed,String preview,java.util.function.BooleanSupplier current)throws Exception {
+    synchronized(retentionLock){
+      try(LogRetention plan=new LogRetention(project,before)){
+        plan.prepare(snapshot(null),completed,preview!=null);
+        if(preview==null)return plan.finish(null);
+        Future<JSONObject> swap=writer.submit(()->current.getAsBoolean()?plan.finish(preview):
+            new JSONObject().put("error","log_scope_changed"));
+        boolean interrupted=false;
+        try {
+          for(;;)try{return swap.get();}catch(InterruptedException e){interrupted=true;}
+        } finally {if(interrupted)Thread.currentThread().interrupt();}
+      }
+    }
+  }
+
   String previousFailure() throws Exception {
-    List<Map.Entry<File,Long>> files=new ArrayList<>(snapshot(null).entrySet());
+    try(Inputs inputs=new Inputs()){
+      return previousFailure(inputs);
+    }
+  }
+  private String previousFailure(Inputs inputs) throws Exception {
+    List<Map.Entry<File,Long>> files=new ArrayList<>(snapshot(inputs).entrySet());
     Collections.reverse(files);
     for(Map.Entry<File,Long> part:files) {
       JSONObject last=null;
-      try(BufferedReader r=new BufferedReader(new FileReader(part.getKey()))) {
+      try(BufferedReader r=new BufferedReader(new InputStreamReader(inputs.take(part.getKey()),StandardCharsets.UTF_8))) {
         long left=part.getValue();
         while(left>0){
           String line=r.readLine(); if(line==null)break;
@@ -512,7 +537,7 @@ final class SessionLog {
     // retaining the exact field checks below for matches and escaped input.
     boolean scopedId=!subtree.equals(chat) && subtree.matches("[0-9a-f-]{36}");
     JSONArray rows=new JSONArray();long cursor=after;int total=0;
-    Map<File,Long> retained=snapshot(export!=null||metrics!=null||failure!=null?inputs:null);
+    Map<File,Long> retained=snapshot(inputs);
     boolean rolled=!retained.isEmpty()&&!retained.keySet().iterator().next().getName().equals("0000000000000000001.jsonl");
     // File names encode the first sequence in each retained segment.
     long floor=Math.max(after == Long.MAX_VALUE ? after : after+1, single);

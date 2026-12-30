@@ -371,3 +371,9 @@ A delegated correction names the previous job in `revises`. Status returns the c
 Notification access covers only background task outcomes. Its receipt separates dispatch from OS permission state. Android does not attest dialog visibility. A dismissed or blocked callback without rationale suppresses immediate cross-turn re-prompts for two minutes.
 
 Completed room replies copy the original plain source on tap. Partial selection uses the rendered text. A preview or a clipboard write alone cannot prove paste fidelity. Compare a synthetic reply in a separate editor before claiming end-to-end success.
+
+### Origin and outcome evidence
+
+Chat origin identifies the sending application, session and project. A delegation preserves it independently of the explicit work target. Old orders keep their original identity. Preview and installation records include the origin when available. An enabled control is a precondition. A gesture receipt, a UI assertion and a verified external effect are different observations. For behavior outside the screen, compare the intended result at its destination on an isolated device. Leave missing evidence open.
+
+After package replacement a launcher start may return once to the paused application on the same mounted conversation. Explicit intents take precedence. This address cannot authorize installation or replay a tool. Installer callbacks use the journal owner’s mounted or parked task and draft.

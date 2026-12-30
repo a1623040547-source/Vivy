@@ -113,6 +113,7 @@ final class AcceptanceLedger {
         .put("parent",prior == null ? "" : prior.optString("id"))
         .put("source",ticket.getString("source")).put("package",ticket.getString("target"))
         .put("build",ticket.getLong("build"))
+        .put("sourcePage",a.task.optJSONObject("sourcePage"))
         .put("stage","built").put("goal",shorten(goal,4000))
         .put("original", follow ? prior.optString("original",prior.optString("goal")) : shorten(goal,4000))
         .put("plan",plan == null ? new JSONArray() : plan).put("changed",changed)

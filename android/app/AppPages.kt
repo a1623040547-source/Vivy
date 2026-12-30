@@ -224,6 +224,7 @@ internal class AppPages(private val host: Main) {
 }
 
 internal class AppPage(private val pages: AppPages, val view: ComposeView) {
+    var applicationId:String?=null
     var titleContent by mutableStateOf<(@Composable () -> Unit)?>(null)
     var active by mutableStateOf(true)
     var onEntered: (() -> Unit)? = null
