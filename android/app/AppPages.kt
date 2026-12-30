@@ -87,6 +87,7 @@ internal class AppPages(private val host: Main) {
         stack.lastOrNull()?.active = false
         generation++
         stack.add(page)
+        UpgradeDestination.pageChanged(host)
         view.setContent {
             PredictiveBackHandler(enabled = page.active) { gesture ->
                 try {
@@ -133,6 +134,10 @@ internal class AppPages(private val host: Main) {
             .start()
     }
 
+    fun destinationChanged(page: AppPage) {
+        if(current(page)) UpgradeDestination.pageChanged(host)
+    }
+
     fun current(page: AppPage) = stack.lastOrNull() === page
 
     private var departing: AppPage? = null
@@ -160,6 +165,7 @@ internal class AppPages(private val host: Main) {
         top.view.animate().cancel()
         while (stack.size > index) dispose(stack.removeAt(stack.lastIndex))
         stack.lastOrNull()?.active = true
+        UpgradeDestination.pageChanged(host)
         generation++
         (stack.lastOrNull()?.view ?: host.live?.view)?.visibility = View.VISIBLE
         departing = top
@@ -225,6 +231,11 @@ internal class AppPages(private val host: Main) {
 
 internal class AppPage(private val pages: AppPages, val view: ComposeView) {
     var applicationId:String?=null
+        set(value) {
+            if(field==value)return
+            field=value
+            pages.destinationChanged(this)
+        }
     var titleContent by mutableStateOf<(@Composable () -> Unit)?>(null)
     var active by mutableStateOf(true)
     var onEntered: (() -> Unit)? = null

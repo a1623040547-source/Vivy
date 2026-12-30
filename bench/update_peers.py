@@ -286,7 +286,7 @@ class Pref {
 class Main(val pref:Pref,var code:Long) {
     val versions=this; val live=this; val pages=this; val space=this; val intent=this
     val top get()=this
-    var applicationId="ophelia"; var thread="A"; var project="studio"
+    var applicationId:String?="ophelia"; var thread="A"; var project="studio"
     var trial=false; var active=false; var isShowing=true; var visible=true
     var recoveryThread:String?=null; var action=Intent.ACTION_MAIN
     val opened=mutableListOf<String>()
@@ -307,7 +307,7 @@ fun main(){
             "thread"->next.thread="B"
             "project"->next.project="other"
             "trial"->next.trial=true
-            "active"->next.active=true
+            "active"->{next.active=true;next.applicationId=null}
             "share"->next.action="send"
         }
         next.visible=false
@@ -319,6 +319,25 @@ fun main(){
         val again=Main(p,702)
         UpgradeDestination.resume(again,false)
         check(again.opened.isEmpty()){test}
+    }
+    for (role in listOf("ophelia","matsumoto")) {
+        val p=Pref()
+        val current=Main(p,700).apply{active=true;applicationId=role}
+        UpgradeDestination.pageChanged(current)
+        check(p.value!=null)
+        UpgradeDestination.resume(current,false)
+        current.visible=false
+        current.active=false
+        UpgradeDestination.pageChanged(current)
+        val fresh=Main(p,701)
+        UpgradeDestination.resume(fresh,false)
+        check(fresh.opened==listOf(role))
+        current.visible=true
+        current.active=true
+        UpgradeDestination.pageChanged(current)
+        current.active=false
+        UpgradeDestination.pageChanged(current)
+        check(p.value==null)
     }
     println("PASS destination one-shot upgrade, delayed visibility, identity and explicit route precedence")
 }

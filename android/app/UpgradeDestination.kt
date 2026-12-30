@@ -10,6 +10,11 @@ internal object UpgradeDestination {
     private fun storage(a:Main)=a.getSharedPreferences("update_destination",Context.MODE_PRIVATE)
     private fun mount(a:Main)=SessionLog.id(a.space.currentProject().ifBlank { "chat/"+a.thread })
 
+    // A foreground process can disappear without onPause. Ignore teardown after onStop.
+    fun pageChanged(a:Main) {
+        if(a.visible()) pause(a)
+    }
+
     @JvmStatic fun pause(a:Main) {
         if(a.recoveryThread!=null || a.live==null || a.live.trial)return
         val page=a.pages.top
@@ -25,8 +30,12 @@ internal object UpgradeDestination {
         if(a.recoveryThread!=null || !a.visible() || a.live==null)return
         val pref=storage(a)
         val value=pref.getString(KEY,null) ?: return
+        if(a.pages.active) {
+            pageChanged(a)
+            return
+        }
         pref.edit().remove(KEY).apply()
-        if(explicit || a.live.trial || a.pages.active || a.permissionWindow()?.intent?.action!=Intent.ACTION_MAIN)return
+        if(explicit || a.live.trial || a.permissionWindow()?.intent?.action!=Intent.ACTION_MAIN)return
         runCatching {
             val address=JSONObject(value)
             if(address.getLong("build") !in 1L until a.versions.code ||
