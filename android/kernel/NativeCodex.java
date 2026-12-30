@@ -646,7 +646,7 @@ final class NativeCodex {
         pendingReview=false;
       }
       log.event("checkpoint","ok","","",0,0,0,0);
-      if(!roomPersona.isEmpty() || !receiptJob.isEmpty())NativeTools.projectCatalogs(source);
+      if(!roomPersona.isEmpty() || !receiptJob.isEmpty())NativeTools.projectCatalogs(source,foregroundRoom && tools.hasCitation());
       oneShot=media;
       attachmentView=viewCall;
       viewCall=null;
@@ -1235,12 +1235,14 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     if(replacedEmptySession)remember(true);
-    if(roomWindow)goal+=RoomWindow.stamp(host.versions.db,chat,userSeq,task);
+    if(roomWindow){
+      String time=RoomWindow.stamp(host.versions.db,chat,userSeq,task);
+      goal=(carry.isEmpty()?"":carry+"\n\n")+(time.isEmpty()?"":time.trim()+"\n")+goal;
+    }
     else if(!foregroundRoom && !roomOwner.isEmpty()) {
       String at=RoomWindow.workerTime(host.versions.db,roomOwner,chat,task);
       if(at!=null)goal+="\n[Requested "+at+"]";
     }
-    goal+=carry;
     boolean reviewing=!installedReceipt.isEmpty();
     if(reviewing)log.event("recovery","ok","","",0,0,0,0);
     JSONObject settings=new JSONObject().put("model","gpt-5.5")

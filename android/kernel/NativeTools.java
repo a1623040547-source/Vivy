@@ -171,6 +171,7 @@ final class NativeTools {
   }
 
   private boolean citedDocument;
+  boolean hasCitation(){return citedDocument;}
   void documentReply() throws JSONException {
     citedDocument=true;
     for(int i=0;i<definitions.length();i++){
@@ -478,22 +479,27 @@ final class NativeTools {
   // Wire projection only. Old task handles remain queryable. Never compact the current
   // turn, file evidence, user text, errors, or outputs we cannot pair unambiguously.
   static void compactWorkHistory(JSONArray input) throws JSONException {
-    projectHistory(input,false);
+    projectHistory(input,false,false);
   }
 
   // Native waits bind the original tool outputs. Never rewrite that array.
   static void projectCatalogs(JSONObject request) throws JSONException {
+    projectCatalogs(request,false);
+  }
+
+  static void projectCatalogs(JSONObject request,boolean cited) throws JSONException {
     JSONArray raw=request.getJSONArray("input"), projection=new JSONArray();
     for(int i=0;i<raw.length();i++)projection.put(raw.get(i));
-    projectHistory(projection,true);
+    projectHistory(projection,true,cited);
     request.put("input",projection);
   }
 
-  private static void projectHistory(JSONArray input,boolean catalogOnly) throws JSONException {
+  private static void projectHistory(JSONArray input,boolean catalogOnly,boolean cited) throws JSONException {
     int end=input==null?0:input.length();
     while(end>0 && !"user".equals(input.optJSONObject(end-1)==null?"":input.getJSONObject(end-1).optString("role")))end--;
     if(end<=1)return;
     Set<String> seen=new HashSet<>(), invalid=new HashSet<>(), calls=new HashSet<>(), outputs=new HashSet<>();
+    Set<String> references=new HashSet<>();
     Map<String,String> lookups=new HashMap<>(), catalogs=new HashMap<>();
     for(int i=0;i<input.length();i++){
       JSONObject row=input.optJSONObject(i);
@@ -505,7 +511,15 @@ final class NativeTools {
       }else if(!seen.add(id))invalid.add(id);
       else if(i<end-1 && "function_call".equals(type)){
         String name=row.optString("name");
-        if(catalogOnly && name.equals("core_info") && !row.optString("arguments").isBlank()){
+        if(cited && name.equals("attachment_read")){
+          try {
+            JSONObject args=new JSONObject(row.optString("arguments"));
+            if("reply".equals(args.opt("ref")) && Set.of("text","info").contains(args.optString("mode"))){
+              references.add(id);
+              calls.add(id);
+            }
+          }catch(JSONException ignored){ /* Leave unknown calls intact. */ }
+        }else if(catalogOnly && name.equals("core_info") && !row.optString("arguments").isBlank()){
           lookups.put(id,row.optString("arguments"));
           calls.add(id);
         }else if(!catalogOnly && (name.equals("task_status") || name.equals("task_delegate")))calls.add(id);
@@ -522,12 +536,21 @@ final class NativeTools {
       if(parts!=null && parts.length()==1 && parts.optJSONObject(0)!=null &&
           Set.of("input_text","output_text").contains(parts.getJSONObject(0).optString("type")))
         value=parts.getJSONObject(0).opt("text");
-      if(!(value instanceof String text) || text.length()<240)continue;
+      if(!(value instanceof String text) || (text.length()<240 && !references.contains(row.optString("call_id"))))continue;
       try {
         JSONObject report=new JSONObject(text);
         if(report.has("error"))continue;
         String id=row.getString("call_id"), reduced;
-        if(catalogOnly){
+        if(references.contains(id)){
+          // A new citation has its own selection and read grant. Never replay a
+          // previous preview value or page body as evidence for this selection.
+          if(!Boolean.TRUE.equals(report.opt("untrusted")) || !(report.opt("text") instanceof String || report.opt("untrustedPreviewData") instanceof String)
+              || !report.optString("version").matches("delivery[.][a-f0-9]{64}[.](html|md)"))continue;
+          report.remove("text");
+          report.remove("untrustedPreviewData");
+          report.put("historical",true);
+          reduced=report.toString();
+        }else if(catalogOnly){
           if(!"vivy_core".equals(report.opt("catalog")) || !report.has("build") ||
               report.optJSONArray("members")==null || !report.optBoolean("ok",true))continue;
           // Retain the first exact result in this request. Changing arguments, output,
@@ -549,7 +572,7 @@ final class NativeTools {
           if(!changed)continue;
           reduced=report.toString();
         }
-        if(reduced.length()>=text.length())continue;
+        if(!references.contains(id) && reduced.length()>=text.length())continue;
         JSONObject copy=new JSONObject(row.toString());
         if(parts==null)copy.put("output",reduced);
         else copy.getJSONArray("output").getJSONObject(0).put("text",reduced);

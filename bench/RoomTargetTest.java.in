@@ -6,7 +6,7 @@ import java.util.*;
 // Execute the reservation preflight from BackgroundWork against two independent mounts.
 final class RoomTargetTest {
   static class RoomOrders {
-    static final class Order { final String room,state,target; final boolean read; String source="{}"; Order(String r,String s,String t,boolean b){room=r;state=s;target=t;read=b;} }
+    static final class Order { final String room,state,target; final boolean read; String goal="initial",source="{}"; Order(String r,String s,String t,boolean b){room=r;state=s;target=t;read=b;} }
     static boolean research(Order o){return o.read;}
     Order prior;
     Order byJob(String id){return "original".equals(id)?prior:null;}
@@ -25,7 +25,10 @@ final class RoomTargetTest {
   static JSONObject error(String code)throws Exception{return new JSONObject().put("error",code);}
   static JSONObject bound;
   static JSONObject select(JSONObject t,boolean room,JSONObject args,String path,RoomOrders.Order old)throws Exception {
-    boolean research=true;
+    boolean editReply="edit_reply".equals(args.opt("mode")), research=!editReply;
+    args=new JSONObject(args.toString());
+    if(!editReply)args.put("goal","inspect");
+    String goal=args.optString("goal").trim();
     String owner="chat",thread="agent";
     JSONObject workspace=saved("/vivy","/vivy","1").put("session",thread);
     JSONObject identity=new JSONObject();
@@ -47,6 +50,14 @@ final class RoomTargetTest {
     check(!bound.has("sourceMount"));
     check(select(restored,true,empty,"/vivy",null)==worker);
     check(bound.getJSONObject("sourceMount").getString("path").equals("/local/amber"));
+    JSONObject edit=new JSONObject().put("mode","edit_reply").put("goal","stale");
+    check(select(restored,true,edit,"/local/amber",null).has("error"));
+    restored.put("requirement","current").put("documentReply",new JSONObject().put("version","cited"));
+    check(select(restored,true,edit,"/local/amber",null)==source);
+    check(bound.getJSONObject("documentReply").getString("version").equals("cited"));
+    var cancelled=new RoomOrders.Order("chat","cancelled",null,false);
+    cancelled.source=cancelled.goal=null;
+    check("cancelled".equals(select(restored,true,edit,"/local/amber",cancelled).getString("error")));
     task.remove("roomTarget");
     check(select(task,true,empty,"",null).has("error"));
     var previous=new RoomOrders.Order("chat","accepted",source.toString(),true);

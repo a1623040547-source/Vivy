@@ -222,6 +222,38 @@ final class ProviderTest {
     room.scope(ordinary,false,submitted);
     check(ordinary.getString("instructions").contains("Current workspace") && !ordinary.toString().contains("Submitting project"));
     for(boolean blocks:new boolean[]{true,false}) {
+      JSONObject ref=new JSONObject().put("version","delivery."+"b".repeat(64)+".html")
+          .put("bytes",324).put("text","prior".repeat(64)).put("untrustedPreviewData","old pick").put("untrusted",true);
+      JSONArray edits=new JSONArray("[{role:user},{type:function_call,name:attachment_read,call_id:past},{type:function_call_output,call_id:past},{role:user},{type:function_call,name:attachment_read,call_id:now},{type:function_call_output,call_id:now}]");
+      for(int index:new int[]{1,4}){
+        edits.getJSONObject(index).put("arguments","{ref:reply,mode:text}");
+        edits.getJSONObject(index+1).put("output",blocks?
+            new JSONArray().put(new JSONObject().put("type","input_text").put("text",ref.toString())):ref.toString());
+      }
+      JSONObject envelope=new JSONObject().put("input",edits);
+      String raw=edits.toString();
+      NativeTools.projectCatalogs(envelope);
+      check(raw.equals(envelope.getJSONArray("input").toString()));
+      NativeTools.projectCatalogs(envelope,true);
+      JSONArray wire=envelope.getJSONArray("input");
+      String archived=wire.get(2).toString();
+      check(raw.equals(edits.toString()) && archived.contains("historical") && archived.contains(ref.getString("version"))
+          && !archived.contains("old pick") && !archived.contains("prior") && wire.get(5).toString().contains("old pick"));
+      for(String mode:new String[]{"text","info"}){
+        JSONArray shortPage=new JSONArray(raw);
+        shortPage.getJSONObject(1).put("arguments",new JSONObject().put("ref","reply").put("mode",mode).toString());
+        JSONObject result=new JSONObject(ref.toString()).put("text","OK");
+        if(mode.equals("info"))result.remove("text");else result.remove("untrustedPreviewData");
+        shortPage.getJSONObject(2).put("output",result.toString());
+        JSONObject followup=new JSONObject().put("input",shortPage);
+        NativeTools.projectCatalogs(followup,true);
+        JSONObject past=new JSONObject(followup.getJSONArray("input").getJSONObject(2).getString("output"));
+        check(past.getBoolean("historical") && !past.has("text") && !past.has("untrustedPreviewData"));
+      }
+      edits.put(edits.get(1));
+      envelope.put("input",edits);
+      NativeTools.projectCatalogs(envelope,true);
+      check(edits.toString().equals(envelope.getJSONArray("input").toString()));
       String body=new JSONObject("{job:'j',thread:'worker',origin:'origin',target:{id:'p',path:'/p',revision:'r'},status:'Answered',goal:'g'}")
           .put("reply","evidence".repeat(40)).toString();
       JSONArray log=new JSONArray("[{role:user},{type:function_call,name:task_status,call_id:old},{type:function_call_output,call_id:old},{role:user},{type:function_call,name:task_status,call_id:new},{type:function_call_output,call_id:new}]");

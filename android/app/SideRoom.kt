@@ -406,7 +406,11 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             w.agentReady() && w.agentScope==owner && w.thread!=host.thread)
         w.roomWindow=java.lang.ref.WeakReference(this)
         // Only compiled application code supplies the role. Never promote conversation data.
-        val message=if(guidance.isBlank())goal else goal+"\n\n"+guidance
+        val message=when {
+            event!=null -> if(guidance.isBlank())goal else goal+"\n\n"+guidance
+            guidance.isBlank() -> goal
+            else -> guidance+"\n\nCurrent user message:\n"+goal
+        }
         w.agentPersona=persona.takeIf { event==null && it.isNotBlank() }
         // Keep a display-only label in the user row. It conveys no future access.
         w.agentDelivery=delivery?.let {
