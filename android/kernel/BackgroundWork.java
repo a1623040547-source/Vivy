@@ -36,7 +36,16 @@ final class BackgroundWork {
       return new JSONObject().put("jobs",rows);
     }
     boolean research="research".equals(args.opt("mode"));
-    if(args.has("mode") && !research)return error("invalid_mode");
+    boolean editReply="edit_reply".equals(args.opt("mode"));
+    if(args.has("mode") && !research && !editReply)return error("invalid_mode");
+    if(editReply){
+      if(!room)return error("missing_room");
+      JSONObject boundTarget=t.optJSONObject("roomTarget");
+      String bound=NativeTools.replyPath(args,boundTarget,t.optJSONObject("documentReply"),
+          boundTarget==null?"":SessionLog.id(boundTarget.optString("id")));
+      if(bound.isBlank())return error("invalid_document_target");
+      args=new JSONObject(args.toString()).put("path",bound);
+    }
     String slot=args.getString("slot").trim(), path=NativeTools.assignmentPath(args), goal=args.getString("goal").trim();
     if(slot.isEmpty() || slot.length()>128 || goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
     if(!a.gateway.ready() || !a.gateway.canSchedule())return error("background_unavailable");

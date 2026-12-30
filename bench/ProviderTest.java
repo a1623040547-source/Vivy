@@ -884,6 +884,16 @@ final class ProviderTest {
     NativeTools limited=new NativeTools(false,false,false,null);
     NativeTools cited=new NativeTools(true,false,false,null);
     cited.documentReply();
+    cited.delegation();
+    check(cited.definitions.toString().contains("edit_reply"));
+    project.delegation();
+    check(!project.definitions.toString().contains("edit_reply"));
+    JSONObject boundTarget=new JSONObject("{id:book,path:'/a',revision:41}");
+    JSONObject boundGrant=new JSONObject().put("version","v7").put("mount","scope");
+    check("/a".equals(NativeTools.replyPath(new JSONObject(),boundTarget,boundGrant,"scope")));
+    check(NativeTools.replyPath(new JSONObject("{path:'/b'}"),boundTarget,boundGrant,"scope").isEmpty());
+    check(NativeTools.replyPath(new JSONObject(),boundTarget,null,"scope").isEmpty());
+    check(NativeTools.replyPath(new JSONObject(),boundTarget,boundGrant,"other").isEmpty());
     check(cited.definitions.toString().contains("ref:'reply'"));
     for(int i=0;i<cited.definitions.length();i++){
       JSONObject tool=cited.definitions.getJSONObject(i);

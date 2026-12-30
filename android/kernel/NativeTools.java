@@ -170,7 +170,9 @@ final class NativeTools {
     }
   }
 
+  private boolean citedDocument;
   void documentReply() throws JSONException {
+    citedDocument=true;
     for(int i=0;i<definitions.length();i++){
       JSONObject row=definitions.getJSONObject(i);
       if(!row.getString("name").equals("attachment_read"))continue;
@@ -217,7 +219,10 @@ final class NativeTools {
 
   void delegation() throws JSONException {
     if (!checkout || planning || noteOnly) return;
-    add("task_delegate","Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.","{path:string,goal:string,slot:string,mode:string,revises:string}");
+    String description=citedDocument
+        ? "Delegate with goal and slot. mode=edit_reply gives the worker this turn's original document to read, revise and deliver. mode=research only inspects project files. Omit path for both. For a separate project specify its verified path without mode."
+        : "Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.";
+    add("task_delegate",description,"{path:string,goal:string,slot:string,mode:string,revises:string}");
     add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
   }
 
@@ -231,7 +236,7 @@ final class NativeTools {
       if(name.equals("core_info") && key.equals("member"))spec.put("description","Exact installed Skill id. Omit for searches.");
       if(name.equals("core_info") && key.equals("query"))spec.put("description","Search keyword. Omit for exact id lookup.");
       if(name.equals("task_delegate") && key.equals("path")){
-        spec.put("description","Optional for research. Only use a path returned by workspace_list.");
+        spec.put("description",citedDocument ? "Separate project only. Use a path from workspace_list." : "Optional for research. Only use a path returned by workspace_list.");
       }
       if(name.equals("task_delegate") && key.equals("goal"))spec.put("description","Task, constraints and evidence to return.");
       if(name.equals("task_delegate") && key.equals("slot"))spec.put("description","Stable retry key.");
@@ -244,7 +249,7 @@ final class NativeTools {
       }
       if(name.equals("task_delegate") && key.equals("path"))continue;
       if(name.equals("task_delegate") && key.equals("mode")){
-        spec.put("enum",new JSONArray().put("research"));
+        spec.put("enum",citedDocument ? new JSONArray().put("edit_reply").put("research") : new JSONArray().put("research"));
         continue;
       }
       if(name.equals("task_status") || name.equals("attachment_read") && key.equals("ref"))continue;
@@ -253,6 +258,15 @@ final class NativeTools {
     definitions.put(new JSONObject().put("name",name).put("type","function").put("description",description)
         .put("inputSchema",new JSONObject().put("type","object").put("properties",properties)
             .put("required",required).put("additionalProperties",false)));
+  }
+
+  static String replyPath(JSONObject args,JSONObject target,JSONObject grant,String mount) {
+    if(target==null || grant==null || target.optBoolean("unavailable") ||
+        target.optString("id").isBlank() || target.optString("revision").isBlank() ||
+        grant.optString("version").isBlank() || mount.isBlank() || !mount.equals(grant.optString("mount")))return "";
+    String path=target.optString("path");
+    if(args.has("path") && !"".equals(args.opt("path")) && !path.equals(args.opt("path")))return "";
+    return path;
   }
 
   static String assignmentPath(JSONObject args) throws JSONException {
