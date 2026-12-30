@@ -59,7 +59,8 @@ internal class TaskWidget : AppWidgetProvider() {
 
         private fun label(state:String,zh:Boolean) = when(state) {
             "Running" -> if(zh) "进行中" else "In progress"
-            "Answered","Completed" -> if(zh) "已完成" else "Completed"
+            "Answered" -> if(zh) "已回复" else "Reply ready"
+            "Completed" -> if(zh) "本轮结束" else "Turn finished"
             else -> taskStatusLabel(state,zh,if(zh) "查看任务" else "View task")
         }
 
