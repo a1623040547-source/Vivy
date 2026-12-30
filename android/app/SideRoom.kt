@@ -343,7 +343,11 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 if(receipt.optString("mode")=="research" && receipt.optString("status")==event.getString("status")
                     && text.isNotBlank() && text.length<=1200 && !receipt.optBoolean("truncated",true)){
                     val data=JSONObject().put("job",receipt.getString("job")).put("status",receipt.getString("status"))
-                        .put("reply",text)
+                        .put("reply",text).put("taskVersion",receipt.getInt("taskVersion"))
+                        .put("readPaths",receipt.optJSONArray("readPaths")).put("moreReads",receipt.opt("moreReads"))
+                    val assignment=receipt.getString("goal")
+                    if(assignment.length<=600)data.put("assignment",assignment)
+                    else data.put("assignmentOmitted",true)
                     "\nBound result data: $data"
                 }else ""
             }

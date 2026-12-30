@@ -349,6 +349,14 @@ final class SharedSpace {
         NoteScope.beforeWrite(h.data(prior), q.getJSONArray("changes"), target.getString("revision"), prior.rev);
       }
       reply = ProjectFiles.run(h, prior, q);
+      if(command && "read".equals(q.optString("action")) && a.task.optBoolean("readOnly") && a.task.has("roomOwner")){
+        String file=reply.getString("path");
+        if(file.startsWith(path.root)){
+          String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);
+          new RoomOrders(db).recordRead(a.task.optString("taskId"),a.thread,h.scope+"/"+pkg+suffix,
+              path.path,prior.rev,file);
+        }
+      }
       if(command && reply.optBoolean("saved"))
         RoomReceipts.saved(a,h,path,prior.rev,reply.getString("revision"));
       db.setTransactionSuccessful();

@@ -11,6 +11,7 @@ final class RoomOrders {
 
   RoomOrders(SQLiteDatabase db) {
     this.db = db;
+    db.execSQL("CREATE TABLE IF NOT EXISTS room_reads(job TEXT,path TEXT,PRIMARY KEY(job,path))");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_revisions(previous TEXT PRIMARY KEY, job TEXT UNIQUE NOT NULL,"
         +"root TEXT NOT NULL, version INTEGER NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS room_leases(job TEXT PRIMARY KEY,epoch INTEGER NOT NULL,profile TEXT NOT NULL)");
@@ -36,6 +37,28 @@ final class RoomOrders {
 
   static boolean research(Order order) throws org.json.JSONException {
     return order.source!=null && "research".equals(new org.json.JSONObject(order.source).opt("mode"));
+  }
+
+  // The successful read and its evidence commit together. No file contents or inferred paths.
+  void recordRead(String job,String thread,String id,String path,String revision,String file) throws org.json.JSONException {
+    if(!db.inTransaction())throw new IllegalStateException();
+    Order o=byJob(job);
+    if(o==null || !"accepted".equals(o.state) || !o.thread.equals(thread) || !research(o))return;
+    org.json.JSONObject target=new org.json.JSONObject(o.target);
+    if(!id.equals(target.optString("id")) || !path.equals(target.optString("path"))
+        || !revision.equals(target.optString("revision")))return;
+    db.execSQL("INSERT OR IGNORE INTO room_reads(job,path) VALUES(?,?)",new Object[]{job,file});
+  }
+
+  void attachReads(Order o,org.json.JSONObject result) throws org.json.JSONException {
+    org.json.JSONArray paths=new org.json.JSONArray();
+    try(Cursor c=db.rawQuery("SELECT path FROM room_reads WHERE job=? ORDER BY rowid LIMIT 7",new String[]{o.job})){
+      while(c.moveToNext()){
+        if(paths.length()==6){result.put("moreReads",true);break;}
+        paths.put(c.getString(0));
+      }
+    }
+    if(paths.length()>0)result.put("readPaths",paths);
   }
 
   Order find(String room, String origin) {

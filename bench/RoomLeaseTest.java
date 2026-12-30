@@ -38,6 +38,10 @@ public class RoomLeaseTest {
       ok(v.getInt("taskVersion")==3 && v.getString("taskRoot").equals(repo.find(room,"r1").job));
       ok(repo.find(room,"rollback")==null && repo.successor(latest.job)==null);
       System.out.println("PASS persistent lineage and rollback");
+      org.json.JSONObject evidence=new org.json.JSONObject();
+      repo.attachReads(repo.find(room,"reads"),evidence);
+      ok(evidence.getJSONArray("readPaths").toString().equals("[\"actual.xml\"]"));
+      System.out.println("PASS persisted read path, deduplication, thread and version isolation");
       d.close();return;
     }
     d.execSQL("CREATE TABLE turns(thread TEXT,seq INTEGER,role TEXT,body TEXT,PRIMARY KEY(thread,seq))");
@@ -138,6 +142,17 @@ public class RoomLeaseTest {
     ok(found && r.byJob(first.job)!=null);
     System.out.println("PASS current heads only, history retained and forgotten jobs absent");
     System.out.println("PASS invented, foreign, changed target/mode, live edit, retry and stale correction");
+    String snapshot="{id:A,path:home,revision:r}";
+    RoomOrders.Order read=r.reserve(room,"reads",research,snapshot,goal,()->true);
+    ok(r.accept(read,read.thread,snapshot,()->true,()->bind(d,read)));
+    d.beginTransaction();
+    try{
+      r.recordRead(read.job,"other","A","home","r","wrong.xml");
+      r.recordRead(read.job,read.thread,"B","home","r","foreign.xml");
+      r.recordRead(read.job,read.thread,"A","home","old","stale.xml");
+      for(int n=0;n<2;n++)r.recordRead(read.job,read.thread,"A","home","r","actual.xml");
+      d.setTransactionSuccessful();
+    }finally{d.endTransaction();}
     d.close();
   }
 }

@@ -132,6 +132,7 @@ final class BackgroundWork {
     if(o==null || !owner.equals(o.room) || "forgotten".equals(o.state))return error("unknown_job");
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     result.remove("goalTruncated");
+    if(RoomOrders.research(o))orders.attachReads(o,result);
     if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
       try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000,recordedAt FROM turns "
           +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
