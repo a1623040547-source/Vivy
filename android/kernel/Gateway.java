@@ -758,7 +758,19 @@ final class Gateway {
           }
           buf.write(chunk, 0, count);
         }
-        return buf.toByteArray();
+        byte[] bytes = buf.toByteArray();
+        // Some plan relays return a small JSON rejection even when streaming was requested.
+        if (plan && bytes.length <= 65536) {
+          String body = new String(bytes, "UTF-8");
+          try {
+            JSONObject response = new JSONObject(body);
+            if ("failed".equals(response.optString("status")) && response.has("error")) {
+              ModelFailure failure = ModelFailure.planService(status,body,h.getHeaderField("Retry-After"));
+              if ("plan_limit".equals(failure.code)) throw failure;
+            }
+          } catch (org.json.JSONException ignored) { /* The normal response decoder reports malformed data. */ }
+        }
+        return bytes;
       } catch (ModelFailure failure) {
         throw failure.planStreamFailure(planRetry);
       } finally { received=in.bytes; retained=in.chars; reading=null; }
