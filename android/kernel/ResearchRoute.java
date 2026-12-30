@@ -148,6 +148,23 @@ final class ResearchRoute {
   // The paired trial covers successful lookups. A miss or a partial receipt
   // needs another retrieval decision. Keep the receipt for the default model
   // without revoking the trial for unrelated tasks.
+  private static boolean completeSearch(JSONObject receipt) throws JSONException {
+    JSONArray matches=receipt.getJSONArray("matches");
+    if(receipt.optBoolean("more") || matches.length()==0 ||
+        (receipt.has("misses") && receipt.getJSONArray("misses").length()>0))return false;
+    if(!receipt.has("filenameHints"))return true;
+    // A filename alone is not evidence for a literal in a grouped lookup.
+    Set<String> found=new HashSet<>();
+    for(int i=0;i<matches.length();i++){
+      JSONArray terms=matches.getJSONObject(i).getJSONArray("terms");
+      for(int j=0;j<terms.length();j++)found.add(terms.getString(j));
+    }
+    JSONArray hints=receipt.getJSONArray("filenameHints");
+    for(int i=0;i<hints.length();i++)
+      if(!found.contains(hints.getJSONObject(i).getString("term")))return false;
+    return true;
+  }
+
   private static boolean directLookup(JSONArray input) {
     if(input==null)return true;
     int start=input.length();
@@ -178,8 +195,7 @@ final class ResearchRoute {
       try {
         JSONObject receipt=new JSONObject(text);
         if(receipt.has("error") || receipt.optBoolean("partial"))return false;
-        if("project_search".equals(tool) && (receipt.optBoolean("more") ||
-            receipt.getJSONArray("matches").length()==0))return false;
+        if("project_search".equals(tool) && !completeSearch(receipt))return false;
         if("project_read".equals(tool) && !receipt.isNull("next"))return false;
       }catch(JSONException incomplete){return false;}
     }

@@ -171,6 +171,17 @@ final class ResearchRouteTest {
     check(!ResearchRoute.eligible(research,"",request,false));
     part.put("text",hit.toString());
     check(ResearchRoute.eligible(research,"",request,false));
+    JSONObject grouped=ProjectInspection.roomSearch("r51",files,
+        query.put("revision","r51").put("also",new JSONArray().put("missing")), "settings/");
+    part.put("text",grouped.toString());
+    check(!ResearchRoute.eligible(research,"",request,false));
+    query.put("also",new JSONArray().put("prints.conf"));
+    part.put("text",ProjectInspection.roomSearch("r51",files,query,"settings/").toString());
+    check(!ResearchRoute.eligible(research,"",request,false));
+    query.put("also",new JSONArray().put("umber"));
+    part.put("text",ProjectInspection.roomSearch("r51",files,query,"settings/").toString());
+    check(ResearchRoute.eligible(research,"",request,false));
+    part.put("text",hit.toString());
     // Parallel lookups may finish out of order, but each ID must resolve once.
     JSONObject other=new JSONObject(call.toString()).put("call_id","other");
     JSONObject reply=new JSONObject(result.toString()).put("call_id","other");
