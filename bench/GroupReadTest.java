@@ -22,7 +22,7 @@ final class GroupReadTest {
         hits.getJSONObject(1).getInt("line")!=2 || !result.getJSONArray("misses").getString(0).equals("tap") ||
         result.getJSONArray("filenameHints").length()!=2)throw new AssertionError(result);
     String hint=result.getString("hint");
-    if(!hint.contains("project_list") || !hint.contains("project_read"))throw new AssertionError(result);
+    if(!hint.contains("For filename-only terms") || !hint.contains("For misses") || !hint.contains("project_list") || !hint.contains("project_read"))throw new AssertionError(result);
     JSONObject partial=ProjectInspection.searchGroup("r",demo,new JSONObject("{query:'Open',also:['absent','missing'],revision:'r'}"));
     String fallback=partial.getString("hint");
     if(!fallback.contains("project_list") || fallback.contains("project_read") ||
