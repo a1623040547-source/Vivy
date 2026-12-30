@@ -29,6 +29,21 @@ const query = fs.readFileSync(__dirname + '/../android/environment/PreviewResult
       assert.equal(await page.evaluate(query), expected, html);
       assert.equal(await page.evaluate(()=>document.adoptedStyleSheets.length),0);
     }
+    // The reader owns submission. Selection itself must prepare the visible result.
+    for (const width of [320,412]) {
+      await page.setViewportSize({width,height:700});
+      for (const hidden of [true,false]) {
+        await page.setContent('<meta name="viewport" content="width=device-width">' +
+          '<button>East 17</button><button>West 42</button>' +
+          '<output data-vivy-result style="display:' + (hidden?'none':'block') + '"></output>' +
+          '<script>for(const b of document.querySelectorAll("button"))' +
+          ' b.onclick=()=>document.querySelector("output").textContent=b.textContent;</script>');
+        for (const name of ['East 17','West 42','East 17']) {
+          await page.getByRole('button',{name}).click();
+          assert.equal(await page.evaluate(query),hidden ? false : name);
+        }
+      }
+    }
     console.log('Visible output, overlays, clipping, transparency and stylesheet cleanup passed');
   } finally { await browser.close(); }
 })().catch(e=>{ console.error(e); process.exitCode=1; });
