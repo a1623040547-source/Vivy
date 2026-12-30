@@ -65,7 +65,7 @@ internal object AndroidSurfaces {
 /** A manual snapshot of the volume used for local builds. No periodic work or chat access. */
 class SpaceWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == REFRESH) {
+        if (intent.action == REFRESH || intent.action == Intent.ACTION_LOCALE_CHANGED) {
             AndroidSurfaces.call(context, "android.surfaces.refresh", JSONObject())
         } else super.onReceive(context, intent)
     }
@@ -80,6 +80,7 @@ class SpaceWidget : AppWidgetProvider() {
         fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
             if (ids.isEmpty()) return
             val views = RemoteViews(context.packageName, R.layout.vi_space_widget)
+            views.setContentDescription(R.id.vi_space_refresh, context.getString(R.string.vi_space_refresh))
             val free = Formatter.formatShortFileSize(context, context.filesDir.usableSpace)
             views.setTextViewText(R.id.vi_space_value, context.getString(R.string.vi_space_free, free))
             val open = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))

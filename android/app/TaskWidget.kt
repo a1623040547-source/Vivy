@@ -30,6 +30,12 @@ import app.vivy.android.WidgetRoute.Target
 
 /** Each placed instance owns one private binding. No prompt or chat title goes to the launcher. */
 internal class TaskWidget : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_LOCALE_CHANGED) return super.onReceive(context, intent)
+        val manager = context.getSystemService(AppWidgetManager::class.java) ?: return
+        onUpdate(context, manager, manager.getAppWidgetIds(ComponentName(context, TaskWidget::class.java)))
+    }
+
     override fun onUpdate(c: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { id -> render(c, stored(c,id) ?: empty(id), null) }
     }
@@ -81,6 +87,7 @@ internal class TaskWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.vi_task_label,c.getString(R.string.vi_task_widget)+(if(bound)" · "+t.seq() else ""))
             views.setTextViewText(R.id.vi_task_state,if(bound)label(state,c) else c.getString(R.string.vi_task_choose))
             views.setViewVisibility(R.id.vi_task_change,if(bound)View.VISIBLE else View.GONE)
+            views.setContentDescription(R.id.vi_task_change, c.getString(R.string.vi_task_choose))
             views.setOnClickPendingIntent(R.id.vi_task_change,choose)
             views.setOnClickPendingIntent(R.id.vi_task_open,if(bound)tap(c,id,false,t.ticket(),flags) else choose)
             AppWidgetManager.getInstance(c).updateAppWidget(id,views)
