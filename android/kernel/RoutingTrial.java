@@ -27,6 +27,19 @@ final class RoutingTrial {
     throw new ModelFailure("incomplete_stream");
   }
 
+  // A completed call with malformed argument text is a scored model error.
+  // Keep transport and response-envelope failures outside this boundary.
+  static JSONObject arguments(JSONObject call) throws JSONException {
+    String text=call.getString("arguments");
+    try {
+      JSONTokener tokens=new JSONTokener(text);
+      Object args=tokens.nextValue();
+      return args instanceof JSONObject object && tokens.nextClean()==0 ? object : null;
+    } catch(JSONException malformed) {
+      return null;
+    }
+  }
+
   private static String selected(JSONArray items) throws Exception {
     String id="";
     for(int i=0;i<items.length();i++){
@@ -36,8 +49,8 @@ final class RoutingTrial {
           !"lookup_routine".equals(item.optString("name")))return "";
       id=item.optString("call_id","");
       if(!id.matches("[a-zA-Z0-9_-]{1,128}"))return "";
-      JSONObject args=new JSONObject(item.getString("arguments"));
-      if(args.length()!=1 || !"contrast".equals(args.opt("name")))return "";
+      JSONObject args=arguments(item);
+      if(args==null || args.length()!=1 || !"contrast".equals(args.opt("name")))return "";
     }
     return id;
   }

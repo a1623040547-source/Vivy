@@ -38,6 +38,8 @@ final class RoutingTrialTest {
     trial("lookup_routine",good,false,"unrelated",WRONG_RESULT);
     trial("lookup_skill",good,false,"",WRONG_TOOL);
     trial("lookup_routine","{\"name\":\"other\"}",false,"",WRONG_TOOL);
+    trial("lookup_routine","{",false,"",WRONG_TOOL);
+    trial("lookup_routine",good+" trailing",false,"",WRONG_TOOL);
     trial("lookup_routine",good,true,"",WRONG_TOOL);
     int[] attempts={0};
     try{

@@ -24,7 +24,8 @@ final class ResearchRouteTest {
         name="project_search";
         args.put("query",prompt.split("\"")[1]);
       }
-      JSONObject fn=new JSONObject().put("name",name).put("arguments",args.toString());
+      JSONObject fn=new JSONObject().put("name",name).put("arguments",
+          model.equals("broken") && name.equals("project_list") ? "{" : args.toString());
       reply.put("tool_calls",new JSONArray().put(new JSONObject().put("id","a").put("function",fn)));
     }else{
       JSONObject receipt=new JSONObject(history.getJSONObject(3).getString("content"));
@@ -102,6 +103,19 @@ final class ResearchRouteTest {
     rows.put(row("candidate"));
     check(ResearchRoute.catalog("A",cfg,raw,1).candidates().isEmpty());
     check(!ResearchTrial.compare("candidate","base",ResearchRouteTest::control).qualified());
+    JSONArray scores=new JSONArray();
+    int start=requests;
+    var malformed=ResearchTrial.compare("base","broken",ResearchRouteTest::control,scores,steps->{});
+    check(!malformed.qualified() && malformed.alternative().correct()==4);
+    check(scores.length()==12 && requests-start==22);
+    ResearchTrial.compare("base","broken",ResearchRouteTest::control,scores,steps->{});
+    check(requests-start==22);
+    JSONArray interrupted=new JSONArray();
+    try {
+      ResearchTrial.compare("base","candidate",(model,req,wire)->{ throw new java.io.InterruptedIOException(); },
+          interrupted,steps->{throw new AssertionError();});
+      throw new AssertionError();
+    } catch(java.io.InterruptedIOException expected) { check(interrupted.length()==0); }
     System.out.println("Scripted only: exact paired receipts, separate consent, price, scope, expiry and manual precedence passed");
   }
 }

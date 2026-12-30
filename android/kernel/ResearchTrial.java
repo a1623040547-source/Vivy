@@ -86,7 +86,8 @@ final class ResearchTrial {
       call=item;
     }
     if(call==null || !call.optString("call_id","").matches("[A-Za-z0-9_-]{1,128}"))return false;
-    JSONObject args=new JSONObject(call.getString("arguments"));
+    JSONObject args=RoutingTrial.arguments(call);
+    if(args==null)return false;
     if("project_read".equals(sample.name) && Integer.valueOf(0).equals(args.opt("offset")))args.remove("offset");
     if(args.length()!=sample.args.length())return false;
     for(Iterator<String> it=sample.args.keys();it.hasNext();){
