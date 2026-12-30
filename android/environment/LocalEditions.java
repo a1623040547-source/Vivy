@@ -338,7 +338,28 @@ final class LocalEditions {
       for(Map.Entry<String,String> file:prior.candidate.files.entrySet())restored.put(file.getKey(),file.getValue());
       if(!EnvironmentStore.same(restored,src))return false;
       // Keep the original per-package refs and origins. Never index a bundle as one new Skill.
-      e.remember(src,e.members(e.digest),"Restore installed modules");
+      JSONObject selection=e.members(e.digest);
+      for(InstalledChanges.Adaptation change:prior.adaptations){
+        JSONObject line=e.lines.getJSONObject(change.name);
+        JSONObject original=line.getJSONObject(change.original);
+        String hash=UpgradeJournal.digest(change.after);
+        String tag=change.version+"+local."+hash.substring(0,12);
+        if(line.has(tag)){
+          JSONObject saved=line.getJSONObject(tag);
+          if(!change.original.equals(saved.optString("adaptedFrom")) ||
+              !EnvironmentStore.same(e.tree(saved.getString("before")),change.before) ||
+              !EnvironmentStore.same(e.tree(saved.getString("after")),change.after))return false;
+        }else{
+          String base=e.repo.commit("state/bases",change.before,"Before adapting "+change.name);
+          String head=e.repo.commit("state/bases",change.after,"Adapt "+change.name);
+          line.put(tag,new JSONObject().put("before",base).put("after",head)
+              .put("origin",original.optString("origin")).put("digest",hash)
+              .put("adaptedFrom",change.original));
+        }
+        selection.put(change.name,tag);
+      }
+      e.remember(src,selection,"Restore installed modules");
+      e.states.getJSONObject(e.digest).put("members",selection);
       e.store();
       return true;
     }

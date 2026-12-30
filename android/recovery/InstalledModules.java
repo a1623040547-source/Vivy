@@ -30,8 +30,13 @@ final class InstalledModules {
         throw new SkillImport.Conflict("binding");
       return line.getJSONObject(active);
     }
-    for(Iterator<String> it=line.keys();it.hasNext();)
-      if(it.next().startsWith(version+"+"))throw new SkillImport.Conflict("unknown_base");
+    // Local adaptations always have an explicit state. They cannot be the
+    // origin of a legacy snapshot with no state, even after a cancelled build.
+    for(Iterator<String> it=line.keys();it.hasNext();){
+      String tag=it.next();
+      if(tag.startsWith(version+"+") && !line.getJSONObject(tag).has("adaptedFrom"))
+        throw new SkillImport.Conflict("unknown_base");
+    }
     return line.optJSONObject(version);
   }
 

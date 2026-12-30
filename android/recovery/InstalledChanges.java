@@ -9,11 +9,20 @@ import org.json.*;
 final class InstalledChanges {
   final boolean historical,overBudget;
   final String names;
+  static final class Adaptation {
+    final String name, version, original;
+    final JSONObject before, after;
+    Adaptation(String name,String version,String original,JSONObject before,JSONObject after) {
+      this.name=name;this.version=version;this.original=original;this.before=before;this.after=after;
+    }
+  }
+  final List<Adaptation> adaptations;
   final List<String> retained;
   final SkillImport candidate;
   final JSONObject live;
   final RuntimePackages packages;
-  private InstalledChanges(boolean historical,boolean overBudget,String names,SkillImport candidate,JSONObject live,RuntimePackages packages,Set<String> retained) {
+  private InstalledChanges(boolean historical,boolean overBudget,String names,SkillImport candidate,JSONObject live,RuntimePackages packages,Set<String> retained,List<Adaptation> adaptations) {
+    this.adaptations=Collections.unmodifiableList(adaptations);
     this.retained=Collections.unmodifiableList(new ArrayList<>(retained));
     this.historical=historical;this.overBudget=overBudget;this.names=names;this.candidate=candidate;this.live=live;this.packages=packages;
   }
@@ -63,6 +72,7 @@ final class InstalledChanges {
           JSONObject lines=catalog.optJSONObject("lines"),states=catalog.optJSONObject("states");
           JSONObject state=states==null?null:states.optJSONObject(UpgradeJournal.digest(old));
           JSONObject members=state==null?null:state.getJSONObject("members");
+          List<Adaptation> adaptations=new ArrayList<>();
           Set<String> retained=new TreeSet<>();
           List<SkillImport> modules=new ArrayList<>();
           for(Map.Entry<String,String> member:versions.entrySet()) {
@@ -72,6 +82,8 @@ final class InstalledChanges {
             String name=SkillImport.historyName(spec.getString("name"));
             JSONObject list=lines==null?null:lines.optJSONObject(name);
             JSONObject pair=InstalledModules.edition(list,members,name,version);
+            JSONObject stepBase=next;
+            boolean adapted=false;
             if(pair!=null) {
               JSONObject before=v.store.history.read(pair.getString("before"));
               JSONObject after=v.store.history.read(pair.getString("after"));
@@ -97,6 +109,9 @@ final class InstalledChanges {
                 if(!path.matches("application/presentation/(screen|dialogs)[.]json") ||
                     !before.has(path) || !after.has(path) || !now.has(path))
                   throw new SkillImport.Conflict("conflict");
+                if(!Objects.equals(stepBase.opt(path),now.opt(path)))
+                  throw new SkillImport.Conflict("conflict");
+                adapted=true;
                 retained.add(path);
                 next.put(path,now.getString(path));
               }
@@ -114,12 +129,16 @@ final class InstalledChanges {
             modules.add(new SkillImport(now,"local",rev,module));
             for(Map.Entry<String,String> file:module.entrySet())next.put(file.getKey(),file.getValue());
             pins.put(id,version);
+            next.put(SkillScope.FILE,pins.toString()+"\n");
+            if(adapted) {
+              String original=members==null?version:members.optString(name,version);
+              adaptations.add(new Adaptation(name,version,original,stepBase,EnvironmentStore.copy(next)));
+            }
           }
-          next.put(SkillScope.FILE,pins.toString()+"\n");
           for(SkillImport item:modules)shelf.plan(item,next,null);
-          return new InstalledChanges(historical,false,title,new SkillImport(now,next,title,rev),now,shelf,retained);
+          return new InstalledChanges(historical,false,title,new SkillImport(now,next,title,rev),now,shelf,retained,adaptations);
         } catch(Exception conflict) {
-          return new InstalledChanges(historical,conflict instanceof SkillImport.Capacity,title,null,now,shelf,Collections.emptySet());
+          return new InstalledChanges(historical,conflict instanceof SkillImport.Capacity,title,null,now,shelf,Collections.emptySet(),Collections.emptyList());
         }
       }
     }
