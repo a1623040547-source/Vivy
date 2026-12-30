@@ -601,6 +601,7 @@ final class Tasks {
       if (resume) SkillScope.resume(a.task, a.skills.getLibrary().bindings());
       boolean interrupted = resume && !repair && !afterInstall;
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
+      boolean chain = interrupted && RoutineProgress.Companion.pending(a.task);
       String interruptedStatus = a.task.optString("status");
       JSONObject previousChecks = interrupted ? a.scheduler.previousChecks() : null;
       if (!repair) {
@@ -712,6 +713,7 @@ final class Tasks {
       if (interrupted) {
         start.put("interrupted",true)
             .put("interruptedStatus",interruptedStatus)
+            .put("resumeChain",chain)
             .put("interruptedOp",a.task.optString("inFlightOp"))
             .put("hadMedia",a.task.optBoolean("sentMedia"))
             .put("deliveryUnattempted",a.task.optBoolean("deliveryUnattempted")

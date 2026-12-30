@@ -210,6 +210,14 @@ internal class SkillSpace(private val host: Main) {
         val read = active.actionSpecs.getJSONObject(action).getString("effect") == "read"
         if (!read && !effectId.matches(Regex("[0-9a-f]{32}"))) return reply(failure("invalid"))
         val operation = "skill.$namespace.$action" + if (read) "" else ".$effectId"
+        val chain = namespace=="skill_creator" && action=="run_routine"
+        val restoring = chain && request.optBoolean("resumeChain")
+        if (restoring) {
+            val prior = host.task.optJSONObject("skillCall") ?: return reply(failure("unconfirmed"))
+            if (!RoutineProgress.pending(host.task) || operation!=prior.optString("operation") ||
+                active.binding!=prior.optString("binding")) return reply(failure("unconfirmed"))
+            call.put("chainId",prior.getString("chainId"))
+        } else if (chain && request.has("then")) call.put("chainId",call.getString("callId"))
         host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
         checkpoint("started")
         val guide = SkillGuide(host,source=module) { result ->
@@ -239,6 +247,7 @@ internal class SkillSpace(private val host: Main) {
             try {
                 if (library.forTurn().none { it.id == namespace && it.binding == active.binding })
                     guide.fail("stale")
+                else if (call.has("chainId")) guide.chain(request,call,restoring)
                 else module.execute(guide,request)
             } catch (_: Exception) {
                 guide.fail("unavailable")

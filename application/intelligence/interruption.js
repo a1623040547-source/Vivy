@@ -117,6 +117,21 @@ function resumeInterrupted(start, saved = {}) {
     unavailable: [...new Set([...(turn.unavailable || []), ...(start.hadMedia ? ["attachment"] : [])])],
     files: turn.files || [],
   };
+  // Only the host can identify an unfinished chain. Never reconstruct its input from chat.
+  if (start.resumeChain === true && !changed && uncertain.includes(op) &&
+      /^skill\.skill_creator\.run_routine\.[0-9a-f]{32}$/.test(op)) {
+    const namespace="skill_creator", action="run_routine";
+    s.pendingSkill = {namespace,action,key:op,inspection:false};
+    try {
+      const ack = call("skill",{namespace,action,effectId:op.split(".").pop(),resumeChain:true});
+      if (ack?.accepted && ack.callId) {
+        s.pendingSkill.callId=ack.callId;
+        s.interruption.uncertain=uncertain.filter(name=>name!==op);
+        return waiting;
+      }
+    } catch {}
+    s.pendingSkill=null;
+  }
   return next({
     resumed: true, interrupted: true, changes: info.changes,
     projectChanged: !!changed, priorOutcome: saved.work?.outcome?.kind,

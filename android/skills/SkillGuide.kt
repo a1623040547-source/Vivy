@@ -134,6 +134,22 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         return Schedules.change(host,thread,job,request)
     }
 
+    private var progress: RoutineProgress? = null
+    fun chain(request:JSONObject,call:JSONObject,restoring:Boolean) {
+        val journal=RoutineProgress(host.noBackupFilesDir,host.task,call,workspacePath)
+        progress=journal
+        host.io.execute {
+            val original=runCatching { journal.open(request,restoring) }.getOrNull()
+            host.runOnUiThread {
+                if (current()) {
+                    if (original==null || original.optString("action")!="run_routine" ||
+                        original.optString("effectId")!=request.optString("effectId")) fail("unconfirmed")
+                    else try { routine(original) } catch (_:Exception) { fail("unconfirmed") }
+                }
+            }
+        }
+    }
+
     fun routine(request:JSONObject) {
         val action=request.getString("action")
         val target=host.space.target()
@@ -175,6 +191,16 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                             })
                         val providers=mutableMapOf<String,String>()
                         files.run(request,currentOwner,object:RoutineFiles.Runner {
+                            override fun resume(plan:String,index:Int):JSONObject? {
+                                val saved=checkNotNull(progress).resume(plan,index) ?: return null
+                                val fingerprint=providers[saved.getString("revision")]
+                                if(fingerprint!=null && saved.getJSONObject("data").optString("installation")!=fingerprint)
+                                    throw java.util.ConcurrentModificationException()
+                                return saved
+                            }
+                            override fun checkpoint(plan:String,index:Int,reply:JSONObject) {
+                                checkNotNull(progress).checkpoint(plan,index,reply)
+                            }
                             override fun refusal(call:RoutineFiles.Invocation):String? {
                                 if(!live())throw SecurityException()
                                 if(!call.program() && call.jni==null) {
@@ -184,7 +210,8 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                                 if(owner.startsWith("/") && owner!=currentOwner)throw SecurityException()
                                 val hash=if(call.jni!=null) {
                                     val ep=RoutineDevice.resolve(host,call.jni) ?: return "provider_unavailable"
-                                    providers.getOrPut(call.digest){ep.fingerprint}
+                                    if(providers.getOrPut(call.digest){ep.fingerprint}!=ep.fingerprint)return "stale"
+                                    ep.fingerprint
                                 } else call.sourceDigest
                                 return if(RoutineApprovals.permits(host,owner,call.name,call.digest,hash)) null
                                     else "approval_required"
@@ -291,6 +318,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         if (!current()) return
         done = true
         completed(value)
+        progress?.let { journal -> host.io.execute { runCatching { journal.finish() } } }
     }
     fun fail(code: String) = finish(SkillSpace.failure(code))
 
