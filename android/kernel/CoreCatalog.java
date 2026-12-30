@@ -58,6 +58,12 @@ final class CoreCatalog {
     String text=(id+" "+m.optString("name")+" "+m.optString("description")+" "+
         m.optString("hostTools")+" "+m.optString("resources")+" "+m.optString("searchAliases")+" "+m.optString("nameZh")+" "+m.optString("descriptionZh")).toLowerCase(Locale.ROOT);
     if(text.contains(q))return 100;
+    // Han phrases need no spaces. Match a complete local term inside a
+    // compound query, never arbitrary fragments of descriptions or guides.
+    String aliases=m.optString("searchAliases");
+    if(!aliases.isEmpty())for(String term:aliases.split("[,，\\s]+")) {
+      if(term.length()>=2 && q.contains(term) && term.matches("[一-鿿]+"))return 10;
+    }
     int hits=0;
     boolean first=true,leading=false;
     // A category word alone cannot identify a named extension. Keep exact names

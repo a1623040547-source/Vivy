@@ -111,6 +111,34 @@ public final class CompositionTest {
     }
     check(catalog.query(new JSONObject("{query:UI,refresh:true}"),tools.definitions,"{}")
         .getJSONArray("members").toString().contains("ui_preview"));
+    // Search via the runtime directory, then use the returned id and registered action.
+    NativeTools designTools=new NativeTools(true,false,false,
+        new JSONArray("[{skill:mobile_design,action:contrast},{skill:mobile_design,action:resource,entry:patterns},{skill:skill_creator,action:search_public}]"));
+    for(String term:List.of("页面布局","文字对比度","点击热区","检查弹窗的触控目标","按钮的动效是否自然")){
+      JSONObject searchRequest=designTools.action("core_info",new JSONObject().put("query",term).put("refresh",true));
+      JSONObject matches=catalog.query(searchRequest,designTools.definitions,"{}");
+      check(!matches.has("publicSearch") && matches.has("members"));
+      JSONObject summary=matches.getJSONArray("members").getJSONObject(0);
+      String id=summary.getString("id");
+      check(id.equals("mobile_design") && summary.getBoolean("available") && !summary.has("agentGuide"));
+      JSONObject expand=designTools.action("core_info",new JSONObject().put("member",id).put("refresh",true));
+      JSONObject detailRow=catalog.query(expand,designTools.definitions,"{}")
+          .getJSONArray("members").getJSONObject(0);
+      if(!term.contains("对比度")){
+        JSONObject read=designTools.action("skill_call",new JSONObject("{action:resource,args:{name:patterns}}").put("namespace",id));
+        String file=detailRow.getJSONObject("resources").getString(read.getString("name"));
+        String patterns=Files.readString(Path.of("application/skills/vivy_core/skills",read.getString("namespace"),file));
+        check(patterns.contains("48dp") && patterns.contains("Tab pages"));
+        continue;
+      }
+      check(detailRow.getJSONObject("actionSpecs").has("contrast"));
+      JSONObject request=new JSONObject("{action:contrast,args:{foreground:'#111111',background:'#FFFFFF'}}").put("namespace",id);
+      JSONObject routed=designTools.action("skill_call",request);
+      check(routed.getString("op").equals("skill") && routed.getString("namespace").equals(id)
+          && routed.getString("action").equals("contrast") && routed.getString("foreground").equals("#111111"));
+    }
+    check(catalog.query(new JSONObject("{query:'查看天气预报'}"),designTools.definitions,"{}").has("publicSearch"));
+    check(!catalog.query(new JSONObject("{member:'文字对比度'}"),designTools.definitions,"{}").has("members"));
     JSONArray independent=new JSONArray("[{id:mobile_design,version:'1'}]");
     JSONObject uiKey=new JSONObject("{member:ui}");
     check(new CoreCatalog(independent,312,true,"Running",false,false,false)
