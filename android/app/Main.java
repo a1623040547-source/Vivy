@@ -189,6 +189,15 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     RoomPort port=roomWindow==null?null:roomWindow.get();
     return instance!=null && (instance.foregroundAgents[0]==this || instance.foregroundAgents[1]==this) && port!=null && port.attachedHere() ? instance : null;
   }
+  static boolean readingSource(String owner){
+    Main main=instance;
+    if(main==null || !main.visible())return false;
+    for(Main agent:main.foregroundAgents) {
+      RoomPort port=agent==null || agent.roomWindow==null?null:agent.roomWindow.get();
+      if(port!=null && port.receivesOrders(owner) && port.attachedHere())return true;
+    }
+    return false;
+  }
   static boolean reading(String id){
     Main main=instance;
     return main!=null && main.visible() && id.equals(main.thread);
@@ -214,6 +223,10 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     }
     String destination=TaskNotifications.destination(this,intent);
     if(destination==null)return;
+    if(TaskNotifications.delegated(intent)){
+      TaskNotifications.finish(this,intent,TaskNotifications.openSource(this,intent));
+      return;
+    }
     Boolean room=RoomOutcome.open(this,destination);
     boolean opened=Boolean.TRUE.equals(room);
     if(room==null && sessions.exists(destination)){

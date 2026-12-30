@@ -27,6 +27,15 @@ public final class TaskNoticeTest {
       check(TaskNotice.kind(task,"A","Answered",false).isEmpty());
       task.remove(flag);
     }
+    JSONObject delegated=new JSONObject(task.toString()).put("roomOwner","assistant/id").put("roomOrigin","uid/slot");
+    check(TaskNotice.kind(delegated,"A","Answered",false).equals("reply"));
+    check(TaskNotice.kind(delegated,"A","Answered",true).isEmpty());
+    for(String flag:new String[]{"roomForeground","reviewPath","scheduledBy","userStopped","reviewOnly"}){
+      delegated.put(flag,true);
+      check(TaskNotice.kind(delegated,"A","Answered",false).isEmpty());
+      delegated.remove(flag);
+    }
+    check(TaskNotice.kind(delegated.put("roomOwner","chat/ordinary"),"A","Answered",false).isEmpty());
     for (String result : new String[]{"Running","Interrupted","Cancelled","Transferred","Awaiting install","Paused"}) {
       check(TaskNotice.kind(task.put("status", result),"A",result,false).isEmpty());
     }
