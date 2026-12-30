@@ -45,6 +45,7 @@ public final class RoomHistoryBench {
     }
     for(int i=0;i<100;i++)db.execSQL("INSERT INTO turns VALUES(?,?,?,?,'alpha',NULL,NULL)",new Object[]{"other",N-i,"user",key(i)+" foreign"});
     db.setTransactionSuccessful();db.endTransaction();
+    db.execSQL("ALTER TABLE turns ADD COLUMN recordedAt TEXT");
     ConversationHistory h=new ConversationHistory(db,ROOM,N);
     String carry=RoomWindow.carry(db,ROOM,N+1,NATIVE,"alpha");
     check(carry.contains(body(N)) && !carry.contains("foreign") && carry.length()<5200);

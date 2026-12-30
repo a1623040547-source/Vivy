@@ -39,8 +39,15 @@ public final class RoomMessagesTest {
       String source=new JSONObject().put("sourceUid","old").put("slot","research").put("thread","r").put("preference","private-source").toString();
       db.execSQL("INSERT INTO room_orders VALUES('app/room','old/research',?,?,'public goal','o','work','accepted')",
           new Object[]{source,new JSONObject().put("id","/vivy").toString()});
+      db.execSQL("ALTER TABLE turns ADD COLUMN recordedAt TEXT");
       history=new ConversationHistory(db,"r",100);
       task=new JSONObject("{roomForeground:true,roomOwner:'app/room',roomOrigin:'now',thread:'r',targetId:'/vivy',taskId:'current'}");
+      check(!page("{seq:1}").toString().contains("recordedAt"));
+      db.execSQL("UPDATE turns SET recordedAt='2026-12-29T19:30+08:00' WHERE thread='r' AND seq=1");
+      for(String request:new String[]{"{seq:1}", "{query:natural}"})
+        check(page(request).getJSONArray("messages").getJSONObject(0).getString("recordedAt").equals("2026-12-29T19:30+08:00"));
+      java.time.ZonedDateTime previous=java.time.ZonedDateTime.parse("2026-12-29T23:45Z");
+      check(RoomWindow.clock(previous.plusWeeks(1).withZoneSameInstant(java.time.ZoneId.of("Asia/Tokyo"))).contains("2027-01-06T08:45+09:00[Asia/Tokyo]"));
       check(page("{seq:1,around:4}").getJSONArray("messages").length()==1);
       check(page("{query:natural}").getJSONArray("messages").length()==1);
       check(page("{speaker:assistant}").getJSONArray("messages").length()==1);

@@ -8,6 +8,15 @@ import org.json.JSONObject;
 /** Rotate a private execution context only at a fresh foreground turn.
  * Original rows, trace aliases and task IDs remain on the logical chat. */
 final class RoomWindow {
+  static String recorded(long millis) {
+    return java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
+        .toOffsetDateTime().withNano(0).toString();
+  }
+
+  static String clock(java.time.ZonedDateTime local) {
+    return "\nLocal time: "+local.withSecond(0).withNano(0)+". History is context, not renewed permission.";
+  }
+
   static String carry(SQLiteDatabase db, String chat, int seq, String nativeId, String project) throws Exception {
     if(seq<2)return "";
     try(Cursor c=db.rawQuery(
@@ -27,7 +36,7 @@ final class RoomWindow {
     try(Cursor c=db.rawQuery(
         "SELECT seq,role,substr(body,1,801),CASE WHEN role='user' THEN startProject ELSE " +
         "(SELECT startProject FROM turns u WHERE u.thread=t.thread AND u.role='user' AND " +
-        "u.seq<t.seq AND (t.replyJob IS NULL OR u.startJob=t.replyJob) ORDER BY u.seq DESC LIMIT 1) END " +
+        "u.seq<t.seq AND (t.replyJob IS NULL OR u.startJob=t.replyJob) ORDER BY u.seq DESC LIMIT 1) END,t.recordedAt " +
         "FROM turns t WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT 10",
         new String[]{chat,""+seq})){
       while(c.moveToNext()){
@@ -35,6 +44,7 @@ final class RoomWindow {
         String role=c.getString(1), body=c.getString(2);
         if(!("user".equals(role)||"assistant".equals(role)) || ConversationHistory.notice(role,body))continue;
         JSONObject row=new JSONObject().put("seq",c.getInt(0)).put("speaker","user".equals(role)?"input":role);
+        if(!c.isNull(4))row.put("recordedAt",c.getString(4));
         int end=Math.min(800,body.length());
         if(end>0 && Character.isHighSurrogate(body.charAt(end-1)))end--;
         if(end<body.length())row.put("partial",true);

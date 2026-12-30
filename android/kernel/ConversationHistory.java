@@ -80,7 +80,7 @@ final class ConversationHistory {
     int used = 0;
     try (Cursor c =
         db.rawQuery(
-            "SELECT seq,role,body FROM turns WHERE thread=? AND seq<=? AND role!='notice'"
+            "SELECT seq,role,body,recordedAt FROM turns WHERE thread=? AND seq<=? AND role!='notice'"
                 + " ORDER BY seq DESC LIMIT 60",
             new String[] {reader, "" + end})) {
       while (c.moveToNext()) {
@@ -88,6 +88,7 @@ final class ConversationHistory {
         if (notice(role, body)) continue;
         JSONObject row =
             new JSONObject().put("seq", c.getInt(0)).put("role", role).put("text", body);
+        if(!c.isNull(3))row.put("recordedAt",c.getString(3));
         int size = row.toString().length() + 1;
         if (size > 30000) {
           int first = 2000, last = body.length() - 2000;
@@ -173,7 +174,7 @@ final class ConversationHistory {
   // Apply provenance before LIMIT, offsets, speaker filters or neighboring excerpts.
   private record RoomFilter(String[] caller) {
     private static final String PREFIX =
-        "WITH visible AS (SELECT m.thread,m.seq,m.role,m.body FROM turns m "
+        "WITH visible AS (SELECT m.thread,m.seq,m.role,m.body,m.recordedAt FROM turns m "
         +"JOIN room_turns active ON active.thread=m.thread AND active.scope=? AND active.thread=? "
         +"AND active.seq=? AND active.job=? AND active.origin=? "
         +"JOIN room_agents a ON a.thread=m.thread AND a.scope IN (active.scope,active.scope||'/concurrent') "
@@ -223,7 +224,7 @@ final class ConversationHistory {
         +"WHERE b.scope=? AND b."+selector+"=? "
         +"UNION ALL SELECT job,origin,thread,1,target,source,goal FROM room_orders "
         +"WHERE room=? AND "+selector+"=? AND state='accepted' AND target IS NOT NULL AND source IS NOT NULL) "
-        +"SELECT m.seq,m.role,m.body,b.job,b.origin,b.target,b.source,r.status,instr(lower(m.body),lower(?)) "
+        +"SELECT m.seq,m.role,m.body,b.job,b.origin,b.target,b.source,r.status,instr(lower(m.body),lower(?)),m.recordedAt "
         +"FROM candidate b JOIN turn_runs r ON r.thread=b.thread AND r.seq=b.seq AND r.job=b.job "
         +"JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "
         +"JOIN turns m ON m.thread=b.thread AND (m.seq=b.seq OR (m.role='assistant' AND m.seq>b.seq AND "
@@ -335,6 +336,8 @@ final class ConversationHistory {
             .put("text", body.substring(start, stop))
             .put("offset", start)
             .put("total", body.length());
+    int time=c.getColumnIndex("recordedAt");
+    if(time>=0 && !c.isNull(time))out.put("recordedAt",c.getString(time));
     if (stop < body.length()) out.put("next", stop);
     if (start != 0 || stop != body.length()) out.put("truncated", true);
     return out;
@@ -352,7 +355,7 @@ final class ConversationHistory {
     JSONArray rows = new JSONArray();
     try (Cursor c =
         filter.query(db,
-            "SELECT seq,role,body FROM "+filter.relation()+" WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq",
+            "SELECT seq,role,body,recordedAt FROM "+filter.relation()+" WHERE thread=? AND seq BETWEEN ? AND ? ORDER BY seq",
             new String[] {
               source, "" + Math.max(1, seq - radius), "" + Math.min(upto, seq + radius)
             })) {
@@ -388,7 +391,7 @@ final class ConversationHistory {
     };
     try (Cursor c =
         filter.query(db,
-            "SELECT seq,role,body,instr(lower(body),lower(?)) FROM "+filter.relation()
+            "SELECT seq,role,body,instr(lower(body),lower(?)),recordedAt FROM "+filter.relation()
                 + " WHERE thread=? AND seq<? AND role!='notice'" + speaker + " AND instr(lower(body),lower(?))>0"
                 + " ORDER BY seq DESC LIMIT ?",
             new String[] {query, source, "" + before, query, "" + (limit + 17)})) {

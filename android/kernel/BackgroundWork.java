@@ -126,9 +126,9 @@ final class BackgroundWork {
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     result.remove("goalTruncated");
     if(result.getString("status").matches("Completed|Answered|Draft saved|Activated|Exported")){
-      try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000 FROM turns "
+      try(Cursor c=a.versions.db.rawQuery("SELECT substr(body,1,4000),length(body)>4000,recordedAt FROM turns "
           +"WHERE thread=? AND seq=2 AND role='assistant'",new String[]{o.thread})){
-        if(c.moveToFirst())result.put("reply",c.getString(0)).put("truncated",c.getInt(1)!=0);
+        if(c.moveToFirst())result.put("replyAt",c.isNull(2)?null:c.getString(2)).put("reply",c.getString(0)).put("truncated",c.getInt(1)!=0);
       }
     }
     return result;

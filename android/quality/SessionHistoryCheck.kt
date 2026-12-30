@@ -13,6 +13,7 @@ fun sessionHistoryCheck(): Boolean = SQLiteDatabase.create(null).use { db ->
     add("a", 4, "assistant", "分支 Test/two")
     add("a", 5, "user", "test/new")
     add("b", 2, "user", "test/private")
+    db.execSQL("ALTER TABLE turns ADD COLUMN recordedAt TEXT")
     val history = ConversationHistory(db, "a", 4)
     fun page(args: String) = history.currentMessages(JSONObject(args))
     val latest = page("{query:'test/',limit:1}")

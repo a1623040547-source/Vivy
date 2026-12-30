@@ -276,8 +276,8 @@ final class Sessions {
           new Object[] {thread, title(text), now});
     }
     db.execSQL(
-        "INSERT INTO turns(thread,seq,role,body) VALUES(?,?,?,?)",
-        new Object[] {thread, seq, role, text});
+        "INSERT INTO turns(thread,seq,role,body,recordedAt) VALUES(?,?,?,?,?)",
+        new Object[] {thread, seq, role, text, RoomWindow.recorded(now)});
     db.execSQL("UPDATE chats SET updated=?,n=? WHERE id=?", new Object[] {now, seq, thread});
   }
 

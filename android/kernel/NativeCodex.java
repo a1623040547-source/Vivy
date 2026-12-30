@@ -551,6 +551,8 @@ final class NativeCodex {
       }
       if(!roomPersona.isEmpty() || !receiptJob.isEmpty())
         NativeTools.compactWorkHistory(source.optJSONArray("input"));
+      if(foregroundRoom)
+        source.put("instructions",source.optString("instructions")+RoomWindow.clock(java.time.ZonedDateTime.now()));
       JSONObject reasoning=source.optJSONObject("reasoning");
       android.util.Log.i("VivyCore","effort requested="+(!effort.isEmpty())+" matched="+
           (reasoning!=null && effort.equals(reasoning.optString("effort"))));
