@@ -56,9 +56,21 @@ final class ProjectInspection {
           String query = string(q, "query");
           if (query.isEmpty() || query.length() > 150)
             throw new IOException("Use a short literal search query.");
+          // Filename hits are navigation hints, never evidence of file contents.
+          List<String> keys = paths(files);
+          JSONArray names = new JSONArray();
+          for (String key : keys) {
+            if (!key.contains(query)) continue;
+            if (names.length() == 30) {
+              out.put("morePaths", true);
+              break;
+            }
+            names.put(key);
+          }
+          if (names.length() > 0) out.put("paths", names);
           JSONArray hits = new JSONArray();
           outer:
-          for (String key : paths(files)) {
+          for (String key : keys) {
             String[] lines = files.getString(key).split("\n", -1);
             for (int i = 0; i < lines.length; i++) {
               int at = lines[i].indexOf(query);

@@ -41,6 +41,16 @@ final class ResearchRouteTest {
   }
 
   public static void main(String[] a)throws Exception{
+    JSONObject sample=new JSONObject().put("a/theme.xml","warm").put("b/theme.xml","cool");
+    JSONObject search=new JSONObject().put("action","search").put("query","theme.xml");
+    JSONObject paths=ProjectInspection.inspect("app","rev","title",sample,search);
+    check(paths.getJSONArray("matches").length()==0 && paths.getJSONArray("paths").length()==2);
+    check(paths.getJSONArray("paths").getString(0).equals("a/theme.xml"));
+    JSONObject text=ProjectInspection.inspect("app","rev","title",sample,search.put("query","cool"));
+    check(!text.has("paths") && text.getJSONArray("matches").getJSONObject(0).getString("path").equals("b/theme.xml"));
+    for(int i=0;i<33;i++)sample.put("z/"+i+"/theme.xml","neutral");
+    paths=ProjectInspection.inspect("app","rev","title",sample,search.put("query","theme.xml"));
+    check(paths.getBoolean("morePaths") && paths.getJSONArray("paths").length()==30);
     JSONObject cfg=new JSONObject("{model:base,token:dummy,pin:''}");
     JSONArray rows=new JSONArray().put(row("base")).put(row("candidate"));
     JSONObject raw=new JSONObject().put("data",rows);
