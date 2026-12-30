@@ -447,7 +447,7 @@ final class SessionLog {
   }
   private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate) throws Exception {
     try(Inputs inputs=new Inputs()){
-      return scan(args,export,aggregate,inputs,null);
+      return scan(args,export,aggregate,inputs,null,null);
     }
   }
   // Only the already-authorized, frozen link may request this projection.
@@ -455,7 +455,16 @@ final class SessionLog {
     if(job.isEmpty() || through<=0)throw new IllegalArgumentException();
     try(Inputs inputs=new Inputs()){
       JSONObject filter=new JSONObject().put("_through",through).put("subtree",job);
-      return scan(filter,null,false,inputs,new FailureWindow());
+      return scan(filter,null,false,inputs,job,new FailureWindow());
+    }
+  }
+
+  // A linked chat may page through a single execution, never a matching span of another turn.
+  JSONObject repairPage(String job,long through,JSONObject filters) throws Exception {
+    if(job.isEmpty() || through<=0)throw new IllegalArgumentException();
+    try(Inputs inputs=new Inputs()){
+      JSONObject args=new JSONObject(filters.toString()).put("_through",through).put("subtree",job);
+      return scan(args,null,false,inputs,job,null);
     }
   }
 
@@ -491,7 +500,7 @@ final class SessionLog {
     }
   }
 
-  private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate,Inputs inputs,FailureWindow failure) throws Exception {
+  private JSONObject scan(JSONObject args,OutputStream export,boolean aggregate,Inputs inputs,String linkedTurn,FailureWindow failure) throws Exception {
     Metrics metrics=args.optBoolean("metrics")?new Metrics():null;
     String selected=args.optString("skill");
     long buildFilter=args.optLong("build",-1);
@@ -528,11 +537,12 @@ final class SessionLog {
           if(args.has("status")&&!args.optString("status").equals(row.optString("status")))continue;
           long n=row.getLong("seq");
           if(n>ceiling || n<=after || (single>=0 && n!=single) || !kind.isEmpty()&&!kind.equals(row.getString("kind")))continue;
+          if(linkedTurn!=null && !linkedTurn.equals(row.getString("turn")))continue;
           if(!subtree.isEmpty()&&!subtree.equals(row.getString("turn"))&&!subtree.equals(row.getString("span"))&&!subtree.equals(chat))continue;
           if(!selected.isEmpty()&&!selected.equals(row.optString("skill")))continue;
           if(buildFilter>=0&&buildFilter!=row.optLong("build",-1))continue;
           if(failure!=null){
-            if(subtree.equals(row.optString("turn"))){failure.accept(row);total++;}
+            failure.accept(row);total++;
             continue;
           }
           if(metrics!=null)metrics.add(row);

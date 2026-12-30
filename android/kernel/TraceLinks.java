@@ -121,10 +121,10 @@ final class TraceLinks {
       }
       SessionLog linked=SessionLog.session(scope,thread);
       String job=SessionLog.id(c.getString(0));
-      boolean summary=!own && args.length()==1;
-      if(!own)args.put("_through",c.getLong(5));
-      JSONObject page=summary?linked.repairSummary(job,c.getLong(5)):
-          linked.query(args.put("subtree",job),null);
+      JSONObject page;
+      if(own)page=linked.query(args.put("subtree",job),null);
+      else if(args.length()==1)page=linked.repairSummary(job,c.getLong(5));
+      else page=linked.repairPage(job,c.getLong(5),args);
       if(!own && !ref.equals(failure(db,reader)))throw new IllegalArgumentException();
       return page.put("turnId",ref).put("base",c.getLong(1)).put("project",scope)
           .put("nativeThread",c.getString(3)).put("nativeTurn",c.getString(4));

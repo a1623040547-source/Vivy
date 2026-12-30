@@ -46,6 +46,16 @@ public class TraceTest {
     check(a.repairSummary(a.turn,cap-1).getInt("retainedErrors")==0);
     check(a.repairSummary(SessionLog.id("missing"),cap).has("error"));
     check(c.repairSummary(a.turn,cap).getInt("retainedErrors")==0);
+    SessionLog shared=new SessionLog("p","link","failed");
+    shared.event("model","error",id,"service",400,0,0,1);
+    new SessionLog("p","link","other").event("tool","ok","failed","git",0,0,0,2);
+    long frozen=SessionLog.watermark();
+    shared.event("model","error",id,"service",503,0,0,1);
+    JSONObject filters=new JSONObject().put("limit",32);
+    check(shared.repairSummary(shared.turn,frozen).getInt("retainedEvents")==1);
+    JSONArray linked=shared.repairPage(shared.turn,frozen,filters).getJSONArray("rows");
+    check(linked.length()==1 && linked.getJSONObject(0).getInt("http")==400 && filters.length()==1);
+    check(shared.query(new JSONObject().put("subtree",shared.turn),null).getInt("count")==3);
     SessionLog late=new SessionLog("p","other","late");
     for(int i=0;i<9;i++)late.event("model","error",id,"service",500+i,0,0,1);
     late.event("turn","end",id,"",0,0,0,2);
