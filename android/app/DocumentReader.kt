@@ -67,10 +67,9 @@ private fun readingBlocks(body:String,marker:String?) = buildList {
                             source=null
                             val result=try {
                                 withContext(Dispatchers.IO) {
-                                    check(room==null || room.valid(host))
                                     if(preview) return@withContext listOf(ReadingBlock(
-                                        verifiedDocument(host,thread,seq,requireNotNull(ref)),true))
-                                    val doc=plan?.let{DocumentText(it)} ?: readDocument(host,thread,seq,requireNotNull(ref))
+                                        verifiedDocument(host,thread,seq,requireNotNull(ref),room),true))
+                                    val doc=plan?.let{DocumentText(it)} ?: readDocument(host,thread,seq,requireNotNull(ref),room)
                                     readingBlocks(doc.body,doc.headingMarker)
                                 }
                             } catch(cancel:CancellationException) { throw cancel }
