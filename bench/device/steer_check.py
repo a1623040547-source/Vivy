@@ -49,7 +49,7 @@ class SteerCheck {
  List<String> results=new ArrayList<>();
  String answer="old";
  java.util.function.Consumer<String> preview=s->{};
-'''+extract('  private record Steer','  private JSONObject request')+'''
+'''+extract('  private record Steer','  private JSONObject handshake')+'''
  void event(JSONObject m) throws Exception{
     do {
       JSONObject p=m.optJSONObject("params");
