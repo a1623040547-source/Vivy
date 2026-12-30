@@ -298,6 +298,7 @@ internal class Connections(private val host: Main) {
             job.stage==ResearchEvaluation.Stage.DISCOVERY -> host.getString(R.string.vi_connection_route_loading)
             job.busy -> host.getString(R.string.vi_connection_route_testing)+" · "+job.completed+" / "+total
             job.stage==ResearchEvaluation.Stage.FAILED -> host.getString(R.string.vi_connection_route_failed)
+            canResume && job.completed>=total -> host.getString(R.string.vi_connection_recheck)
             canResume -> host.getString(R.string.vi_connection_paused)+" · "+job.completed+" / "+total
             active!=null -> host.getString(R.string.vi_connection_route_active)
             ready -> host.getString(R.string.vi_connection_ready)

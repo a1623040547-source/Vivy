@@ -41,7 +41,7 @@ internal object AndroidAlarm {
       catch (_:java.util.concurrent.ExecutionException) { AlarmDraft.unknown() }
 
     private fun review(host:Main,scope:AndroidEnvironment.Scope,time:String):JSONObject? {
-        val accepted=CompletableFuture<Boolean>()
+        val accepted=CompletableFuture<String>()
         val until=SystemClock.elapsedRealtime()+90000
         val dialog=AndroidEnvironment.onMain {
             val screen=scope.current()?.permissionWindow() ?: return@onMain null
@@ -49,11 +49,11 @@ internal object AndroidAlarm {
             AlertDialog.Builder(screen)
                 .setTitle(screen.getString(R.string.vi_alarm_title,time))
                 .setMessage(R.string.vi_alarm_review)
-                .setNegativeButton(R.string.vi_cancel,null)
+                .setNegativeButton(R.string.vi_cancel) { _,_ -> accepted.complete("declined") }
                 .setPositiveButton(R.string.vi_alarm_confirm) { _,_ ->
-                    accepted.complete(scope.current()?.permissionWindow()===screen)
+                    accepted.complete(if(scope.current()?.permissionWindow()===screen) "confirmed" else "scope_changed")
                 }
-                .setOnDismissListener { accepted.complete(false) }.show()
+                .setOnDismissListener { accepted.complete("review_interrupted") }.show()
         } ?: return if(host.task.optBoolean("alarmDeclined")) declined() else AlarmDraft.blocked("foreground_required")
         try {
             while(!accepted.isDone) {
@@ -63,7 +63,11 @@ internal object AndroidAlarm {
                 Thread.sleep(150)
             }
             if(SystemClock.elapsedRealtime()>=until) return AlarmDraft.blocked("review_timeout")
-            if(accepted.get()) return null
+            when(val decision=accepted.get()) {
+                "confirmed" -> return null
+                "declined" -> Unit
+                else -> return AlarmDraft.blocked(decision)
+            }
             AndroidEnvironment.onMain { if(scope.authorized()) host.task.put("alarmDeclined",true) }
             return declined()
         } finally {
