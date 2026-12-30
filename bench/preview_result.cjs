@@ -17,7 +17,8 @@ const query = fs.readFileSync(__dirname + '/../android/environment/PreviewResult
       ...['output{color:rgba(0,0,0,.95)}','div{background:black;color:white}',
           'body{background:#ccc}output{color:black;background:#fff}']
         .map(css=>['藏蓝 🌙 735',value+'<style>'+css+'</style>']),
-      ...['output{color:white}', 'div{color:white;background:white}', 'output{color:#eee}',
+      [false,value+cover+'<style>aside{background:black}output{position:relative;z-index:2}</style>'],
+      ...['output{background:white;box-shadow:inset 0 0 0 100px black}','output{color:white}', 'div{color:white;background:white}', 'output{color:#eee}',
         'body{background:#222}output{color:#333}', 'output{background:rgba(0,0,0,.9)}',
         'div{overflow:hidden;height:5px}', 'div{opacity:.5}output{opacity:.5}',
         'output{color:rgba(20,30,40,0)}','output{filter:opacity(0)}',

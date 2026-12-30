@@ -51,7 +51,8 @@ final class PreviewResult {
               const css = getComputedStyle(p);
               if (css.mixBlendMode !== 'normal') return false;
               const fill = solid ? [0,0,0,0] : rgba(css.backgroundColor);
-              if (!fill || (!solid && css.backgroundImage !== 'none')) return false;
+              if (!fill || (!solid && (css.backgroundImage !== 'none' ||
+                  css.boxShadow.includes('inset')))) return false;
               layers.push([fill,+css.opacity]);
               solid = (solid || fill[3] === 1) && +css.opacity === 1;
             }
@@ -94,8 +95,13 @@ final class PreviewResult {
               if (r.width < 1 || r.height < 1 || r.left < 0 || r.top < 0 ||
                   r.right > innerWidth || r.bottom > innerHeight) return false;
               for (const dy of [.3, .5, .7]) {
-                if (document.elementFromPoint(r.left + r.width / 2,
-                    r.top + r.height * dy) !== owner) return false;
+                const stack = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height * dy);
+                if (stack[0] !== owner) return false;
+                // A sibling behind transparent ink is absent from its computed ancestor fills.
+                for (const layer of stack) {
+                  if (!layer.contains(owner)) return false;
+                  if (getComputedStyle(layer).backgroundColor.startsWith('rgb(')) break;
+                }
               }
               checked++;
             }
