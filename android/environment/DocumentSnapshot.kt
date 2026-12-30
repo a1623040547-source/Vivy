@@ -9,6 +9,9 @@ import java.nio.file.LinkOption
 internal fun Attachments.Ref.isDocument() = source=="delivery" &&
     (stored.endsWith(".md") || stored.endsWith(".html"))
 
+internal fun Attachments.Ref.isDeliveredMedia() = source=="delivery" &&
+    kind in setOf("IMAGE","AUDIO","VIDEO") && !isDocument()
+
 internal data class DocumentText(val body:String,val headingMarker:String?=null)
 internal fun verifiedDocument(host:Main,thread:String,seq:Int,ref:Attachments.Ref,room:RoomDocument?=null,reader:String=""):String {
     require(ref.isDocument())
@@ -70,7 +73,7 @@ internal fun roomDocuments(host:Main,owner:String,uid:String,reader:String=""):L
         buildList {
             while(c.moveToNext()) {
                 val ref=Attachments.Ref(c.getInt(3),c.getString(4),c.getString(5))
-                if(ref.isDocument())add(RoomDocument(owner,uid,c.getString(2),c.getString(0),c.getInt(1),ref))
+                if(ref.isDocument() || ref.isDeliveredMedia())add(RoomDocument(owner,uid,c.getString(2),c.getString(0),c.getInt(1),ref))
             }
         }
     } + workerDocuments(host,owner,uid,reader)
@@ -100,7 +103,7 @@ private fun workerDocuments(host:Main,owner:String,uid:String,reader:String=""):
                 if (slot.isBlank() || source.optString("sourceUid")!=uid ||
                     source.optString("thread")!=c.getString(7) || c.getString(6)!="$uid/$slot") continue
                 val ref=Attachments.Ref(c.getInt(2),c.getString(3),c.getString(4))
-                if(ref.isDocument())add(RoomDocument(owner,uid,c.getString(1),c.getString(0),1,ref,true))
+                if(ref.isDocument() || ref.isDeliveredMedia())add(RoomDocument(owner,uid,c.getString(1),c.getString(0),1,ref,true))
             }
         }
     }
@@ -116,10 +119,38 @@ internal fun RoomDocument.matchesMount(host:Main,target:String,result:Boolean):B
         it.moveToFirst() && (if(it.isNull(0)) !result else it.getString(0)==target)
     }
 
+// A room agent runs in its own thread. Never use the currently open
+// conversation as a substitute for its immutable delivery binding.
+internal fun RoomDocument.mediaFile(host:Main):java.io.File {
+    require(ref.isDeliveredMedia() && valid(host))
+    val file=java.io.File(AttachmentFiles(host).mediaRoot(thread),"events/"+ref.stored)
+    check(file==file.canonicalFile && file.isFile && file.length() in 1L..64L*1024*1024)
+    return file
+}
+
+internal fun RoomDocument.verifiedMedia(host:Main):java.io.File {
+    val file=mediaFile(host)
+    val digest=java.security.MessageDigest.getInstance("SHA-256")
+    digest.update("$job/$seq/".toByteArray())
+    Files.newInputStream(file.toPath(),LinkOption.NOFOLLOW_LINKS).use { input->
+        val buffer=ByteArray(65536)
+        var left=file.length()
+        while(left>0){
+            val n=input.read(buffer,0,minOf(left,buffer.size.toLong()).toInt())
+            check(n>0)
+            digest.update(buffer,0,n)
+            left-=n
+        }
+        check(input.read()==-1)
+    }
+    check(digest.digest().joinToString(""){"%02x".format(it)}==ref.stored.substringAfter('.').substringBefore('.'))
+    return file.also{check(mediaFile(host)==it)}
+}
+
 // A worker answer can be text only. Use the same ownership and file checks as the reader.
 internal fun documentReceipt(host:Main, owner:String, uid:String, job:String):org.json.JSONObject {
     val versions=org.json.JSONArray()
-    val documents=workerDocuments(host,owner,uid).filter { it.job==job }
+    val documents=workerDocuments(host,owner,uid).filter { it.job==job && it.ref.isDocument() }
     for (doc in documents) {
         try {
             verifiedDocument(host,doc.thread,doc.seq,doc.ref,doc)
@@ -146,7 +177,7 @@ internal fun citedText(host:Main,thread:String,job:String,args:org.json.JSONObje
     if(!task.optBoolean("roomForeground") && (SessionLog.id(task.optString("targetId"))!=grant.getString("mount")
             || RoomOrders(host.versions.db).successor(job)!=null))return missing().put("reason","stale_task")
     val doc=roomDocuments(host,task.getString("roomOwner"),grant.getString("uid"),job).singleOrNull {
-        it.job==grant.getString("job") && it.thread==grant.getString("thread") && it.seq==grant.getInt("seq") &&
+        it.ref.isDocument() && it.job==grant.getString("job") && it.thread==grant.getString("thread") && it.seq==grant.getInt("seq") &&
             it.ref.position==grant.getInt("position") && it.ref.stored==grant.getString("version")
     } ?: return missing().put("reason","version_unavailable")
     if(!doc.matchesMount(host,grant.getString("mount"),true))return missing().put("reason","project_changed")

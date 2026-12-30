@@ -58,6 +58,25 @@ for change in ["UPDATE room_agents SET scope='B'", "UPDATE room_orders SET origi
     db.execute("ROLLBACK TO variant")
     db.execute("RELEASE variant")
 
+# Explicit room media use the same revision and origin filters. A thumbnail
+# from an observation or a file in the current chat must never be projected.
+foreground = src.split("fun roomDocuments",1)[1].split('"""')[1]
+db.execute("SAVEPOINT sounds")
+for thread,seq in [('f',3),('w',1)]:
+    for slot,source in [(7,'delivery'),(8,'audio'),(9,'clip')]:
+        db.execute("INSERT INTO chat_attachments VALUES(?,?,?,?,?)",
+            (thread,seq,slot,source+'.'+'1'*64+'.wav','AUDIO'))
+assert [r[3] for r in db.execute(foreground,('A','id'))]==[7]
+assert not list(db.execute(foreground,('B','id')))
+assert not list(db.execute(foreground,('A','different')))
+assert [r[2] for r in lookup()]==[6,7]
+db.execute("INSERT INTO room_revisions VALUES('work','edit')")
+assert not lookup() and len(lookup(reader='edit'))==2
+db.execute("UPDATE turn_runs SET job='other' WHERE thread='f'")
+assert not list(db.execute(foreground,('A','id')))
+db.execute("ROLLBACK TO sounds")
+db.execute("RELEASE sounds")
+
 # The old delivery disappears from menus. Only its direct successor can still resolve it.
 db.execute("INSERT INTO room_revisions VALUES('work','edit')")
 assert not lookup() and not lookup(reader='other')

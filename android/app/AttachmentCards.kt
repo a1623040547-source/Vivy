@@ -90,8 +90,9 @@ internal fun MessageAttachments(s: ChatScreen, seq: Int, generated:Boolean=false
 }
 
 @Composable
-private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Attachments.Ref>,
-                       generated: Boolean, zh: Boolean, ink: Color) {
+internal fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Attachments.Ref>,
+                       generated: Boolean, zh: Boolean, ink: Color,
+                       deliveries:Map<Int,RoomDocument>?=null) {
     LazyRow(Modifier.fillMaxWidth().height(if(cards.any { it.kind=="IMAGE" || it.kind=="VIDEO" }) 130.dp else 56.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, if(generated) Alignment.Start else Alignment.End),
         verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +122,8 @@ private fun MediaStrip(s: ChatScreen, thread: String, seq: Int, cards: List<Atta
                 else -> ref.name
             }
             CardContent(Attachments.Card(name,ref.kind,bitmap),ink,false,zh,loaded) {
-                LocalMediaSource.card(s.host,thread,seq,ref)
+                if(deliveries==null)LocalMediaSource.card(s.host,thread,seq,ref)
+                else LocalMediaSource.roomDelivery(s.host,deliveries.getValue(ref.position))
             }
         }
     }

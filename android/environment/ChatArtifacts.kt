@@ -208,7 +208,7 @@ internal class ChatArtifacts(private val host: Main, private val thread: String,
                 }
             }
             return JSONObject().put("status","ok").put("kind",ref.kind).put("bytes",dest.length()).apply {
-                if(document.isNotEmpty()) put("delivery",JSONObject().put("id",id).put("format",document)
+                if(source=="delivery") put("delivery",JSONObject().put("id",id).put("format",ext)
                     .put("state","attached").put("verifiedByUser",false).apply {
                         if (replyHint.isNotEmpty()) put("interactionWarning",replyHint)
                     })
