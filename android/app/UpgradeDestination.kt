@@ -28,12 +28,12 @@ internal object UpgradeDestination {
 
     @JvmStatic fun resume(a:Main,explicit:Boolean) {
         if(a.recoveryThread!=null || !a.visible() || a.live==null)return
-        val pref=storage(a)
-        val value=pref.getString(KEY,null) ?: return
         if(a.pages.active) {
             pageChanged(a)
             return
         }
+        val pref=storage(a)
+        val value=pref.getString(KEY,null) ?: return
         pref.edit().remove(KEY).apply()
         if(explicit || a.live.trial || a.permissionWindow()?.intent?.action!=Intent.ACTION_MAIN)return
         runCatching {

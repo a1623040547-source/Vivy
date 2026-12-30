@@ -322,7 +322,12 @@ fun main(){
     }
     for (role in listOf("ophelia","matsumoto")) {
         val p=Pref()
-        val current=Main(p,700).apply{active=true;applicationId=role}
+        val current=Main(p,700).apply{active=true;applicationId=role;visible=false}
+        UpgradeDestination.pageChanged(current)
+        check(p.value==null)
+        current.visible=true
+        UpgradeDestination.resume(current,false)
+        check(p.value!=null && current.opened.isEmpty())
         UpgradeDestination.pageChanged(current)
         check(p.value!=null)
         UpgradeDestination.resume(current,false)
