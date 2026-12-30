@@ -27,7 +27,7 @@ final class BackgroundWork {
       while(c.moveToNext()){
         if(job.equals(a.task.optString("roomReceipt")) && a.task.optString("taskId").equals(c.getString(3)))continue;
         if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1)))
-          return "Completed".equals(c.getString(2))?plan:null;
+          return ("Completed".equals(c.getString(2)) || "Answered".equals(c.getString(2)))?plan:null;
         return null;
       }
     }
@@ -258,6 +258,12 @@ final class BackgroundWork {
     JSONObject result=receipt(orders,o).put("goal",o.goal);
     if(o.source!=null && !result.has("supersededBy") && "Completed".equals(result.opt("status")))
       result.put("nextGoal",new JSONObject(o.source).opt("nextGoal"));
+    if(result.has("nextGoal") && id.equals(a.task.optString("roomReceipt"))){
+      if(planned(a,owner,id)==null) {
+        result.remove("nextGoal");
+        result.put("followUp","Check the current instruction, project and authorization before continuing.");
+      }
+    }
     result.remove("goalTruncated");
     if(o.source!=null)result.put("sourcePage",new JSONObject(o.source).optJSONObject("sourcePage"));
     if(o.source!=null)result.put("requestedAt",RoomWindow.requestedAt(a.versions.db,owner,o.origin,new JSONObject(o.source)));
