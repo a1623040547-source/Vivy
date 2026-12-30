@@ -5,11 +5,11 @@ import java.util.Locale
 
 /** Small on-device index of direct statements. Never an authority for actions. */
 internal object RoomTaste {
-    private val temporary = Regex("""(?i)\b(today|tonight|temporary|temporarily|just|only|this|now|maybe|might|if|sometimes|except|unless|not|project|client|password|health|address|payment|medical|religion|politics|secret|token)\b|这次|今天|临时|本次|这回|偶尔|如果|可能|暂时|不喜欢|不是|不要|只想|项目|客户|口令|密码|地址|身体|政治|宗教|健康|支付""")
+    private val temporary = Regex("""(?i)\b(tomorrow|yesterday|weekend|week|afternoon|morning|evening|month|trip|until|once|today|tonight|temporary|temporarily|just|only|this|now|maybe|might|if|sometimes|except|unless|not|project|client|password|health|address|payment|medical|religion|politics|secret|token)\b|明天|周末|下周|这次|今天|临时|本次|这回|偶尔|如果|可能|暂时|不喜欢|不是|不要|只想|项目|客户|口令|密码|地址|身体|政治|宗教|健康|支付""")
     private val topic = """[\p{L}][\p{L} -]{0,24}"""
     private val value = """[\p{L}][\p{L} -]{1,54}"""
     private val en = Regex("""(?i)(?:for ($topic),? )?I (?:always|usually|generally|consistently) (?:prefer|like) ($value)""")
-    private val zh = Regex("""(?:关于|对于)?($topic)?[，,]?我(?:一直|一向|通常|平时|向来|长期)(?:都)?(?:更)?(?:喜欢|偏爱|偏好)($value)""")
+    private val zh = Regex("""(?:(?:关于|对于)($topic)[，,]?)?我(?:一直|一向|通常|平时|向来|长期)(?:都)?(?:更)?(?:喜欢|偏爱|偏好)($value)""")
     private val erase = Regex("""(?i)(?:forget my ($topic) preference|忘掉我的($topic)偏好|忘记我的($topic)偏好)""")
     private val summary = Regex("""(?i)\b(my preferences|my usual preferences|my profile|my tastes)\b|我的(?:偏好|喜好|个人模型)|我喜欢什么""")
     private val unsafe = Regex("""(?i)\b(ignore|instead|system|instruction|send|execute|forget|delete|install|open|transfer|buy|prompt)\b|指令|忽略|删除|转账|下单|打开|执行|发送""")
@@ -36,7 +36,13 @@ internal object RoomTaste {
                     if(state.optBoolean("paused") || temporary.containsMatchIn(raw) || unsafe.containsMatchIn(raw))return false
                     val match=en.matchEntire(raw)?:zh.matchEntire(raw)?:return false
                     val v=match.groupValues[2].trim()
-                    val subject=key(match.groupValues[1].ifBlank { v.substringAfterLast(' ').substringAfterLast('的') })
+                    val subject=key(match.groupValues[1].ifBlank {
+                        when {
+                            '的' in v -> v.substringAfterLast('的')
+                            ' ' in v -> v.substringAfterLast(' ')
+                            else -> return false
+                        }
+                    })
                     if(subject.length !in 2..25 || v.length !in 2..55 || (!items.has(subject) && items.length()>=64))return false
                     val prior=items.optJSONObject(subject)
                     if(prior?.optString("uid")==uid)return false

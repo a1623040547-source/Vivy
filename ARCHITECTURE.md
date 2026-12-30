@@ -377,3 +377,9 @@ Completed room replies copy the original plain source on tap. Partial selection 
 Chat origin identifies the sending application, session and project. A delegation preserves it independently of the explicit work target. Old orders keep their original identity. Preview and installation records include the origin when available. An enabled control is a precondition. A gesture receipt, a UI assertion and a verified external effect are different observations. For behavior outside the screen, compare the intended result at its destination on an isolated device. Leave missing evidence open.
 
 After package replacement a launcher start may return once to the paused application on the same mounted conversation. Explicit intents take precedence. This address cannot authorize installation or replay a tool. Installer callbacks use the journal owner’s mounted or parked task and draft.
+
+### Local conversation preferences
+
+A room may opt a direct typed turn into local learning. After admission, an offline English/Chinese parser indexes a narrow subset of first-person habitual statements by role, project and topic. It keeps the latest value, source ID, revision and time for up to 64 topics. A later statement on the same topic replaces it. Retrieval adds up to three relevant values as user context. It grants no access to other roles, books, tools or projects. The existing purpose-specific sharing contract stays separate.
+
+For example, “For layouts I usually prefer wide margins” can inform a later layout request that mentions layouts. “Forget my layouts preference”, “Forget my preferences”, “Stop learning my preferences” and “Resume learning my preferences” manage this index locally. They do not erase chat history. Tests in bench/RoomTasteTest.kt run against the production parser with org.json.

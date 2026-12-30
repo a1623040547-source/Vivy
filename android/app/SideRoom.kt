@@ -427,6 +427,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 throw e
             }
         }
+        val profileSent=System.currentTimeMillis()
         val profileKey=if(profileInput && event==null && old==null && shareId.isEmpty() &&
             resumeJob.isEmpty() && delivery==null && citationLabel==null)
             sendingTarget?.optString("id")?.takeIf { it.isNotBlank() }?.let { "taste.$it" } else null
@@ -472,12 +473,11 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         } finally {w.agentReply=null;w.agentDelivery=null;w.agentTarget=null;w.agentPersona=null;w.agentOrigin=null;w.agentReceipt=null}
         val receipt=agentTurn(roomId,sourceUid)
         if(receipt!=null && profile!=null && profileKey!=null){
-            val sent=System.currentTimeMillis()
             host.io.execute {
                 runCatching {
-                    synchronized(RoomTaste) {
+                    synchronized(profile) {
                         val state=JSONObject(profile.getString(profileKey,"{}")!!)
-                        if(RoomTaste.absorb(state,goal,sourceUid,sent))
+                        if(RoomTaste.absorb(state,goal,sourceUid,profileSent))
                             profile.edit().putString(profileKey,state.toString()).apply()
                     }
                 }
