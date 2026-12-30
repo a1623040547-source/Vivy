@@ -139,6 +139,16 @@ public final class SkillRepository {
       return result;
     }
 
+    // Publisher shorthand: only the leading repository title can declare a local name.
+    private static final Pattern TITLE=Pattern.compile("^([A-Za-z0-9_.-]+) [(]([\\p{IsHan}]{2,16})[)]");
+    private static boolean namedAlias(String name,String description,String query) {
+      Matcher title=TITLE.matcher(description);
+      if(!title.find() || GENERIC.contains(title.group(2)))return false;
+      String slug=name.toLowerCase(Locale.ROOT);
+      if(slug.startsWith("vivy-"))slug=slug.substring(5);
+      return slug.equalsIgnoreCase(title.group(1)) && query.contains(title.group(2));
+    }
+
     private final Map<Integer,String> pages=new HashMap<>();
     private long expires, retryAt;
     private SkillImport.Conflict limited;
@@ -203,8 +213,8 @@ public final class SkillRepository {
         String name=url.substring(url.lastIndexOf('/')+1);
         Set<String> identity=keywords(name);
         Set<String> about=keywords(item.getString("description")+" "+item.optString("topics",""));
-        int score=0;
-        boolean named=false;
+        boolean named=namedAlias(name,item.getString("description"),query);
+        int score=named?3:0;
         for(String token:terms) {
           if(identity.contains(token)) { score+=3; named=true; }
           else if(about.contains(token) || (token.length()>=4 && about.contains(token+"ing"))) {

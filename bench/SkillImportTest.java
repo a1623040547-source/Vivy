@@ -193,20 +193,20 @@ public final class SkillImportTest {
       public int getResponseCode(){return reads[0]==2?429:200;}
       public java.io.InputStream getInputStream(){
         return new java.io.ByteArrayInputStream(("{total_count:4,items:["+
-            "{full_name:'org/lang',private:false,description:'Vivy translations 本地化',topics:['vivy-skill','layout-check']},"+
-            "{full_name:'org/theme',private:false,description:'Vivy visual theme for Android'},{full_name:'org/hidden',private:true},"+
+            "{full_name:'org/lang',private:false,description:'Lang (译笔) · Vivy translations 本地化',topics:['vivy-skill','layout-check']},"+
+            "{full_name:'org/theme',private:false,description:'Mismatch (晴空) · Vivy visual theme for Android'},{full_name:'org/hidden',private:true},"+
             "{full_name:'org/name?x',private:false}]}").getBytes(UTF_8));
       }
     };
     JSONObject first=catalog.find("本地化",0,()->true,open,()->time[0]);
     check(first.getJSONArray("candidates").length()==1 && first.getBoolean("untrusted"));
-    for(String term:new String[]{"需要本地化检查","find a translation for Vivy","layout","translation","translations"}) {
+    for(String term:new String[]{"请用译笔处理","需要本地化检查","find a translation for Vivy","layout","translation","translations"}) {
       JSONObject result=catalog.find(term,0,()->true,open,()->time[0]);
       JSONArray matches=result.getJSONArray("candidates");
       check(result.getBoolean("keywordMatch") && matches.length()==1 &&
           matches.getJSONObject(0).getString("url").endsWith("/lang"));
     }
-    for(String unrelated:new String[]{"org","本地招聘","them","visual tax calculator","visual editor","an Android tool for Vivy","找个安卓应用"}) {
+    for(String unrelated:new String[]{"org","让晴空帮我","本地招聘","them","visual tax calculator","visual editor","an Android tool for Vivy","找个安卓应用"}) {
       check(!catalog.find(unrelated,0,()->true,open,()->time[0]).getBoolean("keywordMatch"));
     }
     JSONArray ranked=catalog.find("theme translation layout",0,()->true,open,()->time[0]).getJSONArray("candidates");
