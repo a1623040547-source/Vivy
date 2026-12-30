@@ -14,11 +14,19 @@ internal class RoutineProgress(dir: File, task: JSONObject, call: JSONObject, pr
         for (key in listOf("binding", "operation", "chainId")) put(call.getString(key))
         put(origin)
     }.toString()
-    private val file = AtomicFile(File(dir, "routine-runs/" + Gateway.hash(identity.toByteArray())))
+    private val file = AtomicFile(File(folder(dir,task.getString("thread")), Gateway.hash(identity.toByteArray())))
     private val claim = call.getString("callId")
 
     companion object {
         private val lock = Any()
+        private fun folder(dir:File,thread:String) =
+            File(dir,"routine-runs/"+Gateway.hash(thread.toByteArray()))
+        fun forget(host:Main,thread:String) {
+            val files=folder(host.noBackupFilesDir,thread)
+            host.io.execute {
+                synchronized(lock) { files.listFiles()?.forEach { it.delete() } }
+            }
+        }
         fun pending(task: JSONObject): Boolean {
             val c = task.optJSONObject("skillCall") ?: return false
             return c.has("chainId") && !c.optBoolean("ended") &&

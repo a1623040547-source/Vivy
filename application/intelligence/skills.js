@@ -132,7 +132,15 @@ function skillResult(payload) {
       pending.callId && pending.callId !== payload.callId) return;
   session.pendingSkill = null;
   const {key,namespace,action,inspection} = pending;
-  const result = skillObservation(namespace,action,payload);
+  let result = skillObservation(namespace,action,payload);
+  if (pending.restoring) {
+    if (result.ok && result.verified === true) {
+      session.interruption.uncertain=session.interruption.uncertain.filter(name=>name!==key);
+    } else if (result.code !== "partial") {
+      result = {namespace,action,ok:false,code:"unconfirmed",cause:result.code,
+        instruction:"Earlier steps may have run. Check the original result before taking another action."};
+    }
+  }
   const reviewed = namespace === "git" && ["apply_change","remove_change"].includes(action) &&
     payload.sourceRevalidated === true && result.data?.revalidated === true;
   if (result.ok && !inspection && (payload.sourceEdited === true || reviewed) && !session.projectId) {

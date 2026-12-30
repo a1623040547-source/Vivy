@@ -909,6 +909,7 @@ final class Sessions {
       a.requests.drop(id);
       NativeCodex.forget(a,id);
       TaskNotifications.forget(a,id);
+      RoutineProgress.Companion.forget(a,id);
       TaskWidget.refresh(a);
       changed();
     } catch (Exception e) {
