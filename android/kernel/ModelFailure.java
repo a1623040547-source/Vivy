@@ -14,6 +14,9 @@ final class ModelFailure extends IOException {
   String providerCode="";
   JSONObject requestDiagnostic;
   final long retryAfter;
+  // This is advisory only. Delivery uncertainty still controls replay.
+  private final long planRetryAt;
+  private final boolean planLimit;
 
   enum RejectedCall { EMPTY, ID, NAME, INDEX, CHANGED_ID, DUPLICATE_ID, FORMAT, SCOPE, RECEIPT }
   static ModelFailure rejected(RejectedCall reason) throws JSONException {
@@ -27,10 +30,18 @@ final class ModelFailure extends IOException {
   }
 
   private ModelFailure(String code, int http, long retryAfter) {
+    this(code, http, retryAfter, "plan_limit".equals(code));
+  }
+
+  private ModelFailure(String code, int http, long retryAfter, boolean planLimit) {
     super(http == 0 ? code : "Service returned HTTP " + http);
     this.code = code;
     this.http = http;
     this.retryAfter = retryAfter;
+    this.planLimit = planLimit;
+    long now = System.currentTimeMillis();
+    planRetryAt = planLimit && retryAfter > 0 && retryAfter <= 253402300799999L - now
+        ? now + retryAfter : 0;
   }
 
   // Keep only the official discriminant. Error messages may contain request data.
@@ -71,11 +82,35 @@ final class ModelFailure extends IOException {
     try {code=new org.json.JSONObject(body).getJSONObject("error").getString("code");}
     catch(Exception ignored) {}
     return switch(code) {
-      case "subscription_sharing_usage_limit_exceeded" -> new ModelFailure("plan_limit",http,0);
+      case "subscription_sharing_usage_limit_exceeded" -> new ModelFailure("plan_limit",http,retryDelay(retryHeader));
       case "subscription_sharing_user_not_eligible" -> new ModelFailure("plan_unavailable",http,0);
       case "subscription_sharing_usage_unavailable" -> new ModelFailure("unavailable",http,0);
       default -> service(http,body,retryHeader);
     };
+  }
+
+  private static long retryDelay(String retryHeader) {
+    long wait = 0;
+    if (retryHeader != null) {
+      String value = retryHeader.trim();
+      try {
+        wait = value.matches("[0-9]+")
+            ? Math.multiplyExact(Long.parseLong(value), 1000L)
+            : Math.max(0L, java.time.ZonedDateTime.parse(value,
+                java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+                - System.currentTimeMillis());
+      } catch (java.time.format.DateTimeParseException malformed) {
+        // An unusable hint leaves ordinary backoff in effect.
+      } catch (NumberFormatException | ArithmeticException overflow) {
+        wait = Long.MAX_VALUE;
+      }
+    }
+    return wait;
+  }
+
+  ModelFailure planStreamFailure(String retryHeader) {
+    return planLimit && retryHeader != null
+        ? new ModelFailure(code,http,retryDelay(retryHeader)) : this;
   }
 
   static ModelFailure service(int http, String body, String retryHeader) {
@@ -98,21 +133,7 @@ final class ModelFailure extends IOException {
           || message.contains("input_too_long")
           || message.contains("input token count exceeds")) code = "context_limit";
     }
-    long wait = 0;
-    if (retryHeader != null) {
-      String value = retryHeader.trim();
-      try {
-        wait = value.matches("[0-9]+")
-            ? Math.multiplyExact(Long.parseLong(value), 1000L)
-            : Math.max(0L, java.time.ZonedDateTime.parse(value,
-                java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
-                - System.currentTimeMillis());
-      } catch (java.time.format.DateTimeParseException malformed) {
-        // An unusable hint leaves ordinary backoff in effect.
-      } catch (NumberFormatException | ArithmeticException overflow) {
-        wait = Long.MAX_VALUE;
-      }
-    }
+    long wait = retryDelay(retryHeader);
     String safe="";
     try {
       JSONObject error=new JSONObject(body);
@@ -190,7 +211,29 @@ final class ModelFailure extends IOException {
   ModelFailure afterPost(boolean pending) {
     if (!pending || (http==200 && !temporary()) ||
         code.matches("truncated|refusal|response_limit|empty|unsupported_tool|context_limit|quota")) return this;
-    return new ModelFailure("delivery_unknown",http,0);
+    return new ModelFailure("delivery_unknown",http,planLimit ? retryAfter : 0,planLimit);
+  }
+
+  JSONObject receipt() throws JSONException {
+    JSONObject row = new JSONObject().put("code",code).put("http",http).put("providerCode",providerCode);
+    if (planLimit && "delivery_unknown".equals(code)) row.put("planLimit",true);
+    if (planRetryAt > 0) row.put("planRetryAt",planRetryAt);
+    return row;
+  }
+
+  static String describeReceipt(JSONObject row,boolean zh) {
+    String code = row.optString("code");
+    String text = new ModelFailure(code).describe(zh);
+    if ("delivery_unknown".equals(code) && row.optBoolean("planLimit"))
+      text += zh ? " 服务方报告 ChatGPT 用量已达上限。" : " ChatGPT reported a usage limit.";
+    else if (!"plan_limit".equals(code)) return text;
+    long at = row.optLong("planRetryAt");
+    if (at > 0) {
+      java.text.DateFormat format = java.text.DateFormat.getDateTimeInstance(
+          java.text.DateFormat.SHORT,java.text.DateFormat.MEDIUM,zh ? Locale.CHINA : Locale.US);
+      text += (zh ? " 服务方建议重试时间：" : " Provider suggested retry time: ") + format.format(new java.util.Date(at));
+    }
+    return text;
   }
 
   boolean temporary() {

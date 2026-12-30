@@ -562,12 +562,39 @@ final class ProviderTest {
     check(!PlanTransport.diagnostic(nativeRequest.put("model","SECRET_MARK"),"SECRET_MARK").toString().contains("SECRET_MARK"));
     try {PlanTransport.prepare(new JSONObject("{input:test,tools:[{type:computer_use}]}"));throw new AssertionError();}
     catch(ModelFailure e){check(e.code.equals("unsupported_tool"));}
-    check(ModelFailure.planService(429,"{error:{code:subscription_sharing_usage_limit_exceeded}}",null).code.equals("plan_limit"));
+    String exhausted="{error:{code:subscription_sharing_usage_limit_exceeded,message:SECRET_MARK}}";
+    long before=System.currentTimeMillis();
+    ModelFailure rejected=ModelFailure.planService(429,exhausted,"1800")
+        .afterPost(!ModelFailure.rejectedBeforeGeneration(429));
+    check(rejected.code.equals("plan_limit") && rejected.retryAfter==1800000L);
+    JSONObject row=new JSONObject(rejected.receipt().toString());
+    check(row.getLong("planRetryAt")>=before+1800000L && !row.toString().contains("SECRET_MARK"));
+    check(ModelFailure.describeReceipt(row,false).contains("suggested retry time"));
+    check(!new ModelFailure.Retry().schedule(rejected,before));
+    String date=java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusHours(1)
+        .format(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
+    long suggested=java.time.ZonedDateTime.parse(date,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        .toInstant().toEpochMilli();
+    check(Math.abs(ModelFailure.planService(429,exhausted,date).receipt().getLong("planRetryAt")-suggested)<1000);
+    for(String invalid:new String[]{null,"0","negative","99999999999999999999999","SECRET_MARK"})
+      check(!ModelFailure.planService(429,exhausted,invalid).receipt().has("planRetryAt"));
+    check(!ModelFailure.describeReceipt(new JSONObject("{code:delivery_unknown}"),false).contains("ChatGPT"));
     check(ModelFailure.planService(429,"{}",null).code.equals("rate_limit"));
     check(ModelFailure.planService(403,"{error:{code:subscription_sharing_user_not_eligible}}",null).code.equals("plan_unavailable"));
     String limit="data: {type:'response.failed',response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}}\n\n";
     try {ChatWire.receive(new ByteArrayInputStream(limit.getBytes(StandardCharsets.UTF_8)),null);throw new AssertionError();}
-    catch(ModelFailure e){check(e.code.equals("plan_limit"));}
+    catch(ModelFailure e){
+      check(e.code.equals("plan_limit"));
+      ModelFailure pending=e.planStreamFailure("60").afterPost(!ModelFailure.rejectedBeforeGeneration(200));
+      JSONObject saved=new JSONObject(pending.receipt().toString());
+      check(pending.code.equals("delivery_unknown") && saved.getBoolean("planLimit"));
+      check(saved.has("planRetryAt") && !new ModelFailure.Retry().scheduleRoom(pending,before,true));
+      for(boolean zh:new boolean[]{true,false}){
+        String feedback=ModelFailure.describeReceipt(saved,zh);
+        check(feedback.contains("ChatGPT") && feedback.contains(zh?"重复计费":"another charge"));
+      }
+      check(!e.afterPost(true).receipt().has("planRetryAt"));
+    }
   }
 
   static void toolRejections() throws Exception {

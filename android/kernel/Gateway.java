@@ -516,6 +516,7 @@ final class Gateway {
       // Only a rejection before generation may be retried here. A partial or
       // ambiguous response must use the ordinary provider recovery path.
       if(!cancelled && failure instanceof ModelFailure rejected && received==0 &&
+          !rejected.code.equals("plan_limit") &&
           (rejected.http==400 || rejected.http==404 || rejected.http==422 ||
               rejected.code.equals("changed") || rejected.code.equals("plan_background")) &&
           revision.equals(defaultRevision()) && revision.equals(modelRevision())){
@@ -740,6 +741,7 @@ final class Gateway {
         raw.reset();
         sse=first==':' || first=='d' || first=='e';
       }
+      String planRetry = plan && sse ? h.getHeaderField("Retry-After") : null;
       ModelAdapter.Transfer in=new ModelAdapter.Transfer(raw,sse);
       reading=in;
       try (in) {
@@ -757,6 +759,8 @@ final class Gateway {
           buf.write(chunk, 0, count);
         }
         return buf.toByteArray();
+      } catch (ModelFailure failure) {
+        throw failure.planStreamFailure(planRetry);
       } finally { received=in.bytes; retained=in.chars; reading=null; }
     } finally {
       connection = null;

@@ -97,7 +97,7 @@ internal class SkillSpace(private val host: Main) {
             .put("status",task.optString("status")).put("running",host.running)
             .put("reply",seq>0 && host.sessions.count()==seq+1 && last?.optString("role")=="assistant")
             .put("elapsedMs",end?.optJSONObject("totals")?.optLong("elapsedMs"))
-            .put("failure",error?.let { ModelFailure(it.optString("code")).describe(host.resources.configuration.locales[0].language == "zh") })
+            .put("failure",error?.let { ModelFailure.describeReceipt(it, host.resources.configuration.locales[0].language == "zh") })
             .put("http",error?.optInt("http")).put("code",error?.optString("code"))
     }
 
