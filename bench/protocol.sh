@@ -89,3 +89,6 @@ javac -d "$out" android/compiler/RuntimeCache.java bench/RuntimeCacheTest.java
 java -cp "$out" app.vivy.android.RuntimeCacheTest
 javac -d "$out" android/kernel/CheckpointHome.java bench/CheckpointHomeTest.java
 java -cp "$out" app.vivy.android.CheckpointHomeTest "$out"
+
+javac -d "$out" android/kernel/StreamPreview.java bench/StreamPreviewTest.java
+java -cp "$out" app.vivy.android.StreamPreviewTest

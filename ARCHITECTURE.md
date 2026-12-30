@@ -31,7 +31,7 @@ A reservation identifies a room, source message, exact goal, canonical project r
 
 Local execution uses Codex commands, standard input, and patches. NativeTools advertises available interfaces. `android/bridge` connects Android to scripts assembled by `application/worker.json`. `application/intelligence` handles calls, drafts, and verification, `application/evolution` handles environments and Skills, and `application/presentation` stores UI configuration.
 
-Processes, networking, and bulk work run off the UI thread. Match chat, task, and generation before updating the original chat, even in the background. AppPages preserves input and scroll through navigation. The private bound CompileService runs in `:compiler`, validates the sending UID and one-use file, and reports through a per-run ResultReceiver without foreground windows or screen locks. Chat shows progress above the composer, under the drawer. Stop targets the active task or standalone build. Navigation, cancellation, and pending system results have distinct states.
+Processes, networking, and bulk work run off the UI thread. Show the first text immediately and flush buffered text within the request even when the next event is a slow tool call. Match chat, task, and generation before updating the original chat, even in the background. AppPages preserves input and scroll through navigation. The private bound CompileService runs in `:compiler`, validates the sending UID and one-use file, and reports through a per-run ResultReceiver without foreground windows or screen locks. Chat shows progress above the composer, under the drawer. Stop targets the active task or standalone build. Navigation, cancellation, and pending system results have distinct states.
 
 ## Projects and directories
 

@@ -688,9 +688,11 @@ final class NativeCodex {
         long sent=System.nanoTime();
         beginRequest(transport,span,sent,attempt);
         log.event("model","start",span,"",0,source.getJSONArray("input").length(),length,0);
-        try {
-          StringBuilder publicText=new StringBuilder();
-          long[] last={0};
+        var destination=preview;
+        try (StreamPreview publicText = new StreamPreview(LocalStream.timer, text -> {
+          if(!closed && upstream==transport)
+            destination.accept(tools.planning ? PlanHandoff.visible(text) : text);
+        })) {
           SessionLog.RoomAttempt trace=foregroundRoom?log.new RoomAttempt(span,sent):null;
           if(researchRoute!=null){
             researchRoute=ResearchRoute.select(researchRoute,transport.profileKey(),android.os.SystemClock.elapsedRealtime(),
@@ -708,8 +710,6 @@ final class NativeCodex {
             if(closed || upstream!=transport)return;
             if(trace!=null)trace.output(chunk);
             publicText.append(chunk);
-            long now=android.os.SystemClock.elapsedRealtime();
-            if(now-last[0]>=80) { preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString()); last[0]=now; }
           },sample->{
             if(closed || upstream!=transport)return;
             samples.add(sample);
@@ -724,7 +724,7 @@ final class NativeCodex {
               undelivered=result;
               return;
             }
-            if (publicText.length() > 0) preview.accept(tools.planning ? PlanHandoff.visible(publicText.toString()) : publicText.toString());
+            publicText.flush();
           }
           break;
         } catch (Exception problem) {
