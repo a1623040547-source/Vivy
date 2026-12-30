@@ -300,12 +300,16 @@ final class NativeTools {
     }
   }
 
-  void delegation() throws JSONException {
+  void delegation() throws JSONException { delegation(false); }
+
+  void delegation(boolean foreground) throws JSONException {
     if (!checkout || planning || noteOnly) return;
     String description=citedDocument
         ? "Delegate with goal and slot. mode=edit_reply forwards this turn's user request and original file for revision and delivery. mode=research only inspects project files. Omit path for both. For a separate project specify its verified path without mode."
         : "Queue work and return to chat. For current workspace research supply mode=research, goal and slot only. Edits require a verified workspace path and no mode. Reuse slot on retry.";
-    add("task_delegate",description,"{path:string,goal:string,slot:string,mode:string,revises:string,nextGoal:string}");
+    add("task_delegate",description,foreground && !citedDocument
+        ? "{path:string,goal:string,slot:string,mode:string,revises:string,nextGoal:string}"
+        : "{path:string,goal:string,slot:string,mode:string,revises:string}");
     add("task_cancel","Stop one queued or running assignment only when the user requests it. Copy its job UUID from task_status. Check the returned state before reporting a stop.","{job:string}");
     add("task_status","Find prior work with {}. For a correction, read the full goal and result by job UUID before revising it.","{job:string}");
   }
@@ -993,9 +997,24 @@ final class NativeTools {
   byte[] checked(byte[] stream) throws Exception {
     return checked(stream,"");
   }
-  static boolean receiptCall(String job,String tool,JSONObject args) {
+  private volatile String readJob="";
+  private volatile String offeredJob="";
+
+  void observed(String job,JSONObject result) {
+    offeredJob="";
+    readJob=job.equals(result.opt("job")) && "Completed".equals(result.opt("status"))
+        && !result.has("error") && !result.optBoolean("truncated",true)
+        && !result.optString("reply").isBlank() && !result.optString("nextGoal").isBlank()?job:"";
+  }
+
+  boolean offerStep(String job) {
+    offeredJob=readJob;
+    return !job.isEmpty() && job.equals(offeredJob);
+  }
+
+  boolean receiptCall(String job,String tool,JSONObject args) {
     return args.length()==1 && (("task_status".equals(tool) && job.equals(args.opt("job")))
-        || ("task_delegate".equals(tool) && job.equals(args.opt("revises"))));
+        || ("task_delegate".equals(tool) && !job.isEmpty() && job.equals(offeredJob) && job.equals(args.opt("revises"))));
   }
 
   byte[] checked(byte[] stream,String receiptJob) throws Exception {

@@ -213,7 +213,7 @@ final class ChatRequests {
     if(a.task.has("reviewPath")) c.tools.restrictReview(a.task.getString("reviewPath"));
     if(a.task.has("documentReply")) c.tools.documentReply();
     if(a.task.has("roomOwner")) c.tools.detachedWorkspace(a.task.optBoolean("roomForeground"));
-    if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation();
+    if(!a.task.has("roomOwner") || a.task.optBoolean("roomForeground")) c.tools.delegation(a.task.optBoolean("roomForeground"));
     if(a.task.optBoolean("roomForeground")){
       String owner=a.task.optString("roomOwner");
       TaskPreferences.describe(a,owner,c.tools.definitions);

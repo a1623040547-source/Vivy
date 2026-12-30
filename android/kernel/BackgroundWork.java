@@ -22,12 +22,13 @@ final class BackgroundWork {
           || !RoomExecution.INSTANCE.resumable(a,state))return null;
     }
     // A more recent human instruction may pause or supersede the plan.
-    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.context,r.status FROM room_turns b LEFT JOIN turn_runs r "+
+    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.status,b.job FROM room_turns b LEFT JOIN turn_runs r "+
         "ON b.thread=r.thread AND b.seq=r.seq AND b.job=r.job WHERE b.scope=? ORDER BY b.rowid DESC",new String[]{owner})){
       while(c.moveToNext()){
+        if(job.equals(a.task.optString("roomReceipt")) && a.task.optString("taskId").equals(c.getString(3)))continue;
         if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1)))
-          return "Completed".equals(c.getString(3))?plan:null;
-        if(c.isNull(2) || !new JSONObject(c.getString(2)).has("roomReceipt"))return null;
+          return "Completed".equals(c.getString(2))?plan:null;
+        return null;
       }
     }
     return null;
@@ -103,7 +104,7 @@ final class BackgroundWork {
     String trigger=t.optString("roomReceipt");
     JSONObject step=null;
     if(!trigger.isEmpty()){
-      if(!room || !NativeTools.receiptCall(trigger,tool,args))return error("receipt_scope");
+      if(!room || !tool.equals("task_delegate") || args.length()!=1 || !trigger.equals(args.opt("revises")))return error("receipt_scope");
       step=planned(a,owner,trigger);
       if(step==null)return error("follow_up_unavailable");
       source=step.getString("sourceUid");

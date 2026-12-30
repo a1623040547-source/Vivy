@@ -587,7 +587,7 @@ final class NativeCodex {
           if("task_status".equals(spec.optString("name")) && "function".equals(spec.optString("type")))limited.put(spec);
         }
         check(limited.length()==1);
-        if(BackgroundWork.planned(host,roomOwner,receiptJob)!=null){
+        if(tools.offerStep(receiptJob) && BackgroundWork.planned(host,roomOwner,receiptJob)!=null){
           for(int i=0;i<offered.length();i++){
             JSONObject spec=offered.getJSONObject(i);
             if(!"task_delegate".equals(spec.optString("name")) || !"function".equals(spec.optString("type")))continue;
@@ -1548,7 +1548,7 @@ final class NativeCodex {
           receipt(p.getString("callId"));
           String tool=p.getString("tool");
           // No model-selected path or goal on an unsolicited completion turn.
-          if(!receiptJob.isEmpty() && !NativeTools.receiptCall(receiptJob,tool,p.getJSONObject("arguments"))){
+          if(!receiptJob.isEmpty() && !tools.receiptCall(receiptJob,tool,p.getJSONObject("arguments"))){
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",false).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text","Use the triggering job only. Follow-up requires a saved step.")))));
@@ -1637,6 +1637,7 @@ final class NativeCodex {
               result=new JSONObject().put("error",problem+" No navigation occurred.");
             }
             boolean ok=!result.has("error");
+            if(!receiptJob.isEmpty() && tool.equals("task_status"))tools.observed(receiptJob,result);
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
                 .put("success",ok).put("contentItems",new JSONArray().put(new JSONObject()
                 .put("type","inputText").put("text",result.toString())))));

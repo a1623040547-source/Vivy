@@ -1082,6 +1082,22 @@ final class ProviderTest {
     check(!limited.definitions.toString().contains("ref:'reply'"));
     NativeTools inspect=new NativeTools(true,false,true,null);
     NativeTools full=new NativeTools(true,false,false,new JSONArray("[{name:'demo.echo',help:'Return input'}]"));
+    JSONObject resume=new JSONObject("{revises:mine}");
+    JSONObject evidence=new JSONObject("{job:mine,status:Completed,reply:prepared,truncated:false,nextGoal:verify}");
+    check(!full.offerStep("mine") && !full.receiptCall("mine","task_delegate",resume));
+    for(String bad : List.of("{status:Cancelled}","{job:other}","{truncated:true}","{error:missing}","{reply:''}","{nextGoal:''}")){
+      JSONObject invalid=new JSONObject(evidence.toString()), patch=new JSONObject(bad);
+      for(String key:patch.keySet())invalid.put(key,patch.get(key));
+      full.observed("mine",invalid);
+      check(!full.offerStep("mine"));
+    }
+    full.observed("mine",evidence);
+    check(!full.receiptCall("mine","task_delegate",resume));
+    check(full.offerStep("mine") && full.receiptCall("mine","task_delegate",resume));
+    check(!full.receiptCall("other","task_delegate",resume));
+    check(!full.receiptCall("mine","task_delegate",new JSONObject("{revises:mine,path:elsewhere}")));
+    full.observed("mine",new JSONObject());
+    check(!full.receiptCall("mine","task_delegate",resume));
     // A background receipt may inspect just its own job, even in a writable checkout.
     for (String name : new String[]{"task_status","project_edit","app_operation"}) {
       for (String receiptId : new String[]{"mine","other"}) {
