@@ -746,7 +746,7 @@ final class Gateway {
       reading=in;
       try (in) {
         if(sse) {
-          if(!gemini && usesResponses(url))return ChatWire.receive(in,progress).toString().getBytes("UTF-8");
+          if(!gemini && usesResponses(url))return ChatWire.receive(in,progress,plan).toString().getBytes("UTF-8");
           return ModelAdapter.stream(in,gemini,names,progress).toString().getBytes("UTF-8");
         }
         ByteArrayOutputStream buf = new ByteArrayOutputStream();

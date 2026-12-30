@@ -583,6 +583,8 @@ final class ProviderTest {
     check(ModelFailure.planService(403,"{error:{code:subscription_sharing_user_not_eligible}}",null).code.equals("plan_unavailable"));
     String limit="data: {type:'response.failed',response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}}\n\n";
     try {ChatWire.receive(new ByteArrayInputStream(limit.getBytes(StandardCharsets.UTF_8)),null);throw new AssertionError();}
+    catch(ModelFailure e){check(e.code.equals("protocol") && !e.receipt().has("planLimit"));}
+    try {ChatWire.receive(new ByteArrayInputStream(limit.getBytes(StandardCharsets.UTF_8)),null,true);throw new AssertionError();}
     catch(ModelFailure e){
       check(e.code.equals("plan_limit"));
       ModelFailure pending=e.planStreamFailure("60").afterPost(!ModelFailure.rejectedBeforeGeneration(200));

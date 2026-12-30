@@ -7,10 +7,11 @@ import org.json.*;
 // The thread, instructions, tool definitions and call history belong to Core.
 // This codec never creates a tool call or evaluates a proposed operation.
 final class ChatWire {
-  private static ModelFailure responseError(JSONObject event) {
+  private static ModelFailure responseError(JSONObject event,boolean plan) {
     JSONObject response=event.optJSONObject("response");
     JSONObject error=response==null?event.optJSONObject("error"):response.optJSONObject("error");
     String code=(error==null?event:error).optString("code");
+    if (!plan && code.startsWith("subscription_sharing_")) return new ModelFailure("protocol");
     return new ModelFailure(switch(code) {
       case "subscription_sharing_usage_limit_exceeded" -> "plan_limit";
       case "subscription_sharing_usage_unavailable" -> "unavailable";
@@ -54,6 +55,10 @@ final class ChatWire {
   // The UI can see public text as it arrives. Calls are committed to Core
   // only after the provider completes and the session scope has been checked.
   static JSONObject receive(InputStream input,java.util.function.Consumer<String> progress) throws Exception {
+    return receive(input,progress,false);
+  }
+
+  static JSONObject receive(InputStream input,java.util.function.Consumer<String> progress,boolean plan) throws Exception {
     ModelAdapter.Transfer meter=input instanceof ModelAdapter.Transfer t?t:new ModelAdapter.Transfer(input,true);
     BufferedReader reader=new BufferedReader(new InputStreamReader(meter,
         java.nio.charset.StandardCharsets.UTF_8.newDecoder()));
@@ -89,7 +94,7 @@ final class ChatWire {
             return result;
           }
           case "response.incomplete" -> throw incomplete(event.getJSONObject("response"));
-          case "response.failed","error" -> throw responseError(event);
+          case "response.failed","error" -> throw responseError(event,plan);
         }
       }
       if(line==null)break;
@@ -129,7 +134,7 @@ final class ChatWire {
           return text.length()==0 ? items.toString() : text.toString();
         }
         case "response.incomplete" -> throw incomplete(event.getJSONObject("response"));
-          case "response.failed","error" -> throw responseError(event);
+          case "response.failed","error" -> throw responseError(event,false);
       }
     }
     throw new ModelFailure("incomplete_stream");
