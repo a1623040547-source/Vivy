@@ -231,6 +231,24 @@ final class ProviderTest {
         check(text.equals(ChatWire.validate(delivered)));
       else check(delivered==null);
     }
+    {
+      JSONArray items=new JSONArray("[{role:user},{type:function_call,name:view_image,call_id:p},{type:function_call_output,call_id:p},{role:user},{type:function_call,name:view_image,call_id:q},{type:function_call_output,call_id:q}]");
+      for(int k:new int[]{1,4}){
+        items.getJSONObject(k).put("arguments","{path:'step.jpg'}");
+        items.getJSONObject(k+1).put("output",new JSONArray("[{type:input_text,text:warning},{type:input_image,image_url:'data:image/jpeg;base64,AA=='}]"));
+      }
+      String untouched=items.toString();
+      JSONObject wire=new JSONObject().put("input",items);
+      NativeTools.projectCatalogs(wire);
+      JSONArray reduced=wire.getJSONArray("input");
+      check(untouched.equals(items.toString()) && reduced.get(1).toString().contains("step.jpg"));
+      check(reduced.get(2).toString().contains("warning") && !reduced.get(2).toString().contains("base64"));
+      check(reduced.get(5).toString().contains("base64"));
+      items.put(items.get(1));
+      JSONObject collision=new JSONObject().put("input",items);
+      NativeTools.projectCatalogs(collision);
+      check(collision.getJSONArray("input").get(2).toString().contains("base64"));
+    }
     JSONObject delegated=new JSONObject(all.toString());
     room.scope(delegated,true,submitted);
     String info=delegated.getString("instructions");

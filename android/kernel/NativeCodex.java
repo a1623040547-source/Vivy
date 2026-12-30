@@ -1664,6 +1664,8 @@ final class NativeCodex {
               page=host.agentScope!=null || host.task.optBoolean("roomForeground") || args.has("job") || args.has("origin")
                   ? history.roomMessages(args,host.agentScope,host.task,log.project)
                   : history.currentMessages(args);
+              if(host.task.optBoolean("roomForeground") && !args.has("job") && !args.has("origin"))
+                new AttachmentFiles(host).historyRefs(chat,page.optJSONArray("messages"));
               if(closed || !host.running || !chat.equals(host.thread) || !task.equals(host.task.optString("taskId")))
                 throw new IllegalStateException();
             } catch(IllegalArgumentException | JSONException invalid) {
