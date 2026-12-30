@@ -119,6 +119,10 @@ final class TaskNotifications {
   static synchronized void forget(Context c, String thread) {
     try {
       c.getSystemService(NotificationManager.class).cancel(thread, ID);
+    } catch (RuntimeException ignored) {
+      // A failed system dismissal must not keep a deleted chat's ticket valid.
+    }
+    try {
       SharedPreferences routes=c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
       SharedPreferences.Editor editor=routes.edit();
       for(String key:routes.getAll().keySet()) if(key.startsWith("posted:"+thread+":")) editor.remove(key);
