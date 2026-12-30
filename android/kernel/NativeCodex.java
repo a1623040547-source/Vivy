@@ -1712,7 +1712,7 @@ final class NativeCodex {
             JSONObject page;
             try {
               tools.action(tool,p.getJSONObject("arguments"));
-              page=DiskUsage.run(host,tool.equals("disk_cleanup"));
+              page=DiskUsage.run(host,tool.equals("disk_cleanup"),p.getJSONObject("arguments"),chat,task);
             } catch(Exception rejected) {
               page=new JSONObject().put("error","storage_unavailable");
             }
