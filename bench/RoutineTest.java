@@ -37,7 +37,16 @@ final class RoutineTest {
         if(mode.equals("bad"))return new JSONObject().put("ok",true);
         String out=call.program()?"java:"+call.stdin:call.jni!=null?"jni:"+call.stdin:
             call.command().equals("cat") ? call.stdin : Long.toString(call.stdin.chars().filter(c->c=='\n').count());
-        return call.receipt(new JSONObject().put("status","ok").put("output",out));
+        if(mode.equals("drain"))out=call.stdin.isEmpty()?"":call.stdin.substring(1);
+        JSONObject receipt=call.receipt(new JSONObject().put("status","ok").put("output",out));
+        if(call.program() || call.jni!=null){
+          JSONObject data=receipt.getJSONObject("data");
+          if(call.program())data.put("sourceDigest",call.sourceDigest);
+          else data.put("provider",call.jni).put("installation","fixture");
+          String tag=call.program()?"java-v1\n"+call.sourceDigest:"jni-v1\nfixture";
+          receipt.put("proof",Gateway.hash((tag+"\n"+receipt.getString("proof")).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
+        return receipt;
       }
     }
     Steps steps=new Steps();
@@ -95,6 +104,72 @@ final class RoutineTest {
     check(files.run(args,"root",steps).getString("code").equals("approval_required") && steps.executed==0);
     steps.mode="";
     check(files.run(args,"root",steps).getJSONObject("data").getString("output").equals("jni:java:"+input));
+    class Journal extends Steps {
+      String key;
+      String[] slots=new String[8];
+      int interrupt=-1;
+      public JSONObject resume(String plan,int index)throws Exception{
+        check(plan.matches("[0-9a-f]{64}"));
+        if(key==null)key=plan;
+        check(plan.equals(key));
+        if("pending".equals(slots[index]))throw new java.io.IOException();
+        if(slots[index]!=null)return new JSONObject(slots[index]);
+        slots[index]="pending";
+        return null;
+      }
+      public void checkpoint(String plan,int index,JSONObject reply)throws Exception{
+        check(plan.equals(key) && "pending".equals(slots[index]));
+        if(index==interrupt)throw new java.io.IOException();
+        slots[index]=reply.toString();
+        if(mode.equals("stop") && index==1)throw new java.io.IOException();
+      }
+    }
+    JSONObject loop=steps.ref("echo").put("repeat",4).put("when","nonempty");
+    JSONObject tail=steps.ref("lines").put("repeat",3);
+    args.put("then",new JSONArray().put(loop).put(tail));
+    Journal saved=new Journal();
+    saved.mode="stop";
+    check(files.run(args,"root",saved).getString("code").equals("partial") && saved.executed==2);
+    saved.mode="revoked";
+    saved.executed=1;
+    try{files.run(args,"root",saved);throw new AssertionError();}
+    catch(SecurityException denied){check(saved.executed==1);}
+    saved.mode="";
+    saved.executed=0;
+    JSONObject recovered=files.run(args,"root",saved);
+    JSONArray trace=recovered.getJSONObject("data").getJSONArray("steps");
+    check(trace.length()==8 && saved.executed==6 && trace.getJSONObject(1).getBoolean("resumed") && !trace.getJSONObject(2).has("resumed"));
+    check(files.run(args,"root",saved).getString("proof").equals(recovered.getString("proof")) && saved.executed==6);
+    saved.slots[0]=new JSONObject(saved.slots[0]).put("proof","0".repeat(64)).toString();
+    check(files.run(args,"root",saved).getString("code").equals("unconfirmed") && saved.executed==6);
+    Journal unknown=new Journal();
+    unknown.interrupt=1;
+    for(int retry=0;retry<2;retry++){
+      JSONObject lost=files.run(args,"root",unknown);
+      check(lost.getString("code").equals("partial") && unknown.executed==2 && !lost.has("proof"));
+    }
+    args.getJSONObject("input").put("stdin","abc");
+    Journal drain=new Journal();
+    drain.mode="drain";
+    data=files.run(args,"root",drain).getJSONObject("data");
+    check(drain.executed==3 && data.getJSONArray("skipped").length()==5 && data.getString("output").isEmpty());
+    check(!drain.key.equals(saved.key));
+    args.getJSONObject("input").put("stdin",input);
+    Journal once=new Journal();
+    loop.put("repeat",1);
+    check(files.run(args,"root",once).getBoolean("ok") && once.executed==5 && !once.key.equals(saved.key));
+    for(Object invalid:new Object[]{0,5,1.5,"2",true,JSONObject.NULL,4294967297L}){
+      Journal bad=new Journal();
+      loop.put("repeat",invalid);
+      reject(()->files.run(args,"root",bad));
+      check(bad.key==null && bad.executed==0);
+    }
+    loop.put("repeat",4);
+    tail.put("repeat",4);
+    Journal excess=new Journal();
+    reject(()->files.run(args,"root",excess));
+    check(excess.key==null);
+    System.out.println("PASS bounded repeats, guard per round, resume, pending refusal, invalid proofs and bounds");
     args.put("then",new JSONArray().put(steps.ref("lines").put("when","nonempty")).put(steps.ref("echo")));
     for(String mode:new String[]{"bad","revoked","timeout","stale"}){
       steps.executed=0;

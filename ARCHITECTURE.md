@@ -8,6 +8,10 @@ Use one `skill_creator.run_routine` call with the usual `owner`, `name`, `digest
 
 Each reference in `then` may include `when: "nonempty"` or `when: "empty"`. Only an exact zero-length output is empty. A mismatch ends the chain successfully with the last executed output, the first unmet condition in `data.unmet` and the unexecuted suffix in `data.skipped`. Only executed steps have proofs in `data.steps`. Conditional receipts bind the full plan. Use only on hosts advertising this option.
 
+Each `then` reference may set `repeat` to an integer from 1 to 4 (default 1). The expanded plan including the first call is limited to eight executions. For example, `then: [{name: "strip", digest: "...", repeat: 3, when: "nonempty"}]` passes each output to the next round and rechecks the condition before every round. Receipt entries and failure positions count individual executions.
+
+For a durable runner, `resume(plan,index)` must scope the plan digest to the original operation and authorization, reserve a new zero-based slot before returning null or return the saved successful receipt. An unknown outcome must throw. The executor validates revision, access and input proof before accepting saved results (`resumed: true`). It calls `checkpoint` for each new successful receipt before advancing. The host owns storage integrity, including output, and must reject missing or inconsistent history. The default runner keeps no recovery state.
+
 The host validates the full plan first and checks live permissions and revisions at dispatch. Success returns `data.output` and ordered `data.steps` with names, revisions and proofs. The combined proof binds the ordered step proofs, not output quality. On a later failure `partial` identifies the one-based `data.failedStep` and cause. Earlier executions are not rolled back. Inspect before retrying. Test with `bash bench/protocol.sh <json.jar>` and `node bench/routine-chain.mjs`.
 
 ## Startup

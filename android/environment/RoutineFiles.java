@@ -136,6 +136,28 @@ final class RoutineFiles {
   interface Runner {
     String refusal(Invocation call) throws Exception;
     JSONObject execute(Invocation call) throws Exception;
+    // Zero-based expanded index. Durable runners reserve unseen slots atomically before
+    // returning null. A reserved slot without a completed receipt must throw, never replay.
+    default JSONObject resume(String plan,int index) throws Exception { return null; }
+    default void checkpoint(String plan,int index,JSONObject reply) throws Exception {}
+  }
+
+  private static String hashText(String value)throws Exception{
+    return Gateway.hash(value.getBytes(StandardCharsets.UTF_8));
+  }
+
+  // Match the executors' input proofs. Installation approval remains a live host check.
+  private static String stepProof(Invocation call,JSONObject data)throws Exception{
+    String proof=hashText(call.digest+"\n"+call.stdin);
+    if(call.program()){
+      if(!call.sourceDigest.equals(data.opt("sourceDigest")))throw new IOException("Changed source");
+      return hashText("java-v1\n"+call.sourceDigest+"\n"+proof);
+    }
+    if(call.jni!=null){
+      if(!call.jni.equals(data.opt("provider")))throw new IOException("Changed provider");
+      return hashText("jni-v1\n"+data.getString("installation")+"\n"+proof);
+    }
+    return proof;
   }
 
   // Admit every reference before starting. Only text passes between steps, never command
@@ -150,33 +172,52 @@ final class RoutineFiles {
     if(then==null || then.length()<1 || then.length()>2)throw new IllegalArgumentException("Expected one or two steps");
     List<Invocation> plan=new ArrayList<>();
     plan.add(first);
-    String[] guards=new String[then.length()+1];
-    boolean conditional=false;
+    final int limit=8;
+    String[] guards=new String[limit];
+    StringBuilder revisions=new StringBuilder("routine-chain-v1\n").append(first.digest);
+    boolean extended=false;
     for(int i=0;i<then.length();i++){
       JSONObject ref=then.getJSONObject(i);
+      String guard=null;
       if(ref.has("when")){
         if(!"empty".equals(ref.opt("when")) && !"nonempty".equals(ref.opt("when")))
           throw new IllegalArgumentException("Expected empty or nonempty");
-        guards[i+1]=ref.getString("when");
-        conditional=true;
+        guard=ref.getString("when");
       }
-      if(ref.length()!=(guards[i+1]==null?2:3) || !(ref.opt("name") instanceof String) || !(ref.opt("digest") instanceof String))
-        throw new IllegalArgumentException("Expected name, digest and optional when");
-      plan.add(prepare(new JSONObject().put("owner",owner).put("name",ref.get("name"))
-          .put("digest",ref.get("digest")),currentOwner));
+      int repeat=1;
+      if(ref.has("repeat")){
+        Object value=ref.opt("repeat");
+        if(!(value instanceof Integer || value instanceof Long) || ((Number)value).longValue()<1 ||
+            ((Number)value).longValue()>4)throw new IllegalArgumentException("Expected repeat 1 to 4");
+        repeat=((Number)value).intValue();
+      }
+      if(plan.size()+repeat>limit)throw new IllegalArgumentException("At most eight executions");
+      if(ref.length()!=2+(guard==null?0:1)+(ref.has("repeat")?1:0) ||
+          !(ref.opt("name") instanceof String) || !(ref.opt("digest") instanceof String))
+        throw new IllegalArgumentException("Expected name, digest and optional when, repeat");
+      Invocation step=prepare(new JSONObject().put("owner",owner).put("name",ref.get("name"))
+          .put("digest",ref.get("digest")),currentOwner);
+      revisions.append('\n');
+      if(guard!=null)revisions.append(guard).append(':');
+      if(repeat>1)revisions.append(repeat).append('*');
+      revisions.append(step.digest);
+      extended|=guard!=null || repeat>1;
+      for(int round=0;round<repeat;round++){
+        guards[plan.size()]=guard;
+        plan.add(step);
+      }
     }
+    Invocation previous=null;
     for(Invocation step:plan){
+      if(step==previous)continue;
+      previous=step;
       String reason=runner.refusal(step);
       if(reason!=null)return new JSONObject().put("ok",false).put("code",reason);
     }
-    StringBuilder revisions=new StringBuilder("routine-chain-v1"), proofs=new StringBuilder("routine-chain-v1");
-    // Pin the entire conditional plan, including the unexecuted suffix. Preserve legacy hashes.
-    for(int i=0;i<plan.size();i++){
-      revisions.append('\n');
-      if(guards[i]!=null)revisions.append(guards[i]).append(':');
-      revisions.append(plan.get(i).digest);
-    }
-    if(conditional)proofs.append(":conditional:").append(revisions);
+    // Each file digest already includes scope, owner, name and revision.
+    String planId=hashText("routine-resume-v1\n"+owner+"\n"+hashText(first.stdin)+"\n"+revisions);
+    StringBuilder proofs=new StringBuilder("routine-chain-v1");
+    if(extended)proofs.append(":conditional:").append(revisions);
     JSONArray steps=new JSONArray();
     JSONObject result=new JSONObject().put("owner",owner).put("steps",steps);
     String text=first.stdin;
@@ -190,29 +231,38 @@ final class RoutineFiles {
         break;
       }
       String failure;
+      boolean pending=false;
       try {
         Invocation call=step==first ? first : prepare(new JSONObject().put("owner",owner)
             .put("name",step.name).put("digest",step.digest).put("input",new JSONObject().put("stdin",text)),currentOwner);
+        requireCurrent(call);
         failure=runner.refusal(call);
         if(failure==null){
-          JSONObject reply=runner.execute(call);
-          if(reply.optBoolean("ok")){
+          pending=true;
+          JSONObject reply=runner.resume(planId,i);
+          boolean resumed=reply!=null;
+          if(!resumed)reply=runner.execute(call);
+          if(Boolean.TRUE.equals(reply.opt("ok"))){
             JSONObject data=reply.getJSONObject("data");
             String proof=reply.getString("proof");
-            if(!reply.optBoolean("verified") || !"executed".equals(reply.opt("status")) ||
-                !call.digest.equals(reply.opt("revision")) || !proof.matches("[0-9a-f]{64}") ||
+            if(!Boolean.TRUE.equals(reply.opt("verified")) || !"executed".equals(reply.opt("status")) ||
+                !call.digest.equals(reply.opt("revision")) || !call.digest.equals(data.opt("digest")) ||
+                !"ok".equals(data.opt("status")) || !proof.equals(stepProof(call,data)) ||
                 !owner.equals(data.opt("owner")) || !call.name.equals(data.opt("name")) ||
                 !(data.opt("output") instanceof String output) || !StandardCharsets.UTF_8.newEncoder().canEncode(output))
               throw new IOException("Unconfirmed step");
+            if(!resumed)runner.checkpoint(planId,i,reply);
+            JSONObject summary=new JSONObject().put("name",call.name).put("revision",call.digest).put("proof",proof);
+            if(resumed)summary.put("resumed",true);
             text=output;
-            steps.put(new JSONObject().put("name",call.name).put("revision",call.digest).put("proof",proof));
+            steps.put(summary);
             proofs.append('\n').append(proof);
             continue;
           }
-          failure=reply.optString("code","unconfirmed");
+          failure=resumed?"unconfirmed":reply.optString("code","unconfirmed");
         }
       } catch(Exception e) {
-        failure=e instanceof SecurityException ? "denied" :
+        failure=pending ? "unconfirmed" : e instanceof SecurityException ? "denied" :
             e instanceof ConcurrentModificationException ? "stale" : "unconfirmed";
       }
       return new JSONObject().put("ok",false).put("code",steps.length()==0?failure:"partial")

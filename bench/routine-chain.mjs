@@ -35,6 +35,8 @@ assert.notEqual(single,id);
 const gated=invoke([{...b,when:'empty'},c]);
 assert.equal(request.then[0].when,'empty');
 assert.notEqual(gated,id);
+assert.notEqual(invoke([{...b,when:'empty',repeat:2},c]),gated);
+assert.equal(request.then[0].repeat,2);
 assert.notEqual(invoke([{...b,when:'nonempty'},c]),gated);
 assert.notEqual(invoke([c,b]),id);
 assert.equal(invoke([{digest:b.digest,name:b.name},c]),id);
