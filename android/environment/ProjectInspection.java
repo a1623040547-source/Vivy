@@ -33,6 +33,31 @@ final class ProjectInspection {
     return files.getString(key);
   }
 
+  // Validate all pages against one snapshot before SharedSpace records any evidence.
+  static JSONObject group(String revision,JSONObject files,JSONObject q,String root) throws Exception {
+    if(!revision.equals(q.opt("revision")) || q.has("offset") || q.has("path"))
+      throw new IOException("Use current revision and paths only.");
+    JSONArray paths=q.getJSONArray("paths"), rows=new JSONArray();
+    if(paths.length()<1 || paths.length()>8)throw new IOException("Expected 1-8 paths.");
+    Set<String> seen=new HashSet<>();
+    boolean partial=false;
+    for(int i=0;i<paths.length();i++){
+      if(!(paths.opt(i) instanceof String key) || key.isBlank() || key.length()>400 || !key.startsWith(root))
+        throw new IOException("Invalid project path.");
+      if(!seen.add(key))continue;
+      String body=load(files,key);
+      int end=Math.min(body.length(),12000);
+      if(end<body.length() && Character.isLowSurrogate(body.charAt(end)))end--;
+      JSONObject row=new JSONObject().put("revision",revision).put("path",key).put("body",body.substring(0,end));
+      if(end<body.length()){row.put("next",end);partial=true;}
+      rows.put(row);
+    }
+    JSONObject result=new JSONObject().put("files",rows);
+    if(partial)result.put("partial",true);
+    if(result.toString().length()>40000)throw new IOException("Read fewer files or page one path.");
+    return result;
+  }
+
   static JSONObject inspect(String project,String revision,String title,JSONObject files,JSONObject q) throws Exception {
     JSONObject out=new JSONObject().put("revision", revision);
     switch (q.getString("action")) {

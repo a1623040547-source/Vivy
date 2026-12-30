@@ -95,12 +95,9 @@ function projectDecision(action) {
     case "search":
       return next(projectCall({action: op, query: action.query}));
     case "read":
-      if (action.paths === undefined) return next(projectRead(action.path, action.offset));
-      {
-        const group = readGroup(action);
-        if (group.files.some(row => row.next != null)) group.partial = true;
-        return next(group);
-      }
+      if (s.readOnly && action.paths !== undefined)
+        return next(projectCall({action:"read", paths:action.paths, revision:p.revision}));
+      return next(action.paths !== undefined ? readGroup(action) : projectRead(action.path, action.offset));
     case "batch":
     case "edit":
     case "patch":

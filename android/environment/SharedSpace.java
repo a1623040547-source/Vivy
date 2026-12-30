@@ -348,13 +348,17 @@ final class SharedSpace {
           throw new IOException("Note project changed.");
         NoteScope.beforeWrite(h.data(prior), q.getJSONArray("changes"), target.getString("revision"), prior.rev);
       }
-      reply = ProjectFiles.run(h, prior, q);
-      if(command && "read".equals(q.optString("action")) && a.task.optBoolean("readOnly") && a.task.has("roomOwner")){
-        String file=reply.getString("path");
-        if(file.startsWith(path.root)){
-          String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);
-          new RoomOrders(db).recordRead(a.task.optString("taskId"),a.thread,h.scope+"/"+pkg+suffix,
-              path.path,prior.rev,file);
+      boolean research=command && "read".equals(q.optString("action")) && a.task.optBoolean("readOnly") && a.task.has("roomOwner");
+      boolean group=research && q.has("paths");
+      reply = group ? ProjectInspection.group(prior.rev,h.data(prior),q,path.root) : ProjectFiles.run(h, prior, q);
+      if(research){
+        JSONArray rows=group ? reply.getJSONArray("files") : new JSONArray().put(reply);
+        RoomOrders orders=new RoomOrders(db);
+        String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);
+        for(int i=0;i<rows.length();i++){
+          String file=rows.getJSONObject(i).getString("path");
+          if(file.startsWith(path.root))
+            orders.recordRead(a.task.optString("taskId"),a.thread,h.scope+"/"+pkg+suffix,path.path,prior.rev,file);
         }
       }
       if(command && reply.optBoolean("saved"))
