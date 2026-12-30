@@ -471,6 +471,8 @@ final class ProviderTest {
               Set.of("pending","Running").contains(state)));
         }
     room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'location.current',inputs:{}}}"));
+    room.action("app_operation",new JSONObject("{name:'android.catalog',args:{group:peer}}"));
+    room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'peer.prepare',inputs:{summary:'Review the report'}}}"));
     room.action("app_operation",new JSONObject("{name:'android.catalog',args:{group:alarm}}"));
     room.action("app_operation",new JSONObject("{name:'android.run',args:{operation:'alarm.draft',inputs:{hour:7,minute:30}}}"));
     check("waiting".equals(NativeTools.outcome("app_operation",new JSONObject("{status:launch_requested,nextAction:check_clock}"))));

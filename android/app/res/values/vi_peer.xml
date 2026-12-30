@@ -46,4 +46,5 @@
     <string name="vi_peer_current">Current task</string>
     <string name="vi_peer_manual">Use a shared message</string>
     <string name="vi_peer_changed">The chat changed. Reopen Devices to review the current task.</string>
+    <string name="vi_peer_prepared">Agent summary · review before sharing</string>
 </resources>

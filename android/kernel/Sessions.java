@@ -15,6 +15,7 @@ final class Sessions {
   private final Main a;
   private SQLiteDatabase db;
   private int size;
+  PeerSummary peerSummary; // UI thread only. No durable draft or model history.
   private final MutableState<Integer> revision =
       SnapshotStateKt.mutableStateOf(0, SnapshotStateKt.structuralEqualityPolicy());
 
@@ -136,6 +137,7 @@ final class Sessions {
   }
 
   private void restoreSelection() throws Exception {
+    peerSummary = null;
     Versions v = a.versions;
     a.thread = v.get("context.id", "initial");
     if(a.thread.equals("initial")&&!exists("initial") && v.get("task","{}").equals("{}")){
@@ -380,6 +382,7 @@ final class Sessions {
   }
 
   void append(String role, String text) {
+    if ("user".equals(role)) peerSummary = null;
     db.beginTransaction();
     try {
       insert(size + 1, role, text);

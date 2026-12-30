@@ -44,6 +44,7 @@ internal object AndroidEnvironment {
         "health.status" to "Check Android 14+ Health Connect read access for steps. No records or permission prompt.",
         "health.steps" to "Only for a user-requested step total. Inputs: source (exact Android package ID), startMs and endMs (Unix milliseconds, last 30 days), optional requestPermission=true. Ask for missing details. Requires foreground confirmation each time. No raw records. no_data is not zero. Never retry refusal.",
         "bluetooth.status" to "Adapter power state. Separate permissionStatus. No scan or connection.",
+        "peer.prepare" to "Only for a requested device handoff in the current ordinary foreground chat. Supply summary: concise single line (1–400 UTF-16 units) of the current request, no private details. No send. User reviews in Environment → Devices.",
         "surfaces.status" to "Home widgets and system surfaces. Long-press the Vivy tile to choose Open Vivy or Device storage. Unlock to use. Registration does not imply user placement. No persistent pairing. Environment → Devices lets the user review the current task text and share a draft. Receive via temporary same-Wi-Fi pairing with code comparison. No agent send or remote execution.",
         "surfaces.refresh" to "Refresh existing storage widgets without opening the app."
     )
@@ -65,6 +66,26 @@ internal object AndroidEnvironment {
         private var visit=window?.foregroundEpoch
         private val page=window?.pages?.generation
         private val seq=TurnStore.seq(host.task)
+        private val peerGeneration=if(key=="peer.prepare") host.space.observe() else -1
+        private var prepared:Pair<PeerSummary,JSONObject>?=null
+        fun preparePeer(input:JSONObject):JSONObject {
+            fun reject(reason:String)=JSONObject().put("status","unavailable").put("reason",reason)
+            val summary=PeerSummary.summary(input) ?: return reject("invalid_summary")
+            if(host.agentScope!=null || host.recoveryThread!=null || window!==host)
+                return reject("ordinary_chat_required")
+            return try {
+                val target=host.space.target()
+                val expected=PeerSummary.source(host.task,thread,target.optString("id"))
+                if(expected.isEmpty()) return reject("ordinary_chat_required")
+                val visible=host.sessions.peerText(thread,seq,expected)
+                val draft=PeerSummary.prepare(summary,thread,host.task,seq,target,peerGeneration,epoch,visible)
+                    ?: return reject("source_changed")
+                prepared=draft to target
+                JSONObject().put("status","prepared").put("sent",false).put("requiresUserAction",true)
+                    .put("nextAction","review_in_environment_devices")
+            } catch (_:Exception) { reject("workspace_unavailable") }
+        }
+
         private val viewer=if(key.startsWith("playback.") && host===window && window?.pages?.active==false)
             host.viewerControl else null
         fun playback(action:String, input:JSONObject):JSONObject {
@@ -155,6 +176,18 @@ internal object AndroidEnvironment {
                     (reason=="foreground_required" || answer.optString("status")=="requested")) return answer
                 return JSONObject().put("status","unavailable").put("reason","scope_changed")
             }
+            // Commit only on the original task's UI callback. Do not replace an open editor.
+            if(key=="peer.prepare" && answer.optString("status")=="prepared") {
+                val (draft,target)=prepared ?: return JSONObject().put("status","unavailable").put("reason","source_changed")
+                val live=host.live
+                if(current()!==host || live==null || !live.current() || live.trial ||
+                    host.agentScope!=null || host.recoveryThread!=null ||
+                    !draft.matches(host.thread,host.task,TurnStore.seq(host.task),target,host.space.observe(),host.access.epoch()) ||
+                    (WorkspacePath.resolve(draft.path).host() && target.optString("revision")!=host.versions.id.toString()) ||
+                    host.versions.get(PeerDraft.slot(thread,draft.path),"").isNotEmpty())
+                    return JSONObject().put("status","unavailable").put("reason","foreground_or_link_changed")
+                host.sessions.peerSummary=draft
+            }
             if(key=="health.steps" && StepWindow.hasData(answer)) {
                 if(current()==null) return StepWindow.failure("scope_changed")
                 if(!AndroidHealth.allowed(host)) return StepWindow.failure("permission_changed")
@@ -196,6 +229,7 @@ internal object AndroidEnvironment {
             catch (_:SecurityException) { reject("workspace_access_changed") }
             catch (_:Exception) { reject("workspace_io_error").put("next","check_folder_and_list_before_retry") }
         }
+        if(key=="peer.prepare")return scope.preparePeer(input)
         if(key=="alarm.status")return AndroidAlarm.status(host)
         if(key=="alarm.draft")return AndroidAlarm.request(host,scope,input)
         if(key=="calendar.draft") {

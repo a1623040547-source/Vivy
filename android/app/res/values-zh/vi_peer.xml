@@ -46,4 +46,5 @@
     <string name="vi_peer_current">当前任务</string>
     <string name="vi_peer_manual">使用分享消息</string>
     <string name="vi_peer_changed">会话已变化，请重新打开“设备”核对当前任务。</string>
+    <string name="vi_peer_prepared">智能体摘要 · 分享前请核对</string>
 </resources>

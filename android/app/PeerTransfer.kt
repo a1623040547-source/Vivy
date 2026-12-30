@@ -25,7 +25,15 @@ import org.json.JSONObject
     val observed=host.space.observe()
     val revision=remember { observed }
     val seq=remember { host.task?.let { TurnStore.seq(it) } ?: 0 }
-    fun sameSource()=screen.current() && !screen.trial &&
+    val prepared=remember {
+        host.sessions.peerSummary?.takeIf { host.access.full() && host.agentScope==null &&
+            host.recoveryThread==null && it.matches(thread,host.task,seq,target,revision,host.access.epoch()) &&
+            host.versions.get(PeerDraft.slot(thread,path),"").isEmpty() }
+    }
+    fun summaryCurrent()=prepared==null || (host.access.full() && host.agentScope==null &&
+        host.recoveryThread==null && prepared.matches(host.thread,host.task,seq,target,observed,host.access.epoch()) &&
+        (!WorkspacePath.resolve(path).host() || target.optString("revision")==host.versions.id.toString()))
+    fun sameSource()=summaryCurrent() && screen.current() && !screen.trial &&
         thread==host.thread && host.sessions.count()==count && task==host.task?.optString("taskId").orEmpty() &&
         revision==host.space.observe() && path==WorkspacePath.resolve(host.space.currentProject()).path &&
         seq==(host.task?.let { TurnStore.seq(it) } ?: 0)
@@ -35,12 +43,8 @@ import org.json.JSONObject
         var link by remember { mutableStateOf(host.versions.get(slot,"")) }
         var linked by remember { mutableStateOf(link.startsWith("reply:")) }
         val source=remember {
-            host.task?.takeIf { request ->
-                link.isEmpty() && thread==host.thread && !screen.trial && host.recoveryThread==null && task.isNotEmpty() &&
-                    request.optString("thread")==thread && project.isNotEmpty() && request.optString("targetId")==project &&
-                    seq in 1..count && !request.optBoolean("manual") && !request.optBoolean("reviewOnly") &&
-                    !request.has("scheduledBy") && !request.has("reviewOf") && !request.has("roomOwner")
-            }?.optString("requirement").orEmpty()
+            if(link.isEmpty() && thread==host.thread && !screen.trial && host.recoveryThread==null &&
+                seq in 1..count) PeerSummary.source(host.task,thread,project) else ""
         }
         val context by produceState<Pair<String,String>?>(null) {
             value=withContext(host.workspace.asCoroutineDispatcher()) {
@@ -51,7 +55,12 @@ import org.json.JSONObject
         }
         val ready=context
         val title=ready?.first.orEmpty()
-        val seed=ready?.second.orEmpty()
+        val fromAgent=prepared!=null && !ready?.second.isNullOrEmpty()
+        val seed=if(fromAgent) requireNotNull(prepared).text else ready?.second.orEmpty()
+        LaunchedEffect(ready) {
+            if(ready!=null && prepared!=null && host.sessions.peerSummary===prepared)
+                host.sessions.peerSummary=null
+        }
         var body by remember(seed) { mutableStateOf(seed) }
         fun change(expected:String,next:String):Boolean {
             if(!current() || !host.sessions.changePeerLink(thread,path,expected,next)) return false
@@ -76,7 +85,7 @@ import org.json.JSONObject
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else if(!sameSource()) {
             SkillNote(host.getString(R.string.vi_peer_changed))
-            if(thread==host.thread && screen.current() && !screen.trial && observed==revision && body.isNotEmpty())
+            if(prepared==null && thread==host.thread && screen.current() && !screen.trial && observed==revision && body.isNotEmpty())
                 androidx.compose.foundation.text.selection.SelectionContainer { Text(body) }
         } else {
             if(!nearby) Row {
@@ -134,7 +143,11 @@ import org.json.JSONObject
                 }
             } else {
                 OutlinedTextField(body,{ body=it;status="" },Modifier.fillMaxWidth(),
-                    label={Text(host.getString(if(seed.isEmpty())R.string.vi_peer_summary else R.string.vi_peer_current))},
+                    label={Text(host.getString(when {
+                        fromAgent -> R.string.vi_peer_prepared
+                        seed.isEmpty() -> R.string.vi_peer_summary
+                        else -> R.string.vi_peer_current
+                    }))},
                     minLines=2,maxLines=7,isError=body.isNotBlank() && outgoing==null,
                     supportingText={ Text(if(body.isNotEmpty() && outgoing==null && text.length<=400)
                         host.getString(R.string.vi_peer_short_text) else "${text.length} / 400") })

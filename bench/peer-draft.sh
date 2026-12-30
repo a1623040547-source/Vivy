@@ -56,3 +56,11 @@ assert db.execute(sql,("a",)).fetchall()==[(2,"visible")]
 assert not db.execute(sql,("c",)).fetchall()
 print("PASS preview source excludes earlier requests, assistant answers and other chats")
 PYTHON
+
+# With the same org.json jar used by protocol.sh, also exercise Agent preparation.
+if [ -n "${1:-}" ]; then
+  cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
+  cp=$(find "$cache"/org.jetbrains.kotlin/{kotlin-compiler-embeddable,kotlin-stdlib,kotlin-script-runtime,kotlin-reflect} "$cache"/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm "$cache"/org.jetbrains/annotations -name '*.jar'|paste -sd: -)
+  java -Xmx384m -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect -cp "$1:$out:$cp" android/bridge/PeerSummary.kt bench/PeerSummaryTest.kt -d "$out"
+  java -cp "$1:$out:$cp" app.vivy.android.PeerSummaryTestKt
+fi
