@@ -140,6 +140,11 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
                 }
                 drawPath(path,color,style=Stroke(w,join=StrokeJoin.Round))
             }
+            "latest" -> {
+                line(12,4,12,16)
+                line(6,10,12,16); line(12,16,18,10)
+                line(5,20,19,20)
+            }
             "arrow" -> { line(6,9,12,15); line(12,15,18,9) }
             "add" -> { line(4,12,20,12); line(12,4,12,20) }
             "search" -> {
@@ -237,6 +242,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language == "zh"
     val hasPending = !s.trial && s.host.attachments.hasPending()
     val extensions = rememberTextExtensions(s, zh)
+    var offerLatest by remember(s, s.readingVisit) { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 380.dp
         val strips = listOf(spec.top,spec.bottom).count { it.isNotEmpty() }
@@ -246,7 +252,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
         val extraLimit = share.coerceAtMost(78.dp) * extraRows
         val stripLimit = ((free - extraLimit) / strips.coerceAtLeast(1)).coerceAtMost(218.dp)
         Column(Modifier.fillMaxSize()) {
-            Toolbar(s, zh, openSidebar)
+            Toolbar(s, zh, offerLatest, openSidebar)
             if (!s.trial) s.host.pages.CalendarReturn(s.view, Color(spec.ink))
             Strip(s,spec.top,"top",stripLimit)
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
@@ -280,7 +286,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                             }
                         }
                     }
-                } else if (s.historyReady) key(s.readingVisit) { Thread(s, extensions) }
+                } else if (s.historyReady) key(s.readingVisit) { Thread(s, extensions) { offerLatest = it } }
                 // Cover the outgoing transcript while the drawer slides away. Keep
                 // its reading anchor mounted in case the gesture is cancelled.
                 if (s.switchingChat || !s.historyReady) {
@@ -302,7 +308,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
 }
 
 @Composable
-private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
+private fun Toolbar(s: ChatScreen, zh: Boolean, offerLatest: Boolean, openSidebar: () -> Unit) {
     val ink = Color(s.spec.ink)
     val focus = LocalFocusManager.current
     val panel = remember(s) { if (s.trial) null else WorkspacePanel(s.host) }
@@ -342,6 +348,13 @@ private fun Toolbar(s: ChatScreen, zh: Boolean, openSidebar: () -> Unit) {
                 }
             }
             "new" -> {
+                if (offerLatest && !s.switchingChat && s.historyReady && !s.restoreFailed) {
+                    val latest = stringResource(R.string.vi_chat_latest)
+                    IconButton(s::goToLatest, Modifier.semantics {
+                        contentDescription=latest
+                        testTag="goToLatest"
+                    }) { Glyph("latest", ink) }
+                }
                 if (s.switchingChat) {
                     // Keep the toolbar geometry without exposing the outgoing thread's mode.
                     Box(Modifier.size(48.dp), contentAlignment=Alignment.Center) {
@@ -632,7 +645,7 @@ private data class MessagePart(val seq:Int, val role:String, val original:String
     val key:String = "$seq/message/$index")
 
 @Composable
-private fun BoxScope.Thread(s:ChatScreen, extensions:TextExtensions) {
+private fun Thread(s:ChatScreen, extensions:TextExtensions, onReadingPast:(Boolean)->Unit) {
     val owner=remember(s){s.host.thread}
     val items=s.messages
     val total=remember(items) { if (s.trial) items.length() else s.host.sessions.count() }
@@ -838,15 +851,9 @@ private fun BoxScope.Thread(s:ChatScreen, extensions:TextExtensions) {
         }
 
     }
-    val away by remember(state) { derivedStateOf { state.canScrollForward } }
-    if (!s.trial && !follow && (!atLive || away)) {
-        val latest = stringResource(R.string.vi_chat_latest)
-        Surface(onClick=s::goToLatest, shape=CircleShape, shadowElevation=3.dp,
-            color=Color(spec.paper), contentColor=Color(spec.ink),
-            modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=8.dp).size(48.dp)
-                .semantics { contentDescription=latest; role=Role.Button; testTag="goToLatest" }) {
-            Box(contentAlignment=Alignment.Center) { Glyph("arrow",Color(spec.ink)) }
-        }
+    LaunchedEffect(state, follow, atLive) {
+        if (!s.trial) snapshotFlow { !follow && (!atLive || state.canScrollForward) }
+            .collect { onReadingPast(it) }
     }
 }
 
