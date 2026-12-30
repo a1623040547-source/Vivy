@@ -33,8 +33,19 @@ internal object CalendarDraft {
         }
     }
 
+    private fun editor() = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+
+    fun status(context: Context, read: JSONObject): JSONObject {
+        // Package visibility can hide a handler even when dispatch works.
+        val visible = editor().resolveActivity(context.packageManager) != null
+        return JSONObject().put("status", "available").put("scope", "calendar_capabilities")
+            .put("editor", if (visible) "advertised" else "unknown")
+            .put("readPermission", read).put("requiresUserAction", true)
+            .put("saveReceipt", false)
+    }
+
     fun open(target: Context, title: String, start: Long, end: Long) {
-        target.startActivity(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        target.startActivity(editor()
             .putExtra(CalendarContract.Events.TITLE, title)
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)

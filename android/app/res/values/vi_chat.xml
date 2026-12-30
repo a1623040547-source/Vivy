@@ -12,4 +12,5 @@
     <string name="vi_chat_options">Chat options</string>
     <string name="vi_chat_plan_mode">Plan mode</string>
     <string name="vi_chat_add_attachments">Add attachments</string>
+    <string name="vi_calendar_handoff">Review and save in Calendar. Vivy can’t confirm the save.</string>
 </resources>

@@ -49,7 +49,7 @@ internal object AndroidDevices {
     fun call(context: Context, name: String, args: JSONObject): JSONObject? = try {
         when (name) {
             "android.sensors.list", "android.sensors.read" -> sensors(context, name, args)
-            "android.calendar.status" -> access(context, "READ_CALENDAR").put("scope", "read_permission")
+            "android.calendar.status" -> CalendarDraft.status(context, access(context, "READ_CALENDAR"))
             "android.health.status" -> when {
                 Build.VERSION.SDK_INT < 34 -> result("unsupported", "native_health_connect_requires_api_34")
                 context.getSystemService(Context.HEALTHCONNECT_SERVICE) == null -> result("unavailable", "health_connect")

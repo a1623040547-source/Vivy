@@ -21,7 +21,7 @@ internal object AndroidEnvironment {
         "notifications.request" to "Request permission only when the user asks for task notifications. Check notifications.status if pending. Never loop.",
         "sensors.list" to "Default sensors and units.",
         "sensors.read" to "Single foreground sample. Supply sensor from sensors.list.",
-        "calendar.status" to "Calendar read permission only. Independent of calendar.draft.",
+        "calendar.status" to "Check visible event editor and read permission separately. An unseen editor may still handle calendar.draft. No calendar access.",
         "calendar.draft" to "Only for a requested timed event. Foreground handoff to a calendar editor with title (1–256 characters), startMs and endMs (integer Unix milliseconds, end after start). User decides whether to save. Never report it saved or retry automatically.",
         "media.status" to "User-driven picker capabilities.",
         "media.probe" to "Local media metadata only. All media tools take path: current chat attachment, checkout file or earlier output. Results stay in this workspace.",
@@ -162,6 +162,10 @@ internal object AndroidEnvironment {
                     CalendarDraft.request(input) { title, start, end ->
                         val target=scope.current() ?: return@request false
                         CalendarDraft.open(target,title,start,end)
+                        runCatching {
+                            android.widget.Toast.makeText(target, R.string.vi_calendar_handoff,
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
                         true
                     }
                 }
