@@ -328,22 +328,26 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
     }
 
-    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null):JSONObject? {
+    suspend fun sendAgent(roomId:String,sourceUid:String,goal:String,guidance:String,resumeJob:String="",event:JSONObject?=null,shareId:String="",persona:String="",delivery:RoomDocument?=null,citationLabel:String?=null):JSONObject? {
         check(current() && visible() && host.gateway.ready())
         require(goal.isNotBlank() && goal.length<=1600 && guidance.length<=2200 && persona.length<=2200)
         require(java.util.UUID.fromString(sourceUid).toString()==sourceUid)
+        // A native selection can supply a display label only. It never grants a file or tool.
+        if(citationLabel!=null)require(delivery==null && event==null && resumeJob.isEmpty() &&
+            guidance.isNotBlank() && citationLabel.isNotBlank() && citationLabel.length<=240 &&
+            citationLabel.none(Char::isISOControl))
         val owner=scope(roomId)
         openingNow?.stop()
         val admission="$owner/$sourceUid"
         if(host.roomAdmissions.putIfAbsent(admission,"")!=null)return null
         try {
             SessionLog.roomSubmit(host,sourceUid,goal.length,guidance.length)
-            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery)
+            return dispatch(roomId,sourceUid,goal,guidance,resumeJob,event,shareId,owner,persona,delivery,citationLabel)
         } finally { host.roomAdmissions.remove(admission) }
     }
 
     private suspend fun dispatch(roomId:String,sourceUid:String,goal:String,guidance:String,
-                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?):JSONObject? {
+                                 resumeJob:String,event:JSONObject?,shareId:String,owner:String,persona:String,delivery:RoomDocument?,citationLabel:String?):JSONObject? {
         val epoch=host.access.epoch()
         val model=host.gateway.profileKey()
         // Snapshot the sending page before any suspension. Detached agents keep
@@ -420,7 +424,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         }
         w.agentPersona=persona.takeIf { event==null && it.isNotBlank() }
         // Keep a display-only label in the user row. It conveys no future access.
-        w.agentDelivery=delivery?.let {
+        w.agentDelivery=citationLabel ?: delivery?.let {
             check(it.owner==owner && old==null && event==null)
             (it.ref.kind.substringAfter(" · ").take(240)+if(it.previewResult.isEmpty())"" else " · "+it.previewResult).take(240)
         }
