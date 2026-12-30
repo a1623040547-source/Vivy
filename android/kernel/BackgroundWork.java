@@ -60,7 +60,8 @@ final class BackgroundWork {
         // may attach a correction or establish that the message was independent.
         if("independent".equals(c.getString(6)))continue;
         if(!"correction".equals(c.getString(6)) || c.getString(5).length()>800)return null;
-        if(updates.length()==0)updates.put(new JSONObject().put("id",c.getString(3)).put("text",c.getString(5)));
+        if(updates.length()>=3)return null;
+        updates.put(new JSONObject().put("id",c.getString(3)).put("text",c.getString(5)));
       }
     }
     return null;
@@ -76,12 +77,17 @@ final class BackgroundWork {
     if(updates.length()>0){
       JSONObject row=updates.getJSONObject(0);
       if(!row.getString("id").equals(decision))return "";
-      correction=row.getString("text");
-      if(correction.isBlank())return "";
+      JSONArray ordered=new JSONArray();
+      for(int i=updates.length()-1;i>=0;i--){
+        String text=updates.getJSONObject(i).getString("text");
+        if(text.isBlank())return "";
+        ordered.put(text);
+      }
+      correction=ordered.toString();
     }else if(!"continue".equals(decision))return "";
     if(step.has("nextGoal") && correction.isEmpty())return step.getString("nextGoal");
     String goal="Inspect the saved project first. Finish and verify only missing work within this assignment. Do not repeat completed actions.\n"
-        +review.getString("assignment")+(correction.isEmpty()?"":"\nUser correction within this scope: "+correction);
+        +review.getString("assignment")+(correction.isEmpty()?"":"\nUser corrections within scope, oldest first: "+correction);
     return goal.length()<=4000?goal:"";
   }
 

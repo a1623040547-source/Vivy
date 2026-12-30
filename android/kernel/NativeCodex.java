@@ -600,7 +600,7 @@ final class NativeCodex {
             if(step.has("review")){
               JSONArray choices=new JSONArray(), updates=step.getJSONObject("review").getJSONArray("updatesNewestFirst");
               if(updates.length()==0)choices.put("continue");
-              for(int k=0;k<updates.length();k++)choices.put(updates.getJSONObject(k).getString("id"));
+              else choices.put(updates.getJSONObject(0).getString("id"));
               props.put("reviewed",new JSONObject().put("type","string").put("enum",new JSONArray().put(step.getString("reviewKey"))))
                   .put("decision",new JSONObject().put("type","string").put("enum",choices));
               required.put("reviewed").put("decision");
