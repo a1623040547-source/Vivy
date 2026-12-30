@@ -236,7 +236,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
             if(query.isBlank()) item(key="destinations") {
-                MenuRow("folder", if (zh) "工作空间" else "Workspace", ink) {
+                MenuRow("folder", s.host.getString(R.string.vi_workspace_title), ink) {
                     visit { WorkspacePanel(s.host).show() }
                 }
                 MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { visit { openSkillLibrary(s) } }

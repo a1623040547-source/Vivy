@@ -26,19 +26,20 @@ final class SharedSpace {
   private SpaceHistory.Entry output;
   private JSONObject cachedInfo;
   private String operationScope = "";
-  String name = "", status = "";
+  String name = "";
+  private int statusId, skippedCount;
+
+  String getStatus() {
+    if (statusId == 0) return "";
+    return statusId == R.string.vi_workspace_skipped
+        ? a.getString(R.string.vi_workspace_skipped, skippedCount) : a.getString(statusId);
+  }
   boolean syncing;
   private boolean again, closed;
   private final Runnable publish = () -> sync(false);
 
   SharedSpace(Main main) {
     a = main;
-  }
-
-  private String msg(String en, String zh) {
-    return "zh".equals(a.getResources().getConfiguration().getLocales().get(0).getLanguage())
-        ? zh
-        : en;
   }
 
   private void changed() {
@@ -69,7 +70,7 @@ final class SharedSpace {
       if (granted(uri)) {
         history = new SpaceHistory(db, id);
         name = prefs.getString("name", "Vivy");
-      } else status = msg("Access expired. Choose the folder again.", "目录授权失效，请重新选择。");
+      } else statusId = R.string.vi_workspace_expired;
     }
   }
 
@@ -429,7 +430,7 @@ final class SharedSpace {
         String id = c.getString(0), key = c.getString(1);
         if (!project.isEmpty() && !key.equals(project) && !key.startsWith("/shared/"+project+"/")) continue;
         if ((id.equals(a.thread) && (a.running || a.busy)) || a.requests.state(id) != null) {
-          a.message(msg("A task is still using this project.", "仍有任务在使用这个项目。"));
+          a.message(a.getString(R.string.vi_workspace_in_use));
           return true;
         }
       }
@@ -446,7 +447,7 @@ final class SharedSpace {
     uri = null;
     history = null;
     name = "";
-    status = "";
+    statusId = 0;
     changed();
   }
 
@@ -501,12 +502,8 @@ final class SharedSpace {
                     FolderGrants.finish(a,next,0);
                     if(!next.equals(previous))FolderGrants.release(a,previous,owned);
                   }
-                  status =
-                      skipped == 0
-                          ? msg("Synced", "已同步")
-                          : msg(
-                              "Skipped " + skipped + " incomplete records",
-                              "已跳过 " + skipped + " 条不完整记录");
+                  skippedCount = skipped;
+                  statusId = skipped == 0 ? R.string.vi_workspace_synced : R.string.vi_workspace_skipped;
                   done(notify);
                 });
           } catch (Exception error) {
@@ -514,10 +511,7 @@ final class SharedSpace {
                 () -> {
                   if (attach)FolderGrants.finish(a,next,added);
                   if (closed) return;
-                  status =
-                      msg(
-                          "Sync failed. Check folder access and capacity. Local changes kept.",
-                          "同步失败，请检查目录授权与容量。本机修改已保留。");
+                  statusId = R.string.vi_workspace_sync_failed;
                   if (!attach && !granted(next)) history = null;
                   done(true);
                 });
@@ -528,7 +522,7 @@ final class SharedSpace {
   private void done(boolean notify) {
     syncing = false;
     changed();
-    if (notify) a.message(status);
+    if (notify) a.message(getStatus());
     if (again) {
       again = false;
       sync(false);
@@ -555,7 +549,7 @@ final class SharedSpace {
     try {
       a.startActivityForResult(i, folder ? FOLDER : IMPORT);
     } catch (Exception error) {
-      a.message(msg("Picker unavailable", "无法打开系统选择器"));
+      a.message(a.getString(R.string.vi_workspace_picker));
     }
   }
 
@@ -565,7 +559,7 @@ final class SharedSpace {
 
   private void export(SpaceHistory.Entry e, boolean device) {
     if ((!device && (!connected() || !granted(uri))) || syncing) {
-      a.message(msg("Wait for sync or reconnect the folder.", "请等待同步完成或重新连接目录。"));
+      a.message(a.getString(R.string.vi_workspace_wait_sync));
       return;
     }
     output = e;
@@ -581,7 +575,7 @@ final class SharedSpace {
       a.startActivityForResult(intent, EXPORT);
     } catch (Exception failed) {
       output = null;
-      a.message(msg("Picker unavailable", "无法打开系统选择器"));
+      a.message(a.getString(R.string.vi_workspace_picker));
     }
   }
 
@@ -611,7 +605,7 @@ final class SharedSpace {
               a.runOnUiThread(
                   () -> {
                     if (closed) return;
-                    status = msg("Saved", "已保存");
+                    statusId = R.string.vi_workspace_saved;
                     if (request == IMPORT) again = true;
                     done(true);
                   });
@@ -619,17 +613,14 @@ final class SharedSpace {
               a.runOnUiThread(
                   () -> {
                     if (!closed) {
-                      status =
-                          msg(
-                              "File operation failed. Import limit is 1 MiB.",
-                              "文件操作失败，导入上限为 1 MiB。");
+                      statusId = R.string.vi_workspace_file_error;
                       done(true);
                     }
                   });
             }
           });
     } catch (Exception denied) {
-      a.message(msg("Unable to access that location.", "无法访问该位置。"));
+      a.message(a.getString(R.string.vi_workspace_denied));
     }
   }
 

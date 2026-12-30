@@ -8,9 +8,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
 /** The scope lives only while the foreground Environment page owns this form. */
-@Composable internal fun PeerNearby(host:Main,zh:Boolean,outgoing:PeerDraft.Note?,
+@Composable internal fun PeerNearby(host:Main,outgoing:PeerDraft.Note?,
     current:()->Boolean, save:(PeerDraft.Note)->String, done:(String)->Unit) {
-    fun t(en:String,cn:String)=if(zh) cn else en
     val receive=outgoing==null
     val owner=remember {host.permissionWindow()}
     val page=remember {host.pages.top}
@@ -77,37 +76,36 @@ import kotlinx.coroutines.channels.Channel
         }
     }
     SkillNote(when(state) {
-        Stage.STARTING -> t("Connecting over Wi-Fi…","正在通过无线局域网连接…")
-        Stage.LISTENING -> t("On the sending device choose this name within two minutes.","请在两分钟内从发送端选择此名称。")
-        Stage.FOUND -> t("Choose the name shown on the receiving device.","请选择接收设备显示的名称。")
-        Stage.COMPARE -> t("Check every group on both screens. Allow only if they match. The recipient can see the text once you both agree.",
-            "请逐组比对两边屏幕。完全相同才允许。双方确认后，对方即可看到文字。")
-        Stage.WAITING -> t("Waiting for the other device…","等待另一台设备…")
-        Stage.PREVIEW -> t("Review the draft. Adding it will not send it.","请核对草稿。放入输入框不会自动发送。")
-        Stage.RELEASED -> t("Save authorized. Waiting for confirmation…","已允许保存，正在等待确认…")
-        Stage.SAVED -> t("The recipient reports saving the draft. It cannot be recalled.","接收端已报告保存，无法追回。")
-        Stage.DUPLICATE -> t("This draft was already imported.","这份草稿已接收过。")
-        Stage.BLOCKED -> t("Not added. Use an idle chat with an empty composer.","未添加。请使用空闲且输入框为空的会话。")
-        Stage.CLOSED -> t("Connection closed. To retry, keep both devices on the same Wi-Fi with this page open.","连接已关闭。重试时请保持两台设备在同一无线局域网并打开此页。")
-        Stage.UNKNOWN -> t("Save unconfirmed. A saved copy cannot be recalled.","保存结果未知，已保存的副本无法追回。")
+        Stage.STARTING -> host.getString(R.string.vi_peer_connecting)
+        Stage.LISTENING -> host.getString(R.string.vi_peer_sender)
+        Stage.FOUND -> host.getString(R.string.vi_peer_recipient)
+        Stage.COMPARE -> host.getString(R.string.vi_peer_compare)
+        Stage.WAITING -> host.getString(R.string.vi_peer_waiting)
+        Stage.PREVIEW -> host.getString(R.string.vi_peer_review_draft)
+        Stage.RELEASED -> host.getString(R.string.vi_peer_authorized)
+        Stage.SAVED -> host.getString(R.string.vi_peer_saved)
+        Stage.DUPLICATE -> host.getString(R.string.vi_peer_imported)
+        Stage.BLOCKED -> host.getString(R.string.vi_peer_rejected)
+        Stage.CLOSED -> host.getString(R.string.vi_peer_closed_retry)
+        Stage.UNKNOWN -> host.getString(R.string.vi_peer_uncertain)
     })
     if(detail.isNotEmpty() && state!=Stage.FOUND) Text(detail,style=MaterialTheme.typography.titleMedium)
     when(state) {
         Stage.FOUND -> {
             Button({decide(true)}) {Text(detail)}
-            TextButton({decide(false)}) {Text(t("Look for another","查找其他设备"))}
+            TextButton({decide(false)}) {Text(host.getString(R.string.vi_peer_another))}
         }
-        Stage.COMPARE -> Button({decide(true)}) {Text(t("Match and allow","一致并允许"))}
-        Stage.PREVIEW -> Button({decide(true)}) {Text(t("Add to composer","放入输入框"))}
+        Stage.COMPARE -> Button({decide(true)}) {Text(host.getString(R.string.vi_peer_match))}
+        Stage.PREVIEW -> Button({decide(true)}) {Text(host.getString(R.string.vi_peer_add))}
         else -> Unit
     }
-    if(!active) TextButton({done("")}) {Text(t("Back","返回"))}
+    if(!active) TextButton({done("")}) {Text(host.getString(R.string.vi_peer_back))}
     else if(state!=Stage.RELEASED) {
         TextButton({
             val revoke=!receive
             stop()
-            done(if(revoke)t("Access closed. Previously viewed text cannot be recalled.","已关闭授权，已查看的文字无法追回。")
-                 else t("Connection closed.","连接已关闭。"))
-        }) {Text(if(receive)t("Cancel","取消") else t("Revoke","撤销授权"))}
+            done(if(revoke)host.getString(R.string.vi_peer_revoked)
+                 else host.getString(R.string.vi_peer_closed))
+        }) {Text(if(receive)host.getString(R.string.vi_workspace_cancel) else host.getString(R.string.vi_peer_revoke))}
     }
 }

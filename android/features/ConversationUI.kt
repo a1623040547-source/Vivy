@@ -253,7 +253,7 @@ private fun ChatBody(s: ChatScreen, openSidebar: () -> Unit) {
                 if (s.messages.length()==0 && s.arriving.isNotEmpty() && s.current()) {
                     Column(Modifier.fillMaxSize().padding(horizontal=spec.gutter.dp,vertical=18.dp),
                         horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                        if(s.origin.isNotEmpty()) ChatDestination(s.host,s.origin,zh,true)
+                        if(s.origin.isNotEmpty()) ChatDestination(s.host,s.origin,original=true)
                         UserBubble(s.arriving,spec)
                     }
                 } else if (s.messages.length()==0 && (s.trial || !s.working)) {
@@ -575,7 +575,7 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
                                 }
                             }
                         }
-                        control("schedule",if(zh)"定时任务" else "Scheduled tasks"){openSchedules(s.host)}
+                        control("schedule",s.host.getString(R.string.vi_schedule_title)){openSchedules(s.host)}
                         HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
                         Text(if(zh)"所有会话" else "All chats",Modifier.padding(horizontal=18.dp),
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
@@ -810,7 +810,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
                     val log = it.optJSONArray("activity")
                     val end = log?.optJSONObject(log.length()-1)
                     if (end != null && end.has("destination"))
-                        ChatDestination(s.host,end.getString("destination"),zh)
+                        ChatDestination(s.host,end.getString("destination"))
                 }
                 if(handoff!=null && handoff.taskId==it.optString("taskId"))SkillPanel(s,handoff,zh)
             }
@@ -825,7 +825,7 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions) {
             Column(Modifier.fillMaxWidth(),
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                if (seq==1 && part.index==0 && s.origin.isNotEmpty() && s.current()) ChatDestination(s.host,s.origin,zh,true)
+                if (seq==1 && part.index==0 && s.origin.isNotEmpty() && s.current()) ChatDestination(s.host,s.origin,original=true)
                 if (mine && !s.trial && s.current()) MessageAttachments(s, seq)
                 if (notice && showText) Text(text, fontSize=13.sp, lineHeight=19.sp,
                     color=Color(spec.ink).copy(alpha=.72f), modifier=Modifier.semantics { testTag="systemStatus" })

@@ -47,13 +47,12 @@ internal class WorkspacePanel(private val host: Main) {
     private val space = host.space
     private val thread = host.thread
     private val zh get() = host.resources.configuration.locales[0].language == "zh"
-    private fun t(en: String, cn: String) = if (zh) cn else en
     private fun runAction(action: () -> Unit) {
         if (host.isFinishing || host.isDestroyed || host.thread != thread) return
         try {
             action()
         } catch (_: Exception) {
-            host.message(t("Check the folder, revision and size, then try again.", "请检查目录授权、版本和大小后重试。"))
+            host.message(host.getString(R.string.vi_workspace_retry_folder))
         }
     }
 
@@ -125,7 +124,7 @@ internal class WorkspacePanel(private val host: Main) {
 
     private fun stamp(entry: SpaceHistory.Entry): String =
         DateUtils.formatDateTime(host, entry.at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME) +
-            if (entry.sent) "" else t(" · Local", " · 仅本机")
+            if (entry.sent) "" else " · " + host.getString(R.string.vi_workspace_local)
 
     private data class Choice(val title:String, val path:String, val scope:String, val chat:String)
     private val dispatcher = host.workspace.asCoroutineDispatcher()
@@ -141,16 +140,16 @@ internal class WorkspacePanel(private val host: Main) {
             val key=path.root+"skill.json"
             val local=if(path.host() && SkillAssembly.appId(key)!=null) runCatching {
                 val manifest=JSONObject(host.versions.live.getString(key))
-                t(manifest.getString("name"),manifest.optString("nameZh").ifBlank { manifest.getString("name") })
+                if (zh) manifest.optString("nameZh").ifBlank { manifest.getString("name") } else manifest.getString("name")
             }.getOrNull() else null
             mutableStateOf(if(local!=null) local to "Vivy" else
-                initial.ifBlank { if(path.host()) path.leaf() else t("Project","项目") } to "")
+                initial.ifBlank { if(path.host()) path.leaf() else host.getString(R.string.vi_workspace_project) } to "")
         }
         LaunchedEffect(path,tick) {
             val resolved = withContext(dispatcher) {
                 runCatching {
                     val target = space.target()
-                    if (target.optBoolean("deleted")) return@runCatching t("Project deleted","原项目已删除") to path.leaf()
+                    if (target.optBoolean("deleted")) return@runCatching host.getString(R.string.vi_workspace_deleted) to path.leaf()
                     if (target.optBoolean("unavailable")) return@runCatching null
                     if (path.host()) {
                         val member = host.skills.library.installed().firstOrNull { it.workspace == path.path }
@@ -162,7 +161,7 @@ internal class WorkspacePanel(private val host: Main) {
                     else name to ""
                 }.getOrNull()
             }
-            label = resolved ?: (t("Unavailable", "不可用") to path.leaf())
+            label = resolved ?: (host.getString(R.string.vi_workspace_unavailable) to path.leaf())
         }
         return label
     }
@@ -196,16 +195,16 @@ internal class WorkspacePanel(private val host: Main) {
         val active = currentTitle("Vivy")
         AnchoredMenu(true, dismiss, Modifier.width(304.dp).heightIn(max=456.dp)) {
             Column(Modifier.padding(horizontal=16.dp)){
-                Text(t("Switch workspace","切换工作空间"),fontSize=14.sp,modifier=Modifier.padding(vertical=8.dp),
+                Text(host.getString(R.string.vi_workspace_switch),fontSize=14.sp,modifier=Modifier.padding(vertical=8.dp),
                     color=MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
-                Line(active.first,listOf(t("✓ Current chat","✓ 当前会话"),active.second).filter{it.isNotBlank()}.joinToString(" · "),"folder") { dismiss() }
+                Line(active.first,listOf(host.getString(R.string.vi_workspace_current_chat),active.second).filter{it.isNotBlank()}.joinToString(" · "),"folder") { dismiss() }
                 if (choices==null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 for (item in choices.orEmpty().filter { detached || it.path != current }) {
-                    val action = if(item.chat.isEmpty()) t("New chat","新建会话") else t("Continue latest chat","继续最近会话")
+                    val action = if(item.chat.isEmpty()) host.getString(R.string.vi_workspace_new_chat) else host.getString(R.string.vi_workspace_latest)
                     val duplicate=choices.orEmpty().count{it.title==item.title}>1
                     val context=when{
                         duplicate -> item.path.substringAfterLast('/')
-                        item.path.startsWith("/shared/") -> t("Shared","共享")
+                        item.path.startsWith("/shared/") -> host.getString(R.string.vi_workspace_shared)
                         else -> ""
                     }
                     Line(item.title,listOf(action,context).filter{it.isNotBlank()}.joinToString(" · "),"folder") {
@@ -220,7 +219,7 @@ internal class WorkspacePanel(private val host: Main) {
                     }
                 }
                 HorizontalDivider()
-                Line(t("Manage workspace","管理工作空间"),navigate=true) { dismiss(); show() }
+                Line(host.getString(R.string.vi_workspace_manage),navigate=true) { dismiss(); show() }
             }
         }
     }
@@ -229,8 +228,8 @@ internal class WorkspacePanel(private val host: Main) {
     fun show() {
         if (host.thread != thread) return
         if (space.connected() && !space.syncing) space.sync(false)
-        host.pages.open(t("Workspace","工作空间"), scroll=false, action = {
-            IconButton({ create(true) },Modifier.semantics { contentDescription=t("New Android project","新建 Android 项目") }) {
+        host.pages.open(host.getString(R.string.vi_workspace_title), scroll=false, action = {
+            IconButton({ create(true) },Modifier.semantics { contentDescription=host.getString(R.string.vi_workspace_create_android) }) {
                 Glyph("add",MaterialTheme.colorScheme.onSurface)
             }
         }) { screen ->
@@ -267,18 +266,18 @@ internal class WorkspacePanel(private val host: Main) {
             val date=remember { java.text.SimpleDateFormat("MM-dd HH:mm:ss",java.util.Locale.getDefault()) }
             LazyColumn(Modifier.fillMaxSize()) {
                 item("heading"){
-                    Section(t("On this device","本机项目"))
+                    Section(host.getString(R.string.vi_workspace_device))
                     if (active.isEmpty() && space.currentProject().isNotEmpty())
-                        Note(t("Current chat folder unavailable","当前会话目录不可用"))
+                        Note(host.getString(R.string.vi_workspace_missing_chat_folder))
                 }
                 val split=rows.indexOfFirst { (it?.let { e -> "/local/"+e.item.substringAfter('/') } ?: WorkspacePath.HOST)==expanded }
                 fun androidx.compose.foundation.lazy.LazyListScope.projectsRange(from:Int,to:Int){
                   items(to-from,key={i->rows[i+from]?.item ?: WorkspacePath.HOST}){i->
                     val entry=rows[i+from]
                     val mount=if(entry==null) WorkspacePath.HOST else "/local/"+entry.item.substringAfter('/')
-                    val title=entry?.title ?: t("Vivy source","Vivy 源码")
+                    val title=entry?.title ?: host.getString(R.string.vi_workspace_source)
                     val duplicate=entry!=null && (names[title] ?: 0)>1
-                    val hint=listOfNotNull(if(active==mount)t("✓ Current","✓ 当前") else null,
+                    val hint=listOfNotNull(if(active==mount)host.getString(R.string.vi_workspace_current) else null,
                         if(duplicate)mount.substringAfterLast('/') else null).joinToString(" · ")
                     Column(Modifier.animateItem()) {
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -291,17 +290,17 @@ internal class WorkspacePanel(private val host: Main) {
                                     projectCount=withContext(Dispatchers.IO){space.projectChats(mount).size}
                                     menu=entry
                                 }
-                            },Modifier.semantics{contentDescription=t("Options for ","管理项目 ")+title}) {
+                            },Modifier.semantics{contentDescription=host.getString(R.string.vi_workspace_project_options, title)}) {
                                 Glyph("options",MaterialTheme.colorScheme.onSurface)
                             }
                             if (entry==null) AnchoredMenu(vivy,{vivy=false}) {
                                 val build=Delivery.latestHost(host)
-                                if(build>0) DropdownMenuItem(text={Text(t("Save APK #$build as…","另存 APK · 第 $build 版"))},
+                                if(build>0) DropdownMenuItem(text={Text(host.getString(R.string.vi_workspace_save_build, build))},
                                     leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
                                         vivy=false
                                         runAction { Delivery.saveHostAs(host) }
                                     })
-                                DropdownMenuItem(text={Text(t("Acceptance records","验收记录"))},leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
+                                DropdownMenuItem(text={Text(host.getString(R.string.vi_workspace_records))},leadingIcon={Glyph("file",MaterialTheme.colorScheme.onSurface)},onClick={
                                     vivy=false
                                     scope.launch {
                                         val records=withContext(Dispatchers.IO) { runCatching {space.localAcceptance()} }
@@ -313,9 +312,9 @@ internal class WorkspacePanel(private val host: Main) {
                         }
                         CollapseBody(expanded==mount) {
                             Column(Modifier.padding(start=18.dp)) {
-                                Line(t("New chat","新建会话"),icon="add") { runAction { host.sessions.fresh(mount) } }
-                                Line(t("Choose subfolder","选择子目录"),icon="folder",navigate=true) { folders(mount) }
-                                if(chats?.isEmpty()==true) Note(t("No chats yet","尚无会话"))
+                                Line(host.getString(R.string.vi_workspace_new_chat),icon="add") { runAction { host.sessions.fresh(mount) } }
+                                Line(host.getString(R.string.vi_workspace_subfolder),icon="folder",navigate=true) { folders(mount) }
+                                if(chats?.isEmpty()==true) Note(host.getString(R.string.vi_workspace_empty_chats))
                             }
                         }
                     }
@@ -329,7 +328,7 @@ internal class WorkspacePanel(private val host: Main) {
                             date.format(java.util.Date(chat.updated())) else ""
                         val hint=listOf(stamp,chat.folder().substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ")
                         Box(Modifier.animateItem().padding(start=18.dp)){
-                            Line(label.ifBlank { t("Untitled chat","未命名会话") },hint,icon="file") {
+                            Line(label.ifBlank { host.getString(R.string.vi_workspace_untitled) },hint,icon="file") {
                                 runAction {host.sessions.follow(chat.id())}
                             }
                         }
@@ -339,8 +338,8 @@ internal class WorkspacePanel(private val host: Main) {
                 item("shared"){
                     Column {
                         HorizontalDivider()
-                        Line(t("Shared workspace","共享空间"),if(space.connected()) space.name else
-                            t("Share projects, chats and files","通过文件夹共享项目、会话和文件"),"layers",navigate=true){shared{screen.dismiss()}}
+                        Line(host.getString(R.string.vi_workspace_shared_title),if(space.connected()) space.name else
+                            host.getString(R.string.vi_workspace_share_help),"layers",navigate=true){shared{screen.dismiss()}}
                     }
                 }
             }
@@ -364,57 +363,55 @@ internal class WorkspacePanel(private val host: Main) {
                 saving=false
                 if(result.isSuccess)close()
                 else error=if(result.exceptionOrNull() is IllegalStateException)
-                    t("Finish the active task or export first.","请先结束此项目正在进行的任务或导出。")
-                else t("Project changed. Reopen its menu.","项目已变化，请重新打开项目菜单。")
+                    host.getString(R.string.vi_workspace_busy)
+                else host.getString(R.string.vi_workspace_changed)
             }
         }
         if(action.isEmpty()) {
             AnchoredMenu(true,close) {
                 Column(Modifier.width(254.dp).padding(horizontal=16.dp)) {
-                    Line(t("Rename project","重命名项目"),icon="edit"){action="rename"}
-                    Line(t("Build APK","构建 APK"),icon="send"){runAction{
-                        if(host.running||host.busy||host.hasCandidate())host.message(t("Finish the current task first.","请先结束当前任务。"))
+                    Line(host.getString(R.string.vi_workspace_rename),icon="edit"){action="rename"}
+                    Line(host.getString(R.string.vi_workspace_build),icon="send"){runAction{
+                        if(host.running||host.busy||host.hasCandidate())host.message(host.getString(R.string.vi_workspace_finish_first))
                         else {space.buildLocal(entry);close();exit()}
                     }}
                     val pkg=entry.item.substringAfter('/')
                     if(host.projectBuild.available(WorkspacePath.DEVICE,pkg,entry.rev))
-                        Line(t("Save APK as…","另存 APK"),icon="file"){runAction{
+                        Line(host.getString(R.string.vi_workspace_save_apk),icon="file"){runAction{
                             host.projectBuild.saveAs(WorkspacePath.DEVICE,pkg,entry.rev)
                             close()
                         }}
-                    Line(t("Export source ZIP","导出源码 ZIP"),icon="file"){runAction{space.exportLocal(entry);close()}}
+                    Line(host.getString(R.string.vi_workspace_export_zip),icon="file"){runAction{space.exportLocal(entry);close()}}
                     HorizontalDivider()
                     TextButton({action="delete"},Modifier.fillMaxWidth().heightIn(min=56.dp)) {
-                        Text(t("Delete local project","删除本机项目"),Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.error)
+                        Text(host.getString(R.string.vi_workspace_delete_local),Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.error)
                     }
                 }
             }
         } else {
             val deleting=action=="delete"
             AlertDialog(onDismissRequest={if(!saving)close()},containerColor=MaterialTheme.colorScheme.surface,
-                title={Text(if(deleting)t("Delete this project?","删除这个项目？") else t("Rename project","重命名项目"))},
+                title={Text(if(deleting)host.getString(R.string.vi_workspace_delete_confirm) else host.getString(R.string.vi_workspace_rename))},
                 text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     if(deleting){
                         Text(entry.title,fontWeight=FontWeight.SemiBold)
                         Text("/local/$pkg")
-                        Text(t("All local source revisions will be deleted permanently. Existing chats keep their messages but lose this folder. Installed apps, exported files and signing keys stay.",
-                            "永久删除本机源码和全部修订。保留已有会话的消息，但无法再使用此目录。已安装应用、已导出文件与签名密钥不受影响。"))
+                        Text(host.getString(R.string.vi_workspace_delete_warning))
                         OutlinedButton({runAction{space.exportLocal(entry);close()}},Modifier.fillMaxWidth(),enabled=!saving){
-                            Text(t("Export ZIP first","先导出源码 ZIP"))
+                            Text(host.getString(R.string.vi_workspace_export_first))
                         }
                     } else {
                         OutlinedTextField(value,{if(it.length<=48)value=it},singleLine=true,enabled=!saving,
-                            label={Text(t("Project name","项目名称"))},keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+                            label={Text(host.getString(R.string.vi_workspace_project_name))},keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
                             keyboardActions=KeyboardActions(onDone={save()}))
-                        Text(t("Only the workspace name changes. The package ID, folder and app label stay the same.",
-                            "只修改工作空间里的项目名，包名、目录和应用名称保持不变。"))
+                        Text(host.getString(R.string.vi_workspace_rename_note))
                     }
                     if(error.isNotEmpty()) Text(error,color=MaterialTheme.colorScheme.error)
                 }},
-                dismissButton={TextButton(close,enabled=!saving){Text(t("Cancel","取消"))}},
+                dismissButton={TextButton(close,enabled=!saving){Text(host.getString(R.string.vi_workspace_cancel))}},
                 confirmButton={TextButton(::save,enabled=!saving&&(deleting||value.isNotBlank())){
-                    if(deleting)Text(t("Delete","删除"),color=MaterialTheme.colorScheme.error)
-                    else Text(t("Save","保存"))
+                    if(deleting)Text(host.getString(R.string.vi_workspace_delete),color=MaterialTheme.colorScheme.error)
+                    else Text(host.getString(R.string.vi_workspace_save))
                 }})
         }
     }
@@ -422,12 +419,12 @@ internal class WorkspacePanel(private val host: Main) {
     @Composable
     private fun ProjectRow(entry: SpaceHistory.Entry, exit: () -> Unit) {
         val path = "/shared/" + entry.item.substringAfter('/')
-        val hint = entry.item.substringAfter('/') + if (entry.sent) "" else t(" · Local", " · 仅本机")
+        val hint = entry.item.substringAfter('/') + if (entry.sent) "" else " · " + host.getString(R.string.vi_workspace_local)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 Line(entry.title, hint, "folder") { folders(path) }
             }
-            val label = t("Project details", "项目详情") + " · " + entry.title
+            val label = host.getString(R.string.vi_workspace_details) + " · " + entry.title
             IconButton({ details(entry, false, exit) }, Modifier.semantics { contentDescription = label }) {
                 Glyph("options", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp))
             }
@@ -436,10 +433,10 @@ internal class WorkspacePanel(private val host: Main) {
 
     private fun folders(initial: String) {
         val root = runCatching { WorkspacePath.resolve(initial).mount }.getOrElse {
-            host.message(t("This folder is unavailable.", "此目录不可用。"))
+            host.message(host.getString(R.string.vi_workspace_missing_folder))
             return
         }
-        host.pages.open(t("Choose folder", "选择工作目录"), scroll = false) { screen ->
+        host.pages.open(host.getString(R.string.vi_workspace_choose), scroll = false) { screen ->
             WatchChat(screen)
             val tick = space.observe()
             var path by remember { mutableStateOf(initial) }
@@ -461,14 +458,13 @@ internal class WorkspacePanel(private val host: Main) {
                     item {
                         Text(folderPath, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                        if (folderPath != root) Line(t("Parent folder", "上一级目录"), icon = "send") { up() }
+                        if (folderPath != root) Line(host.getString(R.string.vi_workspace_parent), icon = "send") { up() }
                     }
                     when {
                         rows == null -> item {
-                            Note(t("This folder is unavailable. Check the project or its connection.",
-                                "此目录不可用，请检查项目或共享连接。"))
+                            Note(host.getString(R.string.vi_workspace_disconnected))
                         }
-                        rows.isEmpty() -> item { Note(t("No subfolders", "没有子目录")) }
+                        rows.isEmpty() -> item { Note(host.getString(R.string.vi_workspace_no_subfolders)) }
                         else -> items(rows, key = { it }) { folder ->
                             Line(folder, icon = "folder", navigate = true) { if (path == folderPath) path = "$folderPath/$folder" }
                         }
@@ -478,40 +474,38 @@ internal class WorkspacePanel(private val host: Main) {
             }
             Button(onClick = { runAction { host.sessions.fresh(path) } }, enabled = children != null,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(t("New chat here", "在此目录新建会话"))
+                Text(host.getString(R.string.vi_workspace_start_here))
             }
         }
     }
 
     private fun shared(exit: () -> Unit) {
-        host.pages.open(t("Shared workspace", "共享空间"), paged=true) { screen ->
+        host.pages.open(host.getString(R.string.vi_workspace_shared_title), paged=true) { screen ->
             val tick = space.observe()
             WatchChat(screen)
             var heads by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
             LaunchedEffect(tick) { heads=withContext(Dispatchers.IO){space.rows(null,false)} }
             if (!space.connected()) {
                 Column(Modifier.padding(horizontal = PageGutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Note(t("Share selected projects, chats and files with other devices. Anyone with folder access can read them.",
-                        "通过文件夹在设备间共享选定的项目、会话和文件。有目录权限的人都能读取这些内容。"))
+                    Note(host.getString(R.string.vi_workspace_sharing_warning))
                     if (space.status.isNotEmpty()) Note(space.status)
                     Button({ runAction { space.pick(true) } }, Modifier.fillMaxWidth(), enabled = !space.syncing) {
-                        Text(t("Choose folder", "选择目录"))
+                        Text(host.getString(R.string.vi_workspace_choose_shared))
                     }
                 }
             } else {
                 Row(Modifier.padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(space.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                        Note(if (space.syncing) t("Syncing…", "正在同步…") else space.status)
+                        Note(if (space.syncing) host.getString(R.string.vi_workspace_syncing) else space.status)
                     }
-                    TextButton({ runAction { space.sync(true) } }, enabled = !space.syncing) { Text(t("Sync", "同步")) }
+                    TextButton({ runAction { space.sync(true) } }, enabled = !space.syncing) { Text(host.getString(R.string.vi_workspace_sync)) }
                     TextButton({
-                        confirm(t("Disconnect folder?", "断开目录？"),
-                            t("Releases access on this device. Copies in the folder and the local cache remain.",
-                                "撤销本应用对目录的授权。保留已分享的内容和本机缓存。")) { space.disconnect() }
-                    }, enabled = !space.syncing) { Text(t("Disconnect","断开目录")) }
+                        confirm(host.getString(R.string.vi_workspace_disconnect_title),
+                            host.getString(R.string.vi_workspace_disconnect_note)) { space.disconnect() }
+                    }, enabled = !space.syncing) { Text(host.getString(R.string.vi_workspace_disconnect)) }
                 }
-                PageTabs(listOf(t("Projects","项目"),t("Chats","会话"),t("Files","文件")),scrollContent=false) { page ->
+                PageTabs(listOf(host.getString(R.string.vi_workspace_projects),host.getString(R.string.vi_workspace_chats),host.getString(R.string.vi_workspace_files)),scrollContent=false) { page ->
                     val prefix = listOf("app/", "chat/", "file/")[page]
                     val rows = remember(heads,prefix){heads.filter { it.item.startsWith(prefix) || page == 0 && it.item == "vivy" }}
                     val counts=remember(rows){rows.groupingBy { it.item }.eachCount()}
@@ -519,21 +513,20 @@ internal class WorkspacePanel(private val host: Main) {
                     item("actions"){Column {
                     when (page) {
                         0 -> {
-                            Line(t("New Android project", "新建 Android 项目"), icon = "add", navigate = true) { create(false) }
-                            Line(t("Save Vivy source","保存 Vivy 源码"),t("Current version only","仅当前生效的版本"),"layers") {
-                                confirm(t("Save source?","保存源码？"),t("The folder will contain the active source, including any secrets written into code.", "将当前源码存入目录，包括直接写进代码中的敏感内容。")) { space.shareApp() }
+                            Line(host.getString(R.string.vi_workspace_create_android), icon = "add", navigate = true) { create(false) }
+                            Line(host.getString(R.string.vi_workspace_save_source),host.getString(R.string.vi_workspace_current_only),"layers") {
+                                confirm(host.getString(R.string.vi_workspace_save_source_title),host.getString(R.string.vi_workspace_source_warning)) { space.shareApp() }
                             }
                         }
                         1 -> {
-                            Line(t("Share current chat","分享当前会话"),t("Save a text snapshot","保存一份文字快照"),"add") {
-                                if (host.sessions.count() == 0) host.message(t("This chat is empty.", "当前会话为空。"))
-                                else confirm(t("Share this chat?", "分享此会话？"),
-                                    t("All saved messages and the task status will be readable in this folder. Attachments and drafts stay local. Deleting this chat won't delete shared copies.",
-                                      "目录中将保存所有已发送的文字消息与任务状态。附件和草稿保留在本机。删除本地会话不会删除已分享的副本。")) { space.shareChat() }
+                            Line(host.getString(R.string.vi_workspace_share_chat),host.getString(R.string.vi_workspace_text_snapshot),"add") {
+                                if (host.sessions.count() == 0) host.message(host.getString(R.string.vi_workspace_empty_chat))
+                                else confirm(host.getString(R.string.vi_workspace_share_chat_title),
+                                    host.getString(R.string.vi_workspace_chat_warning)) { space.shareChat() }
                             }
                         }
-                        2 -> Line(t("Add a file", "添加文件"), t("Up to 1 MiB", "最大 1 MiB"), "add") {
-                            if (space.syncing) host.message(t("Syncing files. Try again shortly.", "文件同步中，请稍后重试。"))
+                        2 -> Line(host.getString(R.string.vi_workspace_add_file), host.getString(R.string.vi_workspace_limit), "add") {
+                            if (space.syncing) host.message(host.getString(R.string.vi_workspace_busy_files))
                             else runAction { space.pick(false) }
                         }
                     }
@@ -543,7 +536,7 @@ internal class WorkspacePanel(private val host: Main) {
                         val app = entry.item.startsWith("app/")
                         val conflict = app && (counts[entry.item] ?: 0) > 1
                         val hint = when {
-                            conflict -> t("Conflict","存在冲突") + " · " + entry.rev.take(7)
+                            conflict -> host.getString(R.string.vi_workspace_conflict) + " · " + entry.rev.take(7)
                             else -> stamp(entry)
                         }
                         if (app && !conflict) ProjectRow(entry) { screen.dismiss(); exit() }
@@ -563,12 +556,12 @@ internal class WorkspacePanel(private val host: Main) {
 
     private fun confirm(title: String, message: String, action: () -> Unit) {
         DialogStyle.builder(host).setTitle(title).setMessage(message)
-            .setNegativeButton(t("Cancel","取消"), null)
-            .setPositiveButton(t("Continue","继续")) { _, _ -> runAction(action) }.show()
+            .setNegativeButton(host.getString(R.string.vi_workspace_cancel), null)
+            .setPositiveButton(host.getString(R.string.vi_workspace_continue)) { _, _ -> runAction(action) }.show()
     }
 
     private fun acceptanceRecords(local: List<JSONObject>) {
-        host.pages.open(t("Acceptance records", "验收记录"),scroll=false) { screen ->
+        host.pages.open(host.getString(R.string.vi_workspace_records),scroll=false) { screen ->
             WatchChat(screen)
             val tick = space.observe()
             var shared by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
@@ -596,8 +589,7 @@ internal class WorkspacePanel(private val host: Main) {
                 }
             if (shared.isNotEmpty()) item {
                 HorizontalDivider()
-                Note(t("Shared snapshots are for reference only. They cannot verify a local build.",
-                    "目录中的共享快照仅供参考，不会改变本机验收结果。"))
+                Note(host.getString(R.string.vi_workspace_snapshot_note))
             }
             items(shared,key={it.rev}) { entry ->
                 Line(entry.title, stamp(entry), "file", navigate = true) { runAction { acceptanceDetails(space.sharedAcceptance(entry), false) } }
@@ -612,10 +604,10 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun stageLabel(row: JSONObject): String = when (row.optString("stage")) {
-        "built" -> t("Awaiting installation checks", "已构建，等待安装后实测")
-        "verified" -> t("Verification passed", "验收通过")
-        "failedChecks" -> t("Verification failed", "验收未通过")
-        else -> t("More evidence needed", "仍需补充验证证据")
+        "built" -> host.getString(R.string.vi_workspace_checks)
+        "verified" -> host.getString(R.string.vi_workspace_passed)
+        "failedChecks" -> host.getString(R.string.vi_workspace_failed)
+        else -> host.getString(R.string.vi_workspace_evidence)
     }
 
     private fun acceptanceDetails(row: JSONObject, local: Boolean) {
@@ -623,30 +615,29 @@ internal class WorkspacePanel(private val host: Main) {
             if(local && row.optString("workspace").isNotEmpty()) {
                 space.observe()
                 IconButton({
-                confirm(t("Share this record?", "分享这份验收记录？"),
-                    t("Anyone with folder access can read the goal, criteria, checks and version identifiers. The shared copy stays in the folder.",
-                        "持有目录权限的人都能看到任务目标、验收标准、检查摘要和版本标识。发布后副本会保留在目录中。")) {
+                confirm(host.getString(R.string.vi_workspace_share_record_title),
+                    host.getString(R.string.vi_workspace_record_warning)) {
                     space.shareAcceptance(row)
                     screen.dismiss()
                 }
-                },Modifier.semantics{contentDescription=t("Share acceptance snapshot to shared folder","分享本次验收快照到共享目录")},enabled=!space.syncing){
+                },Modifier.semantics{contentDescription=host.getString(R.string.vi_workspace_share_snapshot)},enabled=!space.syncing){
                     Glyph("share",MaterialTheme.colorScheme.onSurface)
                 }
             }
         }) { screen ->
             WatchChat(screen)
-            if (!local) Note(t("Shared copy. This device has not verified its contents.", "共享副本，内容未经本机验证。"))
+            if (!local) Note(host.getString(R.string.vi_workspace_shared_copy))
             Note(stageLabel(row))
             Text(row.optString("conversation"),style=MaterialTheme.typography.titleMedium)
             val items = row.getJSONArray("items")
             repeat(items.length()) { i ->
                 val item = items.getJSONObject(i)
                 val status = when (item.optString("status")) {
-                    "covered" -> t("Covered", "有证据")
-                    "failed" -> t("Failed", "未通过")
-                    "pending" -> t("Pending", "待测")
-                    "unverified" -> t("Unverified", "未验证")
-                    else -> t("Unknown", "未知")
+                    "covered" -> host.getString(R.string.vi_workspace_covered)
+                    "failed" -> host.getString(R.string.vi_workspace_check_failed)
+                    "pending" -> host.getString(R.string.vi_workspace_pending)
+                    "unverified" -> host.getString(R.string.vi_workspace_unverified)
+                    else -> host.getString(R.string.vi_workspace_unknown)
                 }
                 Column {
                     Text("${i + 1}. " + item.optString("text"))
@@ -654,7 +645,7 @@ internal class WorkspacePanel(private val host: Main) {
 
                 }
             }
-            Disclosure(t("Technical details","技术详情")) {
+            Disclosure(host.getString(R.string.vi_workspace_technical)) {
                 repeat(items.length()) { i ->
                     val item=items.getJSONObject(i)
                     val evidence = item.getJSONArray("evidence")
@@ -671,7 +662,7 @@ internal class WorkspacePanel(private val host: Main) {
     }
 
     private fun create(local: Boolean) {
-        host.pages.open(t("New Android project", "新建 Android 项目"), scroll = false) { screen ->
+        host.pages.open(host.getString(R.string.vi_workspace_create_android), scroll = false) { screen ->
             WatchChat(screen)
             val focus = LocalFocusManager.current
             val nameField = remember { FocusRequester() }
@@ -689,15 +680,14 @@ internal class WorkspacePanel(private val host: Main) {
                     return
                 }
                 if (!ProjectBuild.validId(id)) {
-                    idError = t("Use a package ID like com.example.counter.", "请使用类似 com.example.counter 的包名。")
+                    idError = host.getString(R.string.vi_workspace_package_example)
                     idField.requestFocus()
                     return
                 }
                 try {
                     if (local) space.createLocal(title, id) else space.create(title, id)
                 } catch (_: Exception) {
-                    idError = t("Check that the package ID is available and the folder is accessible.",
-                        "请检查包名是否已占用，以及目录是否可用。")
+                    idError = host.getString(R.string.vi_workspace_package_unavailable)
                     idField.requestFocus()
                     return
                 }
@@ -708,29 +698,27 @@ internal class WorkspacePanel(private val host: Main) {
 
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Note(if (local) t("Saved on this device. A new chat opens in the project folder.",
-                    "项目保存在本机，创建后会在项目目录新建会话。")
-                    else t("A new chat opens in this project. Changes sync to the shared folder.",
-                        "创建后会在此项目新建会话，修改将同步到共享目录。"))
+                Note(if (local) host.getString(R.string.vi_workspace_local_project)
+                    else host.getString(R.string.vi_workspace_new_project))
                 OutlinedTextField(title, { if (it.length <= 48) title = it; nameError = false },
-                    label = { Text(t("App name", "应用名称")) }, singleLine = true,
+                    label = { Text(host.getString(R.string.vi_workspace_app_name)) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(nameField).testTag("projectName"),
                     shape = RoundedCornerShape(16.dp), isError = nameError,
-                    supportingText = if (nameError) { { Text(t("Enter an app name.", "请填写应用名称。")) } } else null,
+                    supportingText = if (nameError) { { Text(host.getString(R.string.vi_workspace_missing_name)) } } else null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { idField.requestFocus() }))
                 OutlinedTextField(id, { id = it.trim(); idError = null },
-                    label = { Text(t("Package ID", "应用包名")) }, placeholder = { Text("com.example.app") },
+                    label = { Text(host.getString(R.string.vi_workspace_package_id)) }, placeholder = { Text("com.example.app") },
                     modifier = Modifier.fillMaxWidth().focusRequester(idField).testTag("projectPackage"),
                     singleLine = true, shape = RoundedCornerShape(16.dp), isError = idError != null,
-                    supportingText = { Text(idError ?: t("The package ID is permanent.","创建后包名固定。")) },
+                    supportingText = { Text(idError ?: host.getString(R.string.vi_workspace_package_note)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                         autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { createProject() }))
             }
             Button(onClick = ::createProject,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("createProject")) {
-                Text(t("Create project", "创建项目"))
+                Text(host.getString(R.string.vi_workspace_create))
             }
         }
     }
@@ -744,16 +732,16 @@ internal class WorkspacePanel(private val host: Main) {
             Note((if (app) "$id · " else "") + stamp(entry) + " · " + entry.rev.take(7))
             Column {
                 if (conflict) {
-                    Line(t("Keep this version","采用此版本"),t("Other versions stay in history","其他版本保留在历史中")) {
-                        confirm(t("Resolve conflict?", "解决冲突？"),t("Use this revision for future edits?", "将此版本作为后续编辑的起点？")) {
+                    Line(host.getString(R.string.vi_workspace_keep),host.getString(R.string.vi_workspace_history_note)) {
+                        confirm(host.getString(R.string.vi_workspace_conflict_title),host.getString(R.string.vi_workspace_use_revision)) {
                             if (space.choose(entry)) screen.dismiss()
                         }
                     }
                 } else if (app) {
-                    Line(t("Build APK", "构建 APK"),t("Use the original signing key for updates","更新项目时需使用原签名密钥"),"send") {
+                    Line(host.getString(R.string.vi_workspace_build),host.getString(R.string.vi_workspace_signing_key),"send") {
                         runAction {
                             if (host.running || host.busy || host.hasCandidate()) {
-                                host.message(t("Build after the current task finishes.", "当前任务结束后即可构建。"))
+                                host.message(host.getString(R.string.vi_workspace_build_wait))
                             } else {
                                 space.build(entry)
                                 screen.dismiss()
@@ -763,13 +751,13 @@ internal class WorkspacePanel(private val host: Main) {
                     }
                 }
                 if(app && !conflict && host.projectBuild.available(space.sharedScope(),id,entry.rev))
-                    Line(t("Save APK as…","另存 APK"),icon="file") {
+                    Line(host.getString(R.string.vi_workspace_save_apk),icon="file") {
                         runAction {host.projectBuild.saveAs(space.sharedScope(),id,entry.rev)}
                     }
-                Line(t("Export source ZIP", "导出源码 ZIP"), icon = "file") {
+                Line(host.getString(R.string.vi_workspace_export_zip), icon = "file") {
                     runAction { space.export(entry) }
                 }
-                Line(t("History", "版本历史"), icon = "layers") { history = !history }
+                Line(host.getString(R.string.vi_workspace_history), icon = "layers") { history = !history }
                 if (history) {
                     val revisions by produceState(emptyList<SpaceHistory.Entry>(),entry) {
                         value=withContext(Dispatchers.IO){space.rows(entry.item,true)}
@@ -778,7 +766,7 @@ internal class WorkspacePanel(private val host: Main) {
                         items(revisions,key={it.rev}) { v ->
                             Line(stamp(v),v.rev.take(12), "file") {
                                 if (!app || conflict || v.rev == entry.rev) runAction { space.export(v) }
-                                else confirm(t("Restore revision?", "恢复此版本？"),t("Create a new revision from this snapshot.", "从这份快照创建新版本，保留现有历史。")) {
+                                else confirm(host.getString(R.string.vi_workspace_restore_title),host.getString(R.string.vi_workspace_restore_note)) {
                                     if (space.restore(v)) screen.dismiss()
                                 }
                             }
@@ -791,7 +779,7 @@ internal class WorkspacePanel(private val host: Main) {
 }
 
 @Composable
-internal fun ChatDestination(host:Main,id:String,zh:Boolean,original:Boolean=false) {
+internal fun ChatDestination(host:Main,id:String,original:Boolean=false) {
     val revision=host.sessions.observe()
     val dispatcher=remember(host) { host.workspace.asCoroutineDispatcher() }
     var exists by remember(id) { mutableStateOf<Boolean?>(null) }
@@ -803,11 +791,11 @@ internal fun ChatDestination(host:Main,id:String,zh:Boolean,original:Boolean=fal
     }
     val running=host.requests.state(id)=="Running"
     val text=when {
-        original && exists==false -> if(zh)"来源会话已删除" else "Original chat deleted"
-        original -> if(zh)"返回来源会话" else "Return to original chat"
-        exists==false -> if(zh)"目标会话已删除" else "Destination chat deleted"
-        running -> if(zh)"查看任务进展" else "View progress"
-        else -> if(zh)"查看目标会话" else "Open destination chat"
+        original && exists==false -> host.getString(R.string.vi_workspace_origin_deleted)
+        original -> host.getString(R.string.vi_workspace_origin)
+        exists==false -> host.getString(R.string.vi_workspace_destination_deleted)
+        running -> host.getString(R.string.vi_workspace_progress)
+        else -> host.getString(R.string.vi_workspace_destination)
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha=.05f))

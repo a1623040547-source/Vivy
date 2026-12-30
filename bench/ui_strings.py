@@ -27,22 +27,30 @@ for folder in sorted(res.glob("values-*")):
             raise ValueError(f"{folder}: {key} has no default or different arguments")
     print(folder.name, len(localized), "overrides,", len(default.keys() - localized.keys()), "defaults")
 
-# A missing counter argument otherwise surfaces only when a completed trial is opened.
-connection = (res.parent / "Connections.kt").read_text()
-refs = set(re.findall(r"R\.string\.(vi_connection_\w+)", connection))
-owned = {key for key in default if key.startswith("vi_connection_")}
-if refs != owned:
-    raise ValueError(f"Connection key mismatch: {sorted(refs ^ owned)}")
-for key in owned:
-    args = default[key]
-    if not args:
-        continue
-    positions = {int(value[1:value.index("$")]) for value in args}
-    if positions != set(range(1, len(positions) + 1)):
-        raise ValueError(f"{key}: use contiguous numbered arguments")
-    for use in re.finditer(r"R\.string\." + key + r"\b([^\n]*)", connection):
-        # Current argument expressions are names, property accesses or no-arg getters.
-        tail = use[1].replace("()", "").partition(")")[0]
-        if tail.count(",") != len(positions):
-            raise ValueError(f"{key}: check format arguments in {use[0]}")
-print("Connection", len(refs), "resources checked")
+# Resource owners with complete UI inventories. Keep names independent of the English copy.
+owners = {
+    "connection": ["Connections"],
+    "workspace": ["WorkspacePanel", "SessionMenu", "../environment/SharedSpace.java"],
+    "schedule": ["SchedulePanel", "../features/ConversationUI"],
+    "peer": ["PeerTransfer", "PeerNearby"],
+}
+for owner, screens in owners.items():
+    code = "\n".join((res.parent / (screen if screen.endswith(".java") else screen + ".kt")).read_text() for screen in screens)
+    prefix = f"vi_{owner}_"
+    refs = set(re.findall(r"R\.string\.(" + prefix + r"\w+)", code))
+    owned = {key for key in default if key.startswith(prefix)}
+    if refs != owned:
+        raise ValueError(f"{owner} key mismatch: {sorted(refs ^ owned)}")
+    for key in owned:
+        args = default[key]
+        if not args:
+            continue
+        positions = {int(value[1:value.index("$")]) for value in args}
+        if positions != set(range(1, len(positions) + 1)):
+            raise ValueError(f"{key}: use contiguous numbered arguments")
+        for use in re.finditer(r"getString\(R\.string\." + key + r"\b([^\n]*)", code):
+            # These surfaces pass names and simple calls on a single line.
+            tail = re.sub(r"\([^()]*\)", "", use[1]).partition(")")[0]
+            if tail.count(",") != len(positions):
+                raise ValueError(f"{key}: check format arguments in {use[0]}")
+    print(owner, len(refs), "resources checked")
