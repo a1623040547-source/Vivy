@@ -47,17 +47,26 @@ internal fun LocalHtml(body:String,zh:Boolean,read:()->Unit) {
             }
             view.isSaveEnabled=false
             view.setDownloadListener { _,_,_,_,_ -> }
+            val address="https://appassets.androidplatform.net/"+java.util.UUID.randomUUID()+"/preview"
+            val headers=mapOf(
+                "Content-Security-Policy" to "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'",
+                "Cache-Control" to "no-store", "Referrer-Policy" to "no-referrer",
+                "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), payment=()")
             view.webViewClient=object:WebViewClient() {
                 override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest)=true
-                override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest)=
-                    WebResourceResponse("text/plain","utf-8",java.io.ByteArrayInputStream(byteArrayOf()))
-                override fun onPageFinished(v:WebView,url:String){ready=true}
+                override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest):WebResourceResponse? {
+                    if(r.isForMainFrame && r.method=="GET" && r.url.toString()==address)
+                        return WebResourceResponse("text/html","utf-8",200,"OK",headers,body.byteInputStream())
+                    if(!r.isForMainFrame && r.url.scheme=="data")return null
+                    return WebResourceResponse("text/plain","utf-8",403,"Blocked",emptyMap(),byteArrayOf().inputStream())
+                }
+                override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError){
+                    if(r.isForMainFrame)failed=true
+                }
+                override fun onPageCommitVisible(v:WebView,url:String){if(url==address)ready=true}
                 override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean { failed=true;return true }
             }
-            val policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; frame-src 'self' about:; form-action 'none'; base-uri 'none'"
-            val child="<meta http-equiv=\"Content-Security-Policy\" content=\"frame-src 'none'\">"+body
-            val html="""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="$policy"><style>body{margin:0}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts" srcdoc="${android.text.TextUtils.htmlEncode(child)}"></iframe>"""
-            view.loadData(android.util.Base64.encodeToString(html.toByteArray(),android.util.Base64.NO_WRAP),"text/html","base64")
+            view.loadUrl(address)
             view
         },modifier=Modifier.fillMaxSize(),onRelease={ (it as? WebView)?.destroy() },update={})
     }
