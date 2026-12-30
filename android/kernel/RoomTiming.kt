@@ -2,14 +2,33 @@ package app.vivy.android
 
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
+import org.json.JSONArray
 import java.time.OffsetDateTime
 
 /** A projection of durable dispatch, worker admission and saved reply, never a promise of delivery. */
 internal data class RoomTiming(
     val sourceUid:String, val job:String, val target:String, val kind:String, val revision:Boolean,
-    val queued:Long, val started:Long?, val replied:Long?, val status:String
+    val queued:Long, val started:Long?, val replied:Long?, val status:String, val phases:Phases?=null
 ) {
+    data class Phases(val execution:Long, val provider:Long, val coordination:Long, val unassigned:Long)
     companion object {
+        // No event text leaves Core. Missing spans and pauses are not labor.
+        fun phases(activity:String?,started:Long?,replied:Long?):Phases? {
+            if(started==null || replied==null || replied<=started || activity.isNullOrBlank())return null
+            val totals=runCatching{
+                val log=JSONArray(activity)
+                log.getJSONObject(log.length()-1).getJSONObject("totals")
+            }.getOrNull()?:return null
+            if(!totals.has("executionMs") && !totals.has("providerMs") && !totals.has("coordinationMs"))return null
+            val local=totals.optLong("executionMs")
+            val provider=totals.optLong("providerMs")
+            val coordination=totals.optLong("coordinationMs")
+            val elapsed=replied-started
+            if(local !in 0..elapsed || provider !in 0..elapsed-local ||
+                coordination !in 0..elapsed-local-provider)return null
+            return Phases(local,provider,coordination,elapsed-local-provider-coordination)
+        }
+
         private fun time(value:String?)=value?.let {
             runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
         }
@@ -21,7 +40,8 @@ internal data class RoomTiming(
                 WHERE o.room=? AND o.state='accepted' AND r.status='Running' LIMIT 1""",
                 arrayOf(owner)).use { if(!it.moveToFirst())return emptyList() }
             val result=mutableListOf<RoomTiming>()
-            db.rawQuery("""SELECT o.origin,o.job,o.source,o.target,o.state,r.status,u.recordedAt,f.recordedAt
+            db.rawQuery("""SELECT o.origin,o.job,o.source,o.target,o.state,r.status,u.recordedAt,f.recordedAt,
+                CASE WHEN f.seq=2 AND length(r.activity)<=65536 THEN r.activity END
                 FROM room_orders o
                 JOIN turn_runs r ON o.state='accepted' AND r.thread=o.thread AND r.seq=1 AND r.job=o.job
                 JOIN turns u ON r.thread=u.thread AND u.seq=1 AND u.role='user' AND u.body=o.goal
@@ -44,8 +64,10 @@ internal data class RoomTiming(
                         source.has("assignment") -> "document"
                         else -> "project"
                     }
+                    val started=time(c.getString(6))
+                    val replied=time(c.getString(7))
                     result.add(RoomTiming(uid,c.getString(1),target,kind+"/"+source.optString("manualEffort"),source.has("revises"),
-                        queued,time(c.getString(6)),time(c.getString(7)),c.getString(5)?:c.getString(4)))
+                        queued,started,replied,c.getString(5)?:c.getString(4),phases(c.getString(8),started,replied)))
                 }
             }
             return result

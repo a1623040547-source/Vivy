@@ -29,7 +29,7 @@ final class TaskTrace {
       "Agent\\.(Session|Goal|Controller|Context|Recovery|Permission)|Model\\.Gateway|Tool\\.Runtime"
           + "|Build|Verification|Workspace|Skill");
   private static final String[] METRICS = {
-    "elapsedMs", "modelMs", "toolMs", "prepareMs", "requests", "retries", "compressions",
+    "executionMs", "providerMs", "coordinationMs", "elapsedMs", "modelMs", "toolMs", "prepareMs", "requests", "retries", "compressions",
     "errors", "pauseReviews", "inputTokens", "outputTokens", "hitTokens", "cacheInputTokens",
     "inputsReported", "outputsReported", "hitsReported"
   };
@@ -95,6 +95,20 @@ final class TaskTrace {
     long ms = row.optLong("ms");
     String kind = row.optString("kind");
     add(t, "elapsedMs", ms);
+    // Non-overlapping measurements only. Pauses, permissions, ambiguous
+    // native tools and pre-instrumentation time stay unattributed.
+    if (kind.equals("model")) {
+      long provider=row.optLong("providerMs"), coordination=row.optLong("coordinationMs");
+      if (provider>=0 && coordination>=0 && provider<=ms && coordination<=ms-provider) {
+        add(t,"providerMs",provider);
+        add(t,"coordinationMs",coordination);
+      }
+    } else if (kind.matches("build|package|test|inspect|edit|compress") ||
+        kind.equals("tool") && row.optString("op").matches("read|write|patch|search|list|diff|stat|edit|remove")) {
+      add(t,"executionMs",ms);
+    } else if (kind.equals("tool") && row.optString("op").matches("skill[.]web[.](search|fetch|open|wait)")) {
+      add(t,"providerMs",ms);
+    }
     if (!kind.equals("end") && row.optString("level").equals("ERROR")) add(t, "errors", 1);
     if ("question_review".equals(row.optString("code")) || "blocker_review".equals(row.optString("code")))
       add(t, "pauseReviews", 1);

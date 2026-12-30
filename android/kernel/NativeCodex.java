@@ -110,6 +110,8 @@ final class NativeCodex {
       undelivered=previous.undelivered;
       previous.undelivered=null;
       samples.addAll(previous.samples);
+      providerMs.addAndGet(previous.providerMs.getAndSet(0));
+      coordinationMs.addAndGet(previous.coordinationMs.getAndSet(0));
     }
   }
   boolean requireWait;
@@ -256,6 +258,11 @@ final class NativeCodex {
   private volatile java.util.function.Consumer<String> updates, preview;
   private final Queue<JSONObject> samples=new ConcurrentLinkedQueue<>();
 
+  // Only observed call spans. Whole native model loops may include several
+  // requests and local operations, so they cannot stand in for network time.
+  private final java.util.concurrent.atomic.AtomicLong providerMs=new java.util.concurrent.atomic.AtomicLong();
+  private final java.util.concurrent.atomic.AtomicLong coordinationMs=new java.util.concurrent.atomic.AtomicLong();
+
   private JSONObject usage() throws JSONException {
     JSONObject total=new JSONObject();
     for(JSONObject sample;(sample=samples.poll())!=null;) {
@@ -266,6 +273,7 @@ final class NativeCodex {
     JSONObject counters=new JSONObject();
     for(String k:new String[]{"inputTokens","outputTokens","hitTokens"})
       if(total.has("sum_"+k))counters.put(k,total.getLong("sum_"+k));
+    counters.put("providerMs",providerMs.getAndSet(0)).put("coordinationMs",coordinationMs.getAndSet(0));
     return counters.put("requests",total.optInt("requests")).put("cache",total);
   }
 
@@ -735,6 +743,7 @@ final class NativeCodex {
           if(tools.planning && PlanHandoff.emptyProposal(result))throw new ModelFailure("empty_plan");
           synchronized(this){
             if(!endRequest(span))return;
+            providerMs.addAndGet((System.nanoTime()-sent)/1000000);
             log.event("model","ok",span,"",200,source.getJSONArray("tools").length(),result.length,(System.nanoTime()-sent)/1000000,transport.received,transport.retained);
             if(retainReply){
               undelivered=result;
@@ -746,6 +755,7 @@ final class NativeCodex {
         } catch (Exception problem) {
           synchronized(this) {
             if(!endRequest(span))return;
+            providerMs.addAndGet((System.nanoTime()-sent)/1000000);
             backingOff=true;
           }
           ModelFailure failure=ModelFailure.classify(problem);
@@ -1518,7 +1528,9 @@ final class NativeCodex {
               JSONObject here=tools.workspace;
               if(delegation) {
                 problem="Cannot bind assignment. Verify full access, background connection and the exact workspace and receipt.";
-                result=BackgroundWork.call(host,chat,task,tool,args,here);
+                long dispatchAt=System.nanoTime();
+                try { result=BackgroundWork.call(host,chat,task,tool,args,here); }
+                finally { coordinationMs.addAndGet((System.nanoTime()-dispatchAt)/1000000); }
                 if(foregroundRoom && receiptJob.isEmpty()){
                   NativeTools.describeHandoff(result,host.task.optString("roomOrigin"),subscribed());
                   if(message!=null && !worker)handoff.set(NativeTools.Handoff.accepted(p.getString("callId"),message,result));

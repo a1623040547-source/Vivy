@@ -45,7 +45,7 @@ final class TaskActivity {
   private static void usage(JSONObject task, JSONObject sample) throws JSONException {
     JSONObject row = TaskTrace.last(task.optJSONArray("activity"));
     if (row != null && "model".equals(row.optString("kind")))
-      TaskTrace.counters(sample, row, "inputTokens", "outputTokens", "hitTokens");
+      TaskTrace.counters(sample, row, "inputTokens", "outputTokens", "hitTokens", "providerMs", "coordinationMs");
   }
 
   static void operation(Main a, String op, JSONObject sample, JSONObject decision) {
