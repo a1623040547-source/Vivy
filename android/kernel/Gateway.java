@@ -23,6 +23,17 @@ final class Gateway {
     foreground=()->c instanceof Main main && main.visible();
   }
 
+  // Keep the worker application-scoped, but check live visibility for each plan request.
+  static Gateway evaluation(Main owner) {
+    Gateway worker=new Gateway(owner.getApplicationContext());
+    var screen=new java.lang.ref.WeakReference<>(owner);
+    worker.foreground=()->{
+      Main page=screen.get();
+      return page!=null && page.visible();
+    };
+    return worker;
+  }
+
   // The encrypted connection is scoped to one live turn. It never enters a checkpoint.
   private volatile String pinned;
   private volatile long epoch;

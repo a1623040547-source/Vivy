@@ -55,6 +55,13 @@ internal fun Glyph(name:String, color:Color, modifier:Modifier = Modifier) {
             drawRoundRect(color,point(x,y),Size(width*u,height*u),CornerRadius(3*u),
                 style=if(fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(w))
         when(name) {
+            "video" -> {
+                box(2,6,13,12)
+                line(15,10,22,6);line(22,6,22,18);line(22,18,15,14)
+            }
+            "audio" -> {
+                for ((x,h) in listOf(2 to 2,7 to 6,12 to 10,17 to 6,22 to 2))line(x,12-h,x,12+h)
+            }
             "schedule" -> {
                 drawCircle(color,9*u,point(12,12),style=Stroke(w))
                 line(12,7,12,12);line(12,12,16,14)

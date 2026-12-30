@@ -91,8 +91,7 @@ internal class Connections(private val host: Main) {
     @Composable private fun Folder(page: AppPage, next: Runnable?, available:Boolean=true) {
         val enabled = host.gateway.folderEnabled()
         val title = t("Storage location", "存储位置")
-        Action(title,"file",if(enabled)t("Encrypted folder · primary storage","加密文件夹 · 优先读写")
-            else t("Device only · Choose a folder to save or restore","仅本机 · 可选文件夹加密保存或恢复"),enabled=available) {
+        Destination(title,"folder",if(enabled)t("Encrypted folder","加密文件夹") else t("Device only","仅本机"),available) {
             picked = { uri -> if (page.isShowing) unlock(uri, page, next, title) }
             try {
                 host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -230,34 +229,25 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    @Composable private fun LocalCheck(label:String,enabled:Boolean,read:()->String) {
-        val scope=rememberCoroutineScope()
-        var pending by remember { mutableStateOf(false) }
-        var report by remember { mutableStateOf("") }
-        TextButton(enabled=enabled && !pending, onClick={
-            pending=true
-            scope.launch {
-                report=try { withContext(Dispatchers.IO) { read() } }
-                catch(cancel:CancellationException){ throw cancel }
-                catch(_:Exception){ t("Couldn’t read local settings. Check access and retry.","无法读取本地配置，请检查访问权限后重试。") }
-                finally { pending=false }
-            }
-        }) { Text(if(pending)t("Checking…","检查中…") else label) }
-        if(report.isNotEmpty())Text(report,Modifier.semantics { liveRegion=LiveRegionMode.Polite },
-            fontSize=14.sp,lineHeight=21.sp)
+    @Composable private fun Destination(title:String, icon:String, status:String, enabled:Boolean, open:()->Unit) {
+        val colors=MaterialTheme.colorScheme
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(enabled=enabled,role=Role.Button,onClick=open).heightIn(min=56.dp).padding(vertical=8.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Glyph(icon,colors.onSurface,Modifier.size(20.dp))
+            Text(title,Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
+            Text(status,color=colors.onSurfaceVariant,fontSize=15.sp)
+            Glyph("arrow",colors.onSurfaceVariant,Modifier.size(16.dp).rotate(-90f))
+        }
     }
 
-    @Composable private fun Routing(expected:String,enabled:Boolean) {
+    @Composable private fun Routing(expected:String,enabled:Boolean,detail:Boolean=false,provider:String="",alternatives:List<String> = emptyList()) {
         val profile=remember(expected){Gateway.profileKey(expected)}
         val live by ResearchEvaluation.state.collectAsState()
         val job=live.takeIf { it.profile==profile } ?: ResearchEvaluation.State(profile)
         LaunchedEffect(profile,live.busy){ResearchEvaluation.restore(host.applicationContext,expected)}
-        var expanded by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf("") }
         var resume by remember { mutableStateOf(false) }
-        var testing by remember { mutableStateOf(false) }
-        var review by remember { mutableStateOf<RoutingReview?>(null) }
-        var failed by remember { mutableStateOf(false) }
         var confirm by remember { mutableStateOf(false) }
         val muted=MaterialTheme.colorScheme.onSurfaceVariant
         fun now()=android.os.SystemClock.elapsedRealtime()
@@ -273,7 +263,7 @@ internal class Connections(private val host: Main) {
                 if(!ready)confirm=false
             }
         }
-        val free=enabled && !testing && !live.busy
+        val free=enabled && !live.busy
         val total=ResearchTrial.TASKS*2
         val canResume=job.candidate.isNotEmpty() && proof==null && !job.busy
         val summary=when {
@@ -290,16 +280,29 @@ internal class Connections(private val host: Main) {
             job.catalog!=null -> t("Off · Review available models","已关闭 · 查看可用模型")
             else -> t("Off · Set up read-only research","已关闭 · 设置只读调研")
         }
-        Row(Modifier.fillMaxWidth().heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically){
-            Row(Modifier.weight(1f).clickable(role=Role.Button){expanded=!expanded}.padding(vertical=12.dp),
-                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Glyph("adjust",MaterialTheme.colorScheme.onSurface,Modifier.size(20.dp))
-                Column(Modifier.weight(1f)){
-                    Text(t("Smart routing","智能路由"),fontSize=16.sp,fontWeight=FontWeight.Medium)
-                    Text(summary,color=muted,fontSize=14.sp)
-                }
-                Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(expanded))
+        val title=t("Smart routing","智能路由")
+        val status=when {
+            active!=null -> t("On","开启")
+            job.busy -> t("Checking","检查中")
+            canResume -> t("Paused","暂停")
+            ready -> t("Ready","就绪")
+            else -> t("Off","关闭")
+        }
+        if(!detail){
+            Destination(title,"adjust",status,enabled){
+                host.pages.open(title,privateInput=true){Routing(expected,true,true,provider,alternatives)}
             }
+            return
+        }
+        fun label(id:String)=job.catalog?.takeIf { id in it.targets() }?.label(id) ?: proof?.catalog()?.takeIf { id in it.targets() }?.label(id) ?: t("Saved comparison","已存对照")
+        fun cost(id:String)=when(job.catalog?.cost(id)){
+            "subscription" -> t("Subscription","订阅额度")
+            "paid" -> t("Metered","按量付费")
+            "zero" -> t("Listed as free","目录标价为零")
+            else -> t("Price unknown","价格未知")
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            Text(if(job.stage==ResearchEvaluation.Stage.IDLE) status else summary,Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Medium)
             if(active!=null || ready)Switch(checked=active!=null,onCheckedChange={ on ->
                 if(on)confirm=true else {ResearchRoute.disable(active);active=null}
             },enabled=active!=null || free,modifier=Modifier.semantics {
@@ -307,9 +310,9 @@ internal class Connections(private val host: Main) {
             })
         }
         if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(t("Route research?","启用调研路由？"))},
-            text={Text(proof?.pair()?.candidate()+"\n\n"+t(
-                "This model can receive new delegated read-only tasks and project excerpts for up to ten minutes from the price check. This may use quota. Chats, edits and manual choices stay unchanged.",
-                "自核价起最多十分钟，此模型可接收新委派的只读任务和工程片段，可能消耗额度。聊天、编辑与手动选择不变。"))},
+            text={Text(proof?.let { label(it.pair().candidate())+" · "+cost(it.pair().candidate()) }.orEmpty()+"\n\n"+t(
+                "This model can receive new delegated read-only tasks and project excerpts for up to ten minutes from verification. Each task may use quota or incur charges. Chats, edits and manual choices stay unchanged.",
+                "自验证起最多十分钟，此模型可接收新委派的只读任务和工程片段，每个任务都可能消耗额度或计费。聊天、编辑与手动选择不变。"))},
             dismissButton={TextButton(onClick={confirm=false}){Text(t("Cancel","取消"))}},
             confirmButton={TextButton(enabled=free && ready,onClick={
                 val current=ResearchEvaluation.state.value
@@ -319,30 +322,23 @@ internal class Connections(private val host: Main) {
             }){Text(t("Enable","开启"))}})
         if(selected.isNotEmpty())AlertDialog(onDismissRequest={selected=""},
             title={Text(if(resume)t("Resume comparison?","继续对照？") else t("Compare models?","对照测试模型？"))},
-            text={Text(selected+"\n\n"+t("Two sample projects test listing, reading and search. Up to 24 model requests without interruptions. Resuming can add requests. For ten minutes you can resume without repeating completed samples. An interrupted sample may restart. Listed prices are zero, but quota or fees may apply. No private files or chats. Routing stays off.",
-                "在两个示例工程上测试列举、读取和搜索。不中断时最多 24 次请求，续测可能增加请求。十分钟内续测跳过已完成样本，中断的样本可能重新发起。目录标价为零，仍可能消耗额度或计费。不读取私人文件或聊天，不会自动开启。"))},
+            text={Text((job.catalog?.let { list ->
+                label(list.current())+" · "+cost(list.current())+"\n"+label(selected)+" · "+cost(selected)
+            } ?: t("Saved comparison","已存对照"))+"\n\n"+t("Up to 24 requests on sample projects. Resuming may add requests. Both connections may use quota or incur fees. No personal chats or files. Routing stays off.",
+                "示例工程最多发出 24 次请求，续测可能追加。两个连接均可能消耗额度或计费。不使用私人对话或文件，不会自动开启。"))},
             dismissButton={TextButton(onClick={selected=""}){Text(t("Cancel","取消"))}},
             confirmButton={TextButton(enabled=free,onClick={
-                ResearchEvaluation.start(host.applicationContext,expected,selected,resume)
+                ResearchEvaluation.start(host,expected,selected,resume)
                 selected=""
             }){Text(if(resume)t("Resume","继续") else t("Start comparison","开始对照"))}})
-        CollapseBody(expanded) {
-            Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
-                LaunchedEffect(expected){
-                    try {
-                        review=withContext(Dispatchers.IO) {
-                            RoutingReview(ConnectionFolder.routingDefaults(host.gateway,expected),host.providers.routingCatalog(expected))
-                        }
-                    }catch(e:CancellationException){throw e}
-                    catch(_:Exception){failed=true}
-                }
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 if(job.busy){
-                    Text(t("You can leave this page. Completed samples are saved.","可以离开此页，已完成的样本会保存。"),fontSize=14.sp,color=muted)
+                    Text(t("Completed samples are saved. Keep Vivy open for foreground-only connections.","已保存完成的样本。如连接仅限前台，请保持应用开启。"),fontSize=14.sp,color=muted)
                     TextButton(onClick={ResearchEvaluation.stop(profile)}){Text(t("Stop","停止"))}
                 }else {
                     proof?.pair()?.let { pair ->
                         fun row(id:String,s:ResearchTrial.Score)=buildString {
-                            append(id).append(" · ").append(s.millis()).append(" ms\n")
+                            append(label(id)).append(" · ").append(s.millis()).append(" ms\n")
                             if(s.receipts()>=0)append(t("Tool receipts ","工具回执 ")).append(s.receipts()).append("/").append(ResearchTrial.TASKS).append(" · ")
                             append(t("Exact answers ","精确答案 ")).append(s.correct()).append("/").append(ResearchTrial.TASKS)
                         }
@@ -350,46 +346,41 @@ internal class Connections(private val host: Main) {
                     }
                     if(active==null){
                         if(job.stage==ResearchEvaluation.Stage.FAILED)Text(when(job.reason){
-                            "unsupported" -> t("This provider has no supported price catalog. Your default stays in use.","此连接暂不支持核价，继续使用默认模型。")
-                            "changed" -> t("This pair is no longer available at verified prices. Check models again.","无法确认此组合的价格，请重新查询。")
-                            else -> t("Couldn’t verify the comparison. Check your connection and retry.","未能完成对照，请检查连接后重试。")
-                        },fontSize=14.sp,color=MaterialTheme.colorScheme.error)
-                        if(canResume)TextButton(enabled=free,onClick={resume=true;selected=job.candidate}){
-                            Text(t("Continue with ","继续验证 ")+job.candidate)
-                        }
-                        Text(t("Compare the current model with alternatives on the same connection. Checking prices uses no inference.",
-                            "对照当前连接下的模型。查询价格不会发起推理。"),fontSize=14.sp,color=muted)
-                        TextButton(enabled=free,onClick={ResearchEvaluation.start(host.applicationContext,expected)}){
-                            Text(t("Check available models","查询可用模型"))
+                            "plan_background" -> t("Open Vivy and check again to resume.","请在前台重新检查后继续。")
+                            "unsupported" -> t("Check access to your default model.","请检查默认模型访问权限。")
+                            "changed" -> t("Connections changed. Check again.","连接已变化，请重新检查。")
+                            else -> t("Check your connection and retry.","请检查网络后重试。")
+                        },fontSize=15.sp,color=MaterialTheme.colorScheme.error)
+                        if(canResume && job.catalog?.candidates()?.contains(job.candidate)==true)
+                            Button(enabled=free,onClick={resume=true;selected=job.candidate}){Text(t("Resume comparison","继续对照"))}
+                        if(job.catalog==null){
+                            Text(t("Chat stays on $provider","聊天继续使用 $provider"),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
+                            Text(t("Compare models for delegated read-only research. Edits and manual choices stay unchanged.",
+                                "仅为委派的只读调研比较模型。编辑和手动选择保持不变。"),fontSize=16.sp,color=muted)
+                            HorizontalDivider()
+                            Text(t("Saved connections","已保存连接"),fontWeight=FontWeight.Medium)
+                            Text(provider+" · "+t("Default","默认"))
+                            alternatives.forEach { Text(it) }
+                            Button(modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=free,onClick={ResearchEvaluation.start(host,expected)}){
+                                Text(t("Check eligibility","检查可用性"))
+                            }
+                            Text(t("This check makes no model requests.","此检查不发起模型推理。"),color=muted,fontSize=14.sp)
                         }
                         job.catalog?.let { list ->
                             var visible by remember(list){mutableIntStateOf(8)}
-                            if(list.candidates().isEmpty())Text(t("No pair has confirmed text support and zero listed prices for input, output and requests.",
-                                "尚无模型对同时确认文本能力及输入、输出和请求零标价。"),fontSize=14.sp)
+                            Text(t("Default","默认")+" · "+list.label(list.current())+" · "+cost(list.current()),fontSize=15.sp)
+                            if(list.unavailable()>0)Text(t("Unavailable connections","不可用连接")+" · "+list.unavailable(),color=muted)
+                            if(list.candidates().isEmpty())Text(t("No alternative found. Check your saved connections.",
+                                "未发现可比较的模型，请检查已保存连接。"))
+                            else Text(t("Choose a model to compare","选择模型进行对照"),fontWeight=FontWeight.Medium)
                             list.candidates().take(visible).forEach { id ->
-                                TextButton(enabled=free,onClick={resume=false;selected=id}){Text(t("Compare with ","对照模型 ")+id)}
+                                Action(list.label(id),"",cost(id),enabled=free){resume=false;selected=id}
                             }
+                            TextButton(enabled=free,onClick={ResearchEvaluation.start(host,expected)}){Text(t("Refresh","刷新"))}
                             if(visible<list.candidates().size)TextButton(onClick={visible+=8}){Text(t("More models","更多模型"))}
                         }
                     }
                 }
-                if(failed)Text(t("Saved models unavailable. Reopen settings to retry.","无法读取已保存模型，请重新打开设置。"))
-                review?.let { report ->
-                    Text(t("Saved connections","已保存连接"),fontSize=14.sp,fontWeight=FontWeight.Medium)
-                    report.rows.forEach { row ->
-                        Text(row.label()+" · "+when(row.input()){
-                            RoutingReview.Input.TEXT -> t("Text declared","已声明文本能力")
-                            RoutingReview.Input.NON_TEXT -> t("Text not listed","未列出文本能力")
-                            RoutingReview.Input.NO_DEFAULT -> t("No default","未选默认模型")
-                            else -> t("Unverified","尚未验证")
-                        },color=muted,fontSize=14.sp)
-                    }
-                    report.rows.firstOrNull { it.current() && it.input()!=RoutingReview.Input.NO_DEFAULT &&
-                        it.input()!=RoutingReview.Input.NON_TEXT }?.let { row ->
-                        Trial(expected,row.label(),enabled && !live.busy,testing){testing=it}
-                    }
-                }
-            }
         }
     }
 
@@ -458,29 +449,8 @@ internal class Connections(private val host: Main) {
             }){ Text(t("Start test","开始测试")) } })
     }
 
-    private fun projectRoutines():String {
-        val target=host.space.target()
-        check(!target.optBoolean("unavailable"))
-        val path=WorkspacePath.resolve(target.getString("path"))
-        if(path.host() && host.space.sharedScope().isEmpty())
-            return t("Choose a shared workspace in Workspace first.","请先在工作空间中选择共享目录。")
-        val page=host.space.routines(if(path.host()) "root" else path.mount).inspect(JSONObject())
-        val rows=page.getJSONArray("routines")
-        val project=target.getString("projectName")
-        if(rows.length()==0)return t("No saved routines in $project.","$project 中没有已保存的流程。")
-        return buildString {
-            append(project)
-            for(i in 0 until rows.length()){
-                val row=rows.getJSONObject(i)
-                append("\n").append(row.getString("name")).append(" · ")
-                append(if(row.optBoolean("invalid"))t("Invalid file","文件无效") else row.getString("description"))
-            }
-            if(page.has("next"))append(t("\nShowing the first 12.","\n仅显示前 12 项。"))
-        }
-    }
-
-    fun show(next: Runnable?) = show(next,false)
-    private fun show(next: Runnable?, openModels:Boolean) {
+    fun show(next: Runnable?) = showCurrent(next)
+    private fun showCurrent(next: Runnable?) {
         val title = t("Connection", "模型连接")
         val expected=host.gateway.defaultRevision()
         if(expected.isEmpty()) {
@@ -520,7 +490,7 @@ internal class Connections(private val host: Main) {
             var confirming by remember { mutableStateOf(false) }
             var switching by remember { mutableStateOf(false) }
             val folder = host.gateway.folderEnabled()
-            fun update(selecting:Boolean=false,showModels:Boolean=false,work:()->Unit) {
+            fun update(selecting:Boolean=false,work:()->Unit) {
                 if(switching || !page.isShowing)return
                 switching=true
                 confirming=false
@@ -529,7 +499,7 @@ internal class Connections(private val host: Main) {
                         commit { work() }
                         if(page.isShowing){
                             page.dismiss()
-                            if(selecting && next!=null && host.gateway.ready())next.run() else show(next,showModels)
+                            if(selecting && next!=null && host.gateway.ready())next.run() else show(next)
                         }
                     }catch(_:Exception){host.message(if(folder)unavailable else t("Could not update. Reopen connections.","未能更新，请重新打开连接设置。"))}
                     finally{switching=false}
@@ -539,10 +509,9 @@ internal class Connections(private val host: Main) {
             var checking by remember { mutableStateOf(false) }
             var checkResult by remember { mutableStateOf("") }
             val muted=colors.onSurfaceVariant
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text(t("Agent","助手"),Modifier.weight(1f),fontWeight=FontWeight.Medium,color=muted,fontSize=14.sp)
-                Text(if(folder)t("Encrypted folder","加密文件夹") else t("Device only","仅本机"),color=muted,fontSize=13.sp)
-            }
+            Text(t("Agent","助手"),fontWeight=FontWeight.Medium,color=muted,fontSize=14.sp)
+            fun shortName(name:String)=if(planLabel.matches(name))"ChatGPT" else name.replace(Regex(""" · [a-f0-9]{8}$"""),"")
+            val current=if(plan)"ChatGPT" else service
             Column {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .clickable(enabled=!switching,role=Role.Button){details=!details;confirming=false}
@@ -550,9 +519,8 @@ internal class Connections(private val host: Main) {
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Glyph("check",colors.onSurface,Modifier.size(20.dp))
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                        Text(if(plan)"ChatGPT"+suffix(service) else service,fontWeight=FontWeight.SemiBold,fontSize=18.sp,lineHeight=23.sp)
-                        if(model.isNotBlank() && model!=service)Text(model,color=muted,fontSize=14.sp,lineHeight=19.sp)
-                        if(checkResult.isNotEmpty())Text(checkResult,color=muted,fontSize=14.sp,lineHeight=19.sp)
+                        Text(current,fontWeight=FontWeight.SemiBold,fontSize=17.sp,lineHeight=23.sp)
+                        Text(if(plan)t("Subscription","订阅") else t("API key","API 密钥"),color=muted,fontSize=15.sp)
                     }
                     Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(details))
                 }
@@ -560,6 +528,12 @@ internal class Connections(private val host: Main) {
                 CollapseBody(details){
                     Column {
                         if(plan) Account(service,suffix(service))
+                        if(model.isNotBlank() && model!=service)Text(model)
+                        if(checkResult.isNotEmpty())Text(checkResult)
+                        var testing by remember { mutableStateOf(false) }
+                        val state by ResearchEvaluation.state.collectAsState()
+                        Trial(expected,current,!switching && !state.busy,testing){testing=it}
+
                         Action(if(checking)t("Checking models…","正在检查模型…") else t("Check model access","检查模型访问"),"connection",enabled=!checking&&!switching){
                             checking=true
                             scope.launch {
@@ -627,9 +601,11 @@ internal class Connections(private val host: Main) {
             Column {
                 if(others.isNotEmpty()) Text(t("Switch to","切换到"),fontSize=14.sp,color=colors.onSurfaceVariant,fontWeight=FontWeight.Medium)
                 others.forEach { (id,name) ->
-                    val identity=planLabel.matchEntire(name)?.groupValues
-                    Action(if(identity==null)name else "ChatGPT"+suffix(name),"connection",
-                        hint=identity?.get(1).orEmpty(),enabled=!switching,singleHint=true){
+                    val label=shortName(name)
+                    val matches=others.values.filter { shortName(it)==label }
+                    val display=if(matches.size>1 || label==current) label+" "+(matches.indexOf(name)+1) else label
+                    Action(display,"connection",
+                        hint=if(planLabel.matches(name))t("Subscription","订阅") else t("API key","API 密钥"),enabled=!switching,singleHint=true){
                         update(selecting=true) { ConnectionFolder.store(host.gateway,expected,"",false,id) }
                     }
                 }
@@ -640,41 +616,56 @@ internal class Connections(private val host: Main) {
 
             HorizontalDivider()
             Column {
-                Text(t("Settings","设置"),fontSize=14.sp,color=muted,fontWeight=FontWeight.Medium)
                 val services=remember { host.skills.library.installed().mapNotNull { host.skills.module(it.id) as? ConnectionOptions } }
                 key(expected) {
-                    Routing(expected,!switching)
-                    var models by remember { mutableStateOf(openModels) }
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled=!switching,role=Role.Button){models=!models}
-                        .heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Glyph("adjust",colors.onSurface,Modifier.size(20.dp))
-                        Column(Modifier.weight(1f).padding(vertical=10.dp)) {
-                            Text(t("Media models","媒体模型"),fontSize=16.sp,fontWeight=FontWeight.Medium)
-                            Text(t("Image, video, audio, 3D","图像、视频、音频、3D"),
-                                fontSize=13.sp,color=muted)
-                        }
-                        Glyph("arrow",muted,Modifier.size(16.dp).disclosureRotation(models))
+                    Routing(expected,!switching,provider=current,alternatives=others.values.map(::shortName))
+                    HorizontalDivider(Modifier.padding(vertical=10.dp))
+                    var imageState by remember { mutableStateOf("") }
+                    LaunchedEffect(page.active){
+                        if(page.active) imageState=try {
+                            val routes=withContext(Dispatchers.IO){host.gateway.imageRoutes(expected)}
+                            when {
+                                services.isEmpty() -> t("No adapter","无适配器")
+                                routes.optString("selected").isNotBlank() -> t("Configured","已配置")
+                                routes.getJSONArray("choices").length()==0 -> t("No provider","无服务")
+                                else -> t("Not set","未设置")
+                            }
+                        }catch(e:CancellationException){throw e}
+                        catch(_:Exception){t("Unavailable","不可用")}
                     }
-                    CollapseBody(models) {
-                        Column(Modifier.fillMaxWidth().padding(start=32.dp)) {
-                            services.forEach { option ->
-                                option.Options(zh,!switching,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,name ->
-                                    update(showModels=true) { host.gateway.setImageRoute(expected,route,name) }
+                    val types=listOf(t("Image","图像") to "photo",t("Video","视频") to "video",
+                        t("Audio","音频") to "audio","3D" to "layers")
+                    for((name,icon) in types) {
+                        val image=icon=="photo"
+                        Destination(name,icon,if(image)imageState else t("No adapter","无适配器"),!switching){
+                            host.pages.open(name,privateInput=true){ child ->
+                                if(image && services.isNotEmpty()){
+                                    var saving by remember { mutableStateOf(false) }
+                                    val writer=rememberCoroutineScope()
+                                    services.forEach { option ->
+                                        option.Options(zh,!saving,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,modelName ->
+                                            if(!saving && child.isShowing){
+                                                saving=true
+                                                writer.launch {
+                                                    try{
+                                                        commit {host.gateway.setImageRoute(expected,route,modelName)}
+                                                        if(child.isShowing)child.dismiss()
+                                                    }catch(e:CancellationException){throw e}
+                                                    catch(_:Exception){host.message(unavailable)}
+                                                    finally{saving=false}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }else {
+                                    Text(t("No generator connected","未连接生成服务"),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                                    Text(t("No $name adapter is installed. Existing project routines can still run from chat.",
+                                        "尚未接入${name}适配器。现有项目流程仍可从聊天中调用。"),color=muted,fontSize=16.sp)
                                 }
                             }
-                            if(services.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical=14.dp))
-                            HorizontalDivider(Modifier.padding(vertical=14.dp))
-                            Text(if (services.isEmpty()) t("Image, video, audio and 3D","图像、视频、音频和 3D")
-                                else t("Video, audio and 3D","视频、音频和 3D"),fontSize=15.sp,fontWeight=FontWeight.Medium)
-                            Text(t("No generator connected. Review saved routines without running them. A listing doesn’t confirm generation support.",
-                                "尚未接入生成服务。可查看工程已保存的流程，不会运行或验证生成能力。"),fontSize=14.sp,color=muted)
-                            key(host.thread,host.space.observe()) {
-                                LocalCheck(t("Check project routines","查看工程流程"),!switching,::projectRoutines)
-                            }
                         }
                     }
+                    HorizontalDivider(Modifier.padding(vertical=10.dp))
                 }
                 Folder(page,next,!switching)
             }

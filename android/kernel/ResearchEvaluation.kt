@@ -84,11 +84,11 @@ internal object ResearchEvaluation {
         }
     }
 
-    @Synchronized fun start(context:Context, revision:String, candidate:String="", resume:Boolean=false) {
+    @Synchronized fun start(context:Main, revision:String, candidate:String="", resume:Boolean=false) {
         if(worker!=null)return
         val app=context.applicationContext
         val profile=Gateway.profileKey(revision)
-        val gateway=Gateway(app)
+        val gateway=Gateway.evaluation(context)
         worker=gateway
         val previous=state.value.takeIf { it.profile==profile } ?: State(profile)
         state.value=previous.copy(stage=Stage.DISCOVERY,catalog=null,reason="")
