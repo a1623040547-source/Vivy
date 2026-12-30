@@ -244,6 +244,35 @@ final class ProviderTest {
       NativeTools.compactWorkHistory(log);
       check(once.equals(log.toString()));
     }
+    for(String scenario:List.of("same","changed","error","different","duplicate","active","absent","parts")){
+      String body=new JSONObject("{catalog:vivy_core,build:42,members:[]}").put("description","member".repeat(70)).toString();
+      if(scenario.equals("error"))body=new JSONObject(body).put("error","offline").toString();
+      JSONArray history=new JSONArray();
+      for(String id:List.of("base","later")){
+        history.put(new JSONObject("{role:user,content:inspect}"));
+        if(id.equals("base") && scenario.equals("absent"))continue;
+        JSONObject call=new JSONObject("{type:function_call,name:core_info}").put("call_id",id)
+            .put("arguments",id.equals("later") && scenario.equals("different")?"{member:other}":"{}");
+        history.put(call);
+        if(id.equals("base") && scenario.equals("duplicate"))history.put(call);
+        String raw=id.equals("later") && scenario.equals("changed")?body.replace("42","43"):body;
+        history.put(new JSONObject("{type:function_call_output}").put("call_id",id).put("output",
+            scenario.equals("parts")?new JSONArray().put(new JSONObject("{type:input_text}").put("text",raw)):raw));
+      }
+      if(!scenario.equals("active"))history.put(new JSONObject("{role:user,content:now}"));
+      String before=history.toString();
+      NativeTools.compactWorkHistory(history);
+      check(before.equals(history.toString())); // Old waits include both full receipts.
+      JSONObject source=new JSONObject().put("input",history);
+      NativeTools.projectCatalogs(source);
+      check(before.equals(history.toString()));
+      String projected=source.getJSONArray("input").toString();
+      if(Set.of("same","parts").contains(scenario)){
+        check(projected.contains("sameResultAsCall") && projected.contains("member".repeat(70)) && projected.length()<before.length());
+        NativeTools.projectCatalogs(source);
+        check(projected.equals(source.getJSONArray("input").toString()));
+      }else check(before.equals(projected));
+    }
     room.workspace=null;
     room.scope(all,true);
     String snapshot=all.toString();

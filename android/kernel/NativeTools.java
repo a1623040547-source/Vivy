@@ -452,10 +452,23 @@ final class NativeTools {
   // Wire projection only. Old task handles remain queryable. Never compact the current
   // turn, file evidence, user text, errors, or outputs we cannot pair unambiguously.
   static void compactWorkHistory(JSONArray input) throws JSONException {
+    projectHistory(input,false);
+  }
+
+  // Native waits bind the original tool outputs. Never rewrite that array.
+  static void projectCatalogs(JSONObject request) throws JSONException {
+    JSONArray raw=request.getJSONArray("input"), projection=new JSONArray();
+    for(int i=0;i<raw.length();i++)projection.put(raw.get(i));
+    projectHistory(projection,true);
+    request.put("input",projection);
+  }
+
+  private static void projectHistory(JSONArray input,boolean catalogOnly) throws JSONException {
     int end=input==null?0:input.length();
     while(end>0 && !"user".equals(input.optJSONObject(end-1)==null?"":input.getJSONObject(end-1).optString("role")))end--;
     if(end<=1)return;
     Set<String> seen=new HashSet<>(), invalid=new HashSet<>(), calls=new HashSet<>(), outputs=new HashSet<>();
+    Map<String,String> lookups=new HashMap<>(), catalogs=new HashMap<>();
     for(int i=0;i<input.length();i++){
       JSONObject row=input.optJSONObject(i);
       if(row==null)continue;
@@ -464,11 +477,17 @@ final class NativeTools {
       if("function_call_output".equals(type)){
         if(!outputs.add(id) || !calls.contains(id))invalid.add(id);
       }else if(!seen.add(id))invalid.add(id);
-      else if(i<end-1 && "function_call".equals(type) &&
-          Set.of("task_status","task_delegate").contains(row.optString("name")))calls.add(id);
+      else if(i<end-1 && "function_call".equals(type)){
+        String name=row.optString("name");
+        if(catalogOnly && name.equals("core_info") && !row.optString("arguments").isBlank()){
+          lookups.put(id,row.optString("arguments"));
+          calls.add(id);
+        }else if(!catalogOnly && (name.equals("task_status") || name.equals("task_delegate")))calls.add(id);
+      }
     }
     calls.removeAll(invalid);
-    for(int i=end-2;i>=0;i--){
+    if(calls.isEmpty())return;
+    for(int i=0;i<end-1;i++){
       JSONObject row=input.optJSONObject(i);
       if(row==null || !"function_call_output".equals(row.optString("type")) ||
           !calls.contains(row.optString("call_id")))continue;
@@ -481,18 +500,29 @@ final class NativeTools {
       try {
         JSONObject report=new JSONObject(text);
         if(report.has("error"))continue;
-        JSONArray jobs=report.has("jobs")?report.getJSONArray("jobs"):new JSONArray().put(report);
-        boolean changed=false;
-        for(int j=0;j<jobs.length();j++){
-          JSONObject job=jobs.getJSONObject(j);
-          if(job.has("error") || job.optString("job").isEmpty() || !job.has("status"))continue;
-          if(!job.has("thread") && !job.has("origin"))continue;
-          changed=true;
-          job.remove("thread");
-          job.remove("origin");
+        String id=row.getString("call_id"), reduced;
+        if(catalogOnly){
+          if(!"vivy_core".equals(report.opt("catalog")) || !report.has("build") ||
+              report.optJSONArray("members")==null || !report.optBoolean("ok",true))continue;
+          // Retain the first exact result in this request. Changing arguments, output,
+          // build, or pruning that first call automatically restores the full text.
+          String first=catalogs.putIfAbsent(lookups.get(id).length()+":"+lookups.get(id)+text,id);
+          if(first==null)continue;
+          reduced=new JSONObject().put("catalog","vivy_core").put("sameResultAsCall",first).toString();
+        }else{
+          JSONArray jobs=report.has("jobs")?report.getJSONArray("jobs"):new JSONArray().put(report);
+          boolean changed=false;
+          for(int j=0;j<jobs.length();j++){
+            JSONObject job=jobs.getJSONObject(j);
+            if(job.has("error") || job.optString("job").isEmpty() || !job.has("status"))continue;
+            if(!job.has("thread") && !job.has("origin"))continue;
+            changed=true;
+            job.remove("thread");
+            job.remove("origin");
+          }
+          if(!changed)continue;
+          reduced=report.toString();
         }
-        if(!changed)continue;
-        String reduced=report.toString();
         if(reduced.length()>=text.length())continue;
         JSONObject copy=new JSONObject(row.toString());
         if(parts==null)copy.put("output",reduced);

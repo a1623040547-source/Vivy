@@ -639,6 +639,7 @@ final class NativeCodex {
         pendingReview=false;
       }
       log.event("checkpoint","ok","","",0,0,0,0);
+      if(!roomPersona.isEmpty() || !receiptJob.isEmpty())NativeTools.projectCatalogs(source);
       oneShot=media;
       attachmentView=viewCall;
       viewCall=null;
