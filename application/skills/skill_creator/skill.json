@@ -58,7 +58,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "run_routine": {
-      "description": "Run reviewed owner/name/digest with optional input {stdin:string}. Optional then: 1–2 {name,digest} steps under the same owner. Each output becomes the next stdin. Stops on error. Java/JNI require version approval and current project for app programs. Verify final data.output.",
+      "description": "Run reviewed owner/name/digest, input {stdin:string} optional. Same-owner then: 1–2 {name,digest} steps fed prior output. Optional step when: empty or nonempty (raw text). Mismatch skips rest (data.skipped). Errors stop. Java/JNI require version approval, app programs current project. Check data.output.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","input","then"],
       "format": {"input":"json","then":"json"},

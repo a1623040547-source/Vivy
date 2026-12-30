@@ -6,6 +6,8 @@ Vivy runs chat, software development, and applications on the same Android devic
 
 Use one `skill_creator.run_routine` call with the usual `owner`, `name`, `digest` and optional `input: {stdin: "..."}`. To continue in the same owner add `then: [{name: "count", digest: "..."}]` with one or two reviewed references. Discover exact digests with `routine` first. Each isolated step receives the previous step’s output as plain stdin. No templating, extra model turns or implicit approvals. Java and JNI keep their existing version and provider checks.
 
+Each reference in `then` may include `when: "nonempty"` or `when: "empty"`. Only an exact zero-length output is empty. A mismatch ends the chain successfully with the last executed output, the first unmet condition in `data.unmet` and the unexecuted suffix in `data.skipped`. Only executed steps have proofs in `data.steps`. Conditional receipts bind the full plan. Use only on hosts advertising this option.
+
 The host validates the full plan first and checks live permissions and revisions at dispatch. Success returns `data.output` and ordered `data.steps` with names, revisions and proofs. The combined proof binds the ordered step proofs, not output quality. On a later failure `partial` identifies the one-based `data.failedStep` and cause. Earlier executions are not rolled back. Inspect before retrying. Test with `bash bench/protocol.sh <json.jar>` and `node bench/routine-chain.mjs`.
 
 ## Startup

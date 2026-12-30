@@ -53,7 +53,39 @@ final class RoutineTest {
     check(!success.getString("proof").equals(single.getString("proof")));
     check(success.getString("proof").equals(files.run(args,"root",steps).getString("proof")));
     steps.executed=0;
-    for(Object bad:new Object[]{new JSONArray(),true,new JSONArray().put(steps.ref("echo")).put(steps.ref("lines")).put(steps.ref("lines")),
+    JSONObject guarded=steps.ref("lines").put("when","nonempty");
+    args.put("then",new JSONArray().put(guarded));
+    JSONObject continued=files.run(args,"root",steps);
+    check(steps.executed==2 && continued.getJSONObject("data").getString("output").equals("2"));
+    check(!continued.getJSONObject("data").has("skipped") && !continued.getString("proof").equals(success.getString("proof")));
+    steps.executed=0;
+    args.getJSONObject("input").put("stdin","");
+    args.getJSONArray("then").put(steps.ref("java"));
+    JSONObject stopped=files.run(args,"root",steps);
+    JSONObject data=stopped.getJSONObject("data");
+    check(steps.executed==1 && stopped.getBoolean("ok") && data.getString("output").isEmpty());
+    check(data.getJSONArray("steps").length()==1 && data.getString("unmet").equals("nonempty"));
+    JSONArray skipped=data.getJSONArray("skipped");
+    check(skipped.length()==2 && !skipped.getJSONObject(0).has("proof") && skipped.getJSONObject(1).getString("name").equals("java"));
+    args.getJSONArray("then").put(1,steps.ref("echo"));
+    check(!files.run(args,"root",steps).getString("proof").equals(stopped.getString("proof")));
+    steps.executed=0;
+    guarded.put("when","empty");
+    args.getJSONArray("then").getJSONObject(1).put("when","empty");
+    data=files.run(args,"root",steps).getJSONObject("data");
+    check(steps.executed==2 && data.getString("output").equals("0") && data.getJSONArray("skipped").length()==1);
+    steps.executed=0;
+    args.getJSONObject("input").put("stdin"," \n");
+    check(files.run(args,"root",steps).getJSONObject("data").getString("output").equals(" \n") && steps.executed==1);
+    steps.executed=0;
+    steps.mode="approval";
+    args.getJSONArray("then").put(1,steps.ref("jni"));
+    check(files.run(args,"root",steps).getString("code").equals("approval_required") && steps.executed==0);
+    steps.mode="";
+    args.getJSONObject("input").put("stdin",input);
+    for(Object bad:new Object[]{new JSONArray().put(steps.ref("lines").put("when",JSONObject.NULL)),
+        new JSONArray().put(steps.ref("lines").put("when",true)),new JSONArray().put(steps.ref("lines").put("when","blank")),
+        new JSONArray().put(steps.ref("lines").put("when","empty").put("owner","root")),new JSONArray(),true,new JSONArray().put(steps.ref("echo")).put(steps.ref("lines")).put(steps.ref("lines")),
         new JSONArray().put(steps.ref("lines").put("owner","root")),new JSONArray().put(steps.ref("lines").put("input","bad")),
         new JSONArray().put(steps.ref("lines").put("digest","0".repeat(64)))})
       reject(()->files.run(args.put("then",bad),"root",steps));
@@ -63,7 +95,7 @@ final class RoutineTest {
     check(files.run(args,"root",steps).getString("code").equals("approval_required") && steps.executed==0);
     steps.mode="";
     check(files.run(args,"root",steps).getJSONObject("data").getString("output").equals("jni:java:"+input));
-    args.put("then",new JSONArray().put(steps.ref("lines")).put(steps.ref("echo")));
+    args.put("then",new JSONArray().put(steps.ref("lines").put("when","nonempty")).put(steps.ref("echo")));
     for(String mode:new String[]{"bad","revoked","timeout","stale"}){
       steps.executed=0;
       steps.mode=mode;
@@ -73,7 +105,7 @@ final class RoutineTest {
       if(!mode.equals("bad"))check(failed.getString("code").equals("partial") &&
           failed.getJSONObject("data").getInt("failedStep")==2);
     }
-    System.out.println("PASS same-owner pipeline: stdin, ordered proofs, preflight, stale/revoked/timeout and malformed receipt");
+    System.out.println("PASS same-owner pipeline: exact empty/nonempty, skipped suffix, stdin, ordered proofs, preflight, stale/revoked/timeout and malformed receipt");
   }
   public static void main(String[] ignored)throws Exception {
     pipeline();

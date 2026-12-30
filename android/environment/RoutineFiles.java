@@ -150,10 +150,18 @@ final class RoutineFiles {
     if(then==null || then.length()<1 || then.length()>2)throw new IllegalArgumentException("Expected one or two steps");
     List<Invocation> plan=new ArrayList<>();
     plan.add(first);
+    String[] guards=new String[then.length()+1];
+    boolean conditional=false;
     for(int i=0;i<then.length();i++){
       JSONObject ref=then.getJSONObject(i);
-      if(ref.length()!=2 || !(ref.opt("name") instanceof String) || !(ref.opt("digest") instanceof String))
-        throw new IllegalArgumentException("Expected name and digest only");
+      if(ref.has("when")){
+        if(!"empty".equals(ref.opt("when")) && !"nonempty".equals(ref.opt("when")))
+          throw new IllegalArgumentException("Expected empty or nonempty");
+        guards[i+1]=ref.getString("when");
+        conditional=true;
+      }
+      if(ref.length()!=(guards[i+1]==null?2:3) || !(ref.opt("name") instanceof String) || !(ref.opt("digest") instanceof String))
+        throw new IllegalArgumentException("Expected name, digest and optional when");
       plan.add(prepare(new JSONObject().put("owner",owner).put("name",ref.get("name"))
           .put("digest",ref.get("digest")),currentOwner));
     }
@@ -162,9 +170,25 @@ final class RoutineFiles {
       if(reason!=null)return new JSONObject().put("ok",false).put("code",reason);
     }
     StringBuilder revisions=new StringBuilder("routine-chain-v1"), proofs=new StringBuilder("routine-chain-v1");
+    // Pin the entire conditional plan, including the unexecuted suffix. Preserve legacy hashes.
+    for(int i=0;i<plan.size();i++){
+      revisions.append('\n');
+      if(guards[i]!=null)revisions.append(guards[i]).append(':');
+      revisions.append(plan.get(i).digest);
+    }
+    if(conditional)proofs.append(":conditional:").append(revisions);
     JSONArray steps=new JSONArray();
+    JSONObject result=new JSONObject().put("owner",owner).put("steps",steps);
     String text=first.stdin;
-    for(Invocation step:plan){
+    for(int i=0;i<plan.size();i++){
+      Invocation step=plan.get(i);
+      if(guards[i]!=null && text.isEmpty()!="empty".equals(guards[i])){
+        JSONArray skipped=new JSONArray();
+        for(Invocation rest:plan.subList(i,plan.size()))
+          skipped.put(new JSONObject().put("name",rest.name).put("revision",rest.digest));
+        result.put("skipped",skipped).put("unmet",guards[i]);
+        break;
+      }
       String failure;
       try {
         Invocation call=step==first ? first : prepare(new JSONObject().put("owner",owner)
@@ -182,7 +206,6 @@ final class RoutineFiles {
               throw new IOException("Unconfirmed step");
             text=output;
             steps.put(new JSONObject().put("name",call.name).put("revision",call.digest).put("proof",proof));
-            revisions.append('\n').append(call.digest);
             proofs.append('\n').append(proof);
             continue;
           }
@@ -198,7 +221,7 @@ final class RoutineFiles {
     return new JSONObject().put("ok",true).put("verified",true).put("status","executed")
         .put("revision",Gateway.hash(revisions.toString().getBytes(StandardCharsets.UTF_8)))
         .put("proof",Gateway.hash(proofs.toString().getBytes(StandardCharsets.UTF_8)))
-        .put("data",new JSONObject().put("owner",owner).put("steps",steps).put("output",text));
+        .put("data",result.put("output",text));
   }
 
   // Same revision and input count as one check, even when the command prints a timestamp.
