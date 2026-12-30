@@ -60,6 +60,9 @@ class DeviceWindowTest {
       s.bridge.authorization.withdraw("test");
       assert !w.bridge.authorization.owns(w,entry) && peer.stops==1 : "stops="+peer.stops;
       assert start(s); slot.result(false); assert !start(s);
+      JSONObject negative=s.agent.events.get(0);
+      assert negative.getString("authorization").equals("unconfirmed") && !negative.getBoolean("ok")
+          && !negative.getBoolean("retryable");
     }
     System.out.println("PASS both grant orders, wrong UID, exclusive route, owner only, explicit withdrawal, normal chat");
     for(int i=0;i<12;i++){

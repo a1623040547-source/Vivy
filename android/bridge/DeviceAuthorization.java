@@ -182,7 +182,8 @@ final class DeviceAuthorization {
 
     void returned(boolean ok) {
       if (pending!=this) return;
-      if (!ok) { finish("declined"); return; }
+      // A cancelled result, lost activity and explicit refusal are indistinguishable here.
+      if (!ok) { finish("unconfirmed"); return; }
       returned=true;
       ui.postDelayed(timeout,4000);
       verify();
@@ -285,7 +286,8 @@ final class DeviceAuthorization {
       if (!current()) return;
       try {
         worker.event("invoke",new JSONObject().put("id",entry.getId())
-            .put("authorization",state).put("ok","active".equals(state)));
+            .put("authorization",state).put("ok","active".equals(state))
+            .put("retryable",false));
       } catch (org.json.JSONException impossible) { throw new AssertionError(impossible); }
     }
   }
