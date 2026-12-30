@@ -157,9 +157,19 @@ internal class TaskWidget : AppWidgetProvider() {
                             else render(a,t,state)
                             page.dismiss()
                         }.padding(vertical=14.dp)) {
-                            Text(item.title+" · "+t.seq(),style=MaterialTheme.typography.labelLarge,
+                            val date = remember(item.updated,zh) {
+                                val format = java.text.DateFormat.getDateTimeInstance(
+                                    java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,
+                                    if(zh)java.util.Locale.CHINA else java.util.Locale.US)
+                                format.format(java.util.Date(item.updated))
+                            }
+                            val title=item.title.trim()
+                            val body=item.text.trim()
+                            val summary=if(title.isNotEmpty() && !body.startsWith(title))title
+                                else if(zh)"会话更新于 $date" else "Chat updated $date"
+                            Text(summary+" · "+t.seq(),style=MaterialTheme.typography.labelLarge,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Text(item.text,style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            Text(body.ifEmpty { title },style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                         HorizontalDivider()
                     }

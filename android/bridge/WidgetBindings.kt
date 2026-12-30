@@ -30,7 +30,7 @@ internal object WidgetBindings {
         }
     }
 
-    class Choice(val target:Target,val title:String,val text:String,val row:Long)
+    class Choice(val target:Target,val title:String,val text:String,val updated:Long,val row:Long)
 
 
     fun choices(db:SQLiteDatabase,start:Long,id:Int):List<Choice> =
@@ -39,7 +39,7 @@ internal object WidgetBindings {
                 while(cursor.moveToNext()) {
                     val t=Target(id,cursor.getString(0),cursor.getString(1),
                         cursor.getInt(2),WidgetRoute.fresh())
-                    add(Choice(t,cursor.getString(3),cursor.getString(4),cursor.getLong(5)))
+                    add(Choice(t,cursor.getString(3),cursor.getString(4),cursor.getLong(5),cursor.getLong(6)))
                 }
             }
         }

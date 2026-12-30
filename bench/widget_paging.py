@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
  for off in range(0,122,40):
   batch=db.execute(listing,(str(limit),)).fetchall()[:40]
   rows+=batch
-  limit=batch[-1][5]
+  limit=batch[-1][-1]
   if off==0:
    db.execute("update chats set updated=222,n=123 where id='A'")
    db.execute("insert into turns values('A',123,'user','new','run123')")
