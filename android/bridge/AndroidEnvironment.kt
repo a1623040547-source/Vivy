@@ -32,7 +32,7 @@ internal object AndroidEnvironment {
         "media.deliver" to "Attach a finished local image, video or audio (64 MiB), or UTF-8 Markdown/HTML document (256 KiB, self-contained HTML with inline JS, no external resources) to this conversation. For optional room feedback use one visible <output data-vivy-result> with a short single-line result. Use path or, for new documents, filename and content together without a path. Use for requested deliverables, not intermediate observations. No external sharing.",
         "camera.status" to "Camera hardware and capture availability.",
         "health.status" to "Health Connect steps permission only.",
-        "bluetooth.status" to "Adapter and connect permission. No scan.",
+        "bluetooth.status" to "Adapter power state. Separate permissionStatus. No scan or connection.",
         "surfaces.status" to "Home widget placement and availability of system surfaces.",
         "surfaces.refresh" to "Refresh existing storage widgets without opening the app."
     )

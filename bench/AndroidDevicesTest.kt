@@ -1,5 +1,6 @@
 package app.vivy.android
 
+import android.bluetooth.BluetoothAdapter
 import java.util.concurrent.ArrayBlockingQueue
 
 fun main() {
@@ -7,6 +8,25 @@ fun main() {
     check(devices.permission("test", false, false).getString("reason") == "permission_not_declared")
     check(devices.permission("test", true, false).getString("status") == "permission_required")
     check(devices.permission("test", true, true).getString("status") == "available")
+    val legacy = devices.permission("android.permission.BLUETOOTH", false, false)
+    val missing = devices.permission("android.permission.BLUETOOTH_CONNECT", false, false)
+    val denied = devices.permission("android.permission.BLUETOOTH_CONNECT", true, false)
+    check(devices.adapterStatus(false, legacy) { error("legacy read") }.getString("reason") == "permission_not_declared")
+    check(devices.adapterStatus(false, devices.permission("test", true, false)) { error("denied read") }
+        .getString("status") == "permission_required")
+    val granted = devices.permission("test", true, true)
+    check(devices.adapterStatus(false, granted) { BluetoothAdapter.STATE_ON }.getBoolean("enabled"))
+    val on = devices.adapterStatus(true, missing) { BluetoothAdapter.STATE_ON }
+    check(on.getString("scope") == "adapter_state" && on.getString("status") == "available")
+    check(on.getString("state") == "on" && on.getBoolean("enabled") && !on.getBoolean("declared"))
+    check(on.getString("permissionStatus") == "unsupported" && !on.has("reason"))
+    val off = devices.adapterStatus(true, denied) { BluetoothAdapter.STATE_OFF }
+    check(off.getString("state") == "off" && !off.getBoolean("enabled"))
+    check(off.getString("permissionStatus") == "permission_required" && off.getBoolean("declared"))
+    check(devices.adapterStatus(true, missing) { BluetoothAdapter.STATE_TURNING_ON }.getString("state") == "turning_on")
+    check(devices.adapterStatus(true, denied) { BluetoothAdapter.STATE_TURNING_OFF }.getString("state") == "turning_off")
+    val unknown = devices.adapterStatus(true, granted) { -1 }
+    check(unknown.getString("status") == "unavailable" && !unknown.has("enabled"))
     var closes = 0
     val samples = ArrayBlockingQueue<FloatArray>(1)
     fun read(key: String, ok: Boolean = true) = devices.sample(key, samples, 10, { ok }, { closes++ })
@@ -26,5 +46,5 @@ fun main() {
     Thread.currentThread().interrupt()
     check(runCatching { read("proximity") }.exceptionOrNull() is InterruptedException)
     check(closes == 6)
-    println("AndroidDevices permission, sample and listener lifecycle checks passed")
+    println("AndroidDevices permission, adapter power, sample and listener lifecycle checks passed")
 }

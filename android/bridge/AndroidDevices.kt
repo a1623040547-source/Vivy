@@ -1,5 +1,6 @@
 package app.vivy.android
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -54,12 +55,7 @@ internal object AndroidDevices {
                 context.getSystemService(Context.HEALTHCONNECT_SERVICE) == null -> result("unavailable", "health_connect")
                 else -> access(context, "health.READ_STEPS").put("scope", "steps_permission")
             }
-            "android.bluetooth.status" -> {
-                val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-                if (adapter == null) result("unavailable", "no_adapter")
-                else access(context, if (Build.VERSION.SDK_INT >= 31) "BLUETOOTH_CONNECT" else "BLUETOOTH")
-                    .apply { if (getString("status") == "available") put("enabled", adapter.isEnabled) }
-            }
+            "android.bluetooth.status" -> bluetooth(context)
             "android.media.status" -> result("available").put("scope", "user_picker")
                 .put("requiresUserAction", true).put("operations", JSONArray())
                 .put("userActions", JSONArray().put("attachment.pick").put("attachment.file"))
@@ -74,6 +70,33 @@ internal object AndroidDevices {
         result("error", "interrupted")
     } catch (_: Exception) {
         result("error", "device_service_failure")
+    }
+
+    private fun bluetooth(context: Context): JSONObject {
+        val manager = context.getSystemService(BluetoothManager::class.java)
+            ?: return result("unavailable", "bluetooth_service")
+        val adapter = manager.adapter ?: return result("unavailable", "no_adapter")
+        val modern = Build.VERSION.SDK_INT >= 31
+        val permission = access(context, if (modern) "BLUETOOTH_CONNECT" else "BLUETOOTH")
+        return adapterStatus(modern, permission) { adapter.state }
+    }
+
+    // Android 12+ lets modern targets read adapter power independently of CONNECT.
+    internal fun adapterStatus(modern: Boolean, permission: JSONObject, read: () -> Int): JSONObject {
+        val access = permission.getString("status")
+        if (!modern && access != "available") return permission
+        val state = when (read()) {
+            BluetoothAdapter.STATE_ON -> "on"
+            BluetoothAdapter.STATE_OFF -> "off"
+            BluetoothAdapter.STATE_TURNING_ON -> "turning_on"
+            BluetoothAdapter.STATE_TURNING_OFF -> "turning_off"
+            else -> return result("unavailable", "unknown_adapter_state")
+        }
+        return result("available").put("scope", "adapter_state").put("state", state)
+            .put("enabled", state == "on")
+            .put("permission", permission.getString("permission"))
+            .put("declared", permission.getBoolean("declared"))
+            .put("permissionStatus", access)
     }
 
     private fun sensors(context: Context, name: String, args: JSONObject): JSONObject {
