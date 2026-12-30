@@ -91,6 +91,10 @@ public final class PublicSourceTest {
     JSONObject wiki = parse(PublicSource.search("API","en").toString(),200,json,
         "{\"pages\":[{\"key\":\"API\",\"title\":\"API\",\"excerpt\":\"<span>API</span>\"}]}");
     check(wiki.getJSONArray("results").getJSONObject(0).getString("url").equals("https://en.wikipedia.org/wiki/API"));
+    JSONObject throttle = parse(url,429,"Retry-After: 87\r\nX-Private: omit-me", "omit-me");
+    check(throttle.getLong("retryAfterSeconds")==87 && !throttle.toString().contains("omit-me"));
+    check(parse(url,503,"retry-after: Sun, 06 Nov 1994 08:49:37 GMT","").getLong("retryAfterSeconds")==0);
+    check(!parse(url,429,"Retry-After: invalid","").has("retryAfterSeconds"));
     for (int status : new int[]{202,301,403,404,429,503}) {
       JSONObject failed = parse(url,status,html,"private response");
       check(!failed.getBoolean("ok") && failed.getInt("http")==status && !failed.has("text"));

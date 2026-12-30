@@ -16,7 +16,6 @@ final class Knowledge {
   private int generation = -1;
   private Socket pending;
   private Consumer<JSONObject> reply;
-  private int offset;
   private final PublicSource reader = new PublicSource(text ->
       Html.fromHtml(text, Html.FROM_HTML_MODE_COMPACT).toString());
 
@@ -52,10 +51,10 @@ final class Knowledge {
     String query = q.optString("query").trim();
     a.busy = true;
     final URI target;
+    final ApiPage page;
     try {
       if (!search && !q.optString("action").matches("read|fetch")) throw new IOException();
-      offset = q.has("offset") ? Integer.parseInt(q.optString("offset")) : 0;
-      if (offset < 0) throw new IOException();
+      page = new ApiPage(q);
       target = search ? PublicSource.search(query, q.optString("mode"))
           : PublicSource.destination(q.getString("url"));
     } catch (Exception invalid) {
@@ -63,7 +62,7 @@ final class Knowledge {
           () ->
               finish(
                   g,
-                  PublicSource.error("invalid", "Use a short search query or a public HTTPS page with no credentials.")));
+                  PublicSource.error("invalid", "Check query or public HTTPS URL. JSON pointer starts with / or is empty. Use nextOffset with its snapshot for JSON.")));
       return;
     }
 
@@ -75,19 +74,24 @@ final class Knowledge {
           if (!active(g) || reply != deliver) return;
           JSONObject previous = recent.get(key);
           if (!refresh && previous != null && PublicSource.fresh(previous, System.currentTimeMillis())) {
-            finish(g, PublicSource.page(previous, offset, true));
+            a.io.execute(() -> {
+              JSONObject result = page.read(previous, true);
+              a.runOnUiThread(() -> {
+                if (reply == deliver) finish(g,result);
+              });
+            });
             return;
           }
           recent.remove(key);
           String requirement = a.task.optString("requirement");
           if (!search && requirement.contains(address) && target.getRawQuery() == null) {
-            start(g, key, target, false);
+            start(g, key, target, false, page);
             return;
           }
           a.skills.publicRequest(search, search ? query : address, accepted -> {
             if (reply != deliver) return;
             generation = a.generation;
-            if (accepted) start(generation, key, target, search);
+            if (accepted) start(generation, key, target, search, page);
             else finish(generation, PublicSource.error("declined", "User declined the web request. Do not retry."));
           });
         });
@@ -118,7 +122,7 @@ final class Knowledge {
           .start();
   }
 
-  private void start(int g, String key, URI uri, boolean search) {
+  private void start(int g, String key, URI uri, boolean search, ApiPage page) {
     Socket sock = new Socket();
     pending = sock;
     a.frame.postDelayed(
@@ -140,6 +144,7 @@ final class Knowledge {
                 "No readable public HTTPS response. Never bypass transport restrictions.");
           }
           JSONObject result = response;
+          JSONObject projected = page.read(result, false);
           a.runOnUiThread(
               () -> {
                 if (!active(g) || pending != sock) return;
@@ -148,7 +153,7 @@ final class Knowledge {
                   if (recent.size() >= 4) recent.remove(recent.keySet().iterator().next());
                   recent.put(key, result);
                 }
-                finish(g, PublicSource.page(result, offset, false));
+                finish(g, projected);
               });
         });
   }

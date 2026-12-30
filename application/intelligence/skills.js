@@ -214,7 +214,18 @@ function skillRequest(namespace,action,spec,input) {
       Object.prototype.hasOwnProperty.call(input,"then") &&
       (input.then == null || !spec.fields.includes("then")))
     throw Error("Expected a supported Routine step list.");
+  const fetch = namespace === "web" && action === "fetch";
+  if (fetch && Object.prototype.hasOwnProperty.call(input,"pointer") && !spec.fields.includes("pointer"))
+    throw Error("Refresh Web before selecting JSON fields.");
   for (const name of spec.fields) {
+    // Empty means the JSON root. Whitespace inside a member name is significant.
+    if (fetch && name === "pointer" && Object.prototype.hasOwnProperty.call(input,name)) {
+      const pointer = input[name];
+      if (typeof pointer !== "string" || pointer.length > 512 || /[\u0000-\u001f]/.test(pointer))
+        throw Error("Use a JSON pointer up to 512 characters.");
+      request[name] = pointer;
+      continue;
+    }
     if (input[name] == null) continue;
     const format = spec.format?.[name];
     const text = !format && (Number.isFinite(input[name]) || typeof input[name] === "boolean") ? String(input[name]) : input[name];

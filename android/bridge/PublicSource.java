@@ -198,8 +198,31 @@ final class PublicSource {
     if (http != 200) {
       String reason = http == 429 ? "rate_limit" : http == 401 || http == 403 || http == 451 ||
           http == 202 ? "denied" : http / 100 == 3 ? "redirect" : http == 404 ? "not_found" : "api";
-      return error(reason, http == 429 || http >= 500 ? "Wait before retrying." :
+      JSONObject failure = error(reason, http == 429 || http >= 500 ? "Wait before retrying." :
           "Stop. No redirect, challenge or access refusal may be bypassed.").put("http",http);
+      if (http == 429 || http == 503) {
+        // Only expose a normalized delay. Never echo headers or resubmit the request.
+        try {
+          for (int n=0, size=0; n<64 && size<16384; n++) {
+            String header=line(in);
+            if (header.isEmpty()) break;
+            size+=header.length();
+            if (!header.regionMatches(true,0,"Retry-After:",0,12)) continue;
+            String value=header.substring(12).trim();
+            if (value.matches("[0-9]{1,10}"))
+              failure.put("retryAfterSeconds",Long.parseLong(value));
+            else if (value.length()<=40) {
+              long when=java.time.ZonedDateTime.parse(value,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                  .toInstant().toEpochMilli();
+              failure.put("retryAfterSeconds",Math.max(0L,(when-System.currentTimeMillis()+999)/1000));
+            }
+            break;
+          }
+        } catch (IOException | java.time.DateTimeException ignored) {
+          // Preserve the HTTP failure when the optional retry hint is malformed.
+        }
+      }
+      return failure;
     }
     long ttl = 120000;
     boolean chunked = false;
@@ -268,7 +291,14 @@ final class PublicSource {
       if (!chunked) break;
       if (!line(in).isEmpty()) throw new IOException();
     }
-    String data = bytes.toString("UTF-8");
+    String data;
+    if (type.equals("application/json") || type.endsWith("+json")) {
+      try {
+        data = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+      } catch (java.nio.charset.CharacterCodingException malformed) {
+        return error("invalid_encoding","Expected UTF-8 JSON.");
+      }
+    } else data = bytes.toString("UTF-8");
     JSONObject result =
         new JSONObject()
             .put("ok", true)
