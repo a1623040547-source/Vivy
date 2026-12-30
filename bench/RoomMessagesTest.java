@@ -46,6 +46,8 @@ public final class RoomMessagesTest {
       db.execSQL("UPDATE turns SET recordedAt='2026-12-29T19:30+08:00' WHERE thread='r' AND seq=1");
       for(String request:new String[]{"{seq:1}", "{query:natural}"})
         check(page(request).getJSONArray("messages").getJSONObject(0).getString("recordedAt").equals("2026-12-29T19:30+08:00"));
+      JSONObject dated=page("{job:original,seq:1}").getJSONArray("messages").getJSONObject(0);
+      check(dated.getString("recordedAt").equals("2026-12-29T19:30+08:00") && !dated.has("timestamp"));
       java.time.ZonedDateTime previous=java.time.ZonedDateTime.parse("2026-12-29T23:45Z");
       check(RoomWindow.clock(previous.plusWeeks(1).withZoneSameInstant(java.time.ZoneId.of("Asia/Tokyo"))).contains("2027-01-06T08:45+09:00[Asia/Tokyo]"));
       check(page("{seq:1,around:4}").getJSONArray("messages").length()==1);

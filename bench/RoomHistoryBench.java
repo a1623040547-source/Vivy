@@ -46,9 +46,11 @@ public final class RoomHistoryBench {
     for(int i=0;i<100;i++)db.execSQL("INSERT INTO turns VALUES(?,?,?,?,'alpha',NULL,NULL)",new Object[]{"other",N-i,"user",key(i)+" foreign"});
     db.setTransactionSuccessful();db.endTransaction();
     db.execSQL("ALTER TABLE turns ADD COLUMN recordedAt TEXT");
+    db.execSQL("UPDATE turns SET recordedAt=strftime('%Y-%m-%dT%H:%M:%SZ',1700000000+(seq-1)*4320,'unixepoch') WHERE thread=?",
+        new Object[]{ROOM});
     ConversationHistory h=new ConversationHistory(db,ROOM,N);
     String carry=RoomWindow.carry(db,ROOM,N+1,NATIVE,"alpha");
-    check(carry.contains(body(N)) && !carry.contains("foreign") && carry.length()<5200);
+    check(carry.contains("recordedAt") && carry.contains(body(N)) && !carry.contains("foreign") && carry.length()<5200);
     check(RoomWindow.carry(db,ROOM,N-1,NATIVE,"alpha").isEmpty());
     check(RoomWindow.carry(db,ROOM,N+1,"new","alpha").isEmpty());
     check(RoomWindow.carry(db,ROOM,15,NATIVE,"alpha").isEmpty());

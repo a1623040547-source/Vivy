@@ -270,7 +270,8 @@ final class ConversationHistory {
           row=excerpt(c,Math.max(0,Math.min(body.length()-length,match-length/2)),length);
           if(!query.isEmpty())row.put("match",match);
         }
-        rows.put(row.put("id",job+"/"+n).put("source",source).put("status",status).put("timestamp","unknown"));
+        if(!row.has("recordedAt"))row.put("timestamp","unknown");
+        rows.put(row.put("id",job+"/"+n).put("source",source).put("status",status));
       }
     }
     if(page==null || (seq>0 && !found))return unavailable();

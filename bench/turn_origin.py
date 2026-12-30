@@ -15,7 +15,7 @@ def sql(prefix, source=trace):
 
 def migrate(db):
     cols = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
-    for col in re.findall(r'"(start\w+ (?:TEXT|INTEGER))"', trace):
+    for col in re.findall(r'"((?:start\w+|recordedAt) (?:TEXT|INTEGER))"', trace):
         if col.split()[0] not in cols:
             db.execute("ALTER TABLE turns ADD COLUMN " + col)
 
@@ -35,16 +35,17 @@ with tempfile.TemporaryDirectory() as root:
         db.execute(sql(prefix))
     migrate(db)
     insert = sql("INSERT INTO turns(", sessions)
+    assert db.execute("SELECT recordedAt FROM turns WHERE thread='legacy'").fetchone() == (None,)
     start = sql("UPDATE turns SET startJob")
     export = sql("SELECT t.thread,t.seq,")
     own = sql("SELECT COALESCE(r.job,")
     with db:
         db.execute("INSERT INTO chats VALUES ('chat')")
-        db.execute(insert, ("chat", 1, "user", "first"))
+        db.execute(insert, ("chat", 1, "user", "first", "2026-12-13T09:10+08:00"))
         db.execute(start, ("first", "project", 1, "chat", 1))
     assert db.execute(own, ("chat", 1)).fetchone()[:5] == ("first", 1, "project", None, None)
     assert db.execute(own, ("legacy", 1)).fetchone()[:3] == ("old-job", 4, None)
-    db.execute(insert, ("chat", 3, "user", "rollback"))
+    db.execute(insert, ("chat", 3, "user", "rollback", "2026-12-13T09:10+08:00"))
     db.execute(start, ("lost", "project", 2, "chat", 3))
     db.rollback()
     db.close()
@@ -54,7 +55,7 @@ with tempfile.TemporaryDirectory() as root:
         db.execute("INSERT INTO turn_runs VALUES ('chat',1,'first',9)")
         db.execute(start, ("changed", "elsewhere", 9, "chat", 1))
         db.execute("INSERT INTO trace_alias VALUES ('chat',1,'first','project','provider','native')")
-        db.execute(insert, ("chat", 3, "user", "cancelled"))
+        db.execute(insert, ("chat", 3, "user", "cancelled", "2026-12-13T09:10+08:00"))
         db.execute(start, ("second", "project", 2, "chat", 3))
         db.execute("INSERT INTO turn_runs VALUES ('chat',3,'second',10)")
     refs = {r[1]: r for r in db.execute(export) if r[0] == "chat"}
