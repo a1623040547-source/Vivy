@@ -98,22 +98,23 @@ final class LocalBuild {
     }
     if (!available(a)) return Status.COMPONENT;
     try {
-      File bin = new File(a.getApplicationInfo().nativeLibraryDir);
+      ComponentInputs inputs=ComponentInputs.builder(a);
+      File bin = inputs.bin;
       for (String tool : new String[]{"libaapt2.so", "libjrun.so"}) {
         File file = new File(bin, tool);
         if (!file.isFile() || !file.canExecute()) return Status.PAYLOAD;
       }
       String id;
-      try (DataInputStream in = new DataInputStream(a.getAssets().open("kit.id"))) {
+      try (DataInputStream in = new DataInputStream(inputs.open("kit.id"))) {
         byte[] bytes = new byte[64];
         in.readFully(bytes);
         id = new String(bytes, StandardCharsets.US_ASCII);
         if (!id.matches("[0-9a-f]{64}") || in.read()!=-1) return Status.PAYLOAD;
       }
-      try (InputStream in = a.getAssets().open("kit.xz")) {
+      try (InputStream in = inputs.open("kit.xz")) {
         if (in.read()!=0xfd) return Status.PAYLOAD;
       }
-      File cache = new File(a.getCacheDir(),"compiler/kit-"+id);
+      File cache = new File(inputs.cache(a),"kit-"+id);
       if (a.getCacheDir().getUsableSpace()<450L*1024*1024 && !Engine.reusablePayload(cache)) return Status.STORAGE;
     } catch (Exception error) { return Status.PAYLOAD; }
     try {

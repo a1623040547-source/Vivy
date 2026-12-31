@@ -15,7 +15,9 @@ final class Engine {
   }
 
   private final Context context;
-  private final File home, bin, job;
+  private ComponentInputs inputs;
+  private final File job;
+  private File home, bin;
   private File kit;
   String projectLock;
   private final Progress progress;
@@ -28,8 +30,6 @@ final class Engine {
 
   Engine(Context ctx, Progress listener, File work) {
     context = ctx;
-    bin = new File(ctx.getApplicationInfo().nativeLibraryDir);
-    home = new File(ctx.getCacheDir(), "compiler");
     job = work;
     progress = listener;
   }
@@ -127,7 +127,18 @@ final class Engine {
     return true;
   }
 
+  File toolBin() { return bin; }
+
+  private void resolveTools() throws IOException {
+    if (inputs != null) return;
+    ComponentInputs choice = ComponentInputs.builder(context);
+    home = choice.cache(context);
+    bin = choice.bin;
+    inputs = choice;
+  }
+
   private void unpack() throws Exception {
+    resolveTools();
     directory(home);
     synchronized (Engine.class) {
       try (RandomAccessFile lock = new RandomAccessFile(new File(home, "kit.lock"), "rw");
@@ -139,7 +150,7 @@ final class Engine {
 
   private void restoreTools() throws Exception {
     String id;
-    try (InputStream i = context.getAssets().open("kit.id")) {
+    try (InputStream i = inputs.open("kit.id")) {
       byte[] hash = new byte[64];
       new DataInputStream(i).readFully(hash);
       id = new String(hash, StandardCharsets.US_ASCII);
@@ -157,7 +168,7 @@ final class Engine {
     if (!repair && home.getUsableSpace() < 450L * 1024 * 1024)
       throw new IOException("Free at least 450 MiB before installing the compiler tools.");
     // Validate the signed package's compressed toolset before rebuilding an evicted cache.
-    try (InputStream raw=context.getAssets().open("kit.xz")) {
+    try (InputStream raw=inputs.open("kit.xz")) {
       java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
       byte[] chunk=new byte[131072];
       for (int n; (n=raw.read(chunk))!=-1;) { check(); sha.update(chunk,0,n); }
@@ -181,7 +192,7 @@ final class Engine {
         new ZipInputStream(
             new BufferedInputStream(
                 new org.tukaani.xz.XZInputStream(
-                    new BufferedInputStream(context.getAssets().open("kit.xz"), 131072), 24576),
+                    new BufferedInputStream(inputs.open("kit.xz"), 131072), 24576),
                 131072))) {
       ZipEntry entry;
       while ((entry = in.getNextEntry()) != null) {
@@ -445,6 +456,7 @@ final class Engine {
   }
 
   private long buildLocked(File requestFile) throws Exception {
+    resolveTools();
     if (!LocalBuild.supported())
       throw new IOException("This compiler needs ARM64 Android with 4 or 16 KiB memory pages.");
     progress.show(1, "Preparing the workspace", "准备构建环境");

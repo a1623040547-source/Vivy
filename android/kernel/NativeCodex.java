@@ -16,7 +16,8 @@ final class NativeCodex {
   private boolean verifiedResearch;
   private final PromptCache originalCache;
   private final String replyLanguage;
-  private final File home, binary;
+  private final File home;
+  private File binary;
   private File roomScratch;
   private File store;
   private volatile Thread proxyThread;
@@ -344,7 +345,6 @@ final class NativeCodex {
     home = new File(a.getCacheDir(), "core-" + UUID.randomUUID());
     store = new File(chatDirectory(a,chat),UUID.nameUUIDFromBytes(
         (a.gateway.modelRevision()+"/"+a.task.optString("projectId")+"/"+tools.checkout+"/"+tools.definitions).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
-    binary = new File(a.getApplicationInfo().nativeLibraryDir, "libvivycore.so");
   }
 
   // No terminal input, host paths, environment or credentials from the model.
@@ -1081,7 +1081,9 @@ final class NativeCodex {
   private void start(String goal, Gateway transport, String revision) throws Exception {
     long started=android.os.SystemClock.elapsedRealtime();
     launchStage("room_prepare",started);
-    check((!tools.checkout || host.access.full()) && binary.canExecute() && home.mkdir());
+    check(!tools.checkout || host.access.full());
+    binary = ComponentInputs.runtime(host);
+    check(binary.canExecute() && home.mkdir());
     if(requireWait && waitBuild>0 && waitBuild<installedCode &&
         host.getSharedPreferences("native_wait",0).contains(waitToken)) {
       String nativeId;
@@ -1223,7 +1225,7 @@ final class NativeCodex {
     pb.environment().put("CODEX_HOME",store.getCanonicalPath());
     File bin=new File(canonical,"bin");
     check(bin.mkdir());
-    Files.createSymbolicLink(new File(bin,"git").toPath(),new File(binary.getParent(),"libgit.so").toPath());
+    Files.createSymbolicLink(new File(bin,"git").toPath(),new File(host.getApplicationInfo().nativeLibraryDir,"libgit.so").toPath());
     pb.environment().put("PATH","/system/bin:"+bin);
     for (String who:new String[]{"AUTHOR","COMMITTER"}) {
       pb.environment().put("GIT_"+who+"_NAME","Vivy");
