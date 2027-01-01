@@ -237,6 +237,13 @@ public final class SkillImportTest {
     check(core.query(new JSONObject("{offset:1}"),defs,"").getBoolean("end"));
     check(core.query(new JSONObject("{query:'absent'}"),defs,"").has("error"));
     conflict("builtin_only",()->data("reach",new JSONObject()));
+    for(String key:new String[]{"","dev.reach/Home@legacy"}) {
+      check(!SkillRepository.externalRow("reach","dev.reach",key));
+      check(!SkillRepository.externalRow("reach","",key));
+      check(!SkillRepository.externalRow("alias","dev.reach",key));
+    }
+    check(!SkillRepository.externalRow("alias","","dev.reach/Home@legacy"));
+    check(SkillRepository.externalRow("reef","dev.reef","dev.reef/Home@old"));
     check(SkillRepository.internalOnly("renamed","dev.reach"));
     check(SkillRepository.internalOnly("reach","renamed.package"));
     check(!SkillRepository.internalOnly("reef","dev.reef"));

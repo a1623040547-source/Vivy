@@ -40,6 +40,11 @@ public final class SkillRepository {
     return BUILT_INS.containsKey(id.toLowerCase(Locale.ROOT)) ||
         (!packageName.isEmpty() && BUILT_INS.containsValue(packageName));
   }
+  static boolean externalRow(String id, String candidatePackage, String savedKey) {
+    int slash=savedKey.indexOf('/');
+    String pinned=slash<0 ? savedKey : savedKey.substring(0,slash);
+    return !internalOnly(id,candidatePackage) && !internalOnly(id,pinned);
+  }
   private static boolean internalRepository(String name) {
     String prefix="a1623040547-source/vivy-";
     String repo=name.toLowerCase(Locale.ROOT);
