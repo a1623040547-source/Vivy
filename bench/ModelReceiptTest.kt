@@ -26,7 +26,32 @@ private fun runProbe(change: (JSONObject, JSONArray) -> Unit): Boolean {
     return receipt.getBoolean("ok") && result.getBoolean("assertionsPassed")
 }
 
+private fun retryLifecycle() {
+    val retry = ModelFailure.Retry()
+    check(retry.schedule(ModelFailure("timeout"), 2000))
+    val saved = retry.save("a")
+    val due = ModelFailure.Retry.restore(saved, "a").remaining(2400)
+    check(due == 600L && ModelFailure.Retry.restore(saved, "b").remaining(2400) == 0L)
+    var clock = 100L
+    val sleeps = mutableListOf<Long>()
+    ModelFailure.Retry.await(due, { clock }, { true }) { ms ->
+        sleeps.add(ms)
+        clock += minOf(375L, ms)
+    }
+    check(sleeps == listOf(600L, 225L))
+    var owner = true
+    val abort = runCatching {
+        ModelFailure.Retry.await(due, { clock }, { owner }) {
+            clock += it
+            owner = false
+        }
+    }
+    check(abort.exceptionOrNull() is java.io.EOFException)
+    println("Restored only the owning checkpoint, handled early wake and ownership loss")
+}
+
 fun main() {
+    retryLifecycle()
     check(File(request.getJSONArray("files").getString(0)).isFile)
     check(runProbe { _, _ -> })
     check(!runProbe { _, steps -> steps.put(1, steps.getJSONObject(0)) })
