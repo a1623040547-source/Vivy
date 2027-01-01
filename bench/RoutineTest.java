@@ -227,7 +227,7 @@ final class RoutineTest {
       JSONObject edit=new JSONObject().put("name","sample").put("document",doc);
       RoutineFiles media=new RoutineFiles("root","demo");
       media.add("sample.json",()->RoutineFiles.candidate(edit));
-      for(String kind:new String[]{"audio","video","3d"}){
+      for(String kind:new String[]{"image","audio","video","3d"}){
         doc.put("output",kind);
         JSONObject row=media.inspect(new JSONObject()).getJSONArray("routines").getJSONObject(0);
         check(kind.equals(row.getString("output")) && !row.has("prompt"));

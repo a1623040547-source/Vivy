@@ -675,7 +675,7 @@ final class Sessions {
       db.execSQL(
           "INSERT INTO kv(k,v) SELECT k,v FROM chat_state WHERE thread=? AND k IN " + LOCAL,
           new Object[] {id});
-      db.delete("chat_state", "thread=? AND k<>'pin'", new String[] {id});
+      db.delete("chat_state", "thread=? AND k NOT IN ('pin','media.setup')", new String[] {id});
       v.put("context.id", id);
       if(scheduledReturn!=null)v.put("job.return",scheduledReturn);
       else db.delete("kv","k='job.return'",null);
@@ -865,6 +865,58 @@ final class Sessions {
           ?"请根据这次故障日志修复 Vivy 并验证，保留原会话，不重跑原任务。"
           :"Diagnose this failure and verify a fix in Vivy. Keep the original conversation intact and do not repeat its task.");
     });
+  }
+
+  // One independent conversation per shared workspace and output. It grants no permissions.
+  String mediaChat(String scope,String kind) {
+    try (Cursor c=db.rawQuery("SELECT m.thread,s.v FROM chat_state m JOIN chats c ON c.id=m.thread "
+        +"LEFT JOIN chat_state s ON s.thread=m.thread AND s.k='chat.status' "
+        +"WHERE m.k='media.setup' AND m.v=? ORDER BY m.rowid DESC LIMIT 1",new String[]{scope+"/"+kind})) {
+      if (!c.moveToFirst()) return "";
+      if ("Cancelled".equals(status(c.getString(0),c.getString(1)))) return "cancelled";
+      return c.getString(0);
+    }
+  }
+
+  private String setupThread,setupSource,setupKind,setupScope;
+
+  void mediaSetup(String scope,String kind,String summary,String goal) throws Exception {
+    if (!available()) return;
+    if (scope.isEmpty() || !scope.equals(a.space.sharedScope()) || !kind.matches("image|audio|video|3d"))
+      throw new IllegalStateException();
+    String prior=a.thread;
+    String id=mediaChat(scope,kind);
+    boolean create=id.isEmpty() || id.equals("cancelled");
+    if (create) id=UUID.randomUUID().toString();
+    if (!id.equals(prior)) {
+      switchTo(id,false);
+      a.restart();
+    } else a.pages.clear();
+    setupThread=id;
+    if (setupSource==null) setupSource=prior;
+    setupScope=scope;
+    setupKind=kind;
+    if (create) {
+      db.execSQL("INSERT OR REPLACE INTO chat_state VALUES(?,'media.setup',?)",new Object[]{id,scope+"/"+kind});
+      a.live.created();
+      a.tasks.beginSetup(summary,goal);
+    }
+  }
+
+  // Cover the setup chat first. Remount the source only on leaving Connection,
+  // so an unrelated conversation never appears during the return transition.
+  boolean returnFromMedia() {
+    if (setupThread==null || !setupThread.equals(a.thread)) return false;
+    setupThread=null;
+    if (setupScope.equals(a.space.sharedScope())) a.connections.showMedia(setupKind);
+    else { setupSource=null; a.connections.show(null); }
+    return true;
+  }
+
+  void leaveMedia() {
+    String source=setupSource;
+    setupSource=null;
+    if (source!=null && !source.equals(a.thread) && exists(source)) open(source);
   }
 
   void fresh() throws Exception {

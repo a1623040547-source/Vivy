@@ -556,7 +556,10 @@ internal class Connections(private val host: Main) {
             }){ Text(host.getString(R.string.vi_connection_start_test)) } })
     }
 
-    fun show(next: Runnable?) {
+    fun show(next: Runnable?) = show(next,null)
+    fun showMedia(kind:String) = show(null,kind)
+
+    private fun show(next: Runnable?,requested:String?) {
         val title = host.getString(R.string.vi_connection_title)
         val initial=host.gateway.defaultRevision()
         if(initial.isEmpty()) {
@@ -564,6 +567,7 @@ internal class Connections(private val host: Main) {
             return
         }
         host.pages.open(title, privateInput = true) { page ->
+            if(requested!=null)SideEffect { page.onBack={page.dismiss();host.sessions.leaveMedia()} }
             var revision by remember { mutableStateOf(initial) }
             val expected=revision
             val colors = MaterialTheme.colorScheme
@@ -742,31 +746,55 @@ internal class Connections(private val host: Main) {
                     LaunchedEffect(page.active){
                         if(page.active)media=withContext(Dispatchers.IO){runCatching { MediaPreferences.read(host) }.getOrNull()}
                     }
+                    var returning by remember { mutableStateOf(requested) }
+                    // Never pass account labels, connection identifiers or endpoints into a chat.
+                    val providers=(others.values.map { when {
+                        planLabel.matches(it) -> "ChatGPT"
+                        it=="DeepSeek" -> "DeepSeek"
+                        else -> "API"
+                    }} + if(plan)"ChatGPT" else if(cfg.optBoolean("preset"))"DeepSeek" else "API")
+                        .groupingBy { it }.eachCount().entries.joinToString { "${it.key} ×${it.value}" }
                     val types=listOf(host.getString(R.string.vi_connection_image) to "photo",host.getString(R.string.vi_connection_video) to "video",
                         host.getString(R.string.vi_connection_audio) to "audio",host.getString(R.string.vi_connection_model_3d) to "layers")
                     for((name,icon) in types) {
                         val image=icon=="photo"
-                        if(!image){
-                            val kind=if(icon=="layers") "3d" else icon
-                            val label=when {
-                                media?.valid?.containsKey(kind)==true -> host.getString(R.string.vi_connection_routine_selected)
-                                !media?.pins?.get(kind).isNullOrBlank() -> host.getString(R.string.vi_connection_review)
-                                else -> host.getString(R.string.vi_connection_unset)
-                            }
-                            Destination(name,icon,label,!switching){
-                                host.pages.open(name,privateInput=true){child -> MediaPicker(child,kind,name)}
-                            }
-                            continue
+                        val kind=when(icon){"photo"->"image";"layers"->"3d";else->icon}
+                        val label=when {
+                            image && imageState==host.getString(R.string.vi_connection_configured) -> imageState
+                            media?.valid?.containsKey(kind)==true -> host.getString(R.string.vi_connection_routine_selected)
+                            !media?.pins?.get(kind).isNullOrBlank() -> host.getString(R.string.vi_connection_review)
+                            image -> imageState
+                            else -> host.getString(R.string.vi_connection_unset)
                         }
-                        if(services.isEmpty()){
-                            Destination(name,icon,host.getString(R.string.vi_connection_no_adapter),false)
-                            continue
-                        }
-                        Destination(name,icon,imageState,!switching){
+                        fun openMedia(){
                             host.pages.open(name,privateInput=true){ child ->
+                                if(!image || services.isEmpty()){
+                                    MediaPicker(child,kind,name,icon,providers)
+                                    return@open
+                                }
+                                var routes by remember { mutableStateOf<JSONObject?>(null) }
+                                var routeFailed by remember { mutableStateOf(false) }
+                                var reload by remember { mutableIntStateOf(0) }
+                                LaunchedEffect(reload){
+                                    routeFailed=false
+                                    try { routes=withContext(Dispatchers.IO){host.gateway.imageRoutes(expected)} }
+                                    catch(e:CancellationException){throw e}
+                                    catch(_:Exception){routeFailed=true}
+                                }
+                                val data=routes
+                                if(data==null){
+                                    if(routeFailed)OutlinedButton(onClick={reload++}){Text(host.getString(R.string.vi_connection_retry))}
+                                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    return@open
+                                }
+                                if(data.getJSONArray("choices").length()==0 && data.optString("selected").isEmpty()){
+                                    MediaPicker(child,kind,name,icon,providers)
+                                    return@open
+                                }
                                 var saving by remember { mutableStateOf(false) }
+                                Column(Modifier.testTag("media-setup/route")){
                                 services.forEach { option ->
-                                    option.Options(zh,!saving,{host.gateway.imageRoutes(expected).put("revision",Gateway.hash(expected.toByteArray()))}) { route,modelName ->
+                                    option.Options(zh,!saving,{data.put("revision",Gateway.hash(expected.toByteArray()))}) { route,modelName ->
                                         if(!saving && child.isShowing){
                                             saving=true
                                             switching=true
@@ -787,6 +815,15 @@ internal class Connections(private val host: Main) {
                                         }
                                     }
                                 }
+                                }
+                            }
+                        }
+                        Destination(name,icon,label,!switching,::openMedia)
+                        LaunchedEffect(kind,returning){
+                            if(returning==kind && page.isShowing){
+                                returning=null
+                                if(page.view.translationX==0f)openMedia()
+                                else page.onEntered={if(page.isShowing)openMedia()}
                             }
                         }
                     }
@@ -798,14 +835,16 @@ internal class Connections(private val host: Main) {
         }
     }
 
-    @Composable private fun MediaPicker(page:AppPage,kind:String,title:String) {
+    @Composable private fun MediaPicker(page:AppPage,kind:String,title:String,icon:String,providers:String) {
         val scope=rememberCoroutineScope()
         var state by remember { mutableStateOf<MediaPreferences.Selection?>(null) }
         var options by remember { mutableStateOf(emptyList<MediaPreferences.Choice>()) }
         var refresh by remember { mutableIntStateOf(0) }
         var busy by remember { mutableStateOf(true) }
         var error by remember { mutableStateOf("") }
-        LaunchedEffect(refresh){
+        var existing by remember { mutableStateOf("") }
+        LaunchedEffect(refresh,page.active){
+            if(!page.active)return@LaunchedEffect
             busy=true
             error=""
             try {
@@ -814,11 +853,27 @@ internal class Connections(private val host: Main) {
                 }
                 state=selection
                 options=choices
+                existing=host.sessions.mediaChat(selection.workspace,kind)
             }catch(e:CancellationException){ throw e }
             catch(_:Exception){ error=host.getString(R.string.vi_connection_workspace_access) }
             finally{busy=false}
         }
+        var starting by remember { mutableStateOf(false) }
         val selection=state
+        val screen=when {
+            error.isNotEmpty()->"media-setup/failed"
+            starting->"media-setup/pending"
+            busy->"media-setup/checking"
+            options.isNotEmpty()->if(selection?.valid?.containsKey(kind)==true)"media-setup/chosen" else "media-setup/found"
+            existing=="cancelled"->"media-setup/cancelled"
+            existing.isNotEmpty()->"media-setup/resume"
+            else->when(kind){
+                "video"->"media-setup/video"
+                "audio"->"media-setup/audio"
+                "image"->"media-setup/image"
+                else->"media-setup/3d"
+            }
+        }
         fun choose(item:MediaPreferences.Choice?){
             if(busy || selection==null)return
             busy=true
@@ -831,8 +886,8 @@ internal class Connections(private val host: Main) {
                 finally{busy=false}
             }
         }
-        Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text(host.getString(R.string.vi_connection_workspace_routine),style=MaterialTheme.typography.titleMedium)
+        Column(Modifier.testTag(screen),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            if(options.isNotEmpty())Text(host.getString(R.string.vi_connection_workspace_routine),style=MaterialTheme.typography.titleMedium)
             if(error.isNotEmpty()){
                 Text(error,color=MaterialTheme.colorScheme.error)
                 OutlinedButton(onClick={refresh++}){Text(host.getString(R.string.vi_connection_retry))}
@@ -843,9 +898,37 @@ internal class Connections(private val host: Main) {
                 val pinned=!selection.pins[kind].isNullOrEmpty()
                 if(pinned && selected==null)Text(host.getString(R.string.vi_connection_routine_changed),color=MaterialTheme.colorScheme.error)
                 if(options.isEmpty()){
-                    Text(host.getString(R.string.vi_connection_routine_empty, title))
-                    Text(host.getString(R.string.vi_connection_routine_setup, kind),color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick={refresh++}){Text(host.getString(R.string.vi_connection_refresh))}
+                    val resume=existing.isNotBlank() && existing!="cancelled"
+                    val heading=if(resume)host.getString(R.string.vi_connection_finish_setup)
+                        else host.getString(R.string.vi_connection_routine_empty,if(zh || kind=="3d")title else kind)
+                    val ink=MaterialTheme.colorScheme.onSurface
+                    Box(Modifier.fillMaxWidth().padding(top=40.dp),contentAlignment=Alignment.TopCenter){
+                        Column(Modifier.widthIn(max=320.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                            Surface(shape=androidx.compose.foundation.shape.CircleShape,color=ink.copy(alpha=.06f)){
+                                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){ Glyph(icon,ink,Modifier.size(24.dp)) }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            Text(heading,fontSize=22.sp,lineHeight=28.sp,fontWeight=FontWeight.SemiBold,
+                                textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                            Spacer(Modifier.height(8.dp))
+                            Text(host.getString(if(resume)R.string.vi_connection_setup_return else R.string.vi_connection_routine_setup),
+                                fontSize=15.sp,lineHeight=21.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                            Spacer(Modifier.height(24.dp))
+                            Button(onClick={
+                                if(!busy && !starting && page.isShowing){
+                                    starting=true
+                                    try {
+                                        host.sessions.mediaSetup(selection.workspace,kind,heading,
+                                            host.getString(R.string.vi_connection_setup_goal,kind,providers))
+                                    }catch(_:Exception){error=host.getString(R.string.vi_connection_workspace_access)}
+                                    finally{if(page.isShowing)starting=false}
+                                }
+                            },enabled=!starting,modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.buttonColors(containerColor=ink,contentColor=MaterialTheme.colorScheme.surface)){
+                                Text(host.getString(if(resume)R.string.vi_connection_resume_setup else R.string.vi_connection_agent_setup))
+                            }
+                        }
+                    }
                 }else{
                     Text(host.getString(R.string.vi_connection_routine_help),color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.selectableGroup()){

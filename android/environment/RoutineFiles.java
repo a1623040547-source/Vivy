@@ -55,7 +55,7 @@ final class RoutineFiles {
         !doc.has("prompt") || doc.getString("description").length()>180 ||
         doc.optString("android").length()>1024 || doc.optString("android").matches("(?s).*[\\p{Cf}\\p{Cc}].*"))
       throw new JSONException("Invalid routine");
-    if(doc.has("output") && !doc.getString("output").matches("video|audio|3d"))
+    if(doc.has("output") && !doc.getString("output").matches("image|video|audio|3d"))
       throw new JSONException("Invalid media output");
     if(doc.has("jni")){
       String ref=doc.getString("jni");

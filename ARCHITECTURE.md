@@ -391,3 +391,7 @@ After package replacement a launcher start may return once to the paused applica
 A room may opt a direct typed turn into local learning. After admission, an offline English/Chinese parser indexes a narrow subset of first-person habitual statements by role, project and topic. It keeps the latest value, source ID, revision and time for up to 64 topics. A later statement on the same topic replaces it. Retrieval adds up to three relevant values as user context. It grants no access to other roles, books, tools or projects. The existing purpose-specific sharing contract stays separate.
 
 For example, “For layouts I usually prefer wide margins” can inform a later layout request that mentions layouts. “Forget my layouts preference”, “Forget my preferences”, “Stop learning my preferences” and “Resume learning my preferences” manage this index locally. They do not erase chat history. Tests in bench/RoomTasteTest.kt run against the production parser with org.json.
+
+### Media setup in Connection
+
+An unconfigured generation type opens a separate setup chat. Each workspace and output reuses its existing chat until cancellation or deletion. Back checks the current registry before leaving Connection. The chat receives provider categories and counts, never account labels or credentials. A root Routine can declare image, video, audio or 3d. Its selection pins a revision and does not establish asset quality, grant execution rights or replace an image provider.

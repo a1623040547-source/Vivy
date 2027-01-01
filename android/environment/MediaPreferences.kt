@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /** A workspace preference pins a live Routine revision. It grants no execution rights. */
 internal object MediaPreferences {
-    val kinds = listOf("video","audio","3d")
+    val kinds = listOf("image","video","audio","3d")
     data class Choice(val name:String,val digest:String,val description:String)
     data class Selection(val workspace:String,val pins:Map<String,String>,val valid:Map<String,Choice>)
 

@@ -127,13 +127,21 @@ final class Tasks {
     launch(a.task.optString("requirement"), true, true);
   }
 
-  private String queued;
+  private String queued, setupAssignment;
+
+  void beginSetup(String summary,String assignment) {
+    if (!a.agent.checked() || !a.live.checked) {
+      queued=summary;
+      setupAssignment=assignment;
+    } else begin(summary,assignment,false);
+  }
   String recreation;
 
   void changeThread() {
     a.attachments.detach();
     a.gateway.endTurn();
     queued = null;
+    setupAssignment = null;
     cache = null;
     a.steps = 0;
     a.authorized = false;
@@ -175,7 +183,9 @@ final class Tasks {
     if (queued != null) {
       String text = queued;
       queued = null;
-      begin(text);
+      String assignment=setupAssignment;
+      setupAssignment=null;
+      begin(text,assignment,false);
       return;
     }
     queue.ready();

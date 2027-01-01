@@ -50,7 +50,7 @@
       "outputs": {"data":"data","revision":"revision"}
     },
     "save_routine": {
-      "description": "Edit root or skill/<id> by name and digest or new. document {description,prompt} accepts one of android (shell), java (public class Program with public static String run(String input)), jni (deviceId@versionCode/entry). Root output: video, audio or 3d for Connection. Apps use project_edit. No rebuild.",
+      "description": "Edit root or skill/<id> by name and digest or new. document {description,prompt} accepts one of android (shell), java (public class Program with public static String run(String input)), jni (deviceId@versionCode/entry). Root output: image, video, audio or 3d for Connection. Apps use project_edit. No rebuild.",
       "effect": "localWrite",
       "fields": ["owner","name","digest","document"],
       "required": ["owner","name","digest","document"],

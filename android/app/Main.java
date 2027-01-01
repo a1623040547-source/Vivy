@@ -558,6 +558,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
               public void handleOnBackPressed() {
                 if (standby.exit())return;
                 if (previews.close()) return;
+                if (!hasCandidate() && sessions.returnFromMedia()) return;
                 if (hasCandidate() && !running) {
                   if (workspaces.busy()) workspaces.abort();
                   else discardPreview();
