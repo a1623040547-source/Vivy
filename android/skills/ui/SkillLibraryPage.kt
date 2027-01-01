@@ -183,11 +183,13 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             archive.component.className != "dev.vivy.archive.Reader")
         val offerArchive = applications && !s.trial && outside != null && (archive == null || conflict) &&
             entries.none { it.id == "archive" } && ("Archive".contains(needle,true) || "dev.vivy.archive".contains(needle,true))
-        val matches = outside.orEmpty().filterNot { conflict && it == archive && !it.bound }.filter {
+        val matches = outside.orEmpty().sortedBy { it.id != "archive" }.filterNot { conflict && it == archive && !it.bound }.filter {
             it.label.contains(needle,true) || it.id.contains(needle,true) ||
                 it.component.packageName.contains(needle,true)
         }
         val deviceRow: @Composable (DeviceEntry) -> Unit = { entry ->
+            val isReader = entry.id == "archive" && !conflict
+            val canOpen = entry.available && (entry.id != "archive" || isReader)
             fun operate(bind: Boolean) {
                 if (!root.isShowing || !s.current()) return
                 scope.launch {
@@ -223,23 +225,42 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 host.dialog(title, details + "\n\n" + note, action, { operate(true) }, {})
             }
             Row(Modifier.fillMaxWidth().padding(start=20.dp,end=8.dp), verticalAlignment=Alignment.CenterVertically) {
-                actions.Entry(entry.sidebarId, { if(entry.available) operate(false) }, Modifier.weight(1f), enabled=entry.available, device=entry) { click ->
+                actions.Entry(entry.sidebarId, { if(canOpen) operate(false) }, Modifier.weight(1f), enabled=canOpen, device=entry) { click ->
                     Row(Modifier.fillMaxWidth().then(click)
                         .padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                        DeviceIcon(host, entry, ink)
+                        if (isReader) ArchiveMark(false) else DeviceIcon(host, entry, ink)
                         Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
                             Text(if (entry.available) entry.label else host.getString(R.string.vi_device_stale, entry.id),
                                 fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            Text(entry.component.packageName, fontSize=12.sp,color=ink.copy(alpha=.65f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(if (isReader && entry.available)
+                                if (entry.bound) t("Installed · Bound","已安装 · 已绑定") else t("Installed","已安装")
+                            else entry.component.packageName, fontSize=if (isReader) 14.sp else 12.sp,color=ink.copy(alpha=.65f),maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
                 if (!entry.available) {
                     TextButton(onClick = ::confirmIdentity) { Text(action, color = ink) }
-                } else IconButton(onClick = ::confirmIdentity, modifier=Modifier.semantics {
+                } else IconButton(onClick = {
+                    if (!isReader) confirmIdentity()
+                    else host.pages.open(t("Access","访问")) { access ->
+                        Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                            Text("Vivy",fontWeight=FontWeight.SemiBold)
+                            Text(if (entry.bound) t("Bound","已绑定") else t("Not bound","未绑定"))
+                            Text(t("Opening the reader does not grant access. Binding is a separate action.",
+                                "打开阅读器不会授予访问权限。绑定需要单独确认。"))
+                            OutlinedButton(onClick={ host.pages.dismiss(access, animate=false); confirmIdentity() }) { Text(action) }
+                            HorizontalDivider()
+                            Text("Archive",fontWeight=FontWeight.SemiBold)
+                            Text(t("Offer this book to agents","向智能体提供本书"))
+                            Text(t("Off by default. Check this setting in Archive. Only public chapters can be shared. Practice notes stay private.",
+                                "此设置默认关闭，可在 Archive 内查看。仅可共享公开章节，练习笔记始终保密。"))
+                        }
+                    }
+                }, modifier=Modifier.semantics {
                     contentDescription = "$title · $action"
                 }) {
-                    Glyph(if (entry.bound) "access" else "adjust", ink, Modifier.size(21.dp))
+                    if (isReader) Text("•••",color=ink)
+                    else Glyph(if (entry.bound) "access" else "adjust", ink, Modifier.size(21.dp))
                 }
             }
         }
@@ -282,25 +303,44 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                                 }
                                 return@launch
                             }
-                            host.dialog("Archive",
-                                if (conflict) t("A different app uses this identity. Check the project before continuing.",
-                                    "其他应用正在使用此标识，请先核对项目。")
-                                else t("Explore illustrated guides in a separate reader. Knowledge access is optional and off by default. No verified download yet.",
-                                    "在独立阅读器中阅读图文指南。知识访问默认关闭。目前暂无已核验的下载。"),
-                                t("View project","查看项目"), {
-                                    if (root.isShowing && s.current()) runCatching {
-                                        host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse("https://github.com/a1623040547-source/vivy-archive#readme")))
-                                    }.onFailure { host.message(t("Could not open the project.","无法打开项目。")) }
-                                }, {})
+                            host.pages.open("Archive") { page ->
+                                Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                                    ArchiveMark(true)
+                                    Text(if (conflict) t("Check app identity","核对应用身份")
+                                        else t("How to Build a Cookbook","如何建构 Cookbook"),fontSize=25.sp,
+                                        lineHeight=31.sp,fontWeight=FontWeight.Bold)
+                                    if (conflict) {
+                                        Text(t("Vivy couldn’t verify this copy of Archive. Check the project before choosing a trusted release.",
+                                            "Vivy 无法核验此应用。请先核对项目，再选择受信任的版本。"))
+                                    } else {
+                                        Text(t("Read offline and keep private notes with each chapter.","离线阅读，为每章留下私人笔记。"))
+                                        HorizontalDivider()
+                                        Text(t("No verified download yet","暂无已核验的下载"),fontWeight=FontWeight.SemiBold)
+                                        Text(t("Archive is a separate app for Android 10 or later. Android will ask you to confirm installation when a verified package is available.",
+                                            "Archive 是适用于 Android 10 及以上的独立应用。提供已核验的安装包后，Android 会请你确认安装。"),
+                                            color=ink.copy(alpha=.7f),fontSize=14.sp)
+                                    }
+                                    Button(onClick={
+                                        if (page.isShowing && s.current()) runCatching {
+                                            host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://github.com/a1623040547-source/vivy-archive#readme")))
+                                        }.onFailure { host.message(t("Could not open the project.","无法打开项目。")) }
+                                    },modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.buttonColors(
+                                        containerColor=ink,contentColor=MaterialTheme.colorScheme.surface)) {
+                                        Text(t("View project  ↗","查看项目  ↗"))
+                                    }
+                                    Text("GitHub · vivy-archive",fontSize=14.sp,color=ink.copy(alpha=.7f))
+                                }
+                            }
                         }
                     }.padding(horizontal=20.dp, vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp), contentAlignment=Alignment.Center) { Glyph("layers",ink,Modifier.size(24.dp)) }
+                        ArchiveMark(false)
                         Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
                             Text("Archive",fontWeight=FontWeight.Medium)
                             Text(if (conflict) t("Review identity","核对身份") else t("Optional · Not installed","可选 · 未安装"),
-                                fontSize=13.sp,color=ink.copy(alpha=.7f))
+                                fontSize=14.sp,color=ink.copy(alpha=.7f))
                         }
+                        Text("›",fontSize=24.sp,color=ink.copy(alpha=.7f))
                     }
                 }
                 items(matches.size, key = { matches[it].sidebarId }, span = { GridItemSpan(maxLineSpan) }) {
@@ -455,4 +495,27 @@ internal fun deviceEntries(host:Main, refresh:Int, strict:Boolean=false):List<De
             runCatching { DeviceEntries.list(host) }.getOrElse { if(strict) null else emptyList() }
         }
     }.value
+}
+
+
+@Composable
+private fun ArchiveMark(large:Boolean) {
+    Box(Modifier.size(if (large) 56.dp else 36.dp)
+        .background(Color(0xff9a3925), RoundedCornerShape(if (large) 16.dp else 10.dp)),contentAlignment=Alignment.Center) {
+        Canvas(Modifier.size(24.dp)) {
+            val unit=size.width/24f
+            val book=androidx.compose.ui.graphics.Path().apply {
+                moveTo(3*unit,5*unit)
+                quadraticTo(8*unit,3*unit,12*unit,6*unit)
+                quadraticTo(16*unit,3*unit,21*unit,5*unit)
+                lineTo(21*unit,19*unit)
+                quadraticTo(16*unit,17*unit,12*unit,20*unit)
+                quadraticTo(8*unit,17*unit,3*unit,19*unit)
+                close()
+                moveTo(12*unit,6*unit)
+                lineTo(12*unit,20*unit)
+            }
+            drawPath(book,Color(0xfffff9ed),style=androidx.compose.ui.graphics.drawscope.Stroke(width=1.6f*unit))
+        }
+    }
 }
