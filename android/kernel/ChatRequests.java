@@ -28,9 +28,9 @@ final class ChatRequests {
 
   private final Map<String,NativeCodex> engines = new HashMap<>();
 
-  boolean projectOnce(String job,java.util.function.BiConsumer<String,JSONArray> add) {
+  boolean projectOnce(String job,java.util.function.BooleanSupplier current,java.util.function.BiConsumer<String,JSONArray> add) {
     NativeCodex core=engines.get(a.thread);
-    return core!=null && core.task.equals(job) && core.projectOnce(add);
+    return core!=null && core.task.equals(job) && core.projectOnce(current,add);
   }
 
   CheckoutDirectory workingDirectory(String thread,String job) {

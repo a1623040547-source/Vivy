@@ -282,11 +282,11 @@ final class NativeCodex {
     if(skillTarget!=null && !closed && pending!=null && media==null && !tools.researchOnly)
       SkillDelivery.stage(host.task,call,spec,result,waitToken,requestProof,pendingSpan,skillTarget,host.access.epoch());
   }
-  private volatile java.util.function.Consumer<JSONArray> nextProjection;
-  boolean projectOnce(java.util.function.BiConsumer<String,JSONArray> add) {
+  private volatile RequestProjection nextProjection;
+  boolean projectOnce(java.util.function.BooleanSupplier current,java.util.function.BiConsumer<String,JSONArray> add) {
     String id=pendingSpan;
     if(closed || pending==null || id==null || !"skill_call".equals(pendingTool))return false;
-    nextProjection=input->add.accept(id,input);
+    nextProjection=new RequestProjection(current,input->add.accept(id,input));
     return true;
   }
   private File root;

@@ -467,7 +467,7 @@ final class Gateway {
   volatile int received, retained, responseStatus;
   interface WriteBarrier { void beforeWrite() throws IOException; }
   WriteBarrier modelWrite;
-  java.util.function.Consumer<JSONArray> oneExchange;
+  RequestProjection oneExchange;
   volatile boolean pendingPost;
   private volatile ModelAdapter.Transfer reading;
   int receivedNow(){ ModelAdapter.Transfer t=reading; return t==null?received:t.bytes; }
@@ -556,6 +556,15 @@ final class Gateway {
   private byte[] sendModel(JSONObject request,String revision,ChatWire wire,Images.Attachment image,
       java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
       SessionLog.RoomAttempt trace,ResearchRoute.Target target) throws Exception {
+    RequestProjection once=oneExchange;
+    oneExchange=null;
+    return RequestProjection.dispatch(target==null?once:null,
+        projection->sendAttempt(request,revision,wire,image,progress,usage,trace,target,projection));
+  }
+
+  private byte[] sendAttempt(JSONObject request,String revision,ChatWire wire,Images.Attachment image,
+      java.util.function.Consumer<String> progress,java.util.function.Consumer<JSONObject> usage,
+      SessionLog.RoomAttempt trace,ResearchRoute.Target target,RequestProjection projection) throws Exception {
     received=retained=responseStatus=0;
     if (!revision.equals(modelRevision())) throw new ModelFailure("changed");
     JSONObject cfg=target==null?config():target.resolve(ConnectionFolder.routingBook(this,revision));
@@ -564,14 +573,12 @@ final class Gateway {
     if (!url.startsWith("https://")) throw new ModelFailure("configuration");
     request=new JSONObject(request.toString());
     // Only modify the transport copy. Never include an ephemeral projection in replay or retries.
-    var projection=oneExchange;
-    oneExchange=null;
-    if(projection!=null && target==null)projection.accept(request.optJSONArray("input"));
+    if(projection!=null)projection.accept(request.optJSONArray("input"));
     ChatWire.identity(request,new URL(url).getHost(),model);
     if (usesResponses(url)) {
       request.put("model",model).put("store",false).put("stream",true);
       attach(request,image,true);
-      byte[] raw=exchange(url,cfg,request,false,null,progress,false,trace);
+      byte[] raw=exchange(url,cfg,request,false,null,progress,false,trace,projection);
       byte[] stream=ChatWire.events(raw);
       String text=ChatWire.validate(stream);
       pendingPost=false;
@@ -582,7 +589,7 @@ final class Gateway {
     JSONObject body=wire.encode(request,model);
     if("api.deepseek.com".equalsIgnoreCase(new URL(url).getHost()))ChatWire.deepSeekThinking(body);
     attach(body,image,false);
-    JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress,false,trace),false);
+    JSONObject response=ModelAdapter.response(exchange(url,cfg,body,false,wire.names,progress,false,trace,projection),false);
     byte[] encoded=wire.decode(response);
     pendingPost=false;
     if(trace!=null){
@@ -686,11 +693,11 @@ final class Gateway {
 
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names, java.util.function.Consumer<String> progress, boolean effortProbe)
       throws Exception {
-    return exchange(url,cfg,obj,gemini,names,progress,effortProbe,null);
+    return exchange(url,cfg,obj,gemini,names,progress,effortProbe,null,null);
   }
 
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names,
-      java.util.function.Consumer<String> progress, boolean effortProbe,SessionLog.RoomAttempt trace) throws Exception {
+      java.util.function.Consumer<String> progress, boolean effortProbe,SessionLog.RoomAttempt trace,RequestProjection projection) throws Exception {
     ConnectionFolder.verify(this,cfg);
     HttpsURLConnection h = connections.open(new URL(url));
     connection = h;
@@ -718,10 +725,11 @@ final class Gateway {
         if (modelWrite != null) h.setFixedLengthStreamingMode(size);
         try (OutputStream out = h.getOutputStream()) {
           if (cancelled) throw new InterruptedIOException();
-          if (modelWrite != null) {
-            modelWrite.beforeWrite();
-            pendingPost=true;
-          }
+          if (projection!=null) projection.checkBeforeWrite();
+          if (modelWrite != null) modelWrite.beforeWrite();
+          if (cancelled) throw new InterruptedIOException();
+          if (projection!=null) projection.checkBeforeWrite();
+          if (modelWrite != null) pendingPost=true;
           out.write(payload);
         }
         if(trace!=null)try{

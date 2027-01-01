@@ -73,15 +73,14 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                         if(!active())fail("stale")
                         else if(ref==null)answer()
                         else if(!ref.matches(read()))fail("stale")
-                        else if(!host.requests.projectOnce(job) { call,input ->
-                            runCatching {
-                                if(input!=null && host.foregroundEpoch==visit && host.access.epoch()==epoch &&
-                                    host.pages.generation==generation && host.space.observe()==tick &&
-                                    host.recoveryThread==null && host.visible() && host.pages.top==null &&
-                                    host.thread==thread && host.task.optString("taskId")==job && host.authorized &&
-                                    enabled() && host.gateway.profileKey()==account && ref.matches(read()))
-                                    ref.present(input,call)
-                            }
+                        else if(!host.requests.projectOnce(job, {
+                            host.foregroundEpoch==visit && host.access.epoch()==epoch &&
+                                host.pages.generation==generation && host.space.observe()==tick &&
+                                host.recoveryThread==null && host.visible() && host.pages.top==null &&
+                                host.thread==thread && host.task.optString("taskId")==job && host.authorized &&
+                                enabled() && host.gateway.profileKey()==account && ref.matches(read())
+                        }) { call,input ->
+                            runCatching { ref.present(input,call) }
                         })fail("unavailable")
                         else answer()
                     }
