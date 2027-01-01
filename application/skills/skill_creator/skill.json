@@ -44,7 +44,7 @@
   ],
   "actionSpecs": {
     "routine": {
-      "description": "List .routine summaries, filter by query (name or description substring), or read name with optional digest. Pass next as offset with same query even after empty pages. owner current = project or Vivy root, root = connected workspace or device when none configured, skill/<id> = active Skill, /local/<pkg> or /shared/<pkg> = project. No fallback.",
+      "description": "List or search by query. Pass next as offset with the same query. Read by name and optional digest. Owner current = project or root. Root uses the connected workspace, otherwise this device. Also skill/<id>, /local/<pkg>, /shared/<pkg>.",
       "effect": "read",
       "fields": ["owner","name","offset","digest","query"],
       "outputs": {"data":"data","revision":"revision"}
