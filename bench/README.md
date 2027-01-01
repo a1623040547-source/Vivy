@@ -113,3 +113,7 @@ The isolated model transport requests tools from the actual catalog and follows 
 ### Self-update observation
 
 Run `python3 bench/update_recovery.py` with JDK 17. The foreground adapter test switches chats while an installer check is queued. The standalone Java test replaces the installer probe, delay, ownership and conditional journal write, delivering a terminal event between the probe and the write. A duplicate callback must leave the persisted outcome unchanged. Android package replacement, SQLite transactions and actual foreground restoration still need device checks.
+
+### Independent APK availability
+
+Run `python3 bench/device/verification/status_pair.py /path/to/vivy-reach` with JDK 17 and trusted sources. This desktop companion compiles DeviceStatus and Reach Availability unchanged, each against a substitute peer and then together. Android message delivery, package identity and local authorization state are simulated. The three-second timeout is real. STATUS_V1 uses manifest discovery, not a version field. The check does not install, bind or authorize a device. Separately verify signed packages, Applications → Reach → Return to Vivy, and, only with an existing authorized binding, the actual device.status result.
