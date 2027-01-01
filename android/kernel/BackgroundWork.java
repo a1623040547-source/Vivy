@@ -8,6 +8,10 @@ import org.json.JSONObject;
 final class BackgroundWork {
   // A receipt cannot confer authority. Bind any follow-up to the current assignment and its live project.
   static JSONObject planned(Main a,String owner,String job) throws Exception {
+    return planned(a,owner,job,null);
+  }
+
+  private static JSONObject planned(Main a,String owner,String job,JSONObject report) throws Exception {
     RoomOrders orders=new RoomOrders(a.versions.db);
     RoomOrders.Order before=orders.byJob(job);
     if(before==null || !owner.equals(before.room) || !"accepted".equals(before.state)
@@ -40,34 +44,27 @@ final class BackgroundWork {
     JSONObject mount=plan.optJSONObject("sourceMount");
     if(mount==null)return null;
     JSONArray updates=new JSONArray();
-    try(Cursor c=a.versions.db.rawQuery("SELECT b.origin,b.thread,r.status,b.job,u.startMount,substr(u.body,1,801),m.v "+
-        "FROM room_turns b LEFT JOIN turn_runs r ON b.thread=r.thread AND b.seq=r.seq AND b.job=r.job "+
-        "LEFT JOIN turns u ON u.thread=b.thread AND u.seq=b.seq AND u.role='user' AND u.startJob=b.job "+
-        "LEFT JOIN chat_state m ON m.thread=b.thread AND m.k='room.relation.'||b.job||'.'||? "+
-        "WHERE b.scope=? ORDER BY b.rowid DESC LIMIT 12",new String[]{job,owner})){
-      while(c.moveToNext()){
-        if(job.equals(a.task.optString("roomReceipt")) && a.task.optString("taskId").equals(c.getString(3)))continue;
-        if(!"Completed".equals(c.getString(2)) && !"Answered".equals(c.getString(2)))return null;
-        if(c.isNull(5))return null;
-        if(c.isNull(4) && c.getString(5).startsWith("[Background receipt] job "))continue;
-        if(!SessionLog.id(mount.getString("id")).equals(c.getString(4)))return null;
-        if(plan.getString("sourceUid").equals(c.getString(0)) && plan.getString("thread").equals(c.getString(1))){
-          if(!fixed || updates.length()>0){
-            JSONObject review=new JSONObject().put("assignment",before.goal).put("updatesNewestFirst",updates)
-                .put(plan.optBoolean("probe")?"uninspectedRevision":plan.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",plan.opt("progressRevision")).put("remaining",1);
-            plan.put("review",review).put("reviewKey",SessionLog.id(job+review.toString()));
-          }
-          return plan;
+    String state=OrderContext.inspect(a.versions.db,owner,plan.getString("sourceUid"),plan.getString("thread"),
+        SessionLog.id(mount.getString("id")),job,updates);
+    if(!"ready".equals(state)){
+      if(report!=null){
+        report.put("continuation",state);
+        // Preserve the verified checkpoint without offering a write to an unresolved turn.
+        if("review_required".equals(state)){
+          JSONObject current=a.space.resolveRoomTarget(base.getString("path"));
+          if(current!=null && base.getString("id").equals(current.opt("id")))
+            report.put("checkpoint",new JSONObject().put("revision",current.getString("revision"))
+                .put("changedSinceStart",!base.getString("revision").equals(current.getString("revision"))));
         }
-        // A later receipt cannot classify its own authority. Only the live user turn
-        // may attach a correction or establish that the message was independent.
-        if("independent".equals(c.getString(6)))continue;
-        if(!"correction".equals(c.getString(6)) || c.getString(5).length()>800)return null;
-        if(updates.length()>=3)return null;
-        updates.put(new JSONObject().put("id",c.getString(3)).put("text",c.getString(5)));
       }
+      return null;
     }
-    return null;
+    if(!fixed || updates.length()>0){
+      JSONObject review=new JSONObject().put("assignment",before.goal).put("updatesNewestFirst",updates)
+          .put(plan.optBoolean("probe")?"uninspectedRevision":plan.optBoolean("inspectionOnly")?"inspectedRevision":"savedRevision",plan.opt("progressRevision")).put("remaining",1);
+      plan.put("review",review).put("reviewKey",SessionLog.id(job+review.toString()));
+    }
+    return plan;
   }
 
   private static String remaining(JSONObject step,JSONObject args) throws Exception {
@@ -349,10 +346,12 @@ final class BackgroundWork {
     if(o.source!=null && !result.has("supersededBy") && "Completed".equals(result.opt("status")))
       result.put("nextGoal",new JSONObject(o.source).opt("nextGoal"));
     if(id.equals(a.task.optString("roomReceipt")) && "Completed".equals(result.opt("status")) && !RoomOrders.research(o)){
-      JSONObject step=planned(a,owner,id);
+      JSONObject step=planned(a,owner,id,result);
       if(step==null){
         result.remove("nextGoal");
-        result.put("followUp",new JSONObject(o.source).has("continuedFrom")?"Automatic step used. Report verified progress or the remaining gap."
+        result.put("followUp","review_required".equals(result.opt("continuation"))?
+            "Review saved progress only. A later message is unresolved. No changes authorized.":
+            new JSONObject(o.source).has("continuedFrom")?"Automatic step used. Report verified progress or the remaining gap."
             :"No eligible step. Check saved progress, current instructions and authorization.");
       }else if(step.has("review")){
         result.put("reviewed",step.getString("reviewKey")).put("updatesNewestFirst",step.getJSONObject("review").getJSONArray("updatesNewestFirst"))
