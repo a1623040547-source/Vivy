@@ -263,17 +263,37 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 // Keep the search box and native tiles in place while device and history scans finish.
                 if (offerArchive) item(key = "optional:archive", span = { GridItemSpan(maxLineSpan) }) {
                     Row(Modifier.fillMaxWidth().clickable {
-                        if (root.isShowing && s.current()) host.dialog("Archive",
-                            if (conflict) t("A different app uses this identity. Check the project before continuing.",
-                                "其他应用正在使用此标识，请先核对项目。")
-                            else t("Explore illustrated guides in a separate reader. Knowledge access is optional and off by default. No verified download yet.",
-                                "在独立阅读器中阅读图文指南。知识访问默认关闭。目前暂无已核验的下载。"),
-                            t("View project","查看项目"), {
-                                if (root.isShowing && s.current()) runCatching {
-                                    host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("https://github.com/a1623040547-source/vivy-archive#readme")))
-                                }.onFailure { host.message(t("Could not open the project.","无法打开项目。")) }
-                            }, {})
+                        scope.launch {
+                            val current = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { DeviceEntries.list(host).firstOrNull { it.id == "archive" } }
+                            }
+                            if (!root.isShowing || !s.current()) return@launch
+                            if (current.isFailure) {
+                                host.message(host.getString(R.string.vi_device_unavailable))
+                                return@launch
+                            }
+                            if (current.getOrNull() != archive) {
+                                refresh++
+                                val reader = current.getOrNull()
+                                if (reader != null && reader.available && reader.component.packageName == "dev.vivy.archive" &&
+                                    reader.component.className == "dev.vivy.archive.Reader") {
+                                    runCatching { host.startActivity(android.content.Intent(DeviceEntries.OPEN).setComponent(reader.component)) }
+                                        .onFailure { host.message(host.getString(R.string.vi_device_unavailable)) }
+                                }
+                                return@launch
+                            }
+                            host.dialog("Archive",
+                                if (conflict) t("A different app uses this identity. Check the project before continuing.",
+                                    "其他应用正在使用此标识，请先核对项目。")
+                                else t("Explore illustrated guides in a separate reader. Knowledge access is optional and off by default. No verified download yet.",
+                                    "在独立阅读器中阅读图文指南。知识访问默认关闭。目前暂无已核验的下载。"),
+                                t("View project","查看项目"), {
+                                    if (root.isShowing && s.current()) runCatching {
+                                        host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://github.com/a1623040547-source/vivy-archive#readme")))
+                                    }.onFailure { host.message(t("Could not open the project.","无法打开项目。")) }
+                                }, {})
+                        }
                     }.padding(horizontal=20.dp, vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp), contentAlignment=Alignment.Center) { Glyph("layers",ink,Modifier.size(24.dp)) }
                         Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
@@ -400,6 +420,7 @@ internal fun deviceEntries(host:Main, refresh:Int, strict:Boolean=false):List<De
         val receiver=object:android.content.BroadcastReceiver() {
             override fun onReceive(context:android.content.Context,event:android.content.Intent) {
                 if(!event.getBooleanExtra(android.content.Intent.EXTRA_REPLACING,false)
+                    || event.action==android.content.Intent.ACTION_PACKAGE_ADDED
                     || event.action==android.content.Intent.ACTION_PACKAGE_REPLACED) generation++
             }
         }
@@ -413,7 +434,18 @@ internal fun deviceEntries(host:Main, refresh:Int, strict:Boolean=false):List<De
         // All actions are protected system broadcasts. Never trust a package name
         // from the notification itself, re-query the platform instead.
         host.registerReceiver(receiver,packages)
+        // Package broadcasts can precede launcher visibility after a retained-data reinstall.
+        val launcher = host.getSystemService(android.content.pm.LauncherApps::class.java)
+        val observerApps = object : android.content.pm.LauncherApps.Callback() {
+            override fun onPackageAdded(name:String, user:android.os.UserHandle) { generation++ }
+            override fun onPackageRemoved(name:String, user:android.os.UserHandle) { generation++ }
+            override fun onPackageChanged(name:String, user:android.os.UserHandle) { generation++ }
+            override fun onPackagesAvailable(names:Array<out String>, user:android.os.UserHandle, replacing:Boolean) { generation++ }
+            override fun onPackagesUnavailable(names:Array<out String>, user:android.os.UserHandle, replacing:Boolean) { generation++ }
+        }
+        val registered = runCatching { launcher?.registerCallback(observerApps) }.isSuccess
         onDispose {
+            if (registered) launcher?.unregisterCallback(observerApps)
             host.unregisterReceiver(receiver)
             lifecycle.removeObserver(observer)
         }
