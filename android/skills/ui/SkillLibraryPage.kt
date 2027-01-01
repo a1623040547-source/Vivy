@@ -49,10 +49,11 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                     val view = library.shelf.snapshot()
                     val page by produceState<String?>(null) {
                         value = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            LocalApplications.body(host,item)?.let { LocalData.render(host,view,item.id,it) }
+                            LocalApplications.body(host,item)?.let { LocalData.render(host,view,item.id,it) }.orEmpty()
                         }
                     }
                     if (page == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else if (page.isNullOrEmpty()) Text(t("This app changed. Reopen it from Applications.","应用已变更，请从应用列表重新打开。"))
                     else LocalHtml(page!!,zh,reader) { flags ->
                         library.shelf.saveFlags(view,item.id,flags)
                     }

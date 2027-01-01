@@ -6,7 +6,7 @@ import java.util.Base64
 
 /** Resolve one bounded public-data batch per open. No workspace, project or model in the input. */
 internal object LocalData {
-    private val token = Regex("""\{\{local:([A-Za-z0-9_-]{1,4096})}}""")
+    private val token = Regex("""\{\{local:([A-Za-z0-9_-]{1,4096})\}\}""")
     fun requested(html:String) = token.containsMatchIn(html)
 
     private fun run(host:Main, shelf:RuntimePackages, encoded:String):JSONObject {
