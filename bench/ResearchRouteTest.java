@@ -10,6 +10,14 @@ final class ResearchRouteTest {
   // Scripted protocol control. No live provider. Derive the answer from the actual inspection receipt.
   static byte[] control(String model,JSONObject request,ChatWire wire)throws Exception {
     requests++;
+    JSONArray offered=request.getJSONArray("tools");
+    check(offered.length()==3);
+    for(int i=0;i<offered.length();i++){
+      JSONObject tool=offered.getJSONObject(i),schema=tool.getJSONObject("parameters");
+      JSONObject fields=schema.getJSONObject("properties");
+      check(fields.length()==schema.getJSONArray("required").length() && !schema.getBoolean("additionalProperties"));
+      check(!fields.has("offset") && !fields.has("also") && !tool.getString("description").contains("also"));
+    }
     JSONArray history=wire.encode(request,model).getJSONArray("messages");
     String prompt=history.getJSONObject(1).getString("content");
     JSONObject reply=new JSONObject().put("role","assistant");

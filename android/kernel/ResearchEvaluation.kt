@@ -54,7 +54,7 @@ internal object ResearchEvaluation {
         val gateway=Gateway(context)
         val run=gateway.open(String(source.readFully(), Charsets.UTF_8))
         return run.takeIf { it.optString("binding")==binding(gateway,revision) &&
-            it.optInt("suite")==2 && System.currentTimeMillis()-it.optLong("started") in 0L..600_000L }
+            it.optInt("suite")==ResearchTrial.SUITE && System.currentTimeMillis()-it.optLong("started") in 0L..600_000L }
     }
 
     private fun save(context:Context, revision:String, run:JSONObject) {
@@ -121,7 +121,7 @@ internal object ResearchEvaluation {
                     val run=if(resume) requireNotNull(read(app,revision)) else
                         JSONObject().put("id",UUID.randomUUID().toString()).put("candidate",candidate)
                             .put("current",catalog.current()).put("scores",JSONArray())
-                            .put("suite",2).put("started",System.currentTimeMillis()).put("binding",binding(gateway,revision))
+                            .put("suite",ResearchTrial.SUITE).put("started",System.currentTimeMillis()).put("binding",binding(gateway,revision))
                     check(run.getString("candidate")==candidate && run.getString("current")==catalog.current())
                     val scores=run.getJSONArray("scores")
                     if(!resume)save(app,revision,run)

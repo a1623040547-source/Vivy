@@ -5,7 +5,7 @@ import org.json.*;
 
 /** Both models see the same isolated project. A second project checks the proposed result. */
 final class ResearchTrial {
-  static final int TASKS=6;
+  static final int TASKS=6, SUITE=3;
   interface Send { byte[] send(String model,JSONObject request,ChatWire wire)throws Exception; }
   record Score(int correct,long millis,int receipts) {
     // Older score snapshots do not distinguish tool failures from answer failures.
@@ -29,7 +29,17 @@ final class ResearchTrial {
     JSONArray specs=new JSONArray();
     for(int i=0;i<tools.definitions.length();i++){
       JSONObject def=new JSONObject(tools.definitions.getJSONObject(i).toString());
-      def.put("parameters",def.remove("inputSchema"));
+      // Responses providers may require every declared property. These samples
+      // score one lookup, so don't offer batch or paging arguments here.
+      JSONObject schema=(JSONObject)def.remove("inputSchema");
+      JSONObject fields=schema.getJSONObject("properties");
+      fields.remove("also");
+      fields.remove("offset");
+      switch(def.getString("name")){
+        case "project_read" -> def.put("description","Read one project-relative file.");
+        case "project_search" -> def.put("description","Search the project for one case-sensitive literal. Matches include line text.");
+      }
+      def.put("parameters",schema);
       specs.put(def);
     }
     int[] correct={0,0},receipts={0,0};
