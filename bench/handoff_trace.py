@@ -19,7 +19,7 @@ def workspace(messages):
     raise ValueError("missing destination scope")
 
 
-def audit(wires, attachment, expected):
+def audit(wires, attachment, expected, package=None):
     source, first, *rest = wires
     origin = workspace(source["messages"])
     messages = first["messages"]
@@ -32,6 +32,18 @@ def audit(wires, attachment, expected):
     require(w["progress"]["session"] == w["session"] and w["progress"]["path"] == w["path"],
             "wrong workspace")
     require(expected and re.search(r"(?<!\w)" + re.escape(expected) + r"(?!\w)", brief["summary"]), "correction missing")
+    if package:
+        require(any(re.search(r"(?<!\w)" + re.escape(expected) + r"(?!\w)", m["content"])
+                    for m in source["messages"] if m["role"] == "user"), "correction absent from user messages")
+        latest = next(m for m in reversed(messages) if m["role"] == "user")
+        state = json.JSONDecoder().raw_decode(latest["content"])[0]
+        receipt = state["workspace_receipt"]
+        require(receipt["opened"] == w["path"] == "/local/" + package, "wrong project")
+        require(receipt["created"] == w["progress"]["created"] and
+                sum(c.get("sourceTask") == w["originTask"] and c.get("packageId") == package
+                    and c.get("path") == w["path"] for c in receipt["created"]) == 1, "missing creation receipt")
+        require(state["available_inputs"]["attachment_read"] == brief["imports"], "wrong available inputs")
+        require(state["user_request"] == source["messages"][-1]["content"], "request changed")
     require(attachment, "empty fixture")
     digest = hashlib.sha256(attachment).hexdigest()
     refs = {f["ref"] for f in brief["imports"] if f["sha256"] == digest}
@@ -63,15 +75,19 @@ def audit(wires, attachment, expected):
                 and response.get("bytes") == len(attachment) and not response.get("error")
                 and response.get("ok", True) is True and response.get("text") == attachment.decode(),
                 "unverified content")
+        if package:
+            require(response.get("source") == dict(kind="attachment", field="text", offset=0, hasMore=False),
+                    "missing full attachment provenance")
         read = True
     require(read, "no matching read receipt")
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--created-project")
     cli.add_argument("attachment", type=Path)
     cli.add_argument("expected")
     cli.add_argument("captures", nargs="+", type=Path)
     args = cli.parse_args()
-    audit([json.loads(p.read_text()) for p in args.captures], args.attachment.read_bytes(), args.expected)
+    audit([json.loads(p.read_text()) for p in args.captures], args.attachment.read_bytes(), args.expected, args.created_project)
     print("Transfer scope, summary marker and attachment readback verified")
