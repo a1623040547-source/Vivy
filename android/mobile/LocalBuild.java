@@ -178,7 +178,9 @@ final class LocalBuild {
         Status state = status();
         if (!canCompile(state) || (signingRequired && state != Status.READY)) {
           a.runOnUiThread(() -> {
-            if (current() && owner == generation) a.builder.pause(state.code + " · " + state.describe(zh()));
+            if (!current() || owner != generation) return;
+            if (!BuildPreparation.request(a, state, this::launch, a.builder::pause))
+              a.builder.pause(state.code + " · " + state.describe(zh()));
           });
           return;
         }

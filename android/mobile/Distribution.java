@@ -53,47 +53,11 @@ final class Distribution {
     JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a));
     a.task.put("distributionPin", pin).put("distributionTarget", id);
     BuildClient.Capabilities build = a.builder.capabilities();
-    if (build.local == LocalBuild.Status.NEEDS_BUILDER && a.task.optBoolean("manual") && reviewed == null) {
-      JSONObject task = a.task;
-      int generation = a.generation;
-      java.util.function.BooleanSupplier current = () -> task == a.task && generation == a.generation && !a.isDestroyed();
-      ComponentInstaller.request(a, app.vivy.components.ComponentCache.Role.BUILDER, current, ok -> {
-        if (!current.getAsBoolean()) return;
-        if (ok && a.builder.capabilities().local != LocalBuild.Status.NEEDS_BUILDER) {
-          try { begin(a); return; } catch (Exception changed) { /* Re-check on explicit retry. */ }
-        }
-        stop(a, zh ? "编译器尚未就绪，未开始构建。" : "Compiler setup incomplete. No build started.");
-      });
-      return;
-    }
-    if (build.local == LocalBuild.Status.NEEDS_PLATFORM && a.task.optBoolean("manual") && reviewed == null) {
-      JSONObject task = a.task;
-      int generation = a.generation;
-      java.util.function.BooleanSupplier current = () -> task == a.task && generation == a.generation && !a.isDestroyed();
-      PlatformReview.request(a, current, result -> {
-        if (!current.getAsBoolean()) return;
-        if (result == PlatformReview.Result.CANCELLED) {
-          stop(a, zh ? "已取消，未下载 SDK 或启动构建。" : "Cancelled. No SDK download or build started.");
-          return;
-        }
-        if (result == PlatformReview.Result.TERMS) {
-          stop(a, zh ? "无法获取或核验 Google 的 SDK 条款，未开始下载。" :
-              "Could not load or verify Google’s SDK terms. No SDK download started.");
-          return;
-        }
-        if (result == PlatformReview.Result.READY && a.builder.capabilities().local != LocalBuild.Status.NEEDS_PLATFORM) {
-          try { begin(a); return; } catch (Exception changed) { /* Keep the draft. */ }
-        }
-        if (result == PlatformReview.Result.DOWNLOAD) {
-          stop(a, zh ? "无法下载或核验 Android SDK，未开始构建。" :
-              "Could not download or verify the Android SDK. No build started.");
-        } else {
-          stop(a, zh ? "未开始构建。请返回原对话后重试。" :
-              "No build started. Retry from the original chat.");
-        }
-      });
-      return;
-    }
+    if (reviewed == null && (a.task.optBoolean("manual") || a.task.optBoolean("deliveryStarted"))
+        && BuildPreparation.request(a, build.local, () -> {
+          try { begin(a); }
+          catch (Exception changed) { finish(a, a.getString(R.string.vi_setup_changed), "Paused"); }
+        }, reason -> finish(a, reason, "Paused"))) return;
     boolean check = command.equalsIgnoreCase("/build check");
     // A previous check_build belongs to that probe, never to this delivery.
     a.task.put("compileOnly", check);
