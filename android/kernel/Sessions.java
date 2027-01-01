@@ -401,7 +401,7 @@ final class Sessions {
             if(a.agentDelivery!=null)
               db.execSQL("UPDATE turns SET deliveryReply=? WHERE thread=? AND seq=? AND role='user' AND startJob=?",
                   new Object[]{a.agentDelivery,a.thread,size+1,a.task.optString("taskId")});
-            OrderContext.recordReceipt(db,a.thread,a.task.getString("taskId"),a.task.optString("roomReceipt"));
+            OrderContext.recordReceipt(db,a.thread,a.task.optString("taskId"),a.task.optString("roomReceipt"));
             db.execSQL("INSERT INTO room_turns VALUES(?,?,?,?,?)",new Object[]{
                 a.agentScope,a.task.optString("roomOrigin"),a.thread,a.task.optString("taskId"),size+1});
           }

@@ -8,6 +8,7 @@ import org.json.JSONObject;
 /** Resolve a single order against later user decisions, never a page of chat history. */
 final class OrderContext {
   static void recordReceipt(SQLiteDatabase db,String thread,String turn,String receipt) {
+    if(!receipt.isBlank() && turn.isBlank())throw new IllegalStateException("Missing receipt turn");
     if(!receipt.isBlank())
       db.execSQL("INSERT INTO chat_state(thread,k,v) VALUES(?,?,?)",
           new Object[]{thread,"room.event."+turn,receipt});
