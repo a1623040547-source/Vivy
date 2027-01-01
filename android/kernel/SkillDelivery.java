@@ -143,7 +143,7 @@ final class SkillDelivery {
     String action=args.optString("action"), id=args.optString("id");
     if(id.isEmpty() || token.isEmpty() || before==null || before.isEmpty() || span.isEmpty()
         || (result.has("ok") && !Boolean.TRUE.equals(result.opt("ok")))
-        || result.has("error") || result.has("code") || !action.matches("create|update|remove"))return null;
+        || result.has("error") || result.has("code") || !action.matches("create|update|rollback|remove"))return null;
     JSONObject receipt=new JSONObject();
     if(action.equals("remove")) {
       if(!id.equals(result.optString("removed")) || args.optString("revision").isEmpty())return null;

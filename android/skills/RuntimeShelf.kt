@@ -101,7 +101,7 @@ internal class RuntimeShelf(private val host: Main) {
     }
 }
 
-// Local projects carry only a sandboxed document. Imported and compiled identities
+// Local projects contain a sandboxed document and optional private assets. Imported and compiled identities
 // never participate in edits, even when they have the same display name.
 internal object LocalApplications {
     private const val SOURCE = "Vivy local application"
@@ -118,11 +118,22 @@ internal object LocalApplications {
         return entry
     }
 
-    fun available(host:Main, item:InstalledSkill) = source(host,item) != null
+    // Shelf records are immutable and replaced on every commit.
+    private val validity = java.util.WeakHashMap<JSONObject,Boolean>()
+    fun available(host:Main, item:InstalledSkill):Boolean {
+        val entry = source(host,item) ?: return false
+        return synchronized(validity) {
+            validity.getOrPut(entry) {
+                try { ApplicationSnapshot.read(entry,RuntimePackages.path(item.id),false); true }
+                catch (_:Exception) { false }
+            }
+        }
+    }
 
     fun body(host:Main, item:InstalledSkill):String? {
         val entry = source(host,item) ?: return null
-        return JSONObject(entry.getJSONObject("files").getString(RuntimePackages.path(item.id))).getString("document")
+        return try { ApplicationSnapshot.read(entry,RuntimePackages.path(item.id),false).rendered }
+        catch (_:Exception) { null }
     }
 
     @JvmStatic fun call(host:Main, args:JSONObject, current:java.util.function.BooleanSupplier):JSONObject {
@@ -163,21 +174,43 @@ internal object LocalApplications {
         if (SkillAssembly.path(live.keys(),id) != null || prior != null && prior.getString("source") != SOURCE)
             return error("reserved_identity")
         val path = RuntimePackages.path(id)
-        val previous = prior?.let { JSONObject(it.getJSONObject("files").getString(path)) }
-        if (op == "read") return if (prior == null) discover("not_found") else
-            info(id,prior).put("html",previous!!.getString("document"))
-        if (op !in setOf("create","update","remove")) return error("invalid_action")
+        if (op !in setOf("create","update","rollback","remove","read")) return error("invalid_action")
         if (op == "create" && prior != null) return discover("already_exists_read_first",id)
         if (op != "create" && prior == null) return discover("not_found")
-        if (op != "create" && args.optString("revision") != prior!!.getString("digest"))
+        if (op != "create" && op != "read" && args.optString("revision") != prior!!.getString("digest"))
             return discover("read_current_revision",id)
         if (op == "remove") {
             shelf.change(old,id,null,::allowed)
             return JSONObject().put("removed",id)
         }
+        val rollback = op == "rollback"
+        if (rollback && listOf("html","find","replace","assets","name").any { args.has(it) })
+            return error("invalid_rollback")
+        val active = try { prior?.let { ApplicationSnapshot.read(it,path,false) } }
+            catch (_:Exception) { if (!rollback) return error("invalid_snapshot").put("revision",prior!!.getString("digest"))
+                .put("hasPrevious",ApplicationSnapshot.recoverable(prior,path)) else null }
+        val selected = if (rollback) try { ApplicationSnapshot.read(prior!!,path,true) }
+            catch (_:Exception) { return error("no_valid_previous_version") } else active
+        val previous = selected?.spec
+        if (op == "read") {
+            val result = info(id,prior!!).put("html",selected!!.document)
+                .put("hasPrevious",selected.spec.has("previousHash") && ApplicationSnapshot.recoverable(prior,path))
+            selected.assets?.let { entries ->
+                val assets = org.json.JSONArray()
+                for (i in 0 until entries.length()) {
+                    val row = entries.getJSONObject(i)
+                    assets.put(if (args.optBoolean("includeAssets")) row else
+                        JSONObject().put("path",row.getString("path")).put("mime",row.getString("mime")))
+                }
+                result.put("assets",assets)
+            }
+            return result
+        }
         if (prior != null && !prior.getBoolean("enabled")) return error("disabled")
+        val assets = if (args.has("assets")) args.optJSONArray("assets") ?: return error("invalid_assets")
+            else selected?.assets
         val name = args.optString("name",previous?.getString("name").orEmpty()).trim()
-        val html = if (args.has("find") || args.has("replace")) {
+        val html = if (rollback) selected!!.document else if (args.has("find") || args.has("replace")) {
             if (op != "update" || args.has("html") || previous == null) return error("invalid_edit")
             val find = args.opt("find") as? String ?: return error("invalid_edit")
             val replacement = args.opt("replace") as? String ?: return error("invalid_edit")
@@ -186,18 +219,20 @@ internal object LocalApplications {
             if (find.isEmpty() || at < 0 || at != source.lastIndexOf(find))
                 return discover("read_and_match_once",id)
             source.replaceRange(at, at + find.length, replacement)
-        } else args.opt("html") as? String ?: return error("missing_html")
+        } else if (args.has("assets") && !args.has("html") && selected != null) selected.document
+        else args.opt("html") as? String ?: return error("missing_html")
+        if (assets == null && "{{asset:" in html && html != selected?.document)
+            return error("missing_asset")
         if (name.isBlank() || name.length > 80 || name.any { it.isISOControl() } ||
             !html.contains(Regex("<(html|body|!doctype|main|div|section|button|head|article)\\b",RegexOption.IGNORE_CASE)))
             return error("supply_name_and_html_document")
-        val patch = previous?.getString("version")?.substringAfterLast('.')?.toInt() ?: -1
+        val patch = prior?.getString("version")?.substringAfterLast('.')?.toInt() ?: -1
         val manifest = JSONObject().put("id",id).put("schema",2).put("hostApi",1).put("name",name)
             .put("description",name).put("version","1.0.${patch+1}").put("runtime","runtime")
-            .put("placement","applications").put("document",html).toString()
-        if (manifest.length > 96000) return error("package_too_large")
-        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(manifest.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        val item = SkillImport(live,SOURCE,hash,mapOf(path to manifest))
+            .put("placement","applications").put("document",html)
+        val snapshot = try { ApplicationSnapshot.stage(path,manifest,assets,active) }
+            catch (e:IllegalArgumentException) { return error(e.message ?: "invalid_assets") }
+        val item = SkillImport(live,SOURCE,snapshot.revision,snapshot.files)
         val plan = old.plan(item,live,null)
         shelf.install(old,plan,::allowed)
         return info(id,plan.next.records.getJSONObject(id)).put("registered",true).put("location","Applications")
