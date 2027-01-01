@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_sdk_title">Android SDK 许可</string>
+    <string name="vi_sdk_review">请阅读 Google 的许可条款。确认后将从 Google 下载 Android 36（66 MB），用于本机构建。</string>
+    <string name="vi_sdk_accept">同意并下载</string>
+</resources>

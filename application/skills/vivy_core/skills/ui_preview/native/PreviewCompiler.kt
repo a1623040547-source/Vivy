@@ -22,7 +22,7 @@ internal class PreviewCompiler(private val ctx:Context, private val dir:File) {
         job.deleteRecursively()
         check(job.mkdirs())
         val kit=engine.tools()
-        val sdk="$kit/android/android.jar"
+        val sdk=engine.platformPath()
         val aapt=engine.toolBin().path+"/libaapt2.so"
         val res=File(job,"res").apply { mkdir() }
         val src=File(job,"src").apply { mkdir() }

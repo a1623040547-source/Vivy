@@ -63,7 +63,7 @@ final class RoutineProgram {
       File job=Files.createTempDirectory(host.getCacheDir().toPath(),"compile").toFile();
       try{
         Engine engine=new Engine(host,(n,en,zh)->{},job);
-        String sdk=engine.tools()+"/android/android.jar";
+        String sdk=engine.platformPath();
         Path src=Files.createDirectory(job.toPath().resolve("src"));
         Files.write(src.resolve("Program.java"),snapshot);
         File dex=engine.compile(src.toFile(),Files.createDirectory(job.toPath().resolve("r")).toFile(),

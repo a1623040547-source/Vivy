@@ -18,7 +18,7 @@ final class Engine {
   private ComponentInputs inputs;
   private final File job;
   private File home, bin;
-  private File kit;
+  private File kit, deviceSdk;
   String projectLock;
   private final Progress progress;
   private volatile boolean cancelled;
@@ -112,12 +112,14 @@ final class Engine {
   }
 
   // A missing or stale bootstrap file needs at most one replacement file at a time.
-  static boolean reusablePayload(File dir) {
-    return new File(dir,"ready").isFile() && payload(dir);
+  static boolean reusablePayload(File dir, boolean external) {
+    return new File(dir,"ready").isFile() && payload(dir, external);
   }
 
-  private static boolean payload(File dir) {
-    for (String name : new String[]{"android/android.jar",
+  private static boolean payload(File dir, boolean external) {
+    File platform = new File(dir,"android/android.jar");
+    if (external ? platform.exists() : platform.length() <= 0) return false;
+    for (String name : new String[]{
         "android/d8.jar","compiler/plugin.jar","packages.txt","libs.zip","resources.jar"})
       if (new File(dir,name).length()<=0) return false;
     for (String name : new String[]{"runtime","api"}) {
@@ -160,7 +162,12 @@ final class Engine {
     directory(home);
     if (Files.isSymbolicLink(kit.toPath())) throw new IOException("Invalid compiler cache");
     removeTools(home, kit);
-    boolean repair = reusablePayload(kit);
+    boolean external = inputs.usesDevicePlatform();
+    if (external) {
+      deviceSdk = new AndroidPlatform(context.getNoBackupFilesDir()).cached();
+      if (deviceSdk == null) throw new IOException("Prepare Android 36 with /build check");
+    }
+    boolean repair = reusablePayload(kit, external);
     if (repair && RuntimeCache.current(kit)) return;
     if (!repair) remove(kit);
     progress.show(1, repair ? "Checking compiler runtime" : "Preparing compiler cache",
@@ -231,7 +238,7 @@ final class Engine {
       throw failure;
     }
     File verified = repair ? kit : staging;
-    if (!payload(verified)) throw new IOException("Incomplete compiler extraction. Check storage and retry.");
+    if (!payload(verified, external)) throw new IOException("Incomplete compiler extraction. Check storage and retry.");
     check();
     Path ready = new File(staging, "ready").toPath();
     Files.write(ready, RuntimeCache.stamp(verified), StandardOpenOption.CREATE_NEW);
@@ -337,6 +344,11 @@ final class Engine {
   File tools() throws Exception {
     unpack();
     return kit;
+  }
+
+  String platformPath() throws Exception {
+    if (kit == null) unpack();
+    return (deviceSdk == null ? new File(kit, "android/android.jar") : deviceSdk).getPath();
   }
 
   // Exports and trusted preview slices use identical graph validation, pins, and AAR extraction.
@@ -562,7 +574,7 @@ final class Engine {
       PersonalPackage.manifest(
           new File(src, "android/app/AndroidManifest.xml"), manifest, version, target, libraries);
       File r = directory(new File(job, "generated"));
-      String sdk = kit + "/android/android.jar", aapt = bin + "/libaapt2.so";
+      String sdk = platformPath(), aapt = bin + "/libaapt2.so";
       run(args(aapt, "compile", "--dir", src + "/android/app/res", "-o", "resources.zip"));
       List<String> link = args(
               aapt,

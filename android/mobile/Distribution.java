@@ -66,6 +66,34 @@ final class Distribution {
       });
       return;
     }
+    if (build.local == LocalBuild.Status.NEEDS_PLATFORM && a.task.optBoolean("manual") && reviewed == null) {
+      JSONObject task = a.task;
+      int generation = a.generation;
+      java.util.function.BooleanSupplier current = () -> task == a.task && generation == a.generation && !a.isDestroyed();
+      PlatformReview.request(a, current, result -> {
+        if (!current.getAsBoolean()) return;
+        if (result == PlatformReview.Result.CANCELLED) {
+          stop(a, zh ? "已取消，未下载 SDK 或启动构建。" : "Cancelled. No SDK download or build started.");
+          return;
+        }
+        if (result == PlatformReview.Result.TERMS) {
+          stop(a, zh ? "无法获取或核验 Google 的 SDK 条款，未开始下载。" :
+              "Could not load or verify Google’s SDK terms. No SDK download started.");
+          return;
+        }
+        if (result == PlatformReview.Result.READY && a.builder.capabilities().local != LocalBuild.Status.NEEDS_PLATFORM) {
+          try { begin(a); return; } catch (Exception changed) { /* Keep the draft. */ }
+        }
+        if (result == PlatformReview.Result.DOWNLOAD) {
+          stop(a, zh ? "无法下载或核验 Android SDK，未开始构建。" :
+              "Could not download or verify the Android SDK. No build started.");
+        } else {
+          stop(a, zh ? "未开始构建。请返回原对话后重试。" :
+              "No build started. Retry from the original chat.");
+        }
+      });
+      return;
+    }
     boolean check = command.equalsIgnoreCase("/build check");
     // A previous check_build belongs to that probe, never to this delivery.
     a.task.put("compileOnly", check);

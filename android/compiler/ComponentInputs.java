@@ -24,6 +24,16 @@ final class ComponentInputs {
     return new File(host.getCacheDir(), assets == host ? "compiler" : "compiler-" + assets.getPackageName());
   }
 
+  boolean usesDevicePlatform() throws IOException {
+    try (InputStream in = open("platform.id")) {
+      byte[] id = new byte[AndroidPlatform.ID.length()];
+      new DataInputStream(in).readFully(id);
+      if (in.read() != -1 || !AndroidPlatform.ID.equals(new String(id, java.nio.charset.StandardCharsets.US_ASCII)))
+        throw new IOException("Unsupported Android platform");
+      return true;
+    } catch (FileNotFoundException bundled) { return false; }
+  }
+
   InputStream open(String name) throws IOException {
     return assets.getAssets().open(name);
   }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="vi_sdk_title">Android SDK license</string>
+    <string name="vi_sdk_review">Review Google’s terms before downloading Android 36 (66 MB) for local builds.</string>
+    <string name="vi_sdk_accept">Accept &amp; download</string>
+</resources>
