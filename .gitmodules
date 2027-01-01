@@ -7,3 +7,7 @@
 	path = modules/ophelia
 	url = ../vivy-ophelia.git
 	branch = dev
+[submodule "modules/archive"]
+	path = modules/archive
+	url = ../vivy-archive.git
+	branch = dev

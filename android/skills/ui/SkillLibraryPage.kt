@@ -170,7 +170,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         var query by remember { mutableStateOf("") }
-        SearchBox(zh, query, ink, if(applications)t("Search installed apps","搜索已安装应用") else t("Search skill pages", "搜索技能页面")) { query = it }
+        SearchBox(zh, query, ink, if(applications)t("Search apps","搜索应用") else t("Search skill pages", "搜索技能页面")) { query = it }
         val needle = query.trim()
         val nativeItems = remember(needle) {
             if (needle.isEmpty()) entries else (if(applications) entries else all.filterNot { it.application }).filter {
@@ -178,7 +178,12 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                     it.description.contains(needle, true)
             }
         }
-        val matches = outside.orEmpty().filter {
+        val archive = outside.orEmpty().firstOrNull { it.id == "archive" }
+        val conflict = archive != null && (archive.component.packageName != "dev.vivy.archive" ||
+            archive.component.className != "dev.vivy.archive.Reader")
+        val offerArchive = applications && !s.trial && outside != null && (archive == null || conflict) &&
+            entries.none { it.id == "archive" } && ("Archive".contains(needle,true) || "dev.vivy.archive".contains(needle,true))
+        val matches = outside.orEmpty().filterNot { conflict && it == archive && !it.bound }.filter {
             it.label.contains(needle,true) || it.id.contains(needle,true) ||
                 it.component.packageName.contains(needle,true)
         }
@@ -239,7 +244,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         key(needle) {
-            if (needle.isNotEmpty() && nativeItems.isEmpty() && matches.isEmpty() && outside != null) {
+            if (!offerArchive && needle.isNotEmpty() && nativeItems.isEmpty() && matches.isEmpty() && outside != null) {
                 Column(Modifier.fillMaxWidth().padding(top=24.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(if(applications) t("No matching installed app","没有匹配的已安装应用")
                         else t("No matching skill page","没有匹配的技能页面"), fontWeight=FontWeight.SemiBold)
@@ -256,11 +261,33 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                 }
             } else SkillGrid(nativeItems, needle.isEmpty(), ink, actions, { if (root.isShowing) visit(root, it) }) {
                 // Keep the search box and native tiles in place while device and history scans finish.
+                if (offerArchive) item(key = "optional:archive", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth().clickable {
+                        if (root.isShowing && s.current()) host.dialog("Archive",
+                            if (conflict) t("A different app uses this identity. Check the project before continuing.",
+                                "其他应用正在使用此标识，请先核对项目。")
+                            else t("Explore illustrated guides in a separate reader. Knowledge access is optional and off by default. No verified download yet.",
+                                "在独立阅读器中阅读图文指南。知识访问默认关闭。目前暂无已核验的下载。"),
+                            t("View project","查看项目"), {
+                                if (root.isShowing && s.current()) runCatching {
+                                    host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://github.com/a1623040547-source/vivy-archive#readme")))
+                                }.onFailure { host.message(t("Could not open the project.","无法打开项目。")) }
+                            }, {})
+                    }.padding(horizontal=20.dp, vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp), contentAlignment=Alignment.Center) { Glyph("layers",ink,Modifier.size(24.dp)) }
+                        Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
+                            Text("Archive",fontWeight=FontWeight.Medium)
+                            Text(if (conflict) t("Review identity","核对身份") else t("Optional · Not installed","可选 · 未安装"),
+                                fontSize=13.sp,color=ink.copy(alpha=.7f))
+                        }
+                    }
+                }
                 items(matches.size, key = { matches[it].sidebarId }, span = { GridItemSpan(maxLineSpan) }) {
                     deviceRow(matches[it])
                 }
                 if (needle.isEmpty() && outside != null) {
-                    if (applications && historyReady && entries.isEmpty() && matches.isEmpty() && restore == null) {
+                    if (!offerArchive && applications && historyReady && entries.isEmpty() && matches.isEmpty() && restore == null) {
                         item(key = "empty:apps", span = { GridItemSpan(maxLineSpan) }) { emptyApps() }
                     }
                     if (restore != null || draftBlocked || issue) {
