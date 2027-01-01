@@ -279,6 +279,8 @@ final class ModelFailure extends IOException {
     }
     // A rejected response never reached Core. Do not replay any tool output or widen scope.
     boolean scheduleRoom(ModelFailure failure,long now,boolean room) {
+      // A definitive request rejection cannot be repaired by waiting.
+      if (failure.http == 400 || failure.http == 422) return false;
       if(!room || !failure.code.equals("unsupported_tool") || failure.requestDiagnostic==null ||
           !failure.requestDiagnostic.has("callRejected"))return schedule(failure,now);
       if(callRepair)return false;
@@ -289,6 +291,7 @@ final class ModelFailure extends IOException {
       return true;
     }
     boolean schedule(ModelFailure failure,long now) {
+      if (failure.http == 400 || failure.http == 422) return false;
       if("empty_plan".equals(failure.code)) {
         if(planRepair)return false;
         planRepair=true;

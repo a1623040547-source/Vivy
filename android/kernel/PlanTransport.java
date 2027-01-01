@@ -68,7 +68,10 @@ final class PlanTransport {
       }
       if(safe.length()>0)summary.put("param",safe.toString());
       String message=e.optString("message",raw.optString("detail")).toLowerCase(java.util.Locale.ROOT);
-      String category=message.contains("schema")?"invalid tool or output schema":
+      boolean pair = message.contains("reasoning") && message.contains("item")
+          && (message.contains("without") || message.contains("missing") || message.contains("must be paired"));
+      String category=pair?"reasoning history mismatch":
+          message.contains("schema")?"invalid tool or output schema":
           message.contains("model") && (message.contains("access")||message.contains("available")||message.contains("support"))?"model unavailable":
           message.contains("reasoning")?"reasoning option rejected":
           message.contains("additional_tools")?"additional tools rejected":
