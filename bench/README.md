@@ -108,3 +108,8 @@ In a disposable clean detached checkout run `python3 bench/device/verification/a
     python3 bench/device/verification/verify_trace.py probe.log ui.xml
 
 The isolated model transport requests tools from the actual catalog and follows their results. The middle case changes the service receipt ID. This exercises Android tool dispatch and recovery on the next turn, without establishing autonomous model choice or an external side effect.
+
+
+### Self-update observation
+
+Run `python3 bench/update_recovery.py` with JDK 17. The foreground adapter test switches chats while an installer check is queued. The standalone Java test replaces the installer probe, delay, ownership and conditional journal write, delivering a terminal event between the probe and the write. A duplicate callback must leave the persisted outcome unchanged. Android package replacement, SQLite transactions and actual foreground restoration still need device checks.

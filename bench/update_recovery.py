@@ -72,6 +72,7 @@ class Updates {
    if(!AppIdentity.acceptsInstallResult(session,id,row.state,next))return false;
    row.state=next; row.status="Paused"; return true;
   }
+  static JSONObject ownerTask(Object db,String thread){return row;}
   REFRESH
  }
  static void tick(){Runnable r=queue.poll(); if(r!=null)r.run();}
@@ -101,6 +102,9 @@ class Updates {
   watch(a);a.task.owner="replacement";tick();tick();
   assert UpgradeJournal.row.state.equals("confirming") : "different task";
   a=new Main();UpgradeJournal.row=new JSONObject();
+  watch(a);a.thread="other";tick();
+  assert queue.isEmpty() && a.evidence==null : "stale observer paused another conversation";
+  a=new Main();UpgradeJournal.row=new JSONObject();
   UpgradeJournal.row.state="submitted";
   watch(a);installer.info=new PackageInstaller.SessionInfo();tick();
   assert a.busy && installer.abandoned==0 : "transient missing session";
@@ -117,7 +121,7 @@ class Updates {
   a.versions.code=2;
   watch(a);
   assert !a.busy && queue.isEmpty() : "successor owns verification";
-  System.out.println("PASS sealed, missing after return, delayed callback, pause, replacement session, lost approval");
+  System.out.println("PASS sealed, missing after return, delayed callback, pause, conversation switch, replacement session, lost approval");
  }
 }
 '''
@@ -127,5 +131,9 @@ source = source.replace('REFRESH',region(journal,'  static void refresh(', '  //
 with tempfile.TemporaryDirectory() as out:
     path = Path(out, 'Updates.java')
     path.write_text(source)
-    subprocess.run(['javac','-d',out,'android/compiler/AppIdentity.java',path],check=True)
+    subprocess.run(['javac','-d',out,'android/compiler/AppIdentity.java','android/recovery/InstallObservation.java',
+                    'bench/InstallObservationTest.java',path],check=True)
     subprocess.run(['java','-ea','-cp',out,'app.vivy.android.Updates'],check=True)
+
+    subprocess.run(['java','-ea','-cp',out,'app.vivy.android.InstallObservationTest',
+                    str(Path(out, 'journal'))],check=True)

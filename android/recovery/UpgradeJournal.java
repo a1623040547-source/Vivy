@@ -285,17 +285,17 @@ final class UpgradeJournal {
       if (state.matches("submitted|approval|confirming|permission")) {
         if (v.code >= h.getLong("version")) return; // resume() verifies the installed source.
         int session = h.getInt("session");
-        boolean pending = Updates.inProgress(a, session, "approval".equals(state));
-        // A terminal broadcast may already be queued when Android removes the session.
-        // Never infer a timeout from a sealed session or repeat a confirmation.
-        boolean observe = state.equals("submitted") || state.equals("confirming");
-        if (pending || (observe && !missing)) {
+        boolean approval = "approval".equals(state);
+        InstallObservation.Result result = InstallObservation.inspect(state, missing,
+            () -> Updates.inProgress(a, session, approval),
+            absent -> Updates.follow(a, session, absent),
+            () -> status(a, session, "interrupted", "Installation was interrupted."));
+        if (result == InstallObservation.Result.WAIT) {
           a.busy = true;
           if (expectedSession < 0) Updates.progress(a, false);
-          if (observe) Updates.follow(a, session, !pending);
           return;
         }
-        if (!status(a, session, "interrupted", "Installation was interrupted.")) return;
+        if (result == InstallObservation.Result.IGNORE) return;
         state = "interrupted";
       }
       if (!state.matches("cancelled|failed|interrupted")) return;

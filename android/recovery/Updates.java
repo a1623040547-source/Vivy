@@ -52,7 +52,7 @@ public class Updates extends BroadcastReceiver {
   private static WeakReference<ProjectBuild> project=new WeakReference<>(null);
 
   static void watch(Main a) {
-    followUp = null;
+    observation.detach();
     foreground = new WeakReference<>(a);
     UpgradeJournal.refresh(a);
     if (a.live != null) a.live.refreshInstallations();
@@ -61,28 +61,28 @@ public class Updates extends BroadcastReceiver {
 
   static void unwatch(Main a) {
     if (foreground.get() == a) {
-      followUp = null;
+      observation.detach();
       foreground.clear();
     }
   }
 
   // Only observe an unresolved self-update while its owner is in the foreground.
   // The session can disappear after onResume without another activity transition.
-  private static Runnable followUp;
+  private static final InstallObservation observation = new InstallObservation(
+      (callback, millis) -> new Handler(Looper.getMainLooper()).postDelayed(callback, millis));
+
   static void follow(Main a, int session, boolean missing) {
     if (foreground.get() != a) return;
-    String owner = a.task.optString("taskId");
-    followUp = new Runnable() {
-      public void run() {
-        if (followUp != this) return;
-        followUp = null;
-        Main current = foreground.get();
-        if (current != null && current.task != null && owner.equals(current.task.optString("taskId"))
-            && "Installing".equals(current.task.optString("status")))
-          UpgradeJournal.refresh(current, session, missing);
-      }
-    };
-    new Handler(Looper.getMainLooper()).postDelayed(followUp, missing ? 1000 : 5000);
+    String owner = a.task.optString("taskId"), thread = a.thread;
+    observation.schedule(missing, () -> {
+      Main current = foreground.get();
+      return current != null && current.task != null && thread != null && thread.equals(current.thread)
+          && owner.equals(current.task.optString("taskId"))
+          && "Installing".equals(current.task.optString("status"));
+    }, () -> {
+      Main current = foreground.get();
+      if (current != null) UpgradeJournal.refresh(current, session, missing);
+    });
   }
 
   private static void complete(Context context, int session, String state) {
