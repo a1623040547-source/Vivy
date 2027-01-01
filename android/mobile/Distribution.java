@@ -175,6 +175,10 @@ final class Distribution {
   }
 
   static void submit(Main a) throws Exception {
+    if (InstallScope.held(a.task)) {
+      finish(a, a.getString(R.string.vi_setup_held), "Paused");
+      return;
+    }
     boolean zh = a.outcomes.chinese();
     TaskActivity.mark(a,"install");
     JSONObject task = a.task;
