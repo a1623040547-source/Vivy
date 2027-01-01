@@ -266,6 +266,17 @@ final class ModelFailure extends IOException {
           .put("callRepair",callRepair).put("planRepair",planRepair).put("malformed",malformed).put("due",due).put("reason",reason).toString();
     }
     long remaining(long now){return Math.max(0,due-now);}
+    interface Pause { void sleep(long ms) throws InterruptedException; }
+    static void await(long duration, java.util.function.LongSupplier monotonic,
+        java.util.function.BooleanSupplier ownsRequest, Pause pause) throws InterruptedException, EOFException {
+      long start=monotonic.getAsLong();
+      while(ownsRequest.getAsBoolean()) {
+        long left=duration-(monotonic.getAsLong()-start);
+        if(left<=0)return;
+        pause.sleep(Math.min(left,3_600_000L));
+      }
+      throw new EOFException();
+    }
     // A rejected response never reached Core. Do not replay any tool output or widen scope.
     boolean scheduleRoom(ModelFailure failure,long now,boolean room) {
       if(!room || !failure.code.equals("unsupported_tool") || failure.requestDiagnostic==null ||

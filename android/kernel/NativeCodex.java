@@ -94,13 +94,8 @@ final class NativeCodex {
   private String retryKey(){return "retry:"+waitToken;}
 
   private synchronized void pauseModel(Gateway owner,long remaining) throws Exception {
-    long start=android.os.SystemClock.elapsedRealtime();
-    while(!closed && upstream==owner) {
-      long left=remaining-(android.os.SystemClock.elapsedRealtime()-start);
-      if(left<=0)return;
-      wait(Math.min(left,3_600_000L));
-    }
-    throw new EOFException();
+    ModelFailure.Retry.await(remaining,android.os.SystemClock::elapsedRealtime,
+        () -> !closed && upstream==owner, this::wait);
   }
   private int activeAttempt;
   // A failed local stream can end before HTTPS finishes. Only the original

@@ -36,7 +36,7 @@ internal class ModelStreamFixture : Function<JSONObject, JSONObject> {
             val error = ModelFailure.classify(problem)
             val again = retry.scheduleRoom(error, now, true)
             val delay = if (again) retry.remaining(now) else 0L
-            now += delay
+            if (delay > 0) ModelFailure.Retry.await(delay, { now }, { true }) { now += it }
             result.put("error", error.code).put("retry", again).put("delayMs", delay)
         }
     }

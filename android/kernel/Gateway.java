@@ -18,7 +18,15 @@ final class Gateway {
   volatile HttpsURLConnection connection;
   volatile boolean cancelled;
 
+  interface Connections { HttpsURLConnection open(URL url) throws IOException; }
+  private final Connections connections;
+
   Gateway(Context c) {
+    this(c, url -> (HttpsURLConnection) url.openConnection());
+  }
+
+  Gateway(Context c, Connections connections) {
+    this.connections = connections;
     context = c;
     foreground=()->c instanceof Main main && main.visible();
   }
@@ -61,7 +69,7 @@ final class Gateway {
   }
 
   Gateway transport() {
-    Gateway scoped=new Gateway(context.getApplicationContext());
+    Gateway scoped=new Gateway(context.getApplicationContext(),connections);
     scoped.join(this);
     return scoped;
   }
@@ -663,7 +671,7 @@ final class Gateway {
   private byte[] exchange(String url, JSONObject cfg, JSONObject obj, boolean gemini, java.util.Set<String> names,
       java.util.function.Consumer<String> progress, boolean effortProbe,SessionLog.RoomAttempt trace) throws Exception {
     ConnectionFolder.verify(this,cfg);
-    HttpsURLConnection h = (HttpsURLConnection) new URL(url).openConnection();
+    HttpsURLConnection h = connections.open(new URL(url));
     connection = h;
     try {
       if (cancelled) throw new InterruptedIOException();
