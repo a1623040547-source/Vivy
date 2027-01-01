@@ -47,6 +47,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         val before=System.currentTimeMillis()
         fun target()=host.space.target().also { check(!it.optBoolean("unavailable")) }
         val mount=runCatching { target() }.getOrNull()?:return fail("unavailable")
+        val tick=host.space.observe()
         val project=mount.getString("id")
         fun active()=runCatching { eligible() && host.access.epoch()==epoch &&
             host.gateway.profileKey()==account && target().let { now ->
@@ -73,6 +74,8 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                         else if(!host.requests.projectOnce(job) { call,input ->
                             runCatching {
                                 if(input!=null && host.foregroundEpoch==visit && host.access.epoch()==epoch &&
+                                    host.pages.generation==generation && host.space.observe()==tick &&
+                                    host.recoveryThread==null && host.visible() && host.pages.top==null &&
                                     host.thread==thread && host.task.optString("taskId")==job && host.authorized &&
                                     enabled() && host.gateway.profileKey()==account && ref.matches(read()))
                                     ref.present(input,call)
