@@ -34,12 +34,19 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
     val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
     val ink = Color(s.spec.ink)
-    val all = library.installed().filter { it.visible && !it.portable }
+    val all = library.installed().filter { it.visible && (!it.portable || LocalApplications.body(host,it) != null) }.sortedBy { it.portable }
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members && it.application==applications }.sortedBy { it.id != CoreCatalog.ID }
 
     fun visit(root: AppPage?, item: InstalledSkill, route: String = item.home) {
         if (!s.current()) return
+        if (item.portable) {
+            val body = LocalApplications.body(host,item) ?: return
+            host.pages.open(item.name, scroll = false) {
+                LocalHtml(body,zh,remember { PreviewReader() })
+            }
+            return
+        }
         val provider = host.skills.module(item.id) as? SkillPages
         val options: @Composable (AppPage) -> Unit = { page ->
             if (!page.interceptsBack || provider is AccountService) {

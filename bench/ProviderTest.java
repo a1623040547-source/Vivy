@@ -1187,7 +1187,7 @@ final class ProviderTest {
       JSONArray required=schema.getJSONArray("required");
       check(required.length()==2 && required.toString().contains("sha256") && required.toString().contains("mode"));
     }
-    for(String name:new String[]{"disk_usage","disk_cleanup","workspace_open","workspace_list","workspace_read","workspace_create_android"}) {
+    for(String name:new String[]{"vivy_application","disk_usage","disk_cleanup","workspace_open","workspace_list","workspace_read","workspace_create_android"}) {
       check(full.definitions.toString().contains(name));
       for(NativeTools scope:new NativeTools[]{limited,inspect,project})
         try { scope.action(name,new JSONObject());throw new AssertionError(); }
@@ -1399,7 +1399,7 @@ final class ProviderTest {
       check(!plannedApp.checkout && plannedApp.workspaceRead==(granted && !restricted));
       for(String read:new String[]{"workspace_list","workspace_read"})
         check(plannedApp.permits(read)==plannedApp.workspaceRead && catalog.contains(read)==plannedApp.workspaceRead);
-      for(String mutation:new String[]{"workspace_open","workspace_create_android","project_install","project_edit","skill_call"})
+      for(String mutation:new String[]{"vivy_application","workspace_open","workspace_create_android","project_install","project_edit","skill_call"})
         check(!plannedApp.permits(mutation) && !catalog.contains(mutation));
     }
     for(boolean app:new boolean[]{false,true}) {

@@ -94,3 +94,72 @@ internal class RuntimeShelf(private val host: Main) {
         publish(expected, plan.next) { current() && live === host.versions.live }
     }
 }
+
+// Local projects carry only a sandboxed document. Imported and compiled identities
+// never participate in edits, even when they have the same display name.
+internal object LocalApplications {
+    private const val SOURCE = "Vivy local application"
+
+    fun body(host:Main, item:InstalledSkill):String? {
+        if (!item.portable || !item.application) return null
+        val entry = host.skills.library.shelf.snapshot().records.optJSONObject(item.id) ?: return null
+        if (entry.optString("source") != SOURCE || !entry.getBoolean("enabled") ||
+            item.version != entry.getString("version")) return null
+        return JSONObject(entry.getJSONObject("files").getString(RuntimePackages.path(item.id))).getString("document")
+    }
+
+    @JvmStatic fun call(host:Main, args:JSONObject, current:java.util.function.BooleanSupplier):JSONObject {
+        val shelf = host.skills.library.shelf
+        val old = shelf.snapshot()
+        val live = host.versions.live
+        fun allowed() = current.asBoolean && host.access.full() && live === host.versions.live
+        fun error(code:String) = JSONObject().put("error",code)
+        if (!allowed()) return error("inactive_or_access_required")
+        val op = args.getString("action")
+        val id = args.optString("id")
+        fun info(key:String, record:JSONObject) = JSONObject().put("id",key)
+            .put("name",record.getString("name")).put("revision",record.getString("digest"))
+            .put("enabled",record.getBoolean("enabled")).put("version",record.getString("version"))
+        if (op == "list") {
+            val apps = org.json.JSONArray()
+            for (key in old.records.keys()) {
+                val entry = old.records.getJSONObject(key)
+                if (entry.getString("source") == SOURCE) apps.put(info(key,entry))
+            }
+            return JSONObject().put("applications",apps)
+        }
+        if (!id.matches(Regex(SkillImport.ID))) return error("invalid_id")
+        val prior = old.records.optJSONObject(id)
+        if (SkillAssembly.path(live.keys(),id) != null || prior != null && prior.getString("source") != SOURCE)
+            return error("reserved_identity")
+        val path = RuntimePackages.path(id)
+        val previous = prior?.let { JSONObject(it.getJSONObject("files").getString(path)) }
+        if (op == "read") return if (prior == null) error("not_found") else
+            info(id,prior).put("html",previous!!.getString("document"))
+        if (op !in setOf("create","update","remove")) return error("invalid_action")
+        if (op == "create" && prior != null) return error("already_exists_read_first")
+        if (op != "create" && (prior == null || args.optString("revision") != prior.getString("digest")))
+            return error("read_current_revision")
+        if (op == "remove") {
+            shelf.change(old,id,null,::allowed)
+            return JSONObject().put("removed",id)
+        }
+        if (prior != null && !prior.getBoolean("enabled")) return error("disabled")
+        val name = args.optString("name",previous?.getString("name").orEmpty()).trim()
+        val html = args.opt("html") as? String ?: return error("missing_html")
+        if (name.isBlank() || name.length > 80 || name.any { it.isISOControl() } ||
+            !html.contains(Regex("<(html|body|!doctype|main|div|section|button|head|article)\\b",RegexOption.IGNORE_CASE)))
+            return error("supply_name_and_html_document")
+        val patch = previous?.getString("version")?.substringAfterLast('.')?.toInt() ?: -1
+        val manifest = JSONObject().put("id",id).put("schema",2).put("hostApi",1).put("name",name)
+            .put("description",name).put("version","1.0.${patch+1}").put("runtime","runtime")
+            .put("placement","applications").put("document",html).toString()
+        if (manifest.length > 96000) return error("package_too_large")
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(manifest.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val item = SkillImport(live,SOURCE,hash,mapOf(path to manifest))
+        val plan = old.plan(item,live,null)
+        shelf.install(old,plan,::allowed)
+        return info(id,plan.next.records.getJSONObject(id)).put("registered",true).put("location","Applications")
+    }
+}

@@ -117,7 +117,8 @@ final class NativeTools {
       add("disk_usage","Analyze this phone's Vivy storage by category in bytes, including reclaimable derived builds. Optional logBeforeMs (past Unix ms) previews only current-project diagnostics before that time. No changes.","{logBeforeMs:integer}");
       add("disk_cleanup","Only on requested cleanup. {} removes obsolete builds and caches. For logs only, pass logBeforeMs and logPreview from disk_usage. Keeps the latest 5 MiB globally, active and failed turns, and repair links. No chats or project files.","{logBeforeMs:integer,logPreview:string}");
       add("schedule","Manage this chat’s authorized background tasks, only when requested. action list/create/update/pause/resume/delete/signal. For create supply prompt plus atMs (Unix ms, default now), optional everyMinutes (>=15), network or charging constraints, or event (named signal, one run per coalesced trigger). For one system transition create while inactive with event system:charging or system:online (validated internet), no timing or constraints. Use prompt OR routine (reviewed current Routine name) and digest from skill_creator.routine for direct execution. Pause/resume/delete by id. signal is for named events only. Android may defer execution. scheduleId identifies the saved rule, registered confirms OS scheduling only. Use list to verify the run and notificationAccess. A posted task outcome is not evidence the user saw it.","{action:string,id:integer,prompt:string,atMs:integer,everyMinutes:integer,network:boolean,charging:boolean,event:string,routine:string,digest:string}");
-      add("workspace_create_android","For a new standalone Android app, include scoped attachment refs in imports when needed. Choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string,summary:string,imports:array}");
+      if(!plan) add("vivy_application","Default for reusable apps inside Vivy. list or read by id before modifying. create with id (lowercase letters, digits, underscore, starts with letter, max 31), name and self-contained html (offline sandbox, no storage or native APIs). update html or remove with id and revision from read. Registers in Applications without an APK or host build. For one-off results deliver an artifact, for automation use a Routine, for shared capabilities a Skill.","{action:string,id:string,name:string,html:string,revision:string}");
+      add("workspace_create_android","Only for explicitly requested standalone Android apps or APKs, include scoped attachment refs in imports when needed. Choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string,summary:string,imports:array}");
       add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string,summary:string,imports:array}");
     }
     if(!restricted) {
@@ -198,7 +199,7 @@ final class NativeTools {
   // outside the projected provider list. Neither namespace is reusable.
   private boolean reservedRoomName(String name) {
     return names.contains(name) || switch (name) {
-      case "workspace_open", "workspace_create_android", "exec_command", "write_stdin",
+      case "vivy_application", "workspace_open", "workspace_create_android", "exec_command", "write_stdin",
           "apply_patch", "request_user_input", "update_plan", "view_image", "shell", "shell_command",
           "spawn_agent", "send_input", "resume_agent", "wait", "close_agent" -> true;
       default -> false;
@@ -249,7 +250,7 @@ final class NativeTools {
         JSONObject fields=row.getJSONObject("inputSchema").getJSONObject("properties");
         fields.remove("summary");
         fields.remove("imports");
-        row.put("description","Create a standalone Android project with a display name and unique packageId. Returns the saved project path. Continue development with task_delegate at that path. This conversation stays open.");
+        row.put("description","Only for an explicit standalone APK request. Create an Android project with a display name and unique packageId. Returns the saved project path. Continue development with task_delegate at that path. This conversation stays open.");
       }
     }
   }
@@ -752,7 +753,7 @@ final class NativeTools {
         visible.put(tool);
         read=true;
       }else if(name.matches("view_image|project_list|project_read|project_search|project_edit|project_export|project_install|workspace_list|workspace_read") ||
-          (!transferred && name.matches("exec_command|write_stdin|apply_patch|workspace_create_android|workspace_open"))){
+          (!transferred && name.matches("exec_command|write_stdin|apply_patch|vivy_application|workspace_create_android|workspace_open"))){
         visible.put(tool);
       }else if(!name.isBlank() && !"tool_search".equals(tool.optString("type")))deferred.add(name.trim());
     }
@@ -933,7 +934,7 @@ final class NativeTools {
       request.put("instructions",request.optString("instructions")+"\n"+context+
           (workspace!=null && workspace.has("progress")
               ? " This is a continuation of the original request. The opened paths and created Android projects in progress are already complete. Use the actual current path and package. Continue remaining work here. Do not recreate or reopen a completed target, even under another package. Use workspace_create_android only for a distinct requested deliverable."
-              : " For a new independent app use workspace_create_android with a suitable name and unique packageId. The new chat receives this request and completed creation receipt."));
+              : " For standalone APK requests use workspace_create_android with a suitable name and unique packageId. The new chat receives this request and completed creation receipt."));
     }
     if(!conversation && !noteOnly && !planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
       request.put("instructions", request.optString("instructions")+

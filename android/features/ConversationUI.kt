@@ -540,7 +540,7 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
                             }
                         }
                     }else{
-                        Text(if(zh)"本会话" else "This chat",Modifier.padding(horizontal=18.dp,vertical=5.dp),
+                        Text(if(zh)"本会话" else "This chat",Modifier.padding(horizontal=18.dp),
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
                         OptionSwitch("plan",planning,if(zh)"先规划，暂不执行修改" else "Plan without making changes",
                             ink,plan,!s.working){if(s.current()){sessions.setPlanning(it);if(!it)s.revisingPlan=false}}
@@ -575,20 +575,6 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
                         }
                         if(s.working) Text(if(zh)"本轮结束后可调整" else "Adjust after this turn",
                             Modifier.padding(horizontal=18.dp),style=MaterialTheme.typography.bodySmall)
-                        @Composable fun control(icon:String,title:String,note:String="",run:()->Unit) {
-                            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){
-                                visible=false
-                                if(s.current())run()
-                            }.heightIn(min=48.dp).padding(horizontal=18.dp,vertical=8.dp),
-                                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                                Glyph(icon,ink,Modifier.size(20.dp))
-                                Column(Modifier.weight(1f)){
-                                    Text(title,fontSize=16.sp,lineHeight=21.sp)
-                                    if(note.isNotBlank())Text(note,color=ink.copy(alpha=.72f),fontSize=14.sp,lineHeight=19.sp)
-                                }
-                            }
-                        }
-                        control("schedule",s.host.getString(R.string.vi_schedule_title)){openSchedules(s.host)}
                         HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
                         Text(if(zh)"所有会话" else "All chats",Modifier.padding(horizontal=18.dp),
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
@@ -601,6 +587,22 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
                         HorizontalDivider(Modifier.padding(horizontal=16.dp,vertical=8.dp))
                         Text(if(zh)"本机" else "This device",Modifier.padding(horizontal=18.dp),
                             color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelLarge)
+                        @Composable fun control(icon:String,title:String,note:String="",run:()->Unit) {
+                            Row(Modifier.fillMaxWidth().clickable(role=Role.Button){
+                                visible=false
+                                if(s.current())run()
+                            }.heightIn(min=48.dp).padding(horizontal=18.dp,vertical=8.dp),
+                                horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                    Row(verticalAlignment=Alignment.CenterVertically) {
+                                        Glyph(icon,ink,Modifier.size(20.dp))
+                                        Text(title,Modifier.padding(start=10.dp),fontWeight=FontWeight.SemiBold)
+                                    }
+                                    if(note.isNotBlank())Text(note,Modifier.padding(start=30.dp),color=ink.copy(alpha=.72f),fontSize=13.sp,lineHeight=18.sp)
+                                }
+                            }
+                        }
+                        control("schedule",s.host.getString(R.string.vi_schedule_title)){openSchedules(s.host)}
                         control("standby",if(zh)"调暗屏幕" else "Dim screen",
                             if(zh)"长按返回会话" else "Press and hold to return"){s.host.standby.enter()}
                     }
