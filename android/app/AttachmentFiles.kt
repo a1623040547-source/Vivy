@@ -246,6 +246,32 @@ internal class AttachmentFiles(private val host:Main) {
     // The digest names shared bytes. The message slot owns their name and interpretation.
     private fun reference(thread:String,seq:Int,position:Int)="${SessionLog.id(thread)}/$seq/$position"
 
+    // Only explicitly cited imports from ordinary turns in the issuing chat.
+    fun transferRefs(thread:String, through:Int, refs:JSONArray):JSONArray {
+        require(refs.length() <= MAX_ITEMS)
+        val grants=JSONArray()
+        val seen=mutableSetOf<String>()
+        for(i in 0 until refs.length()){
+            val ref=refs.getString(i)
+            val parts=ref.split('/')
+            val seq=parts[1].toInt()
+            val index=parts[2].toInt()
+            require(seq in 1..through && ref==reference(thread,seq,index) && seen.add(ref))
+            db.rawQuery("""SELECT sha,info FROM imports i WHERE thread=? AND seq=? AND position=?
+                AND NOT EXISTS (SELECT 1 FROM room_turns r WHERE r.thread=i.thread AND r.seq=i.seq)""",
+                arrayOf(thread,seq.toString(),index.toString())).use { c ->
+                require(c.moveToFirst())
+                val sha=c.getString(0)
+                val info=JSONObject(c.getString(1))
+                require(sha.matches(Regex("[a-f0-9]{64}")) && info.getString("sha256")==sha)
+                val file=File(root(thread),sha)
+                require(file==file.canonicalFile && file.isFile && file.length()==info.getLong("bytes"))
+                grants.put(JSONObject().put("ref",ref).put("sha256",sha).put("name",info.getString("name").take(160)))
+            }
+        }
+        return grants
+    }
+
     fun manifest(thread:String,seq:Int):String {
         val rows=JSONArray()
         db.rawQuery("SELECT info,position FROM imports WHERE thread=? AND seq=? ORDER BY position",

@@ -117,8 +117,8 @@ final class NativeTools {
       add("disk_usage","Analyze this phone's Vivy storage by category in bytes, including reclaimable derived builds. Optional logBeforeMs (past Unix ms) previews only current-project diagnostics before that time. No changes.","{logBeforeMs:integer}");
       add("disk_cleanup","Only on requested cleanup. {} removes obsolete builds and caches. For logs only, pass logBeforeMs and logPreview from disk_usage. Keeps the latest 5 MiB globally, active and failed turns, and repair links. No chats or project files.","{logBeforeMs:integer,logPreview:string}");
       add("schedule","Manage this chat’s authorized background tasks, only when requested. action list/create/update/pause/resume/delete/signal. For create supply prompt plus atMs (Unix ms, default now), optional everyMinutes (>=15), network or charging constraints, or event (named signal, one run per coalesced trigger). For one system transition create while inactive with event system:charging or system:online (validated internet), no timing or constraints. Use prompt OR routine (reviewed current Routine name) and digest from skill_creator.routine for direct execution. Pause/resume/delete by id. signal is for named events only. Android may defer execution. scheduleId identifies the saved rule, registered confirms OS scheduling only. Use list to verify the run and notificationAccess. A posted task outcome is not evidence the user saw it.","{action:string,id:integer,prompt:string,atMs:integer,everyMinutes:integer,network:boolean,charging:boolean,event:string,routine:string,digest:string}");
-      add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string}");
-      add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string}");
+      add("workspace_create_android","For a new standalone Android app, choose a unique reverse-domain packageId and a display name. Create its local Compose project and continue the original request in a fresh project chat with project_edit, project_export and project_install for a usable app on this device. Ends work here. Only for another explicitly requested app in this same task, set additional to its distinct stable purpose (max 160 chars).","{name:string,packageId:string,additional:string,summary:string,imports:array}");
+      add("workspace_open","Open an existing project or directory for the requested task using its absolute workspace path. mode create opens a fresh chat there and continues this user request. mode switch opens its latest chat without sending a message. mode return restores the originating chat (path must match). Ends work here. Never move pending edits.","{mode:string,path:string,summary:string,imports:array}");
     }
     if(!restricted) {
       if(extensions!=null)for(int i=0;i<extensions.length();i++){
@@ -246,6 +246,9 @@ final class NativeTools {
         definitions.remove(i);
         names.remove(tool);
       } else if(tool.equals("workspace_create_android")){
+        JSONObject fields=row.getJSONObject("inputSchema").getJSONObject("properties");
+        fields.remove("summary");
+        fields.remove("imports");
         row.put("description","Create a standalone Android project with a display name and unique packageId. Returns the saved project path. Continue development with task_delegate at that path. This conversation stays open.");
       }
     }
@@ -321,12 +324,21 @@ final class NativeTools {
     for(Iterator<String> it=properties.keys();it.hasNext();) {
       String key=it.next(), type=properties.getString(key);
       JSONObject spec=new JSONObject().put("type",type);
+      if(name.startsWith("workspace_") && key.equals("summary")){
+        spec.put("maxLength",2400).put("description","Required for a fresh chat only. Synthesize goal, corrections, constraints, verified progress, artifact paths/revisions and next action. Do not echo the last message.");
+        continue;
+      }
+      if(name.startsWith("workspace_") && key.equals("imports")){
+        spec.put("items",new JSONObject().put("type","string")).put("maxItems",6)
+            .put("description","Only necessary attachment refs from this chat for the new task.");
+        continue;
+      }
       if(name.equals("core_info") && key.equals("member"))spec.put("description","Exact installed Skill id. Omit for searches.");
       if(name.equals("core_info") && key.equals("query"))spec.put("description","Search keyword. Omit for exact id lookup.");
       if(name.equals("task_delegate") && key.equals("path")){
         spec.put("description","For edits to this chat UI use @chat (its own source, no mode). Otherwise use a verified workspace_list path. Omit for research or edit_reply.");
       }
-      if(name.equals("task_delegate") && key.equals("goal"))spec.put("description",citedDocument ? "Task for research or another project. Omit for edit_reply." : "Task, constraints and evidence to return.");
+      if(name.equals("task_delegate") && key.equals("goal"))spec.put("description",citedDocument ? "Task for research or another project. Omit for edit_reply." : "Self-contained goal including corrections, constraints, progress, artifact refs and next action.");
       if(name.equals("task_delegate") && key.equals("slot"))spec.put("description","Stable retry key.");
       if(name.equals("task_status") && key.equals("relation"))
         spec.put("enum",new JSONArray().put("independent").put("correction").put("hold"))

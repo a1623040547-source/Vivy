@@ -28,6 +28,38 @@ final class WorkspaceTransfer {
       throw new Refused("Source workspace changed. Reopen the original project.");
   }
 
+  static boolean echo(String summary,String request){
+    return summary.replaceAll("\\s+","").equals(request.replaceAll("\\s+",""));
+  }
+
+  static JSONObject brief(JSONObject args,String request,String thread,int seq,String task,String path) throws Exception {
+    if(!(args.opt("summary") instanceof String raw) || raw.isBlank() || raw.length()>2400 ||
+        echo(raw,request))
+      throw new Refused("Summarize the full goal, corrections, work done and next action in summary. Do not copy the last message.");
+    if(seq<=0 || thread.isEmpty() || task.isEmpty() || path.isEmpty())throw new Refused("Missing source turn.");
+    return new JSONObject().put("summary",raw.trim()).put("threadId",thread).put("turnId",thread+"/"+seq)
+        .put("taskId",task).put("path",path);
+  }
+
+  static JSONObject accepted(JSONObject link,String session,String task,String path)throws Exception {
+    if(!link.has("brief") || active(link,session,task,path)==null)return null;
+    JSONObject brief=link.getJSONObject("brief");
+    if(!link.getString("from").equals(brief.getString("threadId")) ||
+        !link.getString("task").equals(brief.getString("taskId")) ||
+        !link.getString("path").equals(brief.getString("path")))throw new IOException("Source changed");
+    return brief;
+  }
+
+  static String importOwner(JSONObject brief,JSONObject args,String fallback) throws Exception {
+    JSONArray imports=brief==null?null:brief.optJSONArray("imports");
+    if(imports!=null)for(int i=0;i<imports.length();i++){
+      JSONObject grant=imports.getJSONObject(i);
+      if(grant.getString("ref").equals(args.opt("ref")) && grant.getString("sha256").equals(args.opt("sha256")))
+        return brief.getString("threadId");
+    }
+    return fallback;
+  }
+
   static JSONObject active(JSONObject link,String session,String task,String path) throws Exception {
     if(task.isEmpty() || !task.equals(link.optString("recipient")))return null;
     JSONObject progress=link.getJSONObject("progress");
@@ -63,7 +95,7 @@ final class WorkspaceTransfer {
         .put("packageId",pkg).put("path",path).put("additional",extra).put("sourceTask",task);
     return new JSONObject().put("op","workspace_open").put("mode","create")
         .put("session",UUID.randomUUID().toString()).put("from",chat).put("path",path)
-        .put("sourceTask",task).put("created",step);
+        .put("sourceTask",task).put("created",step).put("brief",args.optJSONObject("brief"));
   }
 
   static JSONObject advance(JSONObject prior,String task,String source,JSONObject move) throws Exception {

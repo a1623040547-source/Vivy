@@ -723,6 +723,7 @@ final class Sessions {
     JSONObject result=a.space.target().put("session",a.thread);
     if(link.has("from"))result.put("from",link.getString("from")).put("fromPath",link.getString("path"))
         .put("originTask",link.getString("task"));
+    result.put("brief",WorkspaceTransfer.accepted(link,a.thread,a.task.optString("taskId"),result.getString("path")));
     result.put("progress",WorkspaceTransfer.active(link,a.thread,a.task.optString("taskId"),result.getString("path")));
     return result;
   }
@@ -816,6 +817,7 @@ final class Sessions {
       a.space.bind(id,path);
       JSONObject link=new JSONObject().put("from",a.thread).put("path",source).put("progress",progress)
           .put("task",task).put("request",a.task.getString("requirement"));
+      link.put("brief",move.optJSONObject("brief"));
       link.put("installExcluded",InstallScope.held(a.task));
       String plan=a.requests.acceptedPlan();
       if(!plan.isEmpty())link.put("acceptedPlan",plan);

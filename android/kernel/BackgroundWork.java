@@ -245,6 +245,9 @@ final class BackgroundWork {
       }
     }else if(!(args.opt("goal") instanceof String))return error("invalid_assignment");
     if(goal.isEmpty() || goal.length()>4000)return error("invalid_assignment");
+    if(old==null && step==null && !editReply && t.optInt("historyEnd")>0 &&
+        WorkspaceTransfer.echo(goal,t.optString("requirement")))
+      return error("handoff_summary_required").put("next","Resolve references and include the current goal, corrections, evidence and remaining action.");
     if(old!=null && research!=RoomOrders.research(old))return error("slot_mode_changed");
     // The foreground room can be mounted elsewhere than its private agent.
     // Retry an accepted slot exactly. A new revision retains the original

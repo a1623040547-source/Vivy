@@ -39,6 +39,7 @@ final class NativeCodex {
   private final String roomOwner;
   private final AttachmentFiles.RoomImports roomImports;
   private final int userSeq;
+  private final String sourceRequest;
   private boolean replacedEmptySession;
   private static final class EmptySession extends IOException {}
   private final String installedReceipt;
@@ -323,6 +324,7 @@ final class NativeCodex {
     foregroundRoom=a.task.optBoolean("roomForeground");
     roomOwner=a.task.optString("roomOwner");
     userSeq=TurnStore.seq(a.task);
+    sourceRequest=a.task.optString("requirement");
     JSONObject mount=a.task.optJSONObject("roomTarget");
     roomImports=foregroundRoom ? new AttachmentFiles.RoomImports(
         roomOwner,a.task.optString("roomOrigin"),userSeq,task,
@@ -1593,6 +1595,14 @@ final class NativeCodex {
               }
               tools.action(tool,baseArgs);
               JSONObject here=tools.workspace;
+              if(moving && !foregroundRoom && (creating || "create".equals(args.optString("mode")))){
+                JSONObject brief=WorkspaceTransfer.brief(args,sourceRequest,chat,userSeq,task,here.getString("path"));
+                if(args.has("imports")){
+                  problem="Check the selected attachment refs in the source chat.";
+                  brief.put("imports",new AttachmentFiles(host).transferRefs(chat,userSeq,args.getJSONArray("imports")));
+                }
+                args.put("brief",brief);
+              }
               if(tool.equals("task_review")){
                 problem="Review unavailable. Save a short local text file in this job first, without pending edits. The full JSON read must fit 10486 characters.";
                 if(worker || !turnId.equals(p.optString("turnId")) || closed || delta().length()!=0)throw new IOException();
@@ -1647,7 +1657,7 @@ final class NativeCodex {
                       host.sessions.latest(path,scope);
                   if(id.isEmpty()||chat.equals(id))throw new IOException();
                   result=new JSONObject().put("op","workspace_open").put("mode",mode).put("session",id)
-                      .put("from",chat).put("path",path).put("sourceTask",task);
+                      .put("from",chat).put("path",path).put("sourceTask",task).put("brief",args.optJSONObject("brief"));
                 }
               }
             }catch(Exception unavailable){
@@ -1693,13 +1703,17 @@ final class NativeCodex {
               if ("view".equals(read.optString("mode")) &&
                   (deniedView!=null || host.providers.excludesImage(revision,Gateway.modelId(transport.config()))))
                 page=ConnectionCapabilities.viewUnavailable();
-              else page=new AttachmentFiles(host).access(chat,read,userSeq,task,roomImports,picture->{
-                checkRoomReader();
-                if(media!=null)throw new IllegalStateException();
-                viewCall=p.optString("callId");
-                media=picture;
-                return kotlin.Unit.INSTANCE;
-              });
+              else {
+                String owner=roomOwner.isEmpty() && tools.checkout && tools.workspace!=null && host.access.full()
+                    ? WorkspaceTransfer.importOwner(tools.workspace.optJSONObject("brief"),read,chat) : chat;
+                page=new AttachmentFiles(host).access(owner,read,userSeq,task,roomImports,picture->{
+                  checkRoomReader();
+                  if(media!=null)throw new IllegalStateException();
+                  viewCall=p.optString("callId");
+                  media=picture;
+                  return kotlin.Unit.INSTANCE;
+                });
+              }
               checkRoomReader();
             } catch(Exception unavailable){page=new JSONObject().put("error","attachment_unavailable_or_invalid_range");}
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()
