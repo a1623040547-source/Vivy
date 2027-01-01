@@ -52,7 +52,7 @@ internal class AppPages(private val host: Main) {
         if (explicit || active || host.recoveryThread != null || host.live.trial || !host.live.current()) return
         val address = WindowRoute.read(saved, host.versions.code.toLong(), host.thread,
             UpgradeDestination.mount(host)) ?: return
-        if (address.kind == "connection") host.connections.show(null)
+        if (address.kind == "connection") host.connections.restoreMedia(address.id, address.parent)
         else openSkillLibrary(host.live, address.kind == "apps", restored = address)
     }
 
@@ -106,7 +106,7 @@ internal class AppPages(private val host: Main) {
             view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             view.isSaveEnabled = false
         }
-        if (address != null && address.id.isNotEmpty() && stack.none { it.address?.id?.isNotEmpty() == true })
+        if (address != null && address.kind != "connection" && address.id.isNotEmpty() && stack.none { it.address?.id?.isNotEmpty() == true })
             view.id = R.id.vi_skill_page
         val page = AppPage(this, view)
         page.address = address

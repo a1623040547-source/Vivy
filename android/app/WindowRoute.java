@@ -24,8 +24,9 @@ public final class WindowRoute {
     boolean parent = "1".equals(data[6]);
     if (!parent && !"0".equals(data[6])) return null;
     if (!"skills".equals(data[3]) && !"apps".equals(data[3]) && !"connection".equals(data[3])) return null;
-    if (data[4].isEmpty() != data[5].isEmpty() || (parent && data[4].isEmpty())
-        || ("connection".equals(data[3]) && !data[4].isEmpty())) return null;
+    if ("connection".equals(data[3])) {
+      if (!data[5].isEmpty() || !(data[4].isEmpty() || data[4].matches("image|video|audio|3d"))) return null;
+    } else if (data[4].isEmpty() != data[5].isEmpty() || (parent && data[4].isEmpty())) return null;
     return new WindowRoute(data[3], data[4], data[5], parent);
   }
 }

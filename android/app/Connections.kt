@@ -557,9 +557,10 @@ internal class Connections(private val host: Main) {
     }
 
     fun show(next: Runnable?) = show(next,null)
-    fun showMedia(kind:String) = show(null,kind)
+    fun showMedia(kind:String) = show(null,kind,true)
+    fun restoreMedia(kind:String, fromSetup:Boolean) = show(null,kind.ifEmpty { null },fromSetup)
 
-    private fun show(next: Runnable?,requested:String?) {
+    private fun show(next: Runnable?,requested:String?,fromSetup:Boolean=false) {
         val title = host.getString(R.string.vi_connection_title)
         val initial=host.gateway.defaultRevision()
         if(initial.isEmpty()) {
@@ -567,8 +568,8 @@ internal class Connections(private val host: Main) {
             return
         }
         host.pages.open(title, privateInput = true,
-            address = if (next == null && requested == null) WindowRoute("connection","","",false) else null) { page ->
-            if(requested!=null)SideEffect { page.onBack={page.dismiss();host.sessions.leaveMedia()} }
+            address = if (next == null) WindowRoute("connection","","",fromSetup) else null) { page ->
+            if(fromSetup)SideEffect { page.onBack={page.dismiss();host.sessions.leaveMedia()} }
             var revision by remember { mutableStateOf(initial) }
             val expected=revision
             val colors = MaterialTheme.colorScheme
@@ -768,7 +769,8 @@ internal class Connections(private val host: Main) {
                             else -> host.getString(R.string.vi_connection_unset)
                         }
                         fun openMedia(){
-                            host.pages.open(name,privateInput=true){ child ->
+                            host.pages.open(name, privateInput=true,
+                                address=if(next==null) WindowRoute("connection",kind,"",fromSetup) else null){ child ->
                                 if(!image || services.isEmpty()){
                                     MediaPicker(child,kind,name,icon,providers)
                                     return@open
