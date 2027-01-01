@@ -52,6 +52,9 @@ final class WorkspaceTransferTest {
     rejected(()->WorkspaceTransfer.accepted(new JSONObject(link.toString()).put("from","foreign"),chat,"child",path));
     JSONObject active=WorkspaceTransfer.active(new JSONObject(link.toString()),chat,"child",path);
     check("request".equals(active.getString("rootTask")));
+    check(WorkspaceTransfer.createdPackage(active,"org.example.notes")!=null);
+    check(WorkspaceTransfer.createdPackage(active,"org.example.different")==null);
+    check(WorkspaceTransfer.createdPackage(null,"org.example.notes")==null);
     check("org.example.notes".equals(WorkspaceTransfer.completed(active,"").getString("packageId")));
     rejected(()->WorkspaceTransfer.creation(chat,"child",project("org.example.changed"),active));
     rejected(()->WorkspaceTransfer.advance(null,"foreign","/vivy",first));

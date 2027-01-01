@@ -40,7 +40,7 @@ def run(case, project):
         call = json.loads(json.loads(guide.read_text())['entries'][1]['text'])
         args = call['args']
         if (call['namespace'] != 'ui_preview' or call['action'] != 'check'
-                or args['files'] != ['src/ReadingTrail.java', 'src/ArchiveTrailProbe.kt']
+                or args['files'] != ['android/probe/ReadingTrail.java', 'android/probe/ArchiveTrailProbe.kt']
                 or args['function'] != 'dev.vivy.archive.verifyReaderReturn'):
             raise ValueError('unexpected probe entry')
         with tempfile.TemporaryDirectory() as tmp:

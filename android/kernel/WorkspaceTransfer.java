@@ -78,6 +78,17 @@ final class WorkspaceTransfer {
     return null;
   }
 
+  // A different purpose label cannot turn an existing package into a second app.
+  static JSONObject createdPackage(JSONObject progress,String pkg)throws Exception{
+    if(progress==null || pkg.isEmpty())return null;
+    JSONArray steps=progress.getJSONArray("created");
+    for(int i=0;i<steps.length();i++){
+      JSONObject step=steps.getJSONObject(i);
+      if(pkg.equals(step.optString("packageId")))return step;
+    }
+    return null;
+  }
+
   static boolean opened(JSONObject progress,String path) throws Exception {
     if(progress==null)return false;
     JSONArray paths=progress.getJSONArray("opened");

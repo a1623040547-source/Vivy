@@ -3,11 +3,11 @@
   "entries": [
     {
       "title": "Android · current project",
-      "text": "Use check on a trusted top-level Kotlin Boolean probe with its actual source dependencies. For Archive, include the bench ArchiveTrailProbe.kt beside the reader sources first. Use project_list to resolve the two current paths. Use render only for Compose, not a View activity or Binder."
+      "text": "Use check on a trusted top-level Kotlin Boolean probe with its actual source dependencies. For Archive, include the bench ArchiveTrailProbe.kt beside ReadingTrail.java under android/probe/ in an isolated Android project. Use project_list to resolve the two current paths. Use render only for Compose, not a View activity or Binder."
     },
     {
-      "title": "Archive · check with both sources in src",
-      "text": "{\"namespace\":\"ui_preview\",\"action\":\"check\",\"args\":{\"function\":\"dev.vivy.archive.verifyReaderReturn\",\"files\":[\"src/ReadingTrail.java\",\"src/ArchiveTrailProbe.kt\"]}}"
+      "title": "Archive · check with both sources in android/probe",
+      "text": "{\"namespace\":\"ui_preview\",\"action\":\"check\",\"args\":{\"function\":\"dev.vivy.archive.verifyReaderReturn\",\"files\":[\"android/probe/ReadingTrail.java\",\"android/probe/ArchiveTrailProbe.kt\"]}}"
     },
     {
       "title": "Desktop only · trusted checkouts",

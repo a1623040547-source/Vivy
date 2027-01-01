@@ -1306,6 +1306,12 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     if(replacedEmptySession)remember(true);
+    if(tools.workspace!=null && tools.workspace.has("brief") && tools.checkout && host.access.full()
+        && !foregroundRoom && roomOwner.isEmpty() && !tools.planning && !tools.researchOnly && !tools.noteOnly){
+      JSONObject workspace=tools.workspace;
+      goal="Original request (retain constraints):\n"+goal+"\n\nWorkspace already opened: "+JSONObject.quote(workspace.getString("path"))
+          +"\nContinue only unfinished work from the current workspace brief.";
+    }
     if((freshHome || replacedEmptySession) && userSeq>1 && recovery==null && !requireWait &&
         roomOwner.isEmpty() && !foregroundRoom && !pendingReview && installedReceipt.isEmpty() &&
         receiptJob.isEmpty() && !host.task.has("scheduledBy") && !host.task.has("executionPlanSeq") &&
@@ -1606,7 +1612,9 @@ final class NativeCodex {
               }
               tools.action(tool,baseArgs);
               JSONObject here=tools.workspace;
-              if(moving && !foregroundRoom && (creating || "create".equals(args.optString("mode")))){
+              JSONObject replay=creating && here!=null
+                  ? WorkspaceTransfer.createdPackage(here.optJSONObject("progress"),args.optString("packageId")) : null;
+              if(replay==null && moving && !foregroundRoom && (creating || "create".equals(args.optString("mode")))){
                 JSONObject brief=WorkspaceTransfer.brief(args,sourceRequest,chat,userSeq,task,here.getString("path"));
                 if(args.has("imports")){
                   problem="Check the selected attachment refs in the source chat.";
@@ -1631,7 +1639,7 @@ final class NativeCodex {
                 problem="Current checkout has uncommitted edits. Finish them before creating a project.";
                 if(tools.checkout && delta().length()>0)throw new IOException();
                 problem="Use a new valid Android packageId and name. Omit additional on the first creation.";
-                JSONObject existing=WorkspaceTransfer.completed(here.optJSONObject("progress"),args.optString("additional").trim());
+                JSONObject existing=replay!=null?replay:WorkspaceTransfer.completed(here.optJSONObject("progress"),args.optString("additional").trim());
                 if(existing!=null){
                   moving=false;
                   result=new JSONObject().put("alreadyCreated",existing).put("currentPath",here.getString("path"))
