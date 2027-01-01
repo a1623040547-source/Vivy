@@ -393,15 +393,55 @@ final class PublicSource {
     return stripMarkup(html, paragraphs, heading, false);
   }
 
+  // Optional HTML end tags must not suppress the rest of a document.
+  private static boolean endsImplicitly(String element, String name, boolean close) {
+    return switch (element) {
+      case "p" -> name.matches("address|article|aside|blockquote|details|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hgroup|hr|main|menu|nav|ol|pre|section|table|ul") || !close && name.equals("p");
+      case "li" -> close ? name.matches("ul|ol|menu") : name.equals("li");
+      case "dt", "dd" -> close ? name.equals("dl") : name.matches("dt|dd");
+      case "td", "th" -> close ? name.matches("tr|table|thead|tbody|tfoot") : name.matches("td|th|tr|tbody|tfoot");
+      case "tr" -> close ? name.matches("table|thead|tbody|tfoot") : name.matches("tr|tbody|tfoot");
+      case "thead", "tbody", "tfoot" -> close ? name.equals("table") : name.matches("tbody|tfoot");
+      case "option" -> close ? name.matches("select|optgroup|datalist") : name.matches("option|optgroup");
+      default -> false;
+    };
+  }
+
+  private static boolean hidden(String html, int pos, int end) {
+    while (pos < end) {
+      char ch = html.charAt(pos);
+      if (Character.isWhitespace(ch) || ch == '/') { pos++; continue; }
+      int start = pos++;
+      while (pos < end && !Character.isWhitespace(html.charAt(pos))
+          && "=/".indexOf(html.charAt(pos)) < 0) pos++;
+      if (pos - start == 6 && html.regionMatches(true, start, "hidden", 0, 6)) return true;
+      while (pos < end && Character.isWhitespace(html.charAt(pos))) pos++;
+      if (pos == end || html.charAt(pos) != '=') continue;
+      pos++;
+      while (pos < end && Character.isWhitespace(html.charAt(pos))) pos++;
+      if (pos == end) break;
+      char quote = html.charAt(pos);
+      if (quote == 39 || quote == '"') {
+        pos++;
+        while (pos < end && html.charAt(pos) != quote) pos++;
+        pos++;
+      } else {
+        while (pos < end && !Character.isWhitespace(html.charAt(pos))) pos++;
+      }
+    }
+    return false;
+  }
+
   private static String stripMarkup(String html, boolean paragraphs, String heading, boolean focus) {
     // A single article can omit navigation. Listings and nested articles need the whole text.
     int articles = 0, articleStart = -1, articleEnd = -1;
     StringBuilder text = new StringBuilder();
     String skip = null;
+    Deque<String> excluded = new ArrayDeque<>();
     int n = html.length();
     for (int i = 0; i < n; ) {
       int tag = html.indexOf('<', i);
-      if (skip == null) text.append(html, i, tag < 0 ? n : tag);
+      if (skip == null && excluded.isEmpty()) text.append(html, i, tag < 0 ? n : tag);
       if (tag < 0) break;
       i = tag + 1;
       if (skip != null) {
@@ -413,7 +453,7 @@ final class PublicSource {
       if (html.startsWith("!--", i)) {
         int end = html.indexOf("-->", i+3);
         if (end < 0) break;
-        if (!paragraphs) text.append(' ');
+        if (!paragraphs && excluded.isEmpty()) text.append(' ');
         i = end+3;
         continue;
       }
@@ -421,7 +461,7 @@ final class PublicSource {
       int start = close ? i+1 : i;
       char first = start < n ? html.charAt(start) : 0;
       if (!(first>='a' && first<='z' || first>='A' && first<='Z' || first=='!' || first=='?')) {
-        if (skip == null) text.append(paragraphs ? "&lt;" : "<");
+        if (skip == null && excluded.isEmpty()) text.append(paragraphs ? "&lt;" : "<");
         continue;
       }
       int stop = start;
@@ -440,14 +480,27 @@ final class PublicSource {
       i=end+1;
       if (skip!=null) {
         skip=null;
-        if (!paragraphs) text.append(' ');
+        if (!paragraphs && excluded.isEmpty()) text.append(' ');
         continue;
       }
-      if (!close && (name.equals("script") || name.equals("style") || name.equals("svg")
-          || name.equals("template") || paragraphs && name.equals("head"))) {
-        if (!name.equals("svg") || html.charAt(end-1)!='/') skip=name;
+      if (!close && (name.equals("script") || name.equals("style"))) {
+        skip = name;
         continue;
       }
+      if (!excluded.isEmpty() && endsImplicitly(excluded.peek(), name, close)) excluded.pop();
+      if (close && name.equals(excluded.peek())) {
+        excluded.pop();
+        if (excluded.isEmpty()) text.append(' ');
+        continue;
+      }
+      if (!close && (name.equals("svg") || name.equals("template") || paragraphs && name.equals("head")
+          || name.equals(excluded.peek()) || focus && excluded.isEmpty() && hidden(html, stop, end))) {
+        if (!(name.equals("svg") && html.charAt(end-1)=='/')
+            && !name.matches("area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr"))
+          excluded.push(name);
+        continue;
+      }
+      if (!excluded.isEmpty()) continue;
       if (focus && name.equals("article")) {
         if (!close) {
           articles++;

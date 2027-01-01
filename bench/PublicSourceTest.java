@@ -57,6 +57,13 @@ public final class PublicSourceTest {
     JSONObject doc = parse(url,200,html + "\r\nCache-Control: max-age=10",
         "nav<article>Title<script>alert(1)</script><style>skip</style>body &amp; text</article>footer");
     check(doc.getString("text").equals("Title body & text"));
+    String containers = "<template><template>foo</template><article>hidden</article></template>"
+        + "<svg><svg>foo</svg><text>hidden</text></svg><article hidden>hidden</article>"
+        + "<div HIDDEN><div>hidden</div>hidden</div><input hidden>"
+        + "<article title='not hidden' data-hidden='true'>A</article><article>B</article>";
+    check(parse(url,200,html,containers).getString("text").equals("A B"));
+    check(parse(url,200,html,"<p hidden>hidden<article>A</article>").getString("text").equals("A"));
+    check(parse(url,200,html,"<ul><li hidden>hidden<li>A</ul><article>B</article>").getString("text").equals("B"));
     String listing = "<script>let template='<article>fake</article>'</script>"
         + "<article>First</article><ARTICLE>Second</ARTICLE>";
     check(parse(url,200,html,listing).getString("text").equals("First Second"));
