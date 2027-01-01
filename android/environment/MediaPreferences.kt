@@ -16,7 +16,7 @@ internal object MediaPreferences {
     }
 
     fun read(host:Main):Selection {
-        val workspace=host.space.routineTree().id
+        val workspace=host.space.routineScope().also { check(it.isNotEmpty()) }
         val snapshot=prefs(host).all
         val pins=kinds.associateWith { snapshot["$workspace/$it"] as? String ?: "" }
         val files by lazy { host.space.routines("root") }
@@ -25,6 +25,7 @@ internal object MediaPreferences {
             val item=runCatching { lookup(files,kind,pin.substringBefore(':')) }.getOrNull()
             if(item!=null && pin=="${item.name}:${item.digest}")valid[kind]=item
         }
+        check(workspace==host.space.routineScope())
         return Selection(workspace,pins,valid)
     }
 
@@ -46,19 +47,19 @@ internal object MediaPreferences {
 
     @Synchronized fun save(host:Main,state:Selection,kind:String,item:Choice?) {
         require(kind in kinds)
-        val tree=host.space.routineTree()
-        check(state.workspace==tree.id)
-        if(item!=null) check(lookup(tree.routines("root"),kind,item.name)==item)
-        val key="${tree.id}/$kind"
+        check(state.workspace==host.space.routineScope())
+        if(item!=null) check(lookup(host.space.routines("root"),kind,item.name)==item)
+        check(state.workspace==host.space.routineScope())
+        val key="${state.workspace}/$kind"
         val settings=prefs(host)
         check(settings.getString(key,"")==state.pins[kind])
         check(settings.edit().putString(key,item?.let { "${it.name}:${it.digest}" }).commit())
     }
 
     @JvmStatic fun describe(host:Main,generation:JSONObject,scope:SharedSpace.ExportScope) {
-        if(prefs(host).all.isEmpty() || !scope.current())return
+        if(prefs(host).all.isEmpty() || !scope.routineCurrent())return
         val state=runCatching { read(host) }.getOrNull() ?: return
-        if(state.workspace!=scope.workspaceId() || !scope.current())return
+        if(state.workspace!=scope.workspaceId() || !scope.routineCurrent())return
         val suggestions=JSONObject()
         for((kind,pin) in state.pins) if(pin.isNotEmpty()){
             val item=state.valid[kind]

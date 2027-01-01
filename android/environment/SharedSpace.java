@@ -63,6 +63,7 @@ final class SharedSpace {
   void open() {
     db = a.versions.db;
     SpaceHistory.prepare(db);
+    db.execSQL("CREATE TABLE IF NOT EXISTS device_routines(name TEXT PRIMARY KEY,body TEXT NOT NULL)");
     prefs = a.getSharedPreferences("shared.space", 0);
     String id = prefs.getString("id", "");
     if (!id.isEmpty()) {
@@ -174,7 +175,13 @@ final class SharedSpace {
     private final String path = currentProject();
     private final String binding = bound();
 
-    String workspaceId() { return id; }
+    String workspaceId() { return id.isEmpty() ? WorkspacePath.DEVICE : id; }
+
+    boolean routineCurrent() {
+      if (!id.isEmpty()) return current();
+      return grant == null && WorkspacePath.DEVICE.equals(routineScope()) &&
+          path.equals(currentProject()) && binding.equals(bound());
+    }
 
     boolean current() {
       return !closed && grant != null && !id.isEmpty() && grant.equals(uri) &&
@@ -207,7 +214,48 @@ final class SharedSpace {
     return tree;
   }
 
+  // A missing grant on a configured root must not silently redirect a write.
+  String routineScope() {
+    if (closed || prefs == null) return "";
+    if (uri == null && prefs.getString("id","").isEmpty() && prefs.getString("tree","").isEmpty())
+      return WorkspacePath.DEVICE;
+    return sharedScope();
+  }
+
+  private RoutineFiles deviceRoutines() throws Exception {
+    RoutineFiles files=new RoutineFiles("root",WorkspacePath.DEVICE);
+    try (Cursor rows=db.rawQuery("SELECT name,body FROM device_routines ORDER BY name",null)) {
+      while (rows.moveToNext()) {
+        String body=rows.getString(1);
+        files.add(rows.getString(0)+".json",()->body);
+      }
+    }
+    return files;
+  }
+
+  JSONObject saveRoutine(String owner,JSONObject request,String scope,java.util.function.BooleanSupplier live) throws Exception {
+    if (scope.isEmpty() || !scope.equals(routineScope())) throw new SecurityException();
+    if (!WorkspacePath.DEVICE.equals(scope)) {
+      WorkspaceTree tree=routineTree();
+      if (!scope.equals(tree.id)) throw new SecurityException();
+      return tree.saveRoutine(owner,request,live);
+    }
+    if (!owner.equals("root")) throw new SecurityException();
+    String body=RoutineFiles.candidate(request), name=request.getString("name");
+    db.beginTransactionNonExclusive();
+    try {
+      deviceRoutines().expect(name,request.getString("digest"));
+      if (!live.getAsBoolean() || !scope.equals(routineScope())) throw new SecurityException();
+      db.execSQL("INSERT OR REPLACE INTO device_routines VALUES(?,?)",new Object[]{name,body});
+      JSONObject result=deviceRoutines().inspect(new JSONObject().put("name",name));
+      if (!live.getAsBoolean() || !scope.equals(routineScope())) throw new SecurityException();
+      db.setTransactionSuccessful();
+      return result;
+    } finally { db.endTransaction(); }
+  }
+
   RoutineFiles routines(String owner) throws Exception {
+    if (owner.equals("root") && WorkspacePath.DEVICE.equals(routineScope())) return deviceRoutines();
     if (owner.equals("root") || owner.startsWith("skill/")) return routineTree().routines(owner);
     WorkspacePath path=WorkspacePath.resolve(owner);
     if (path.host() || !owner.equals(path.mount)) throw new IllegalArgumentException();

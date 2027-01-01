@@ -138,7 +138,7 @@
     <string name="vi_connection_finish_setup">完成设置</string>
     <string name="vi_connection_resume_setup">继续设置</string>
     <string name="vi_connection_setup_return">返回独立会话，继续完成服务商设置。</string>
-    <string name="vi_connection_setup_goal">为当前共享工作区的连接页设置 %1$s 生成。已有连接：%2$s。先检查 connection.capabilities 和根目录 Routine，需要时再确认服务商。使用 skill_creator.save_routine，owner=root、output=%1$s，完成整个服务商流程，无需重新编译 Vivy。验证本地资产引用、id、MIME、字节数与 SHA-256。不索取密钥，不使用付费生成。返回连接 → %1$s 复核。</string>
+    <string name="vi_connection_setup_goal">为当前工作区的连接页设置 %1$s 生成。已有连接：%2$s。先检查 connection.capabilities 和根目录 Routine，需要时再确认服务商。使用 skill_creator.save_routine，owner=root、output=%1$s，完成整个服务商流程，无需重新编译 Vivy。验证本地资产引用、id、MIME、字节数与 SHA-256。不索取密钥，不使用付费生成。返回连接 → %1$s 复核。</string>
     <string name="vi_connection_routine_help">向助手推荐 Routine。选择不会执行或验证它。</string>
     <string name="vi_connection_no_preference">无偏好</string>
     <string name="vi_connection_saved">已保存连接</string>

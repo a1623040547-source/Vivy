@@ -870,6 +870,12 @@ final class Sessions {
   }
 
   // One independent conversation per shared workspace and output. It grants no permissions.
+  boolean mediaScopeMatches(String thread,String scope) {
+    try (Cursor c=db.rawQuery("SELECT v FROM chat_state WHERE thread=? AND k='media.setup'",new String[]{thread})) {
+      return !c.moveToFirst() || c.getString(0).startsWith(scope+"/");
+    }
+  }
+
   String mediaChat(String scope,String kind) {
     try (Cursor c=db.rawQuery("SELECT m.thread,s.v FROM chat_state m JOIN chats c ON c.id=m.thread "
         +"LEFT JOIN chat_state s ON s.thread=m.thread AND s.k='chat.status' "
@@ -884,7 +890,7 @@ final class Sessions {
 
   void mediaSetup(String scope,String kind,String summary,String goal) throws Exception {
     if (!available()) return;
-    if (scope.isEmpty() || !scope.equals(a.space.sharedScope()) || !kind.matches("image|audio|video|3d"))
+    if (scope.isEmpty() || !scope.equals(a.space.routineScope()) || !kind.matches("image|audio|video|3d"))
       throw new IllegalStateException();
     String prior=a.thread;
     String id=mediaChat(scope,kind);
@@ -910,7 +916,7 @@ final class Sessions {
   boolean returnFromMedia() {
     if (setupThread==null || !setupThread.equals(a.thread)) return false;
     setupThread=null;
-    if (setupScope.equals(a.space.sharedScope())) a.connections.showMedia(setupKind);
+    if (setupScope.equals(a.space.routineScope())) a.connections.showMedia(setupKind);
     else { setupSource=null; a.connections.show(null); }
     return true;
   }

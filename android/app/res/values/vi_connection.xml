@@ -138,7 +138,7 @@
     <string name="vi_connection_finish_setup">Finish setup</string>
     <string name="vi_connection_resume_setup">Continue setup</string>
     <string name="vi_connection_setup_return">Return to the setup chat to finish choosing a provider.</string>
-    <string name="vi_connection_setup_goal">Set up %1$s generation for Connection in this shared workspace. Saved connections: %2$s. Check connection.capabilities and existing root Routines first. Ask about missing provider choices. Use skill_creator.save_routine with owner=root and output=%1$s for the complete provider workflow, without rebuilding Vivy. Verify a local asset reference, id, MIME, bytes and SHA-256. No secrets or paid generation. Return to Connection → %1$s to review.</string>
+    <string name="vi_connection_setup_goal">Set up %1$s generation for Connection in this workspace. Saved connections: %2$s. Check connection.capabilities and existing root Routines first. Ask about missing provider choices. Use skill_creator.save_routine with owner=root and output=%1$s for the complete provider workflow, without rebuilding Vivy. Verify a local asset reference, id, MIME, bytes and SHA-256. No secrets or paid generation. Return to Connection → %1$s to review.</string>
     <string name="vi_connection_routine_help">Suggest a Routine to the agent. Selecting one does not run or verify it.</string>
     <string name="vi_connection_no_preference">No preference</string>
     <string name="vi_connection_saved">Connection saved</string>

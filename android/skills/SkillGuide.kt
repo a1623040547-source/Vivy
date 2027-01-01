@@ -160,6 +160,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         val origin=target.getString("path")
         val mount=WorkspacePath.resolve(origin)
         val epoch=host.access.epoch()
+        val scope=host.space.routineScope()
         val currentOwner=if(mount.host()) "root" else mount.mount
         val owner=when(val id=request.optString("owner","current")){
             "current" -> currentOwner
@@ -170,6 +171,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                 thread!=host.task.optString("thread") || target.optBoolean("unavailable") ||
                 target.getString("id")!=host.task.optString("targetId") || host.task.optBoolean("manual") ||
                 host.task.optBoolean("draftQuestion") || host.task.optBoolean("userStopped"))return false
+            if(owner=="root" && scope!=host.space.routineScope())return false
             if(action=="routine")return (!mount.host() && mount.root.isEmpty() && owner==currentOwner) ||
                 (automaticAccess && !host.task.optBoolean("readOnly"))
             return automaticAccess && !host.task.optBoolean("readOnly") && !host.task.optBoolean("planMode")
@@ -180,11 +182,12 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         host.io.execute {
             val result=try {
                 if(!allowed())throw SecurityException()
-                if ((owner=="root" || owner.startsWith("skill/")) && host.space.sharedScope().isEmpty())
+                if(owner=="root" && !host.sessions.mediaScopeMatches(thread,scope))throw java.util.ConcurrentModificationException()
+                if (owner=="root" && scope.isEmpty() || owner.startsWith("skill/") && host.space.sharedScope().isEmpty())
                     return@execute host.runOnUiThread { if(current())fail(if (allowed() && origin==workspacePath) "shared_workspace_required" else "stale") }
                 when(action){
                     "routine" -> RoutineFiles.receipt(action,host.space.routines(owner).inspect(request),"")
-                    "save_routine" -> RoutineFiles.receipt(action,host.space.routineTree().saveRoutine(owner,request,::allowed),"")
+                    "save_routine" -> RoutineFiles.receipt(action,host.space.saveRoutine(owner,request,scope) { allowed() && epoch==host.access.epoch() },"")
                     "run_routine" -> {
                         val files=host.space.routines(owner)
                         fun live()=allowed() && epoch==host.access.epoch() &&
@@ -273,7 +276,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                 if (result == null) fail("unavailable")
                 else if (!runCatching { origin == workspacePath && generation == generationBinding() &&
                     (result.optJSONObject("generation")?.has("preferredRoutines") != true ||
-                        preferences?.current() == true && epoch == host.access.epoch() && automaticAccess && !host.task.optBoolean("readOnly")) }.getOrDefault(false))
+                        preferences?.routineCurrent() == true && epoch == host.access.epoch() && automaticAccess && !host.task.optBoolean("readOnly")) }.getOrDefault(false))
                     fail("stale")
                 else finish(JSONObject().put("ok", true).put("data", result))
             }
