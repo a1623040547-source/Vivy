@@ -16,8 +16,9 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 class Updates {
  static final Queue<Runnable> queue = new ArrayDeque<>();
- static int writing=-1,approvalSession=-1;
- static Intent approval;
+ static int writing=-1;
+ static final Map<Integer,Intent> approvals=new LinkedHashMap<>();
+ static void refreshProject(){}
  static class Intent {}
  static class Looper {static Looper getMainLooper(){return null;}}
  static class Handler {Handler(Looper unused){} void postDelayed(Runnable r,long delay){queue.add(r);}}
@@ -114,7 +115,7 @@ class Updates {
   assert installer.abandoned==1 && !a.busy : "lost approval must not be relaunched";
   a=new Main();UpgradeJournal.row=new JSONObject();
   UpgradeJournal.row.state="approval";
-  approvalSession=session;approval=new Intent();
+  approvals.put(session,new Intent());
   watch(a);
   assert installer.abandoned==1 && a.busy && queue.isEmpty() : "live approval";
   a=new Main();UpgradeJournal.row=new JSONObject();
@@ -132,8 +133,9 @@ with tempfile.TemporaryDirectory() as out:
     path = Path(out, 'Updates.java')
     path.write_text(source)
     subprocess.run(['javac','-d',out,'android/compiler/AppIdentity.java','android/recovery/InstallObservation.java',
-                    'bench/InstallObservationTest.java',path],check=True)
+                    'android/recovery/ProjectReceiptWatch.java','bench/ProjectReceiptWatchTest.java','bench/InstallObservationTest.java',path],check=True)
     subprocess.run(['java','-ea','-cp',out,'app.vivy.android.Updates'],check=True)
 
     subprocess.run(['java','-ea','-cp',out,'app.vivy.android.InstallObservationTest',
                     str(Path(out, 'journal'))],check=True)
+    subprocess.run(['java','-ea','-cp',out,'app.vivy.android.ProjectReceiptWatchTest'],check=True)

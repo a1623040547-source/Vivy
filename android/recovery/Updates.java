@@ -16,10 +16,50 @@ import org.json.*;
 public class Updates extends BroadcastReceiver {
   private static volatile WeakReference<Main> foreground = new WeakReference<>(null);
   private static volatile int writing = -1;
-  private static int approvalSession = -1;
-  private static Intent approval;
+  private static final java.util.Map<Integer,Intent> approvals = new java.util.LinkedHashMap<>();
+  private static ProjectListener listener;
+  private static boolean launching;
 
   private static volatile ProjectInstall.Attempt projectAttempt;
+
+  /** SessionCallback and the commit broadcast race. Only the first owned terminal receipt wins. */
+  private static final class ProjectListener extends PackageInstaller.SessionCallback {
+    final PackageInstaller installer;
+    final ProjectInstall.Attempt owner;
+    final ProjectReceiptWatch watch;
+    boolean committed;
+    ProjectListener(Context context,PackageInstaller installer,ProjectInstall.Attempt owner) {
+      this.installer=installer;
+      this.owner=owner;
+      Handler main=new Handler(Looper.getMainLooper());
+      watch=new ProjectReceiptWatch(main::postDelayed,
+          answer->java.util.concurrent.CompletableFuture.runAsync(()->{
+            try {
+              boolean present=installer.getSessionInfo(owner.session)!=null;
+              main.post(()->answer.accept(present));
+            } catch(RuntimeException unavailable){main.post(()->answer.accept(null));}
+          }),
+          ()->projectAttempt==owner,
+          state->{
+            projectStatus(context,owner.target,owner.session,state);
+            complete(context,owner.session,state,"unconfirmed".equals(state)
+                ?"Android returned no final receipt. Check the installed version before retrying."
+                :"Android reported installation failure.");
+          });
+      try { installer.registerSessionCallback(this,main); }
+      catch(RuntimeException unavailable){ /* The commit receiver and session checks remain active. */ }
+    }
+    public void onFinished(int id,boolean success){
+      if(id==owner.session && projectAttempt==owner)watch.finished(success);
+    }
+    public void onCreated(int id){}
+    public void onBadgingChanged(int id){}
+    public void onActiveChanged(int id,boolean active){}
+    public void onProgressChanged(int id,float progress){}
+    void close(){
+      try { installer.unregisterSessionCallback(this); } catch(RuntimeException ignored){}
+    }
+  }
 
   private static boolean activeProject(int id) {
     ProjectInstall.Attempt active=projectAttempt;
@@ -39,7 +79,7 @@ public class Updates extends BroadcastReceiver {
   static void stopProject(Main a,int id) {
     if(!activeProject(id) || project.get()!=a.projectBuild)return;
     projectAttempt.stop();
-    if(approvalSession==id && projectAttempt.stopped())endPrompt(a,id,"cancelled");
+    if(approvals.containsKey(id) && projectAttempt.stopped())endPrompt(a,id,"cancelled");
   }
 
   private static void endPrompt(Context c,int id,String state) {
@@ -51,7 +91,13 @@ public class Updates extends BroadcastReceiver {
 
   private static WeakReference<ProjectBuild> project=new WeakReference<>(null);
 
+  private static void refreshProject() {
+    launching=false;
+    if(listener!=null && listener.committed)listener.watch.check();
+  }
+
   static void watch(Main a) {
+    refreshProject();
     observation.detach();
     foreground = new WeakReference<>(a);
     UpgradeJournal.refresh(a);
@@ -90,12 +136,11 @@ public class Updates extends BroadcastReceiver {
   }
 
   private static void complete(Context context, int session, String state, String detail) {
-    if (approvalSession == session) {
-      approval = null;
-      approvalSession = -1;
-    }
+    approvals.remove(session);
     if(activeProject(session)){
       projectAttempt=null;
+      if(listener!=null)listener.close();
+      listener=null;
       ProjectBuild owner=project.get();
       project.clear();
       if(owner!=null)owner.installed(session,state,detail);
@@ -259,6 +304,7 @@ public class Updates extends BroadcastReceiver {
     int id=createSession(p,target,file,false);
     ProjectInstall.Attempt attempt=projectAttempt=new ProjectInstall.Attempt(id,target);
     project=new WeakReference<>(a.projectBuild);
+    listener=new ProjectListener(context,p,attempt);
     record.put("session",id);
     // Main.shutdown() drops queued UI I/O. Always finish or abandon this Android session.
     new Thread(()->{
@@ -290,7 +336,7 @@ public class Updates extends BroadcastReceiver {
     PackageInstaller.SessionInfo info = p.getSessionInfo(id);
     if (info == null) return false;
     // After process death we cannot resume a half-written APK or replay a lost system intent.
-    if (info.isSealed() && (!awaitingLaunch || id == approvalSession && approval != null))
+    if (info.isSealed() && (!awaitingLaunch || approvals.containsKey(id)))
       return true;
     abandon(p, id);
     return false;
@@ -320,6 +366,12 @@ public class Updates extends BroadcastReceiver {
           PendingIntent.getBroadcast(
                   context, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE)
               .getIntentSender());
+      if(attempt!=null)new Handler(Looper.getMainLooper()).post(()->{
+        if(projectAttempt==attempt && listener!=null){
+          listener.committed=true;
+          listener.watch.check();
+        }
+      });
     } catch (Exception error) {
       abandon(p, id);
       new Handler(Looper.getMainLooper()).post(() -> {
@@ -338,23 +390,24 @@ public class Updates extends BroadcastReceiver {
   }
 
   private static void showApproval(Main a) {
-    if (approval == null || a == null || a.isDestroyed() || a.isFinishing()) return;
-    int id = approvalSession;
-    Intent request = approval;
-    approval = null;
-    approvalSession = -1;
-    try {
-      if(activeProject(id)){
-        if(projectAttempt.stopped()){endPrompt(a,id,"cancelled");return;}
-        if(!projectAttempt.showOnce())return;
-      }else{
-        if (!UpgradeJournal.status(a, id, "confirming")) return;
-        progress(a, true);
+    if (a == null || a.isDestroyed() || a.isFinishing()) return;
+    while (!launching && !approvals.isEmpty()) {
+      int id = approvals.keySet().iterator().next();
+      Intent request = approvals.remove(id);
+      try {
+        if(activeProject(id)){
+          if(projectAttempt.stopped()){endPrompt(a,id,"cancelled");continue;}
+          if(!projectAttempt.showOnce())continue;
+        }else{
+          if (!UpgradeJournal.status(a, id, "confirming")) continue;
+          progress(a, true);
+        }
+        a.startActivity(request);
+        launching=true;
+      } catch (RuntimeException unavailable) {
+        if(activeProject(id))endPrompt(a,id,"failed");
+        else complete(a, id, "failed");
       }
-      a.startActivity(request);
-    } catch (RuntimeException unavailable) {
-      if(activeProject(id))endPrompt(a,id,"failed");
-      else complete(a, id, "failed");
     }
   }
 
@@ -411,8 +464,7 @@ public class Updates extends BroadcastReceiver {
       Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
       if (confirm != null) {
         // The Android installer owns the only confirmation. Defer while the app is backgrounded.
-        approvalSession = id;
-        approval = confirm;
+        approvals.putIfAbsent(id,confirm);
         showApproval(foreground.get());
         return;
       }
