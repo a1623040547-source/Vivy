@@ -1,19 +1,19 @@
-# 第三方组件与再分发
+# Third-party components and redistribution
 
-根许可仅涉及权利人有权许可的原创部分。贡献者仅就各自有权授权的部分许可。各上游作品的原许可和版权声明继续适用。
+The root license covers only original work the rights holders may license. Each contributor grants rights only to material they may license. Upstream licenses and copyright notices remain in effect.
 
-| 组件 | 来源及声明 |
+| Component | Sources and notices |
 | --- | --- |
-| Codex app-server | [OpenAI Codex 固定版本](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412)，Apache-2.0。Android 移植和依赖收集见 [port](port/README.md)，包内见 `assets/CODEX-NOTICES.txt`。 |
+| Codex app-server | [Pinned OpenAI Codex revision](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412), Apache-2.0. See the [port](port/README.md) for Android changes and dependency collection, and `assets/CODEX-NOTICES.txt` in the package. |
 | [JSch 2.28.10](https://github.com/mwiede/jsch) | SSH client. Revised BSD and ISC notices from the pinned JAR are included in `assets/COMPONENTS.txt`, including on-device rebuilds. |
-| Git 2.49.1 | [上游 COPYING](https://github.com/git/git/blob/v2.49.1/COPYING)，GPLv2。包内保留 `assets/GIT-COPYING.txt`。分发二进制须另核对对应源码、修改和构建材料的提供义务。 |
-| 手机工具链 | [打包脚本](services/mobile-builder/arm64.py) 使用 Termux 仓库中的软件包。逐包适用其上游条款。AAPT2 声明见 `assets/NOTICE-AAPT2.txt`。Android SDK、JDK 及其他构建输入不随根许可重新授权。 |
-| UI 与依赖 | [图标实现](android/skills/icons/SkillIcon.kt) 保留 Lucide、Feather 相关声明。AndroidX、Compose、Kotlin 及传递依赖按[实际构建](build.gradle)和各自版本核对。 |
-| 外部扩展 | 导入的 Skill、图片、动画、字体与其他内容由各自权利人授权。宿主能载入某项资源不代表获得再分发许可。 |
+| Git 2.49.1 | [Upstream COPYING](https://github.com/git/git/blob/v2.49.1/COPYING), GPLv2. Keep `assets/GIT-COPYING.txt` in the package. Before distributing binaries, verify obligations for corresponding source, modifications and build materials. |
+| Mobile toolchain | The [packaging script](services/mobile-builder/arm64.py) uses Termux packages under their respective upstream terms. See `assets/NOTICE-AAPT2.txt` for AAPT2. The root license does not relicense the Android SDK, JDK or other build inputs. |
+| UI and dependencies | The [icon implementation](android/skills/icons/SkillIcon.kt) retains Lucide and Feather notices. Check AndroidX, Compose, Kotlin and transitive dependencies against the [actual build](build.gradle) and respective versions. |
+| External extensions | Rights holders license imported Skills, images, animations, fonts and other content. Loading a resource does not grant redistribution rights. |
 
-开发工具链和 APK 中的二进制组件有独立的分发要求。再分发时请核对实际版本的许可、修改声明和对应源码。
+Binaries in the development toolchain and APK have separate distribution requirements. Check the license, modification notices and corresponding source for each version before redistribution.
 
-## 图标声明
+## Icon notices
 
 ISC License
 

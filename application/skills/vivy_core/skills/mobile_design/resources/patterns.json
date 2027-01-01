@@ -1,26 +1,105 @@
 {
-  "description": "可调整的交互示例和评估方法 · Interaction examples and review",
+  "description": "Adaptable interaction examples and review methods",
   "entries": [
-    {"title":"标签页 · Tab pages","text":"Use PageTabs for a few peer views of one task, such as connection providers. Keep steps, filters and media strips distinct.\nRest A      Half swipe  A exited\n|.AAAAAA.|  |AAA..BBB|  |.BBBBBB.|\n| = viewport edge, . = inner gutter, A/B = content. Cancel returns to A.\n安全区内取实际容器宽 W（宿主最多 680dp），仅在视口边界裁切滑动轨道。每页占满 W，页间距为 0。页内各留 g（PageGutter，22dp），背景铺满，子项绘制限于本页。禁止在轨道外再留 g，否则旧内容会在屏内消失。\nLTR: p = currentPage + currentPageOffsetFraction. Page i starts at x = (i − p)W. Intersect [x + g, x + W − g] with [0, W]. Adjacent content gap = trailing inset + next leading inset = 2g for equal gutters. For n equal tabs, indicator center = g + (p + ½)(W − 2g)/n. Mirror all coordinates about W/2 for RTL. Tap, drag, settle and cancellation share this position."},
-    {"title":"滑动验收 · Tab checks","text":"首帧露出前准备相邻页可见内容，复用已访问页的表单与阅读位置。仅按需加载数据，预备页面不提交操作。点击与横滑共用选中状态、禁用状态和指示器。标签有选中语义及至少 48dp 触控高度。纵滚、可横滑子项与系统边缘返回分别验证，检查首尾边界、反拖取消和快速改点。\nRecord a first swipe in each direction. Compare rest, first reveal, middle, exit and return. A departing control reaches the viewport edge before disappearing. Check for empty panes, seams, jumping indicators and unexpected reloads. Repeat with the keyboard open and on a narrow screen.\n例：添加连接页宽 1080px、420dpi，g 取整为 58px。静止内容边界为 58 与 1022，半程为 0–482 与 598–1080，退出后新页回到 58 与 1022。旧版四帧在 y=972px 测得左缘停在 58px，控件间仅 3px。同一行复测应从 0px 开始，控件间距增加 116px（允许 2px 栅格误差）。其他布局按各自边界计算。"},
-    {"title":"手势与绘制 · Gesture geometry","text":"先看起点和目标能否辨认。确认绘图与命中范围共用坐标原点、密度和缩放中心；比较窄屏、大字和横屏。拖动中验证可见状态随输入刷新，放开或取消后核实结果。Compare the painted bounds and hit region in the same coordinate space. Check redraw during motion, then release and cancel on both sides of the threshold."},
-    {"title":"分区与操作 · Section controls","text":"按点击结果选择控件。原地展开用 Disclosure，左侧分区名保持稳定，右侧箭头随开合旋转，整行可点并读出状态。若已有前三项，只在入口下方展开余项，数量指向新增内容。进入新页用指向前方的箭头，保存、重试等动作使用动词按钮。窄屏与放大字体下点按标题、空隙和尾部，检查快速反向、焦点和返回位置。"},
-    {"title":"次要操作验收 · Secondary actions","text":"内容次要操作不得以孤立的左侧文字按钮独占整行。文档阅读模式放在所属标题栏菜单，条目操作随条目呈现，可进入的列表项整行可点。不要用空白填充或放大点击区掩盖归属问题。对话框、错误重试和有上下文的按钮可保留文字。检查只有一个动作时的实屏、窄屏大字、菜单关闭和返回后的阅读位置。Run bench/secondary_actions.py on a settled UI dump with named secondary actions, or --reader for the HTML preview."},
-    {"title":"视觉层级 · Hierarchy","text":"结果优先展示。让工具记录可展开，当前状态采用稳定位置和字重区分，减少重复标签。用间距表达归属，用色彩引导注意。设计系统提供语义，产品和 Skill 结合自己的使用场景组织表达。https://developer.android.com/develop/ui/compose/designsystems/material3"},
-    {"title":"连续性 · Continuity","text":"把用户带回手头的事情。对同名对象补充时间、路径或有意义的摘要，保留尚未发送的文字和阅读位置。动效解释对象从何处出现、如何返回，避免用装饰动效拖慢频繁操作。https://developer.apple.com/design/human-interface-guidelines/motion"},
-    {"title":"导航与位置 · Orientation","text":"从正在做的事情出发组织信息。对话保留阅读位置，侧栏用置顶和时间帮助找回会话，路径用于区分同名工作。选中状态同时提供语义。优先让内容表达品牌，Skill 可根据自身任务安排页面。https://developer.android.com/develop/ui/compose/components/drawer"},
-    {"title":"动效与反馈 · Motion","text":"抽屉跟随手势，轻遮罩保留来源页面。局部状态变化在原位反馈，取消返回恢复原位置。尝试平台默认弹簧和缓动，测试中断、快速点击、键盘与系统减少动效。https://developer.android.com/develop/ui/compose/animation/quick-guide"},
-    {"title":"Waiting and motion","text":"Acknowledge input on the next frame. Lock only duplicate actions. Reserve space at the point of change. For the first 200 ms skip extra animation. Then fade in a local cue over 120\u2013180 ms. Keep readable content and its scroll anchor during refresh. On first load match the final geometry with a quiet placeholder. Replace it as soon as content arrives. At zero motion scale use static cues and stop animation timers."},
-    {"title":"Background work","text":"Bind a status row to the job ID. Show the current stage and one useful action. Let people leave and return without restarting. Keep technical details in the task view. Show counts only for measured work with a known total. Preserve usable results on partial failure. Name the affected item and offer a targeted retry. Announce stage changes once. Ignore late replies from replaced jobs."},
-    {"title":"Waiting checks","text":"Record cold, warm, slow and failed loads. Double tap, switch targets, go back and reopen during work. Check for a single job, a stable content anchor, no flash or stale reply, and a reachable recovery action. Repeat with motion off and large type. Measure input to first feedback and frame overruns separately from task duration."},
-    {"title":"可读性 · Legibility","text":"先从内容密度与用户的阅读距离选取尺度。可以尝试以 4dp 间距节奏、正文 16sp/24sp、辅助 14sp/20sp 试排。用 48dp 触控范围、一般文字 4.5:1 对比度检查可用性，复查实际合成颜色、小屏、大字和读屏顺序。https://developer.android.com/design/ui/mobile/guides/foundations/accessibility"},
-    {"title":"Components and states","text":"Give each action one target and a visible scope. Distinguish focus, press, selection, disabled and failed states by more than color. For a single choice use selectableGroup with one selectable row per option. Use a single toggle per multi-select row. Allow wrapping and at least 48dp in each touch dimension. Check spoken label, role, state and reading order. https://developer.android.com/develop/ui/compose/components/radio-button"},
-    {"title":"From chat to detail","text":"Chat   message → separate preview → answer or open\nDetail   title and Back → scrollable subject → applicable action\nReturn   same item and offset → recorded result or preserved draft\nKeep actions clear of the keyboard and system bars. Preserve media aspect ratio and reserve its space before decoding. Label comparison sides consistently across split and overlay views. Provide a tap alternative to dragging. For supported formats and receipts see interaction_design / interactions. https://developer.android.com/develop/ui/compose/layouts/adaptive/list-detail"},
-    {"title":"Loading and recovery","text":"Apply Waiting and motion to sheets, readers, comparisons and lists. Keep Back and unrelated input usable. A successful empty result may explain the next step. A failed read keeps valid content and offers local retry when recoverable. A stale revision needs a fresh source before submission. A cancelled picker preserves the prior selection. Confirm delivery before reporting success or resending."},
-    {"title":"History and live updates","text":"Enter at the saved message and offset or the latest reply on the first visible frame. Prefetch near the older edge. Preserve the visible key and offset across page insertion, media decode and incoming replies. Follow the tail only while there. End quietly when exhausted. Keep a failed page retry at its own edge. Test both directions, keyboard changes, a new reply during reading and returning from detail."},
-    {"title":"信息图 · Data","text":"先选要回答的问题，再定范围、分母与单位。比较同一数据的文字、条形与趋势表达，图形保留数值标签，零样本不画成功率，缺失和示例要标明。不要用事件条数代替任务数。"},
-    {"title":"颜色 · Contrast","text":"For opaque sRGB use contrast with foreground and background in #RRGGBB. Composite translucent layers first. Verify the worst case over gradients and keep text or a glyph alongside status color. https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html"},
-    {"title":"验证边界 · Verification","text":"Use actual project sources with ui_preview render and check. For development-only disclosure regression, render app.vivy.android.DesignExample from native/DesignExample.kt relative to this Skill. This fixture does not prove product behavior."},
-    {"title":"验收 · Evidence","text":"同设备、同数据和负载对照。截图检查层级和裁切，录屏逐帧检查连续性，FrameTimeline 记录帧 P95/P99、超截止和冻结，单独测输入至呈现。关联任务日志检查实际执行，记录用户能否找到操作、返回和继续。https://developer.android.com/develop/ui/compose/system/predictive-back-setup"}
-  ]
+    {
+      "title": "Tab pages",
+      "text": "Use PageTabs for a few peer views of one task, such as connection providers. Keep steps, filters and media strips distinct.\nRest A      Half swipe  A exited\n|.AAAAAA.|  |AAA..BBB|  |.BBBBBB.|\n| = viewport edge, . = inner gutter, A/B = content. Cancel returns to A.\nUse the safe container width W (host maximum 680dp). Clip the track only at the viewport. Each page fills W with zero spacing. Keep g (PageGutter, 22dp) inside each page, paint the full background and contain children within that page. An outer gutter makes outgoing content disappear inside the screen.\nLTR: p = currentPage + currentPageOffsetFraction. Page i starts at x = (i − p)W. Intersect [x + g, x + W − g] with [0, W]. Adjacent content gap = trailing inset + next leading inset = 2g for equal gutters. For n equal tabs, indicator center = g + (p + ½)(W − 2g)/n. Mirror all coordinates about W/2 for RTL. Tap, drag, settle and cancellation share this position."
+    },
+    {
+      "title": "Tab checks",
+      "text": "Prepare visible neighbors before the first frame. Retain forms and reading positions. Load data on demand without submitting actions. Share selection, disabled state and indicator across taps and swipes. Expose selection and at least 48dp touch height. Test vertical scroll, horizontal children, edge back, both ends, drag reversal and rapid reselection.\nRecord a first swipe in each direction. Compare rest, first reveal, middle, exit and return. A departing control reaches the viewport edge before disappearing. Check for empty panes, seams, jumping indicators and unexpected reloads. Repeat with the keyboard open and on a narrow screen.\nAt 1080px and 420dpi, g rounds to 58px. Resting edges are 58 and 1022, halfway ranges 0–482 and 598–1080, final edges 58 and 1022. At y=972px four old frames had a left edge of 58px and only 3px between controls. Recheck for 0px and 116px more separation (2px tolerance). Recalculate for other layouts."
+    },
+    {
+      "title": "Gesture geometry",
+      "text": "Check that the start and target are recognizable. Match origins, density and scale pivots across narrow, large-text and landscape layouts. Compare the painted bounds and hit region in the same coordinate space. Check redraw during motion, then release and cancel on both sides of the threshold."
+    },
+    {
+      "title": "Section controls",
+      "text": "Use Disclosure for inline expansion. Keep the section name left, rotate the trailing arrow, make the row tappable and announce its state. After three visible items, count and expand only the remaining items below the control. Use a forward arrow for navigation and verb buttons for save or retry. On narrow screens with large type, tap the title, gap and trailing edge. Check rapid reversal, focus and return position."
+    },
+    {
+      "title": "Secondary actions",
+      "text": "Never dedicate a row to an isolated left-aligned secondary text button. Put reading modes in the title menu and item actions with the item. Make navigation rows tappable throughout. Padding or a larger hit box cannot establish ownership. Dialogs, error retries and contextual actions may use text. Check single actions on device, narrow screens, large text, menu dismissal and reading position on return. Run bench/secondary_actions.py on a settled UI dump with named secondary actions, or --reader for the HTML preview."
+    },
+    {
+      "title": "Hierarchy",
+      "text": "Lead with results. Collapse tool logs, distinguish status by stable placement and weight, and remove redundant labels. Group by spacing and guide attention with color. Apply design semantics to each product and Skill in context. https://developer.android.com/develop/ui/compose/designsystems/material3"
+    },
+    {
+      "title": "Continuity",
+      "text": "Return to the task in progress. Disambiguate names with time, path or a useful summary. Preserve drafts and reading position. Show origin and return through motion without slowing frequent actions. https://developer.apple.com/design/human-interface-guidelines/motion"
+    },
+    {
+      "title": "Orientation",
+      "text": "Organize by task. Keep chat position, use pins and time in the sidebar, and distinguish same-name work by path. Expose selection to accessibility tools. Let content carry identity and each Skill organize pages by task. https://developer.android.com/develop/ui/compose/components/drawer"
+    },
+    {
+      "title": "Motion",
+      "text": "Track drawer gestures with a light scrim over the source page. Show local changes in place and restore position on cancel or return. Try platform springs and easing. Test interruption, rapid taps, keyboard and reduced motion. https://developer.android.com/develop/ui/compose/animation/quick-guide"
+    },
+    {
+      "title": "Waiting and motion",
+      "text": "Acknowledge input on the next frame. Lock only duplicate actions. Reserve space at the point of change. For the first 200 ms skip extra animation. Then fade in a local cue over 120–180 ms. Keep readable content and its scroll anchor during refresh. On first load match the final geometry with a quiet placeholder. Replace it as soon as content arrives. At zero motion scale use static cues and stop animation timers."
+    },
+    {
+      "title": "Background work",
+      "text": "Bind a status row to the job ID. Show the current stage and one useful action. Let people leave and return without restarting. Keep technical details in the task view. Show counts only for measured work with a known total. Preserve usable results on partial failure. Name the affected item and offer a targeted retry. Announce stage changes once. Ignore late replies from replaced jobs."
+    },
+    {
+      "title": "Waiting checks",
+      "text": "Record cold, warm, slow and failed loads. Double tap, switch targets, go back and reopen during work. Check for a single job, a stable content anchor, no flash or stale reply, and a reachable recovery action. Repeat with motion off and large type. Measure input to first feedback and frame overruns separately from task duration."
+    },
+    {
+      "title": "Legibility",
+      "text": "Size for density and reading distance. Try 4dp spacing, 16sp/24sp body and 14sp/20sp supporting text. Check 48dp touch targets, 4.5:1 normal text contrast, composited colors, small screens, large text and screen reader order. https://developer.android.com/design/ui/mobile/guides/foundations/accessibility"
+    },
+    {
+      "title": "Components and states",
+      "text": "Give each action one target and a visible scope. Distinguish focus, press, selection, disabled and failed states by more than color. For a single choice use selectableGroup with one selectable row per option. Use a single toggle per multi-select row. Allow wrapping and at least 48dp in each touch dimension. Check spoken label, role, state and reading order. https://developer.android.com/develop/ui/compose/components/radio-button"
+    },
+    {
+      "title": "From chat to detail",
+      "text": "Chat   message → separate preview → answer or open\nDetail   title and Back → scrollable subject → applicable action\nReturn   same item and offset → recorded result or preserved draft\nKeep actions clear of the keyboard and system bars. Preserve media aspect ratio and reserve its space before decoding. Label comparison sides consistently across split and overlay views. Provide a tap alternative to dragging. For supported formats and receipts see interaction_design / interactions. https://developer.android.com/develop/ui/compose/layouts/adaptive/list-detail"
+    },
+    {
+      "title": "Loading and recovery",
+      "text": "Apply Waiting and motion to sheets, readers, comparisons and lists. Keep Back and unrelated input usable. A successful empty result may explain the next step. A failed read keeps valid content and offers local retry when recoverable. A stale revision needs a fresh source before submission. A cancelled picker preserves the prior selection. Confirm delivery before reporting success or resending."
+    },
+    {
+      "title": "History and live updates",
+      "text": "Enter at the saved message and offset or the latest reply on the first visible frame. Prefetch near the older edge. Preserve the visible key and offset across page insertion, media decode and incoming replies. Follow the tail only while there. End quietly when exhausted. Keep a failed page retry at its own edge. Test both directions, keyboard changes, a new reply during reading and returning from detail."
+    },
+    {
+      "title": "Data",
+      "text": "Start with the question, scope, denominator and units. Compare text, bars and trends for the same data. Label values, missing data and examples. Omit rates for empty samples. Count tasks separately from events."
+    },
+    {
+      "title": "Contrast",
+      "text": "For opaque sRGB use contrast with foreground and background in #RRGGBB. Composite translucent layers first. Verify the worst case over gradients and keep text or a glyph alongside status color. https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html"
+    },
+    {
+      "title": "Verification",
+      "text": "Use actual project sources with ui_preview render and check. For development-only disclosure regression, render app.vivy.android.DesignExample from native/DesignExample.kt relative to this Skill. This fixture does not prove product behavior."
+    },
+    {
+      "title": "Evidence",
+      "text": "Compare the same device, data and load. Inspect hierarchy and clipping in screenshots and continuity frame by frame. Record FrameTimeline P95/P99, deadline overruns and freezes. Measure input to presentation separately. Correlate task logs with execution and verify discovery, return and continuation. https://developer.android.com/develop/ui/compose/system/predictive-back-setup"
+    }
+  ],
+  "searchZh": {
+    "Tab pages": "标签页 安全区 容器宽 视口 滑动轨道 页间距 背景 裁切",
+    "Tab checks": "滑动验收 首帧 相邻页 表单 阅读位置 选中状态 禁用状态 指示器 触控 纵滚 横滑 系统边缘返回 快速改点",
+    "Gesture geometry": "手势与绘制 命中范围 坐标 密度 缩放 窄屏 大字 横屏 拖动 取消",
+    "Section controls": "分区与操作 展开 箭头 整行 保存 重试 窄屏 放大字体 焦点 返回位置",
+    "Secondary actions": "次要操作验收 文字按钮 文档 标题栏 菜单 对话框 错误重试 实屏 窄屏 大字 阅读位置",
+    "Hierarchy": "视觉层级 工具记录 状态 字重 重复标签 间距 色彩 设计系统",
+    "Continuity": "连续性 同名 摘要 阅读位置 动效 返回",
+    "Orientation": "导航与位置 对话 阅读位置 侧栏 置顶 同名 选中状态 品牌",
+    "Motion": "动效与反馈 抽屉 手势 遮罩 局部状态 取消 返回 弹簧 缓动 键盘 减少动效",
+    "Legibility": "可读性 内容密度 间距 正文 触控 对比度 小屏 大字 读屏顺序",
+    "Data": "信息图 分母 单位 趋势 数值标签 成功率 任务数",
+    "Contrast": "颜色",
+    "Verification": "验证边界",
+    "Evidence": "验收 设备 数据 负载 截图 裁切 录屏 逐帧 连续性 冻结 任务日志"
+  }
 }

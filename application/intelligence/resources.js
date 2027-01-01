@@ -15,7 +15,8 @@ function skillResource(a,installed) {
   if (!Array.isArray(doc?.entries)) throw Error("Resource unavailable. Describe the app for its resource names.");
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = doc.entries.filter(entry => {
-    const text = (entry.title+" "+entry.text).toLowerCase();
+    const alias = doc.searchZh?.[entry.title];
+    const text = (entry.title+" "+entry.text+" "+(typeof alias === "string" ? alias : "")).toLowerCase();
     return terms.every(term => text.includes(term));
   });
   const entries = [];
