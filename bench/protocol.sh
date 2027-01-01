@@ -47,6 +47,8 @@ javac -cp "$1:$out" -d "$out" android/compiler/AppIdentity.java android/mobile/P
 java -cp "$1:$out" app.vivy.android.ProjectInstallTest
 javac -cp "$1:$out" -d "$out" android/kernel/WorkspaceTransfer.java bench/WorkspaceTransferTest.java
 java -cp "$1:$out" app.vivy.android.WorkspaceTransferTest
+javac -cp "$1:$out" -d "$out" android/kernel/ContextBudget.java bench/ContextBudgetTest.java
+java -cp "$1:$out" app.vivy.android.ContextBudgetTest
 javac -cp "$1" -d "$out" android/compiler/SkillAssembly.java android/kernel/SourceTree.java bench/CheckoutTest.java
 mkdir "$out/tree"
 java -cp "$1:$out" app.vivy.android.CheckoutTest "$out/tree"

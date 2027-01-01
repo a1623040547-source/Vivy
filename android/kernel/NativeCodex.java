@@ -1202,7 +1202,10 @@ final class NativeCodex {
     listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
     // Use a profile present in the pinned Core catalog so the native
     // apply_patch handler is registered. Gateway sets the selected wire model.
-    String cfg="model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
+    JSONObject selected=transport.config();
+    long capacity=ContextBudget.available(host.providers.routingCatalog(revision),Gateway.modelId(selected));
+    if(capacity<=0)capacity=transport.knownWindow(selected);
+    String cfg=ContextBudget.config(capacity,researchRoute==null?0:researchRoute.candidateWindow())+"model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
     // Vivy supplies its Skill catalog locally. The upstream curated marketplace otherwise
     // clones an unrelated repository for every CODEX_HOME. Respect existing plugin installs.
     cfg+=tools.bundledSkillConfig();
@@ -1276,7 +1279,8 @@ final class NativeCodex {
     if(roomWindow && !requireWait && recovery==null && !pendingReview && installedReceipt.isEmpty()
         && state.isFile() && media==null)
       carry=RoomWindow.carry(host.versions.db,chat,userSeq,new String(Files.readAllBytes(state.toPath()),"UTF-8"),log.project);
-    if (state.isFile() && carry.isEmpty()) {
+    boolean freshHome=!state.isFile();
+    if (!freshHome && carry.isEmpty()) {
       String id=new String(Files.readAllBytes(state.toPath()),"UTF-8");
       UUID.fromString(id);
       try {
@@ -1302,6 +1306,13 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     if(replacedEmptySession)remember(true);
+    if((freshHome || replacedEmptySession) && userSeq>1 && recovery==null && !requireWait &&
+        roomOwner.isEmpty() && !foregroundRoom && !pendingReview && installedReceipt.isEmpty() &&
+        receiptJob.isEmpty() && !host.task.has("scheduledBy") && !host.task.has("executionPlanSeq") &&
+        tools.checkout && !tools.planning && !tools.noteOnly && !tools.researchOnly && host.access.full()){
+      String prior=RoomWindow.reopen(host.versions.db,chat,userSeq,log.project);
+      if(!prior.isEmpty())goal=prior+"\n\nCurrent user message:\n"+goal;
+    }
     if(roomWindow){
       String time=RoomWindow.stamp(host.versions.db,chat,userSeq,task);
       goal=(carry.isEmpty()?"":carry+"\n\n")+(time.isEmpty()?"":time.trim()+"\n")+goal;

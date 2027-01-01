@@ -385,6 +385,19 @@ final class Gateway {
     return (rows != null ? rows : catalog.getJSONArray("models")).length();
   }
 
+  // One public capacity hint per active model, learned only from normal
+  // catalog reads. No new network request or stored account identifiers.
+  private static String windowKey(JSONObject cfg) throws Exception {
+    String binding=cfg.optString("url")+"\n"+modelId(cfg)+"\n"+cfg.optString("token");
+    return hash(binding.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  long knownWindow(JSONObject cfg) throws Exception {
+    var prefs=context.getSharedPreferences("model-window",0);
+    long age=System.currentTimeMillis()-prefs.getLong("at",0);
+    return age>=0 && age<86400000L && windowKey(cfg).equals(prefs.getString("key","")) ? prefs.getLong("size",0) : 0;
+  }
+
   JSONObject models(JSONObject cfg) throws Exception {
     return models(cfg,false);
   }
@@ -410,6 +423,9 @@ final class Gateway {
       url = catalog.toString();
     }
     JSONObject result=new JSONObject(new String(exchange(url,cfg,null,gemini,null,null,effortProbe),"UTF-8"));
+    long size=ContextBudget.available(result.optJSONArray("data"),modelId(cfg));
+    if(size>0)context.getSharedPreferences("model-window",0).edit().putString("key",windowKey(cfg))
+        .putLong("size",size).putLong("at",System.currentTimeMillis()).apply();
     return result;
   }
 

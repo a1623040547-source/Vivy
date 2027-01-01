@@ -254,7 +254,7 @@ final class Providers {
     String name = row.optString(gemini ? "displayName" : "name");
     if (name.matches("[\\p{L}\\p{N} ._()/:+-]{1,128}") && !privateValue(name, cfg))
       model.put("name", name);
-    long context = row.optLong(gemini ? "inputTokenLimit" : "context_window");
+    long context = row.optLong(gemini ? "inputTokenLimit" : "context_window",gemini ? 0 : row.optLong("context_length"));
     long output = row.optLong(gemini ? "outputTokenLimit" : "max_output_tokens");
     if (context > 0) model.put("context_window", context);
     if (output > 0) model.put("max_output_tokens", output);

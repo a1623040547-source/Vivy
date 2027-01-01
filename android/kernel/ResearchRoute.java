@@ -62,6 +62,7 @@ final class ResearchRoute {
     private volatile boolean revoked;
     private final String namespace=UUID.randomUUID()+"-";
     Target target()throws ModelFailure {return catalog.target(pair.candidate());}
+    long candidateWindow(){return catalog.window(pair.candidate());}
 
     ChatWire scopedWire(ChatWire source){
       ChatWire wire=new ChatWire();
