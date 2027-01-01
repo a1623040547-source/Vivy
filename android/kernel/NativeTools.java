@@ -361,7 +361,7 @@ final class NativeTools {
         continue;
       }
       if(name.equals("task_status") || name.equals("attachment_read") && key.equals("ref"))continue;
-      if(name.equals("schedule") ? key.equals("action") : !name.matches("session_log|session_history|core_info|disk_usage|disk_cleanup") && !key.matches("start|end|offset|stdin_path|additional"))required.put(key);
+      if(name.matches("schedule|vivy_application") ? key.equals("action") : !name.matches("session_log|session_history|core_info|disk_usage|disk_cleanup") && !key.matches("start|end|offset|stdin_path|additional"))required.put(key);
     }
     definitions.put(new JSONObject().put("name",name).put("type","function").put("description",description)
         .put("inputSchema",new JSONObject().put("type","object").put("properties",properties)
@@ -866,7 +866,7 @@ final class NativeTools {
         if(name.equals("core_info")) {
           directory=true;
           tool=new JSONObject(tool.toString()).put("description",
-              "Find installed Skills and workspace paths. Use query to search or member for details. member=vivy_core opens shell, testing and installation tools.");
+              "Find installed Skills and workspace paths. Use query to search or member for details. member=vivy_core opens vivy_application (default in-host apps), shell, testing and APK tools.");
         }
         if(name.equals("task_delegate") && !known){
           tool=new JSONObject(tool.toString());

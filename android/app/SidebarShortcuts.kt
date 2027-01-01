@@ -150,7 +150,7 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
     LaunchedEffect(host) { pins.load(host) }
     val ids = pins.ids ?: return
     if (ids.isEmpty()) return
-    val skills = host.skills.library.installed().filter { it.visible && !it.portable }.associateBy { it.id }
+    val skills = host.skills.library.installed().filter { it.visible && (!it.portable || LocalApplications.available(host,it)) }.associateBy { it.id }
     val external = if (ids.any { it.startsWith("device:") }) deviceEntries(host,0,strict=true) else emptyList()
     val devices = external.orEmpty().filter { it.available }.associateBy { it.sidebarId }
     val rows = SidebarOrder.clean(ids,skills.keys + devices.keys)

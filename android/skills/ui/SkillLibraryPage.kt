@@ -34,7 +34,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
     val zh = host.resources.configuration.locales[0].language == "zh"
     fun t(en: String, cn: String) = if (zh) cn else en
     val ink = Color(s.spec.ink)
-    val all = library.installed().filter { it.visible && (!it.portable || LocalApplications.body(host,it) != null) }.sortedBy { it.portable }
+    val all = library.installed().filter { it.visible && !it.portable }
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members && it.application==applications }.sortedBy { it.id != CoreCatalog.ID }
 
@@ -105,8 +105,9 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         }
     }
 
+    fun localApps() = library.installed().filter { it.visible && it.portable && LocalApplications.available(host,it) }
     if (directId != null) {
-        if (!s.trial) all.find { it.id == directId }?.let { visit(null, it) }
+        if (!s.trial) (all + localApps()).find { it.id == directId }?.let { visit(null, it) }
         return
     }
     host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
@@ -179,8 +180,10 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         var query by remember { mutableStateOf("") }
         SearchBox(zh, query, ink, if(applications)t("Search apps","搜索应用") else t("Search skill pages", "搜索技能页面")) { query = it }
         val needle = query.trim()
-        val nativeItems = remember(needle) {
-            if (needle.isEmpty()) entries else (if(applications) entries else all.filterNot { it.application }).filter {
+        val shelf = if (applications) library.shelf.snapshot() else null
+        val available = remember(shelf) { if (applications) entries + localApps() else entries }
+        val nativeItems = remember(needle,available) {
+            if (needle.isEmpty()) available else (if(applications) available else all.filterNot { it.application }).filter {
                 it.name.contains(needle, true) || it.id.contains(needle, true) ||
                     it.description.contains(needle, true)
             }

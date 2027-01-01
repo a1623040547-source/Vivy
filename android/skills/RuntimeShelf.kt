@@ -100,11 +100,18 @@ internal class RuntimeShelf(private val host: Main) {
 internal object LocalApplications {
     private const val SOURCE = "Vivy local application"
 
-    fun body(host:Main, item:InstalledSkill):String? {
+    private fun source(host:Main, item:InstalledSkill):JSONObject? {
         if (!item.portable || !item.application) return null
         val entry = host.skills.library.shelf.snapshot().records.optJSONObject(item.id) ?: return null
         if (entry.optString("source") != SOURCE || !entry.getBoolean("enabled") ||
             item.version != entry.getString("version")) return null
+        return entry
+    }
+
+    fun available(host:Main, item:InstalledSkill) = source(host,item) != null
+
+    fun body(host:Main, item:InstalledSkill):String? {
+        val entry = source(host,item) ?: return null
         return JSONObject(entry.getJSONObject("files").getString(RuntimePackages.path(item.id))).getString("document")
     }
 
@@ -128,7 +135,7 @@ internal object LocalApplications {
             }
             return JSONObject().put("applications",apps)
         }
-        if (!id.matches(Regex(SkillImport.ID))) return error("invalid_id")
+        if (id == "constructor" || !id.matches(Regex(SkillImport.ID))) return error("invalid_id")
         val prior = old.records.optJSONObject(id)
         if (SkillAssembly.path(live.keys(),id) != null || prior != null && prior.getString("source") != SOURCE)
             return error("reserved_identity")

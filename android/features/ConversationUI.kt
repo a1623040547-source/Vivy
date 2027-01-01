@@ -602,7 +602,8 @@ private suspend fun readEfforts(provider:Gateway):Result<ChatWire.EffortOptions>
                                 }
                             }
                         }
-                        control("schedule",s.host.getString(R.string.vi_schedule_title)){openSchedules(s.host)}
+                        control("schedule",s.host.getString(R.string.vi_schedule_title),
+                            if(zh)"仅显示本会话的任务" else "Filtered to this chat"){openSchedules(s.host)}
                         control("standby",if(zh)"调暗屏幕" else "Dim screen",
                             if(zh)"长按返回会话" else "Press and hold to return"){s.host.standby.enter()}
                     }
