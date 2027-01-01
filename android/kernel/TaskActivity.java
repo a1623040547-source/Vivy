@@ -144,7 +144,8 @@ final class TaskActivity {
     try{
       if(row==null)row=outcome(result);
       scope.event("turn",result.matches("Failed|Provider failed|Interrupted")?"error":
-          result.matches("Cancelled|Declined")?"cancelled":"end","",row.optString("code"),row.optInt("http"),steps,0,0);
+          result.matches("Cancelled|Declined")?"cancelled":"end","",row.optString("code"),row.optInt("http"),steps,0,0,-1,-1,
+          new JSONObject().put("answeredOnly","Answered".equals(result)));
     }catch(JSONException ignored){}
   }
 

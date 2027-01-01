@@ -19,6 +19,16 @@ internal object PermissionDecision {
     fun recipient(unread:Boolean, recorded:String?, current:String) =
         unread && recorded==current && current.isNotBlank()
 
+    fun confirmed(ownUnreadReceipt:Boolean, result:String?, grantedNow:Boolean) =
+        ownUnreadReceipt && result=="granted" && grantedNow
+
+    fun next(state:String) = when(state) {
+        "settings_required" -> "Android cannot show another request. Stop this step. If the user chooses to change access, explain which permission in App info > Permissions."
+        "denied","dismissed_or_blocked","already_requested","interrupted","changed" -> "Stop this step. Do not request again."
+        "pending" -> "Wait for the original decision. Do not request again."
+        else -> ""
+    }
+
     fun canResumePermission(ownReceipt:Boolean, samePage:Boolean, pauses:Long) =
         ownReceipt && samePage && pauses in 0L..1L
 

@@ -182,6 +182,7 @@ public final class SkillImport {
     }
     check(manifest!=null);
     id=SkillAssembly.appId(manifest);
+    if(SkillRepository.internalOnly(id,""))throw new Conflict("builtin_only");
     String dir=manifest.substring(0,manifest.length()-"skill.json".length());
     if(SkillAssembly.path(live.keys(),id)!=null)throw new Conflict("existing");
     JSONObject spec=new JSONObject(incoming.get(manifest));

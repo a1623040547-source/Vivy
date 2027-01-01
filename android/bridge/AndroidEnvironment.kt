@@ -157,7 +157,7 @@ internal object AndroidEnvironment {
                     SessionLog.span(),"location_"+outcome,0,result.optInt("cacheRechecks").coerceIn(0,3),0,
                     android.os.SystemClock.elapsedRealtime()-started)
                 result.put("fixAvailable",found)
-                if(!found) result.put("retryable",false).put("next",when(result.optString("permissionState")){
+                if(!found && !result.has("next")) result.put("retryable",false).put("next",when(result.optString("permissionState")){
                     "pending" -> "check_permission_status"
                     "first_request" -> "request_permission_if_user_requested_location"
                     else -> "continue_without_location"
@@ -300,8 +300,9 @@ internal object AndroidEnvironment {
             }
             val permission=if(signal==null) attempt.answer else inspect(false).answer
             if(permission.optString("status")!="granted") return permission
+            // A later grant cannot replace a denied or cancelled decision for this request.
+            if(signal!=null && !onMain { PermissionFlow.confirmed(host,kind) }) return reject("permission_changed")
             if(steps!=null) {
-                if(signal!=null && !onMain { PermissionFlow.confirmed(host,kind) }) return reject("permission_changed")
                 return AndroidHealth.Api34.aggregate(host,scope,steps)
             }
             if(!locate) return permission

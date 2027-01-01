@@ -24,6 +24,7 @@ final class SessionLog {
   private static final Set<String> kinds=new HashSet<>(Arrays.asList("usage","read","discovery","assessment","feedback","startup","dispatch","crash","turn","model","tool","build","recovery","retry","install","export","checkpoint","cancel","platform"));
   private static final java.util.regex.Pattern safeCode=java.util.regex.Pattern.compile(
       "(?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)(?:[+](?:rg|find|grep|sed|cat|ls|git|pwd|head|tail|javac|diff|patch)){0,3}"
+      +"|no_match|missing_member|filtered_member|empty_page"
       +"|crash_(?:linkage|memory|stack|permission|state|argument|io|null|runtime|other)"
       +"|layout_(?:live|probe|visit)_(?:private|window|paused)"
       +"|room_(?:snapshot|pool|prepare|lease|spawn|initialized|thread|text|choice|multiple|event|option|question|routed|visible|context|handoff|submit|dispatch|wire|schema|first)"
@@ -229,6 +230,8 @@ final class SessionLog {
           default -> "count";
         };
         if(!kind.equals("tool")||!status.equals("start"))row.put(field,count);
+        if(diagnostic!=null && kind.equals("turn") && diagnostic.has("answeredOnly"))
+          row.put("answeredOnly",diagnostic.optBoolean("answeredOnly"));
         if(diagnostic!=null && kind.equals("model") && status.equals("error"))row.put("requestDiagnostic",diagnostic);
         if(code.equals("room_submit") && retained>=0)row.put("guidanceChars",retained);
         if(received>=0)row.put("receivedBytes",received).put("retainedChars",retained);

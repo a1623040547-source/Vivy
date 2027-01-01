@@ -319,8 +319,10 @@ final class Commands {
                     .put("revision",item.getRevision()).put("projects",DeviceProject.endpoint(a,item)!=null).put("jni",RoutineDevice.capabilities(a,item)).put("canAuthorize",DeviceAuthorization.supported(a,item)));
               }
               answer.put("applications",items);
-              if(items.length()==0) answer.put("hint","Only bound apps appear here. Check Applications > App identity before installing again.");
-            }else if(entry==null) answer.put("error","not_bound_or_unavailable")
+              if(items.length()==0) answer.put("hint","Only bound external apps appear here. Discover host modules with core_info.");
+            }else if(entry==null && SkillRepository.internalOnly(id,""))
+              answer.put("error","builtin_only").put("hint","Check core_info for availability. No external installation or binding.");
+            else if(entry==null) answer.put("error","not_bound_or_unavailable")
                 .put("hint","Check the ID in device.list and the binding in Applications > App identity. Installation alone does not grant access.");
             else if(name.equals("device.status"))
               answer.put("availability",DeviceStatus.query(a,entry));

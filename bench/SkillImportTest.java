@@ -204,7 +204,8 @@ public final class SkillImportTest {
       public String getHeaderField(String name){return "Retry-After".equals(name)?"90":null;}
       public int getResponseCode(){return reads[0]==2?429:200;}
       public java.io.InputStream getInputStream(){
-        return new java.io.ByteArrayInputStream(("{total_count:4,items:["+
+        return new java.io.ByteArrayInputStream(("{total_count:5,items:["+
+            "{full_name:'A1623040547-source/vivy-reach',private:false,description:'Reach'},"+
             "{full_name:'org/lang',private:false,description:'Lang (译笔) · Vivy translations 本地化',topics:['vivy-skill','layout-check']},"+
             "{full_name:'org/theme',private:false,description:'Mismatch (晴空) · Vivy visual theme for Android'},{full_name:'org/hidden',private:true},"+
             "{full_name:'org/name?x',private:false}]}").getBytes(UTF_8));
@@ -223,6 +224,22 @@ public final class SkillImportTest {
     }
     JSONArray ranked=catalog.find("theme translation layout",0,()->true,open,()->time[0]).getJSONArray("candidates");
     check(ranked.length()==2 && ranked.getJSONObject(0).getString("url").endsWith("/theme"));
+    check(!catalog.find("Reach",0,()->true,open,()->time[0]).toString().contains("vivy-reach"));
+    var core=new CoreCatalog(new JSONArray("[{id:'environment',version:'1'}]"),1,true,"",false,false,false);
+    var defs=new JSONArray("[{name:'skill_search'}]");
+    var filtered=new JSONObject("{member:'environment',query:'unrelated'}");
+    var miss=core.query(filtered,defs,"");
+    check("filtered_member".equals(CoreCatalog.missCode(filtered)));
+    check(!miss.has("publicSearch") && miss.has("retryArguments"));
+    var retry=miss.getJSONObject("retryArguments");
+    check("environment".equals(core.query(retry,defs,"").getJSONArray("members").getJSONObject(0).getString("id")));
+    check(core.query(retry,defs,"").getBoolean("unchanged"));
+    check(core.query(new JSONObject("{offset:1}"),defs,"").getBoolean("end"));
+    check(core.query(new JSONObject("{query:'absent'}"),defs,"").has("error"));
+    conflict("builtin_only",()->data("reach",new JSONObject()));
+    check(SkillRepository.internalOnly("renamed","dev.reach"));
+    check(SkillRepository.internalOnly("reach","renamed.package"));
+    check(!SkillRepository.internalOnly("reef","dev.reef"));
     JSONObject fallback=catalog.find("unknown",0,()->true,open,()->time[0]);
     check(fallback.getBoolean("cached") && !fallback.getBoolean("keywordMatch")
         && fallback.getJSONArray("candidates").length()==2 && reads[0]==1);
@@ -281,6 +298,15 @@ public final class SkillImportTest {
       return fetch.get(path);
     });
     check(hardware.deviceManifest("handoff").getString("runtime").equals("device"));
+    for(String ref : List.of("dev","a".repeat(40))) {
+      try {
+        new SkillRepository("https://github.com/A1623040547-SOURCE/Vivy-Reach.git",ref,
+            path->{throw new AssertionError("Reserved module fetched as an external package");});
+        throw new AssertionError("Built-in accepted as external");
+      } catch(SkillImport.Conflict blocked) {
+        check("builtin_only".equals(blocked.getMessage()));
+      }
+    }
     check(hardware.deviceManifest("../handoff")==null && hardware.deviceManifest("other")==null);
     check(new SkillRepository(ORIGIN,"main",fetch).deviceManifest("handoff")==null);
     reject(()->hardware.prepare("handoff",new JSONObject(),null,null));

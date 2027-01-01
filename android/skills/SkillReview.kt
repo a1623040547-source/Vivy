@@ -178,6 +178,9 @@ internal class SkillReview(private val host: Main) {
                                 "rate_limited" -> "GitHub limit reached. Retain the same target, retry after reset. Do not replace an installation request with source edits."
                                 else -> "GitHub read failed. Report the failed step. Recheck the same source later before changing or installing anything."
                             })))
+                    } else if (reason=="builtin_only") {
+                        guide.finish(SkillSpace.failure("builtin_only").put("data",JSONObject()
+                            .put("hint","Host module only. Check available capabilities in this build. No separate APK or binding.")))
                     } else if (reason in setOf("dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced")) {
                         val data = JSONObject().put("reason", reason)
                         if (dependency != null) data.put("dependency", dependency)
@@ -337,7 +340,7 @@ internal class SkillReview(private val host: Main) {
             } catch(e:SkillImport.Conflict) {
                 fail(when(e.message){
                     "dependency","missing_dependency","disabled_dependency","native_dependency","cycle","referenced" -> e.message!!
-                    "auth","rate_limited","unavailable" -> e.message!!
+                    "auth","rate_limited","unavailable","builtin_only" -> e.message!!
                     "stale" -> "stale"
                     "repository","empty" -> "not_found"
                     else -> "conflict"

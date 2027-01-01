@@ -1806,6 +1806,7 @@ final class NativeCodex {
               if(checkoutFocus.isEmpty())checkoutOpened=true;
             }
             log.event("discovery",data.has("error")?"error":"ok",p.getString("callId"),
+                data.has("error")?CoreCatalog.missCode(arguments):
                 data.has("unchanged")?"repeat":p.getJSONObject("arguments").optString("member").isEmpty()?"search":"load",
                 0,0,data.toString().getBytes("UTF-8").length,0);
             send(new JSONObject().put("id",m.get("id")).put("result",new JSONObject()

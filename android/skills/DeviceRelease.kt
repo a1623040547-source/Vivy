@@ -47,6 +47,7 @@ internal object DeviceReceipt {
             else -> if(data.optString("phase")=="manifest") "invalid_manifest" else "verification_failed"
         }
         val code=when(reason) {
+            "builtin_only" -> "builtin_only"
             "incompatible_sdk","debug_signer","debug_package" -> "incompatible"
             "permission_denied","not_writable" -> "denied"
             "cancelled_or_failed","install_failed","not_verified" -> "not_installed"
@@ -57,6 +58,7 @@ internal object DeviceReceipt {
             else -> "conflict"
         }
         val (next,hint)=when(reason) {
+            "builtin_only" -> "check_host" to "Check host availability. No separate APK or binding."
             "stale_binding" -> "review_binding" to "Review the saved identity in Applications. Never transfer trust to a replacement."
             "signer_mismatch","debug_signer","debug_package" -> "resolve_conflict" to "Keep the installed app and data. Obtain a release with the expected signing identity."
             "newer_installed" -> "resolve_conflict" to "Keep the newer version. Check the current release source."
@@ -89,6 +91,7 @@ internal class DeviceRelease(val id:String, private val origin:String, private v
     private val repository = origin.substringBefore(" @ ")
     private val url = "https://github.com/$repository/releases/download/$tag/$asset"
     init {
+        if(SkillRepository.internalOnly(id,name)) throw ReleaseIssue("builtin_only")
         require(manifest.getString("id")==id && manifest.getInt("hostApi")==1 &&
             manifest.getString("runtime")=="device" && manifest.length()==10)
         require(name.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+")))

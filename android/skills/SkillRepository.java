@@ -31,6 +31,20 @@ public final class SkillRepository {
     if(Thread.currentThread().isInterrupted() || !current.getAsBoolean())throw new SkillImport.Conflict("stale");
   }
 
+  // Distribution identities are reserved even before a module ships in the host.
+  // Reservation grants no capability and says nothing about availability.
+  private static final Map<String,String> BUILT_INS = Map.of(
+      "archive", "dev.vivy.archive", "reach", "dev.reach",
+      "matsumoto", "", "ophelia", "");
+  static boolean internalOnly(String id, String packageName) {
+    return BUILT_INS.containsKey(id.toLowerCase(Locale.ROOT)) ||
+        (!packageName.isEmpty() && BUILT_INS.containsValue(packageName));
+  }
+  private static boolean internalRepository(String name) {
+    String prefix="a1623040547-source/vivy-";
+    String repo=name.toLowerCase(Locale.ROOT);
+    return repo.startsWith(prefix) && internalOnly(repo.substring(prefix.length()), "");
+  }
   private static final String REPO="[A-Za-z0-9_-]{1,39}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}";
   private static final Pattern READ=Pattern.compile(REPO+
       "/(?:commits/[A-Za-z0-9_./-]{1,120}|git/trees/[a-f0-9]{40}[?]recursive=1|git/blobs/[a-f0-9]{40})");
@@ -186,7 +200,7 @@ public final class SkillRepository {
         for(int i=0;i<rows.length() && i<50;i++) {
           JSONObject row=rows.getJSONObject(i);
           String name=row.optString("full_name");
-          if(!name.matches(REPO) || row.optBoolean("private",true) || row.optBoolean("disabled")
+          if(!name.matches(REPO) || internalRepository(name) || row.optBoolean("private",true) || row.optBoolean("disabled")
               || row.optBoolean("archived"))continue;
           String desc=row.isNull("description")?"":row.optString("description");
           JSONObject lead=new JSONObject().put("url","https://github.com/"+name)
@@ -294,6 +308,7 @@ public final class SkillRepository {
     if(!m.matches() || !ref.matches("[A-Za-z0-9_./-]{0,120}") || ref.contains("..")
         || ref.startsWith("/") || ref.endsWith("/") || ref.equals("."))throw new SkillImport.Conflict("address");
     repo=m.group(1).replaceFirst("[.]git$","");
+    if(internalRepository(repo))throw new SkillImport.Conflict("builtin_only");
     String revision=repo+"/commits/"+(ref.isEmpty()?"HEAD":ref);
     checkPath(revision);
     JSONObject commit=fetch.get(revision);
@@ -338,6 +353,9 @@ public final class SkillRepository {
     String hash=blobs.get(SkillImport.ROOT+key+"/skill.json");
     if(hash==null)return null;
     JSONObject spec=new JSONObject(SkillImport.text(blob(hash)));
+    if("builtin".equals(spec.optString("runtime")) ||
+        ("device".equals(spec.optString("runtime")) && internalOnly(key,spec.optString("package"))))
+      throw new SkillImport.Conflict("builtin_only");
     return "device".equals(spec.optString("runtime")) ? spec : null;
   }
 

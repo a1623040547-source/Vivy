@@ -83,8 +83,8 @@ internal object PermissionFlow {
     }
 
     // A cancellation racing with a Settings grant must not authorize the pending read.
-    fun confirmed(host:Main,kind:String) = returnedTo(host,kind) &&
-        host.getSharedPreferences(FILE,0).getString("$kind.result","")=="granted" && granted(host,kind)
+    fun confirmed(host:Main,kind:String) = PermissionDecision.confirmed(
+        returnedTo(host,kind),host.getSharedPreferences(FILE,0).getString("$kind.result",""),granted(host,kind))
 
     // Called only after Commands and Scope have both revalidated the recipient.
     fun deliver(host:Main,kind:String,answer:JSONObject):JSONObject {
@@ -94,7 +94,10 @@ internal object PermissionFlow {
             prefs.edit().remove("$kind.unread").apply()
             val available=granted(host,kind)
             answer.put("permissionReceipt",result).put("permissionGrantedNow",available)
-                .put("permissionState",if(available) "granted" else if(result=="granted") "changed" else result)
+                .put("permissionState",if(result=="granted" && !available) "changed" else result)
+        }
+        PermissionDecision.next(answer.optString("permissionState")).takeIf { it.isNotEmpty() }?.let {
+            answer.put("next",it).put("retryable",false)
         }
         return answer
     }

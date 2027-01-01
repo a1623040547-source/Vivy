@@ -44,6 +44,18 @@ public final class PermissionDecisionTest {
     expect(false, d.canResumePermission(true,true,2));
     expect(false, d.canResumePermission(false,true,1));
     expect(false, d.canResumePermission(true,false,1));
+    for(String receipt:new String[]{"granted","denied","interrupted","dismissed_or_blocked","settings_required"}) {
+      boolean own=d.recipient(true,"fixture/1","fixture/1");
+      expect("pending",d.state(false,true,true,"",false,true));
+      expect(receipt.equals("granted"),d.confirmed(own,receipt,true));
+      expect(false,d.confirmed(own,receipt,false));
+      expect(false,d.confirmed(d.recipient(true,"fixture/1","fixture/2"),receipt,true));
+      expect(false,d.confirmed(d.recipient(false,"fixture/1","fixture/1"),receipt,true));
+      if(!"granted".equals(receipt)){
+        expect(false,d.next(receipt).isEmpty());
+        expect("already_requested",d.state(false,true,false,receipt,true,true));
+      }
+    }
     System.out.println("Permission decisions and recipient checks passed");
   }
 }

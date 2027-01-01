@@ -68,6 +68,9 @@ internal object DeviceEntries {
         val result = ids.mapNotNull { id ->
             val candidates = byId[id].orEmpty()
             val pin = if (pins.has(id)) pins.getJSONObject(id) else null
+            // Keep existing identity pins visible for revocation. Do not offer new bindings.
+            if (pin == null && SkillRepository.internalOnly(id, candidates.singleOrNull()?.component?.packageName.orEmpty()))
+                return@mapNotNull null
             val current = if (pin == null) candidates.singleOrNull() ?: return@mapNotNull null
             else {
                 val key = pin.getString("key")
@@ -78,7 +81,8 @@ internal object DeviceEntries {
                     it.key == key && it.firstInstallTime == installed && it.revision >= revision
                 }
                 // A stale row represents only the saved identity, never a replacement's metadata.
-                live?.copy(bound = true) ?: DeviceEntry(id, id,
+                live?.copy(bound = true, available = !SkillRepository.internalOnly(id,live.component.packageName))
+                    ?: DeviceEntry(id, id,
                     ComponentName(key.substringBefore('/'), key.substringAfter('/').substringBeforeLast('@')),
                     revision, key.substringAfterLast('@'), installed, bound = true, available = false)
             }

@@ -81,6 +81,11 @@ final class CoreCatalog {
     // On equal coverage, prefer the leading search term over directory traversal order.
     return 2*hits+(leading?1:0);
   }
+  static String missCode(JSONObject request) {
+    if(request.optInt("offset")>0)return "empty_page";
+    if(request.optString("member").trim().isEmpty())return "no_match";
+    return request.optString("query").trim().isEmpty()?"missing_member":"filtered_member";
+  }
   private static JSONObject publicSearch() throws JSONException {
     return new JSONObject().put("tool","skill_search").put("argument","query")
         .put("scope","Public extension name or capability only");
@@ -140,6 +145,8 @@ final class CoreCatalog {
       rows.put(row);
     }
     if(rows.length()==0) {
+      if(offset>0 && matched>0)
+        return result.put("members",rows).put("matched",matched).put("end",true);
       // Rank failed identifier lookups too. Keep exact resolution and execution strict.
       if(q.isEmpty() && !key.isEmpty()){
         String requested=key.toLowerCase(Locale.ROOT);
@@ -156,6 +163,11 @@ final class CoreCatalog {
           result.put("publicSearch",publicSearch());
           retry="No local match. For a public extension use skill_search with query. Never send private context.";
         }
+      }
+      if(!key.isEmpty() && !q.isEmpty() && installed.containsKey(key)) {
+        result.remove("publicSearch");
+        result.put("retryArguments",new JSONObject().put("member",key));
+        retry="Member installed. Retry with member alone.";
       }
       return result.put("error","no_matching_member").put("suggestedIds",suggestions).put("retry",retry);
     }
