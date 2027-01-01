@@ -12,7 +12,12 @@ import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.Alignment
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -64,19 +69,21 @@ internal fun hasDictation(host: Main): Boolean = remember(host) {
 }
 
 @Composable
-internal fun VoiceDraftButton(host: Main, owner: Any, draft: String, limit: Int, ink: Color,
-                             enabled: Boolean, current: () -> Boolean, edit: (String) -> Unit) {
-    if (!hasDictation(host)) return
-    key(owner) {
+internal fun draftVoice(host: Main, owner: Any, draft: String, limit: Int, ink: Color,
+                             enabled: Boolean, current: () -> Boolean, edit: (String) -> Unit): VoiceControls? {
+    if (!hasDictation(host)) return null
+    return key(owner) {
         val text by rememberUpdatedState(draft)
         val valid by rememberUpdatedState(current)
         val write by rememberUpdatedState(edit)
         var phase by remember { mutableStateOf(VoicePhase.Idle) }
         var active by remember { mutableStateOf<DraftRecognizer?>(null) }
+        val levels = remember { mutableStateOf(emptyList<Float>()) }
         var original by remember { mutableStateOf("") }
         fun cancel() {
             val old = active
             active = null
+            levels.value = emptyList()
             phase = VoicePhase.Idle
             runCatching { old?.close() }
         }
@@ -152,7 +159,22 @@ internal fun VoiceDraftButton(host: Main, owner: Any, draft: String, limit: Int,
                             write(next)
                         }
                         override fun onBeginningOfSpeech() {}
-                        override fun onRmsChanged(rmsdB: Float) {}
+                        // Some services interleave signal and silence callbacks. Draw one
+                        // peak per short interval rather than a stripe per callback.
+                        private var bucket = -1L
+                        override fun onRmsChanged(rmsdB: Float) {
+                            if (active === engine && phase == VoicePhase.Listening && rmsdB.isFinite()) {
+                                val tick = android.os.SystemClock.elapsedRealtime() / 64
+                                val amplitude = ((rmsdB + 2f) / 16f).coerceIn(0f, 1f)
+                                val data = levels.value
+                                if (tick != bucket) {
+                                    bucket = tick
+                                    levels.value = data.takeLast(71) + amplitude
+                                } else if (amplitude > (data.lastOrNull() ?: 0f)) {
+                                    levels.value = data.dropLast(1) + amplitude
+                                }
+                            }
+                        }
                         override fun onBufferReceived(buffer: ByteArray?) {}
                         override fun onPartialResults(partialResults: Bundle?) {}
                         override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -163,37 +185,92 @@ internal fun VoiceDraftButton(host: Main, owner: Any, draft: String, limit: Int,
             delay(if (phase == VoicePhase.Listening) 60000L else 10000L)
             if (phase != VoicePhase.Idle) fail(failure)
         }
-        IconButton(enabled=enabled && phase == VoicePhase.Idle, onClick={
-            if (valid()) {
-                original = draft
-                if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                    phase = VoicePhase.Starting
-                else {
-                    phase = VoicePhase.Permission
-                    try { permission.launch(Manifest.permission.RECORD_AUDIO) }
-                    catch (_: Exception) { fail(denied) }
+        val mic: @Composable () -> Unit = {
+            IconButton(enabled=enabled && phase == VoicePhase.Idle, onClick={
+                if (valid()) {
+                    original = draft
+                    if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                        phase = VoicePhase.Starting
+                    else {
+                        phase = VoicePhase.Permission
+                        try { permission.launch(Manifest.permission.RECORD_AUDIO) }
+                        catch (_: Exception) { fail(denied) }
+                    }
+                }
+            }, modifier=Modifier.size(48.dp).semantics { contentDescription=host.getString(R.string.vi_dictation_name) }) {
+                Canvas(Modifier.size(22.dp)) {
+                    val c = if (enabled) ink else ink.copy(alpha=.35f)
+                    val u = size.width/24
+                    drawRoundRect(c, Offset(9*u,2*u),Size(6*u,13*u),CornerRadius(3*u),style=Stroke(1.8f*u))
+                    drawArc(c,0f,180f,false,Offset(5*u,4*u),Size(14*u,14*u),style=Stroke(1.8f*u,cap=StrokeCap.Round))
+                    drawLine(c,Offset(12*u,18*u),Offset(12*u,22*u),1.8f*u,StrokeCap.Round)
                 }
             }
-        }, modifier=Modifier.size(48.dp).semantics { contentDescription=host.getString(R.string.vi_dictation_name) }) {
-            Canvas(Modifier.size(22.dp)) {
-                val c = if (enabled) ink else ink.copy(alpha=.35f)
-                val u = size.width/24
-                drawRoundRect(c, Offset(9*u,2*u),Size(6*u,13*u),CornerRadius(3*u),style=Stroke(1.8f*u))
-                drawArc(c,0f,180f,false,Offset(5*u,4*u),Size(14*u,14*u),style=Stroke(1.8f*u,cap=StrokeCap.Round))
-                drawLine(c,Offset(12*u,18*u),Offset(12*u,22*u),1.8f*u,StrokeCap.Round)
-            }
         }
-        if (phase != VoicePhase.Idle && phase != VoicePhase.Permission) {
-            AlertDialog(onDismissRequest=::cancel, title={Text(when (phase) {
-                VoicePhase.Listening -> host.getString(R.string.vi_dictation_listening)
-                VoicePhase.Finishing -> host.getString(R.string.vi_dictation_finishing)
-                else -> host.getString(R.string.vi_dictation_starting)
-            })}, confirmButton={
-                if (phase == VoicePhase.Listening) TextButton(onClick={
+        val capturing = phase != VoicePhase.Idle && phase != VoicePhase.Permission
+        VoiceControls(mic, if (!capturing) null else ({
+            BackHandler(onBack = ::cancel)
+            val listening = phase == VoicePhase.Listening
+            val description = host.getString(when (phase) {
+                VoicePhase.Listening -> R.string.vi_dictation_listening
+                VoicePhase.Finishing -> R.string.vi_dictation_finishing
+                else -> R.string.vi_dictation_starting
+            })
+            Row(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} },
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = ::cancel, modifier = Modifier.size(48.dp).semantics {
+                    contentDescription = host.getString(R.string.vi_dictation_cancel)
+                }) {
+                    Canvas(Modifier.size(16.dp)) {
+                        val u = size.width / 16f
+                        drawLine(ink, Offset(u,u), Offset(15*u,15*u), 2*u, StrokeCap.Round)
+                        drawLine(ink, Offset(u,15*u), Offset(15*u,u), 2*u, StrokeCap.Round)
+                    }
+                }
+                Canvas(Modifier.weight(1f).padding(horizontal=8.dp).height(28.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = description
+                }) {
+                    val step = 5.dp.toPx()
+                    val count = (size.width / step).toInt()
+                    val samples = levels.value
+                    for (i in 0 until count) {
+                        val level = samples.getOrNull(samples.size - count + i) ?: 0f
+                        val x = size.width / 2 + (i - (count-1)/2f)*step
+                        val y = level * size.height * .44f
+                        drawLine(ink.copy(alpha=if (!listening) .16f else if (level == 0f) .35f else 1f),
+                            Offset(x,center.y-y), Offset(x,center.y+y), 2.5.dp.toPx(), StrokeCap.Round)
+                    }
+                }
+                if (listening) IconButton(onClick={
                     phase = VoicePhase.Finishing
                     try { active?.finish() } catch (_: Exception) { fail(failure) }
-                }) { Text(host.getString(R.string.vi_dictation_done)) }
-            }, dismissButton={TextButton(onClick=::cancel) { Text(host.getString(R.string.vi_dictation_cancel)) }})
-        }
+                }, modifier = Modifier.size(48.dp).semantics {
+                    contentDescription = host.getString(R.string.vi_dictation_done)
+                }) {
+                    Canvas(Modifier.size(36.dp)) {
+                        drawCircle(ink)
+                        val contrast = if (ink.red > .5f) Color.Black else Color.White
+                        val u = size.width / 36f
+                        drawLine(contrast,Offset(10*u,18*u),Offset(16*u,24*u),2.3f*u,StrokeCap.Round)
+                        drawLine(contrast,Offset(16*u,24*u),Offset(26*u,12*u),2.3f*u,StrokeCap.Round)
+                    }
+                } else Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(22.dp),color=ink,strokeWidth=2.dp)
+                }
+            }
+        }))
+    }
+}
+
+internal class VoiceControls(val mic: @Composable () -> Unit, val capture: (@Composable () -> Unit)?)
+
+// Keep the editor mounted so the IME, selection and composer height survive recording.
+@Composable
+internal fun VoiceSurface(voice: VoiceControls?, modifier: Modifier, content: @Composable () -> Unit) {
+    val recording = voice?.capture
+    Box(modifier) {
+        Box(if (recording == null) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}) { content() }
+        if (recording != null) Box(Modifier.matchParentSize()) { recording() }
     }
 }

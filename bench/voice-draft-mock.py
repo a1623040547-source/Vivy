@@ -21,10 +21,13 @@ print(source[:start] + """private class LocalDictation(context: Context) : Draft
         this.listener = listener
         listener.onReadyForSpeech(null)
         listener.onPartialResults(words("partial only"))
+        repeat(80) { index ->
+            main.postDelayed({ listener.onRmsChanged((index * 7 % 13).toFloat()) }, 50L * index)
+        }
     }
     override fun finish() {
         listener.onEndOfSpeech()
-        main.postDelayed({ listener.onResults(words("Blue river")) }, 200)
+        main.postDelayed({ listener.onResults(words("Blue river")) }, 1500)
     }
     override fun close() {
         main.postDelayed({

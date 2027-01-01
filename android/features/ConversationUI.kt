@@ -953,7 +953,13 @@ private fun Composer(
             val wide = (!compact || followUp) && s.draft.isNotEmpty() && measure.measure(
                 s.draft,style,maxLines=2,constraints=androidx.compose.ui.unit.Constraints(maxWidth=narrow)
             ).lineCount > 1
-            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomStart) {
+            val chat = s.host.thread
+            val controls = if (!voice) null else draftVoice(s.host, s to chat, s.draft, 4000, ink, !selecting,
+                { s.current() && s.host.thread == chat && !s.host.attachments.selecting() }) {
+                s.input("requirement", it)
+            }
+            VoiceSurface(controls, Modifier.fillMaxWidth()) {
+              Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.BottomStart) {
                 val pendingReply = !s.trial && s.working && s.publicRows.values.any { entries ->
                     entries.any { "/ask:" in it.key && s.host.requests.question(it.key)!=null }
                 }
@@ -1016,13 +1022,7 @@ private fun Composer(
                         ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
                         Spacer(Modifier.width(6.dp))
                     }
-                    if (voice) {
-                        val chat = s.host.thread
-                        VoiceDraftButton(s.host, s to chat, s.draft, 4000, ink, !selecting,
-                            { s.current() && s.host.thread == chat && !s.host.attachments.selecting() }) {
-                            s.input("requirement", it)
-                        }
-                    }
+                    controls?.mic?.invoke()
                     if(followUp) RunningSend(s,hasPending)
                     Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)
                         .semantics { contentDescription=if (stopping) (if (zh) "停止" else "Stop") else if (zh) "发送" else s.label("run") }
@@ -1044,6 +1044,7 @@ private fun Composer(
                         }
                     }
                 }
+              }
             }
         }
     }
