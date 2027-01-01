@@ -33,6 +33,9 @@ class Replay(unittest.TestCase):
         packets = [source, dict(messages=[system], tools=[dict(function=fn)]),
                    dict(messages=[system, call, reply])]
         self.assertTrue(check_call([fn], expected))
+        for offset in [0, 1, False, "0", None]:
+            candidate = dict(fn, arguments=json.dumps(dict(expected["arguments"], offset=offset)))
+            self.assertEqual(check_call([candidate], expected), type(offset) is int and offset == 0)
         self.assertFalse(check_call([fn, fn], expected))
         self.assertFalse(check_call([], expected))
         audit(packets, body, "27")

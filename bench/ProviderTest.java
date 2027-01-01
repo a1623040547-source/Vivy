@@ -826,6 +826,25 @@ final class ProviderTest {
         check(tools.toString().equals(saved));
       }
     }
+    JSONArray catalog=new JSONArray(saved);
+    catalog.put(new JSONObject("{type:tool_search,execution:client}"));
+    catalog.put(new JSONObject("{type:function,name:attachment_read,defer_loading:true}"));
+    for(boolean opened:new boolean[]{false,true}){
+      JSONObject packet=new JSONObject().put("tools",new JSONArray(catalog.toString()))
+          .put("input",new JSONArray("[{role:user,content:resume}]"));
+      NativeTools.projectCheckout(packet,true,opened);
+      PlanTransport.prepare(packet);
+      JSONArray direct=packet.getJSONArray("input").getJSONObject(1).getJSONArray("tools");
+      Set<String> names=new HashSet<>();
+      for(int i=0;i<direct.length();i++){
+        JSONObject t=direct.getJSONObject(i);
+        check(t.getString("type").equals("function") && !t.has("defer_loading"));
+        names.add(t.getString("name"));
+      }
+      check(packet.getJSONArray("tools").length()==0);
+      check(names.containsAll(List.of("attachment_read","core_info","project_read","project_install")));
+      check(names.contains("skill_call")==opened);
+    }
     JSONObject req=new JSONObject().put("tools",tools);
     NativeTools.projectCheckout(req,true,true);
     check(req.getJSONArray("tools")==tools);

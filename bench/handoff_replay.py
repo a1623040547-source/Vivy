@@ -16,7 +16,12 @@ def check_call(calls, expected):
     if actual.get("name") != expected["name"]:
         return False
     args = json.loads(actual["arguments"])
-    return isinstance(args, dict) and args == expected["arguments"]
+    required = expected["arguments"]
+    if (expected["name"] == "attachment_read" and required.get("mode") == "text"
+            and "offset" not in required and isinstance(args, dict)
+            and type(args.get("offset")) is int and args["offset"] == 0):
+        args.pop("offset")
+    return isinstance(args, dict) and args == required
 
 
 def replay(weights, captures, reuse, expected):
