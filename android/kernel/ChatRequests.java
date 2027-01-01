@@ -275,10 +275,10 @@ final class ChatRequests {
                 a.runOnUiThread(() -> {
                   if (c.cancelled || calls.get(c.thread) != c || a.isDestroyed()) return;
                   c.preparedRuntime = true;
-                  java.util.function.BooleanSupplier current = () -> !c.cancelled && calls.get(c.thread) == c
+                  java.util.function.BooleanSupplier stillOwned = () -> !c.cancelled && calls.get(c.thread) == c
                       && !a.isDestroyed() && c.owns() && c.revision.equals(c.transport.modelRevision());
-                  ComponentInstaller.request(a, app.vivy.components.ComponentCache.Role.RUNTIME, current, ok -> {
-                    if (ok && current.getAsBoolean()) submit(c);
+                  ComponentInstaller.request(a, app.vivy.components.ComponentCache.Role.RUNTIME, stillOwned, ok -> {
+                    if (ok && stillOwned.getAsBoolean()) submit(c);
                     else receive(c, null, new ModelFailure("runtime_missing"));
                   });
                 });
