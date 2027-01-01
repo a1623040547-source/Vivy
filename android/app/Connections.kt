@@ -864,6 +864,7 @@ internal class Connections(private val host: Main) {
             error.isNotEmpty()->"media-setup/failed"
             starting->"media-setup/pending"
             busy->"media-setup/checking"
+            !selection?.pins?.get(kind).isNullOrEmpty() && selection?.valid?.get(kind)==null->"media-setup/stale"
             options.isNotEmpty()->if(selection?.valid?.containsKey(kind)==true)"media-setup/chosen" else "media-setup/found"
             existing=="cancelled"->"media-setup/cancelled"
             existing.isNotEmpty()->"media-setup/resume"
@@ -931,7 +932,16 @@ internal class Connections(private val host: Main) {
                     }
                 }else{
                     Text(host.getString(R.string.vi_connection_routine_help),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if(options.isNotEmpty() || pinned){
                     Column(Modifier.selectableGroup()){
+                        Row(Modifier.fillMaxWidth().selectable(!pinned,role=Role.RadioButton){
+                            if(pinned)choose(null)
+                        }.padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            RadioButton(!pinned,onClick=null)
+                            Text(host.getString(R.string.vi_connection_no_preference))
+                        }
                         for(item in options)Row(Modifier.fillMaxWidth().selectable(item==selected,role=Role.RadioButton){choose(item)}.padding(vertical=12.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             RadioButton(item==selected,onClick=null)
@@ -942,7 +952,6 @@ internal class Connections(private val host: Main) {
                         }
                     }
                 }
-                if(pinned) TextButton(onClick={choose(null)}){Text(host.getString(R.string.vi_connection_clear_routine))}
             }
         }
     }
