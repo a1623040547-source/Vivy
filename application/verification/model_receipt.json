@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "function": "app.vivy.android.receiptProbe",
+  "data": {
+    "expectedErrors": [
+      "unsupported_tool"
+    ],
+    "asset": "a7",
+    "tool": "deliver",
+    "expectedReply": "已交付 a7 🌙",
+    "_verification": {
+      "sample": true,
+      "faults": [
+        {
+          "kind": "model",
+          "tools": [
+            "deliver"
+          ],
+          "wire": "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"r1\",\"type\":\"function\",\"function\":{\"name\":\"unknown\",\"arguments\":\"{\\\"asset\\\":\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a7\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+        },
+        {
+          "kind": "model",
+          "tools": [
+            "deliver"
+          ],
+          "wire": "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"r1\",\"type\":\"function\",\"function\":{\"name\":\"deliver\",\"arguments\":\"{\\\"asset\\\":\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a7\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+        },
+        {
+          "kind": "response",
+          "status": 200,
+          "body": "{\"ok\":true,\"id\":\"r1\",\"asset\":\"a7\"}"
+        },
+        {
+          "kind": "model",
+          "wire": "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"已交付 \"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a7 🌙\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+        }
+      ]
+    }
+  },
+  "baseline": {
+    "passed": true
+  }
+}

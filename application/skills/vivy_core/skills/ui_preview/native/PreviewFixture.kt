@@ -6,11 +6,23 @@ import java.io.IOException
 import java.util.function.Function
 
 /** Explicit dependencies for one trusted test adapter. Never intercept a process or device API. */
-internal class PreviewFixture(script: JSONArray) : Function<String, JSONObject> {
+internal class PreviewFixture(
+    script: JSONArray,
+    private val stream: Function<JSONObject, JSONObject>? = null
+) : Function<String, JSONObject> {
     private val steps = List(script.length().also { require(it in 1..32) }) { index ->
         val step = script.getJSONObject(index)
         val allowed = when (step.getString("kind")) {
             "network", "storage" -> emptySet()
+            "model" -> {
+                require(stream != null && step.get("wire") is String && step.getString("wire").length <= 8192)
+                require(!step.has("end") || step.getString("end") in setOf("eof", "timeout", "disconnect"))
+                if (step.has("tools")) {
+                    val names = step.getJSONArray("tools")
+                    require(names.length() <= 64 && (0 until names.length()).all { names.get(it) is String })
+                }
+                setOf("wire", "tools", "end")
+            }
             "response" -> {
                 require(step.get("status") is Number && step.getInt("status") in 100..599 && step.get("status").toString().toIntOrNull()!=null)
                 require(!step.has("body") || (step.get("body") is String && step.getString("body").length <= 4096))
@@ -40,6 +52,7 @@ internal class PreviewFixture(script: JSONArray) : Function<String, JSONObject> 
         }
         next++
         return when (kind) {
+            "model" -> stream!!.apply(step)
             "network" -> throw IOException("Offline (test)")
             "storage" -> throw IOException("No space left on device (test)")
             else -> step

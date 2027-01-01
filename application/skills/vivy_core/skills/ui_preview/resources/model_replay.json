@@ -1,0 +1,13 @@
+{
+  "description": "Replay local model streams, tool failures and simulated service receipts",
+  "entries": [
+    {
+      "title": "Vivy root · skill_call",
+      "text": "{\"namespace\":\"ui_preview\",\"action\":\"check\",\"args\":{\"function\":\"app.vivy.android.receiptProbe\",\"files\":[\"application/skills/vivy_core/skills/ui_preview/native/ReceiptProbe.kt\"],\"scenario\":\"model_receipt\"}}"
+    },
+    {
+      "title": "Synthetic dependencies",
+      "text": "Vivy root. Installed Chat Completions stream decoder and room retry decisions only. No live tools, model, or external effects. message and progress or error, retry and virtual delayMs. Use response for a separate synthetic service receipt. Each model step takes wire (SSE, up to 8192 characters), optional tools (allowed names) and end (eof, timeout or disconnect)."
+    }
+  ]
+}

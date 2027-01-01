@@ -17,7 +17,7 @@
     ]
   },
   "minApi": 30,
-  "resources": {"html_review": "resources/html_review.json"},
+  "resources": {"html_review": "resources/html_review.json", "model_replay": "resources/model_replay.json"},
   "actions": [
     "render",
     "check",
@@ -52,7 +52,7 @@
       }
     },
     "check": {
-      "description": "Run a trusted top-level Kotlin Boolean test in the current project. Supply fully qualified function, source files and optional data (JSONObject). assertionsPassed covers the test and case limits only. effectVerified=false: verify external effects independently.",
+      "description": "Run trusted top-level Kotlin Boolean tests (qualified function, files, optional JSONObject data). For local SSE and tool faults read model_replay. Assertions cover test and limits only. Verify external effects separately.",
       "effect": "read",
       "fields": [
         "function",

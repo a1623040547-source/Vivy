@@ -64,7 +64,7 @@ class PreviewService : Service() {
         compiler=engine
         if (closed) return
         val options=PreviewFixture.options(input)
-        val fixture=if(options?.has("faults")==true) PreviewFixture(options.getJSONArray("faults")) else null
+        val fixture=if(options?.has("faults")==true) PreviewFixture(options.getJSONArray("faults"), ModelStreamFixture()) else null
         val sample=options?.optBoolean("sample")==true
         val meta=engine.prepare(input)
         val started=elapsedRealtime()

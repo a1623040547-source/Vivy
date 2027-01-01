@@ -81,6 +81,8 @@ Run `python3 bench/turn_outcomes.py export.jsonl` on one installation’s event 
 
 ### Project-owned verification cases
 
+For a network-free room repair check, run `bench/model_receipt.sh /path/to/org.json.jar` with JDK 17+, Kotlin and Node 20+, or from the Vivy root use the Verification Skill’s `model_replay` resource with `ui_preview.check`. It runs the installed decoder and retry policy on synthetic chunks. The probe supplies tool responses and a final reply. No provider, live dispatch or Android delivery is proven.
+
 Use the existing trusted `ui_preview.check` or `ui_preview.render` with the usual source files and fully qualified entry. To replay a versioned case, add `scenario: "send"` and store the following as `files/verification/send.json` in a standalone project or `application/verification/send.json` in Vivy. Use the project root. Commit the case and its expected outcomes together. Keep fixture values synthetic.
 
 ```json
