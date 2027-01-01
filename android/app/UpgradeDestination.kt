@@ -43,7 +43,13 @@ internal object UpgradeDestination {
         fun discard() {
             if(pref.getString(KEY,null)==value)pref.edit().remove(KEY).apply()
         }
-        if(explicit || a.live.trial || a.permissionWindow()?.intent?.action!=Intent.ACTION_MAIN)return discard()
+        if(explicit || a.live.trial)return discard()
+        val launch = a.permissionWindow()?.intent ?: return discard()
+        // Android may recreate the foreground task after package replacement without MAIN.
+        val restartFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        val restart = launch.action == null && (launch.flags and restartFlags) == restartFlags &&
+            launch.data == null && launch.clipData == null && launch.extras == null
+        if(launch.action != Intent.ACTION_MAIN && !restart)return discard()
         runCatching {
             val address=JSONObject(value)
             if(address.getLong("build") !in 1L until a.versions.code ||

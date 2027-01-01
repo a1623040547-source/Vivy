@@ -288,7 +288,7 @@ if os.getenv("KOTLINC"):
     destination=(kernel.parent/"app/UpgradeDestination.kt").read_text()
     fixture=re.sub(r"^import android\.content\..*$","",destination,flags=re.M)+"""
 object Context { const val MODE_PRIVATE=0 }
-object Intent { const val ACTION_MAIN="main" }
+object Intent { const val ACTION_MAIN="main"; const val FLAG_ACTIVITY_CLEAR_TASK=0x8000; const val FLAG_ACTIVITY_NEW_TASK=0x10000000 }
 object SessionLog { fun id(key:String)=key }
 object RoomOutcome { fun openApplication(a:Main,id:String):Boolean{
     a.attempts++
@@ -310,7 +310,8 @@ class Main(val pref:Pref,var code:Long) {
     val top get()=this
     var applicationId:String?="ophelia"; var thread="A"; var project="studio"
     var trial=false; var active=false; var isShowing=true; var visible=true
-    var recoveryThread:String?=null; var action=Intent.ACTION_MAIN
+    var recoveryThread:String?=null; var action:String?=Intent.ACTION_MAIN
+    var flags=0; var data:String?=null; var clipData:String?=null; var extras:String?=null
     var ready=true; var attempts=0; var retry:(()->Unit)?=null; var onOpen:(()->Unit)?=null
     fun retryRoomReturn(block:()->Unit){retry=block}
     val opened=mutableListOf<String>()
@@ -321,7 +322,7 @@ class Main(val pref:Pref,var code:Long) {
     fun startupEvent(kind:String,status:String){check(!ready && attempts==2 && status=="error")}
 }
 fun main(){
-    for(test in listOf("upgrade","same","older","thread","project","explicit","trial","active","share","hidden")){
+    for(test in listOf("upgrade","same","older","thread","project","explicit","trial","active","share","hidden","system","plain","data","clip","extras")){
         val p=Pref()
         UpgradeDestination.pause(Main(p,700).apply{active=true; isShowing=test!="hidden"})
         val next=Main(p,701)
@@ -333,13 +334,21 @@ fun main(){
             "trial"->next.trial=true
             "active"->{next.active=true;next.applicationId=null}
             "share"->next.action="send"
+            "plain"->next.action=null
+            "system","data","clip","extras"->{
+                next.action=null
+                next.flags=0x10008000
+                if(test=="data")next.data="link"
+                if(test=="clip")next.clipData="share"
+                if(test=="extras")next.extras="task"
+            }
         }
         next.visible=false
         UpgradeDestination.resume(next,false)
         check(next.opened.isEmpty())
         next.visible=true
         UpgradeDestination.resume(next,test=="explicit")
-        check(next.opened==if(test=="upgrade")listOf("ophelia") else emptyList<String>()){test}
+        check(next.opened==if(test=="upgrade" || test=="system")listOf("ophelia") else emptyList<String>()){test}
         val again=Main(p,702)
         UpgradeDestination.resume(again,false)
         check(again.opened.isEmpty()){test}
