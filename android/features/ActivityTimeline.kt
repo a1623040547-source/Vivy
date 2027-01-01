@@ -172,7 +172,7 @@ private fun ActivityStep(
 
 @Composable
 internal fun ActivityTimeline(
-    s: ChatScreen, zh: Boolean, turn: JSONObject?, follow: Boolean, onExpanded: (Boolean) -> Unit = {}
+    s: ChatScreen, zh: Boolean, turn: JSONObject?, follow: Boolean, steered: Boolean = false, onExpanded: (Boolean) -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val running = turn == null || turn.optString("status") == "Running"
@@ -223,7 +223,7 @@ internal fun ActivityTimeline(
     val seconds = retry?.seconds(now) ?: 0L
     val note = if (seconds > 0 && message.isBlank()) retry?.explanation.orEmpty() else message
     val title = when {
-        expanded || waiting -> ctx.getString(R.string.vi_activity_activity)
+        (expanded && !(diagnostic && steered)) || waiting -> ctx.getString(R.string.vi_activity_activity)
         seconds > 0 -> ctx.getString(R.string.vi_activity_retry_after, seconds)
         running -> current?.label(ctx, true, streaming)?.substringBefore(" · ") ?: (ctx.getString(R.string.vi_activity_working))
         else -> taskStatusLabel(turn?.optString("status").orEmpty(), ctx)
@@ -249,7 +249,9 @@ internal fun ActivityTimeline(
     } else steps.sumOf { it.activityDuration(now, it === current) }
     val close = ctx.getString(R.string.vi_activity_close)
     val open = ctx.getString(R.string.vi_activity_open)
-    val expandable = steps.isNotEmpty()
+    // A correction and its outcome share the viewport. Keep secondary actions behind the disclosure.
+    val compact = steered && diagnostic && !expanded
+    val expandable = steps.isNotEmpty() || (steered && diagnostic)
     LaunchedEffect(expanded, note, follow, diagnostic, if (running && follow && !expanded) recent.size else -1) {
         if (reveal || ((running || diagnostic) && !waiting && follow && !expanded)) {
             withFrameNanos { }
@@ -311,48 +313,59 @@ internal fun ActivityTimeline(
         }
         if (diagnostic) {
             val scope=terminal?.optString("scope").orEmpty()
+            val surface = when {
+                !steered -> "sessionDiagnostics"
+                compact -> "steer-error/summary"
+                else -> "steer-error/details"
+            }
             Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.045f),RoundedCornerShape(12.dp))
-                .padding(12.dp).semantics { testTag="sessionDiagnostics" }) {
+                .padding(horizontal=12.dp,vertical=if(compact) 8.dp else 12.dp).semantics { testTag=surface }) {
                 if(failure!=null) {
                     val http=failure.optInt("http")
                     val provider=failure.optString("providerCode")
-                    Text(listOfNotNull(if(http>0)"HTTP $http" else null,provider.takeIf { it.isNotEmpty() },
-                        ModelFailure.describeReceipt(failure,zh)).joinToString(" · "),color=ink,fontSize=14.sp)
+                    val reason=ModelFailure.describeReceipt(failure,zh)
+                    val summary=if(http==400 && failure.optString("code")=="service")
+                        ctx.getString(R.string.vi_activity_rejected) else reason
+                    val message=if(compact) listOfNotNull(summary, "HTTP $http".takeIf { http>0 })
+                        else listOfNotNull(if(http>0)"HTTP $http" else null,provider.takeIf { it.isNotEmpty() },reason)
+                    Text(message.joinToString(" · "),color=ink,fontSize=14.sp,lineHeight=19.sp)
                 }
-                if (taskId.isNotBlank() && !s.host.sessions.repairChat) {
-                    val source=s.host.thread
-                    val linked by produceState<Boolean?>(null, source, taskId) {
-                        val db=s.host.versions.db
-                        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { TraceLinks.hasRepair(db,source,taskId) }.getOrNull()
+                if (!compact) {
+                    if (taskId.isNotBlank() && !s.host.sessions.repairChat) {
+                        val source=s.host.thread
+                        val linked by produceState<Boolean?>(null, source, taskId) {
+                            val db=s.host.versions.db
+                            value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { TraceLinks.hasRepair(db,source,taskId) }.getOrNull()
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = {
+                            if (s.current()) {
+                                focus.clearFocus()
+                                TraceLinks.repair(s.host, s.host.thread, taskId)
+                            }
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { testTag="repairChat" },
+                            colors = ButtonDefaults.buttonColors(containerColor=ink, contentColor=Color(s.spec.paper))) {
+                            Glyph(if(linked==true) "steer" else "new", Color(s.spec.paper), Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(when(linked) {
+                                true -> ctx.getString(R.string.vi_activity_open_repair)
+                                false -> ctx.getString(R.string.vi_activity_start_repair)
+                                null -> ctx.getString(R.string.vi_activity_repair)
+                            }, fontWeight=FontWeight.SemiBold)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = {
-                        if (s.current()) {
-                            focus.clearFocus()
-                            TraceLinks.repair(s.host, s.host.thread, taskId)
-                        }
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { testTag="repairChat" },
-                        colors = ButtonDefaults.buttonColors(containerColor=ink, contentColor=Color(s.spec.paper))) {
-                        Glyph(if(linked==true) "steer" else "new", Color(s.spec.paper), Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(when(linked) {
-                            true -> ctx.getString(R.string.vi_activity_open_repair)
-                            false -> ctx.getString(R.string.vi_activity_start_repair)
-                            null -> ctx.getString(R.string.vi_activity_repair)
-                        }, fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth().padding(top=4.dp), verticalAlignment=Alignment.CenterVertically) {
+                        val busy=s.host.skills.exportBusy.value
+                        Text(if(busy)(ctx.getString(R.string.vi_activity_exporting)) else ctx.getString(R.string.vi_activity_log), Modifier.weight(1f),color=muted,fontSize=14.sp)
+                        val save=ctx.getString(R.string.vi_activity_save_log)
+                        val share=ctx.getString(R.string.vi_activity_share_log)
+                        IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,false) },
+                            modifier=Modifier.semantics { contentDescription=save }) { Glyph("save",ink,Modifier.size(20.dp)) }
+                        IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,true) },
+                            modifier=Modifier.semantics { contentDescription=share }) { Glyph("share",ink,Modifier.size(20.dp)) }
                     }
-                }
-                Row(Modifier.fillMaxWidth().padding(top=4.dp), verticalAlignment=Alignment.CenterVertically) {
-                    val busy=s.host.skills.exportBusy.value
-                    Text(if(busy)(ctx.getString(R.string.vi_activity_exporting)) else ctx.getString(R.string.vi_activity_log), Modifier.weight(1f),color=muted,fontSize=14.sp)
-                    val save=ctx.getString(R.string.vi_activity_save_log)
-                    val share=ctx.getString(R.string.vi_activity_share_log)
-                    IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,false) },
-                        modifier=Modifier.semantics { contentDescription=save }) { Glyph("save",ink,Modifier.size(20.dp)) }
-                    IconButton(enabled=!busy,onClick={ if(s.current()) LogExport.open(s.host,scope,true) },
-                        modifier=Modifier.semantics { contentDescription=share }) { Glyph("share",ink,Modifier.size(20.dp)) }
                 }
             }
         }

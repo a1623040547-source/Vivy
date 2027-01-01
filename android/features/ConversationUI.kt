@@ -810,7 +810,8 @@ private fun Thread(s:ChatScreen, extensions:TextExtensions, onReadingPast:(Boole
             "live" -> LiveText(s, streaming)
             "unbound" -> ActivityTimeline(s,zh,null,follow && !dragging)
             "activity" -> s.activity(part.seq)?.let {
-                ActivityTimeline(s,zh,it,part.seq==total && follow && !dragging) { opened ->
+                ActivityTimeline(s,zh,it,part.seq==total && follow && !dragging,
+                    steered=s.publicRows[part.seq].orEmpty().any { row -> "/steer:" in row.key }) { opened ->
                     follow=!opened && !state.canScrollForward
                 }
                 if (it.optString("status") == "Transferred") {

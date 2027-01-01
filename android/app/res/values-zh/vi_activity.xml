@@ -137,4 +137,5 @@
     <string name="vi_widget_previous">上一页</string>
     <string name="vi_widget_updated">会话更新于 %1$s</string>
     <string name="vi_widget_next">下一页</string>
+    <string name="vi_activity_rejected">请求被拒绝</string>
 </resources>

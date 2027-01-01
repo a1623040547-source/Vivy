@@ -137,4 +137,5 @@
     <string name="vi_widget_previous">Previous</string>
     <string name="vi_widget_updated">Chat updated %1$s</string>
     <string name="vi_widget_next">Next</string>
+    <string name="vi_activity_rejected">Request rejected</string>
 </resources>
