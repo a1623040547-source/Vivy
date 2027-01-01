@@ -221,6 +221,7 @@ internal class SkillSpace(private val host: Main) {
         } else if (chain && request.has("then")) call.put("chainId",call.getString("callId"))
         if (call.has("chainId")) call.put("accessEpoch",host.access.epoch())
         host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
+        if (!read) call.put("effectEpoch",host.access.epoch())
         checkpoint("started")
         val guide = SkillGuide(host,source=module) { result ->
             val activeCall = host.task.optJSONObject("skillCall")
@@ -235,6 +236,10 @@ internal class SkillSpace(private val host: Main) {
                     code == "declined" -> "cancelled"
                     result.optBoolean("ok") -> "completed"
                     else -> "failed"
+                }
+                if (state == "completed" && !read && host.running &&
+                    SkillDelivery.owner(host.task,activeCall,host.thread,call.getString("taskId"))) {
+                    host.requests.stageSkill(activeCall,active.actionSpecs.getJSONObject(action),result)
                 }
                 TaskActivity.skillResult(host, result)
                 activeCall.put("phase",state).put("ended",true).put("seq",activeCall.getInt("seq")+1)

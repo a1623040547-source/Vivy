@@ -799,7 +799,8 @@ final class Tasks {
   // changes generation before its terminal transaction, so a queued snapshot
   // cannot replace the terminal record or another conversation.
   interface Next { void run() throws Exception; }
-  void checkpoint(Next next) {
+  void checkpoint(Next next) { checkpoint(next,null); }
+  private void checkpoint(Next next, JSONObject delivery) {
     Versions versions = a.versions;
     int generation = a.generation;
     JSONObject task = a.task;
@@ -808,6 +809,16 @@ final class Tasks {
     a.workspace.execute(() -> {
       boolean saved = false;
       try {
+        // The task row owns the outbox until the model-wait slot has it. A crash
+        // between these commits leaves two copies of the same immutable receipt.
+        if(delivery!=null) {
+          if(a.generation!=generation || !a.running)return;
+          String key=delivery.getString("token"), marker=SkillDelivery.PREFIX+delivery;
+          var waits=a.getSharedPreferences("native_wait",0);
+          String old=waits.getString(key,"");
+          if(!old.isEmpty() && !old.equals(marker))throw new IOException("Model wait changed");
+          if(old.isEmpty() && !waits.edit().putString(key,marker).commit())throw new IOException();
+        }
         versions.db.beginTransactionNonExclusive();
         try {
           if (a.generation != generation || !a.running) return;
@@ -863,6 +874,9 @@ final class Tasks {
       if (prior!=null && prior.optString("id").equals(checkpoint.optString("acceptanceParent")))
         a.task.put("acceptanceParent",prior.getString("id"));
     }
-    checkpoint(() -> a.requests.start(attachment, observation, extensions, inspect));
+    JSONObject skill=a.task.optJSONObject("skillCall");
+    JSONObject delivery=skill==null ? null : skill.optJSONObject("outbox");
+    if(delivery!=null)skill.remove("outbox");
+    checkpoint(() -> a.requests.start(attachment, observation, extensions, inspect),delivery);
   }
 }

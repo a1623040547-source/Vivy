@@ -134,7 +134,7 @@ final class NativeCodex {
     String proof=waits.getString(key,"");
     // Old builds recorded local input, not delivery. Preserve their explicit
     // shell and export receipts but never assume a legacy model wait was unsent.
-    return !proof.isEmpty() && !proof.startsWith("shell:") && !proof.startsWith("{")
+    return !proof.isEmpty() && !proof.startsWith(SkillDelivery.PREFIX) && !proof.startsWith("shell:") && !proof.startsWith("{")
         && waits.getBoolean("sent:"+key,true);
   }
 
@@ -273,6 +273,12 @@ final class NativeCodex {
   private final ChatWire wire=new ChatWire();
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
+  private String skillTarget;
+
+  void stageSkill(JSONObject call,JSONObject spec,JSONObject result) throws JSONException {
+    if(skillTarget!=null && !closed && pending!=null && media==null && !tools.researchOnly)
+      SkillDelivery.stage(host.task,call,spec,result,waitToken,requestProof,pendingSpan,skillTarget,host.access.epoch());
+  }
   private volatile java.util.function.Consumer<JSONArray> nextProjection;
   boolean projectOnce(java.util.function.BiConsumer<String,JSONArray> add) {
     String id=pendingSpan;
@@ -683,6 +689,21 @@ final class NativeCodex {
             (previousCheckout==null?"":" Inspect any missing artifacts in the retained pre-update directory (read only): "+previousCheckout));
         recovery=proof(source,null);
         log.event("recovery","start",first,"shell_check",0,0,0,0);
+      }
+      String repairedSkill=wire.state.read("saved-skill");
+      if(repairedSkill!=null) {
+        JSONObject saved=new JSONObject(repairedSkill);
+        if(waitToken.equals(saved.optString("token")) && saved.getLong("epoch")==host.access.epoch())
+          SkillDelivery.restore(source.getJSONArray("input"),saved,proof(source,saved.getString("call")));
+      }
+      if(recovery!=null && recovery.startsWith(SkillDelivery.PREFIX)) {
+        JSONObject marker=new JSONObject(recovery.substring(SkillDelivery.PREFIX.length()));
+        if(!SkillDelivery.matches(host.task,marker,waitToken,chat,host.access.epoch(),host.task.getJSONObject("skillBindings"))
+            || !SkillDelivery.restore(source.getJSONArray("input"),marker,proof(source,marker.getString("call"))))
+          throw new ModelFailure("changed");
+        wire.state.write("saved-skill",marker.put("epoch",host.access.epoch()).toString());
+        recovery=proof(source,null);
+        log.event("recovery","ok",marker.getString("call"),"skill_receipt",0,0,0,0);
       }
       boolean interruptedExport=recovery!=null && recovery.startsWith("{");
       String savedExport=interruptedExport ? recovery :
@@ -1879,6 +1900,10 @@ final class NativeCodex {
             continue;
           }
           JSONObject action;
+          // action() expands and mutates args. Bind the original wire target first.
+          skillTarget=null;
+          if(tool.equals("skill_call"))try { skillTarget=SkillDelivery.digest(p.getJSONObject("arguments")); }
+          catch(JSONException ignored) { /* Malformed inputs cannot be recovered. */ }
           try { action=tools.action(tool,p.getJSONObject("arguments")); }
           catch(JSONException | ModelFailure invalid) {
             pendingLog.event("tool","error",p.getString("callId"),pendingTool,0,0,0,0);

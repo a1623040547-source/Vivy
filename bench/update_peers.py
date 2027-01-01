@@ -1,5 +1,5 @@
 """Run the seed migration and queue SQL against a persistent two-chat database.
-Usage: python3 bench/update_peers.py /path/to/org.json.jar (JDK 17).
+Usage: python3 bench/update_peers.py /path/to/org.json.jar (JDK 17 and Node).
 Set KOTLINC to also exercise the Kotlin room return address.
 The shim supplies Cursor and excludes Android receipt/UI sinks. No PackageInstaller or model.
 """
@@ -131,7 +131,8 @@ def sql(text, prefix):
 with tempfile.TemporaryDirectory() as tmp:
     test=Path(tmp,"Migration.java")
     test.write_text(source)
-    subprocess.run(["javac","-cp",sys.argv[1],str(test)],check=True)
+    subprocess.run(["javac","-cp",sys.argv[1],"-d",tmp,str(test),str(kernel/"SkillDelivery.java"),
+                    str(Path(__file__).with_name("SkillDeliveryTest.java"))],check=True)
     path=Path(tmp,"versions")
     db=sqlite3.connect(path)
     db.executescript("""
@@ -219,6 +220,39 @@ with tempfile.TemporaryDirectory() as tmp:
     db.execute("DELETE FROM kv WHERE k='upgrade'")
     db.execute("UPDATE kv SET v=? WHERE k='task'", (json.dumps(active),))
     db.execute("INSERT INTO turns VALUES('A',1,'user','ongoing')")
+    # Drive the real Kotlin callback's helper and JS receipt serializer through
+    # the same SQLite package migration. B must stay independently eligible.
+    root=kernel.parents[1]
+    spec=json.loads((root/"application/skills/skill_creator/skill.json").read_text())["actionSpecs"]["run_routine"]
+    js=(root/"application/intelligence/skills.js").read_text()
+    script=region("function receiptValue(", "function skillObservation(",js) + """
+    const session={state:{}},skillSpec=()=>JSON.parse(process.argv[1]);
+    console.log(JSON.stringify(skillReceipt("skill_creator","run_routine",
+      {ok:true,verified:true,proof:"a".repeat(64),revision:"b".repeat(64),status:"executed"})));
+    """
+    params=json.dumps(spec)
+    reply=subprocess.check_output(["node","-e",script,params],text=True)
+    staged=json.loads(subprocess.check_output(["java","-cp",os.pathsep.join([sys.argv[1],tmp]),
+        "app.vivy.android.SkillDeliveryTest",params,reply],text=True))
+    staged.update(base=101,historyEnd=0,requirement="ongoing")
+    for phase in ("dispatch","written","receipt","checkpoint"):
+        db.execute("SAVEPOINT effect")
+        task=json.loads(json.dumps(staged))
+        call=task["skillCall"]
+        if phase in ("dispatch","written"):
+            task.update(inFlightOp=call["operation"],checkpoint=active["checkpoint"])
+            call.update(phase="started",ended=False)
+        if phase!="receipt":
+            del call["outbox"]
+        db.execute("UPDATE kv SET v=? WHERE k='task'",(json.dumps(task),))
+        migrate(db,"external")
+        moved=json.loads(db.execute("SELECT v FROM kv WHERE k='task'").fetchone()[0])
+        assert moved["base"]==(101 if phase in ("dispatch","written") else 102)
+        assert moved["skillCall"]==call
+        assert db.execute("SELECT v FROM chat_state WHERE thread='B' AND k='update.visit'").fetchone()==("jobB",)
+        db.execute("ROLLBACK TO effect")
+        db.execute("RELEASE effect")
+    print("PASS effect guard, receipt outbox, JS checkpoint, sibling, late and conflicting outputs")
     migrate(db,"external")
     moved=json.loads(db.execute("SELECT v FROM kv WHERE k='task'").fetchone()[0])
     assert (moved["base"],moved["waitBuild"],moved["waitBase"])==(102,700,101)

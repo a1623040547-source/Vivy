@@ -12,6 +12,14 @@ import org.json.*;
 // may change ownership or publish a result.
 final class ChatRequests {
   private final Main a;
+  void stageSkill(JSONObject call,JSONObject spec,JSONObject result) {
+    NativeCodex core=engines.get(a.thread);
+    if(core!=null && core.task.equals(a.task.optString("taskId"))) {
+      try { core.stageSkill(call,spec,result); }
+      catch(JSONException malformed) { /* An unverified effect keeps its in-flight guard. */ }
+    }
+  }
+
   NativeCodex.Question question(String key) {
     NativeCodex core=engines.get(a.thread);
     NativeCodex.Question q=core==null?null:core.question;
@@ -374,7 +382,16 @@ final class ChatRequests {
 
     String token=waitId();
     var waits=a.getSharedPreferences("native_wait",0);
-    if(token.isEmpty() || !waits.contains(token) || NativeCodex.pendingPost(waits,token))return false;
+    if(token.isEmpty() || NativeCodex.pendingPost(waits,token))return false;
+    String proof=waits.getString(token,"");
+    if(proof.isEmpty() || proof.startsWith(SkillDelivery.PREFIX)) {
+      try {
+        JSONObject marker=proof.isEmpty() ? a.task.getJSONObject("skillCall").getJSONObject("outbox")
+            : new JSONObject(proof.substring(SkillDelivery.PREFIX.length()));
+        if(!SkillDelivery.matches(a.task,marker,token,a.thread,a.access.epoch(),a.skills.getLibrary().bindings()))
+          return false;
+      } catch(Exception invalid) { return false; }
+    }
     return (saved==null || saved.equals(token)) && "Interrupted".equals(a.task.optString("status"))
         && a.task.has("checkpoint") && !a.task.has("inFlightOp") && !a.task.optBoolean("userStopped")
         && !a.task.has("distributionTarget") && !a.task.optBoolean("sentMedia")
