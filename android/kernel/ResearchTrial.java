@@ -23,6 +23,15 @@ final class ResearchTrial {
   interface Commit { void save(JSONArray completed)throws Exception; }
   static Pair compare(String current,String candidate,Send send,JSONArray completed,Commit commit)throws Exception {
     if(completed.length()>TASKS*2)throw new IllegalArgumentException();
+    // Validate the whole prefix before issuing any further model request.
+    for(int i=0;i<completed.length();i++){
+      JSONObject row=completed.optJSONObject(i);
+      if(row==null || !(row.opt("passed") instanceof Boolean passed) ||
+          row.has("receipt") && (!(row.opt("receipt") instanceof Boolean received) || passed && !received) ||
+          !(row.opt("nanos") instanceof Long || row.opt("nanos") instanceof Integer) ||
+          row.getLong("nanos")<0 || row.getLong("nanos")>600_000_000_000L)
+        throw new IllegalArgumentException("Invalid comparison checkpoint");
+    }
     int step=0;
     NativeTools tools=new NativeTools(false,true,true,false,null);
     tools.restrictResearch();
@@ -81,7 +90,7 @@ final class ResearchTrial {
       gain &= correct[0]-before<cases.length || time[1]<time[0]*0.8;
     }
     return new Pair(current,candidate,new Score(correct[0],elapsed[0]/1000000,receipts[0]),
-        new Score(correct[1],elapsed[1]/1000000,receipts[1]),gain && correct[1]==TASKS);
+        new Score(correct[1],elapsed[1]/1000000,receipts[1]),gain && correct[1]==TASKS && receipts[1]==TASKS && receipts[0]>=0);
   }
 
   private static RoutingTrial.Outcome run(String model,NativeTools tools,JSONArray specs,JSONObject files,String rev,

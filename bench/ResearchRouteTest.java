@@ -273,6 +273,11 @@ final class ResearchRouteTest {
     JSONObject raw=new JSONObject().put("data",rows);
     ResearchRoute.Catalog list=ResearchRoute.catalog("A",cfg,raw,1);
     check(list.candidates().equals(List.of("candidate")));
+    JSONObject mixed=new JSONObject("{data:[{id:base},null,{id:null},{id:3},{id:alt}],nextPageToken:null}");
+    check(ResearchRoute.catalog("A",cfg,mixed,1).candidates().equals(List.of("alt")));
+    mixed.put("nextPageToken","next");
+    try { ResearchRoute.catalog("A",cfg,mixed,1); throw new AssertionError(); }
+    catch(ModelFailure expected) {}
     check(ResearchRoute.enabled("A",2)==null);
     ResearchTrial.Pair result=ResearchTrial.compare("base","candidate",ResearchRouteTest::control);
     check(requests==24 && result.qualified() && result.baseline().correct()==0 && result.alternative().correct()==6);
@@ -291,10 +296,18 @@ final class ResearchRouteTest {
     var resumed=ResearchTrial.compare("base","candidate",ResearchRouteTest::control,restored,steps->{});
     check(requests-prior==prior && resumed.alternative().correct()==result.alternative().correct());
     check(resumed.baseline().receipts()==6 && resumed.alternative().receipts()==6);
+    for(Object bad:new Object[]{false,"true",JSONObject.NULL}){
+      JSONArray invalid=new JSONArray(saved.toString());
+      invalid.getJSONObject(1).put("passed",true).put("receipt",bad);
+      try {
+        ResearchTrial.compare("base","candidate",(m,r,w)->{throw new AssertionError();},invalid,steps->{});
+        throw new AssertionError();
+      } catch(IllegalArgumentException expected) {}
+    }
     for(int i=0;i<restored.length();i++)restored.getJSONObject(i).remove("receipt");
     var legacy=ResearchTrial.compare("base","candidate",(m,r,w)->{throw new AssertionError();},restored,steps->{});
     check(legacy.baseline().receipts()==-1 && legacy.alternative().receipts()==-1);
-    check(legacy.alternative().correct()==6 && legacy.qualified()==result.qualified());
+    check(legacy.alternative().correct()==6 && !legacy.qualified());
     requests=prior;
     ResearchRoute.Evidence evidence=new ResearchRoute.Evidence(list,result);
     check(ResearchRoute.enabled("A",2)==null);

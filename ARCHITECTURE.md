@@ -429,3 +429,10 @@ Missing, disabled, changed or unavailable dependencies yield no cached content. 
 A tapped `vivy-flags:NUMBER` link saves a nonnegative 31-bit local mask per app ID, returned
 as flags on subsequent opens. Keep bit assignments stable. Removing the app clears the mask.
 No tool receipt includes the mask. No page network, native object or recurring job is required.
+
+## Research routing evidence
+
+Enabling the policy keeps the default until a user separately approves a qualified pair.
+A candidate needs six exact results and six tool receipts. Historical scores without receipt
+counts remain readable but cannot authorize a switch. Reject inconsistent checkpoints before
+resuming. Ignore malformed model IDs and empty terminal cursors, never a live pagination token.

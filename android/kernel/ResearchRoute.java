@@ -82,6 +82,7 @@ final class ResearchRoute {
     boolean revoked(){return revoked;}
     boolean ready(String profile,long now) {
       return pair.qualified() && pair.alternative().correct()==ResearchTrial.TASKS &&
+          pair.alternative().receipts()==ResearchTrial.TASKS && pair.baseline().receipts()>=0 &&
           catalog.current().equals(pair.current()) && catalog.accepts(pair.candidate(),profile,now);
     }
     boolean available(Catalog latest,String profile,long now) {
@@ -309,11 +310,11 @@ final class ResearchRoute {
     Map<String,Target> targets=new LinkedHashMap<>();
     Map<String,Long> windows=new HashMap<>();
     JSONArray rows=response.getJSONArray("data");
-    if(response.optBoolean("has_more") || response.has("nextPageToken") || rows.length()>4096)
+    if(response.optBoolean("has_more") || !response.isNull("nextPageToken") && !"".equals(response.opt("nextPageToken")) || rows.length()>4096)
       throw new ModelFailure("unsupported");
     for(int i=0;i<rows.length();i++){
-      JSONObject row=rows.getJSONObject(i);
-      String id=row.optString("id","");
+      JSONObject row=rows.optJSONObject(i);
+      if(row==null || !(row.opt("id") instanceof String id))continue;
       if(!id.matches("[a-zA-Z0-9._:/-]{1,120}"))continue;
       if(!seen.add(id)){targets.remove(id);continue;}
       if(id.contains(cfg.getString("token")) || (!cfg.optString("pin").isEmpty() && id.contains(cfg.optString("pin"))))continue;
