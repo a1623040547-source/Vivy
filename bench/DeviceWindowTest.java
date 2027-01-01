@@ -35,6 +35,22 @@ class DeviceWindowTest {
     }));
   }
   public static void main(String[] args)throws Exception{
+    for(boolean binderFirst:new boolean[]{true,false}) {
+      Main s=new Main(), w=room(s,"A"), b=room(s,"B");
+      var peer=endpoint();
+      assert start(w);
+      if(binderFirst) grant(s,42,peer);
+      s.bridge.authorization.route.result(false);
+      if(!binderFirst) grant(s,42,peer);
+      assert peer.stops==1 && !w.bridge.authorization.owns(w,entry);
+      assert w.agent.events.size()==1;
+      JSONObject receipt=w.agent.events.get(0);
+      assert "unconfirmed".equals(receipt.getString("authorization"));
+      assert !receipt.getBoolean("ok") && !receipt.getBoolean("retryable");
+      assert !start(w) && start(b);
+      s.bridge.authorization.route.result(false);
+      assert b.agent.events.size()==1 && w.agent.events.size()==1;
+    }
     for(boolean binderFirst:new boolean[]{true,false}){
       Main s=new Main(), w=room(s,"A"), b=room(s,"B");
       var slot=s.bridge.authorization.route;
