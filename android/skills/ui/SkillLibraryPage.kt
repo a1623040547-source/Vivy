@@ -179,7 +179,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         val archive = outside.orEmpty().firstOrNull { it.id == "archive" }
-        val conflict = archive != null && !archive.isArchiveReader()
+        val conflict = archive != null && !isArchiveReader(archive)
         val offerArchive = applications && !s.trial && outside != null && (archive == null || conflict) &&
             entries.none { it.id == "archive" } && ("Archive".contains(needle,true) || "dev.vivy.archive".contains(needle,true))
         val matches = outside.orEmpty().sortedBy { it.id != "archive" }.filterNot { conflict && it == archive && !it.bound }.filter {
@@ -295,7 +295,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                             if (current.getOrNull() != archive) {
                                 refresh++
                                 val reader = current.getOrNull()
-                                if (reader != null && reader.available && reader.isArchiveReader()) {
+                                if (reader != null && reader.available && isArchiveReader(reader)) {
                                     runCatching { host.startActivity(android.content.Intent(DeviceEntries.OPEN).setComponent(reader.component)) }
                                         .onFailure { host.message(host.getString(R.string.vi_device_unavailable)) }
                                 }

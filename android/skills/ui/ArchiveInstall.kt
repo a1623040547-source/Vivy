@@ -12,8 +12,8 @@ import org.json.JSONObject
 private const val releaseJson = """{"id":"archive","runtime":"device","hostApi":1,"package":"dev.vivy.archive","versionCode":11,"signerSha256":"a46befe102216f3662024e17764f5679a55aff69b21914f251e87f2c6b80b967","bytes":55594,"tag":"v1.0.0-r11","asset":"Archive-1.0.0-r11.apk","sha256":"45d242adac662dd4390c0aa65c6bc49e9979fd4f57662a095b3b12fc29e4fa83"}"""
 private val archiveSigner = JSONObject(releaseJson).getString("signerSha256")
 
-internal fun DeviceEntry.isArchiveReader() = id == "archive" && component.packageName == "dev.vivy.archive" &&
-    component.className == "dev.vivy.archive.Reader" && signer == archiveSigner
+internal fun isArchiveReader(entry:DeviceEntry) = entry.id == "archive" && entry.component.packageName == "dev.vivy.archive" &&
+    entry.component.className == "dev.vivy.archive.Reader" && entry.signer == archiveSigner
 
 @Composable
 internal fun ArchiveInstall(screen:ChatScreen, page:AppPage, zh:Boolean, ink:Color, installed:()->Unit) {
