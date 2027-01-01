@@ -1,4 +1,4 @@
-"""Verify a synthetic create/read/update/stale/list/remove/list trace without launching the app."""
+"""Verify a synthetic create/read/update/stale/list/[read/restore/read]/remove/list trace without launching the app."""
 import argparse
 import json
 from pathlib import Path
@@ -31,7 +31,10 @@ def audit(frames, require_readback=False):
         require(isinstance(result, dict), 'receipt shape')
         if index != 3:
             require('error' not in result and result.get('ok', True) is True, 'failed operation')
-    reread = steps.pop(5) if count == 8 else None
+    restoration = steps[6:8] if count == 10 else None
+    if restoration:
+        del steps[6:8]
+    reread = steps.pop(5) if len(steps) == 8 else None
     require([q['action'] for q, _ in steps] ==
             ['create', 'read', 'update', 'update', 'list', 'remove', 'list'], 'incomplete lifecycle')
     (create, first), (_, read), (edit, updated), (retry, stale), (_, listed), (delete, removed), (_, final) = steps
@@ -59,9 +62,24 @@ def audit(frames, require_readback=False):
                 all(body[k] == updated[k] for k in ('id', 'version', 'revision', 'name', 'enabled'))
                 and body['html'] == edit['html'], 'updated content mismatch')
     require(not require_readback or reread is not None, 'missing content readback')
+    if restoration:
+        (restore, restored), (query, body) = restoration
+        require(restore['action'] == 'update' and restore['id'] == app and
+                restore['revision'] == new and restore['html'] == read['html'] != edit['html'],
+                'restore must replay the original body against the latest revision')
+        require(restored['registered'] is True and restored['enabled'] is True and
+                restored['id'] == app and restored['name'] == first['name'] and
+                restored['version'] not in (first['version'], updated['version']) and
+                restored['revision'] not in (old, new) and re.fullmatch('[0-9a-f]{64}', restored['revision']),
+                'restore did not create a distinct revision')
+        require(query['action'] == 'read' and query['id'] == app and body['html'] == read['html'] and
+                all(body[k] == restored[k] for k in ('id', 'version', 'revision', 'name', 'enabled')),
+                'restore readback mismatch')
+        new = restored['revision']
     require(delete['revision'] == new and removed['removed'] == app and
             all(a['id'] != app for a in final['applications']), 'removal not confirmed')
-    return dict(receiptCount=count, lifecycleVerified=True, updatedContentVerified=reread is not None, uiVerified=False)
+    return dict(receiptCount=count, lifecycleVerified=True, updatedContentVerified=reread is not None,
+                originalBodyRestored=bool(restoration), uiVerified=False)
 
 
 def load(folder):
