@@ -301,7 +301,10 @@ internal class DeviceInstallRoute {
     fun restoreCursor(cursor:Int) {
         if(cursor in nextRequest..24400) nextRequest=cursor
     }
-    fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, progress:(String)->Unit = {}, writable:()->Boolean) {
+    fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, writable:()->Boolean) =
+        install(guide,apk,result,{},writable)
+
+    fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, progress:(String)->Unit, writable:()->Boolean) {
         val host=guide.host
         result.put("previousVersionCode",result.get("installedVersionCode"))
         result.put("phase","request")
