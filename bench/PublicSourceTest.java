@@ -72,6 +72,13 @@ public final class PublicSourceTest {
     check(parse(url,200,html,"<article>First</article><article>Second</article>")
         .getString("text").equals("First Second"));
     check(parse(url+"search",200,html,"<p>No results</p>").getString("reason").equals("not_found"));
+    for (String mime : new String[]{"application/rss+xml","application/atom+xml"}) {
+      String body = "<feed><title>Example &amp; science</title></feed>";
+      JSONObject feed = parse(url,200,"Content-Type: " + mime + "; charset=utf-8",body);
+      check(feed.getBoolean("ok") && feed.getBoolean("untrusted") &&
+          mime.equals(feed.getString("type")) && body.equals(feed.getString("text")));
+    }
+    check(parse(url,200,"Content-Type: application/custom+xml","<x/>").getString("reason").equals("unsupported"));
     check(parse(url,200,"Content-Type: application/pdf","%PDF").getString("reason").equals("unsupported"));
     check(parse(url,200,"Content-Type: text/markdown","# Guide").getString("text").equals("# Guide"));
     check(parse(url,200,"Content-Type: application/xml","<x>item</x>").getString("text").equals("<x>item</x>"));

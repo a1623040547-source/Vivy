@@ -297,7 +297,7 @@ final class PublicSource {
       if (header.startsWith("content-encoding:") && !header.substring(17).trim().equals("identity"))
         throw new IOException();
     }
-    if (!type.matches("text/(html|plain|markdown|xml)|application/(json|[a-z0-9.-]+[+]json|xml|xhtml\\+xml)"))
+    if (!type.matches("text/(html|plain|markdown|xml)|application/(json|[a-z0-9.-]+[+]json|xml|(?:rss|atom)[+]xml|xhtml\\+xml)"))
       return error("unsupported", "Use a public text or JSON source.");
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     byte[] buf = new byte[8192];
