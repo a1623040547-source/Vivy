@@ -35,25 +35,39 @@ internal val PageGutter = 22.dp
 internal class AppPages(private val host: Main) {
     private val stack = mutableListOf<AppPage>()
     private var pending: Array<String>? = null
-    fun readWindow(state: android.os.Bundle?) { pending = state?.getStringArray("window.route") }
+    private var pendingOrigin: String? = null
+    fun readWindow(state: android.os.Bundle?) {
+        pending = state?.getStringArray("window.route")
+        pendingOrigin = state?.getString("window.mediaOrigin")
+    }
     fun saveWindow(state: android.os.Bundle) {
         if (host.recoveryThread != null || host.live?.trial == true) return
         val page = top
         val saved = if (page == null) pending else page.address?.takeIf { page.active }?.let {
             it.save(host.versions.code.toLong(), host.thread, UpgradeDestination.mount(host))
         }
-        if (saved != null) state.putStringArray("window.route", saved)
+        if (saved != null) {
+            state.putStringArray("window.route", saved)
+            val origin = if (page == null) pendingOrigin else page.address?.takeIf {
+                it.kind == "connection" && it.parent
+            }?.let { host.sessions.mediaOrigin() }
+            if (origin != null) state.putString("window.mediaOrigin", origin)
+        }
     }
 
     fun restoreWindowPage(explicit: Boolean) {
         val saved = pending ?: return
         if (!host.visible() || host.live == null || !host.live.checked) return
+        val origin = pendingOrigin
+        pendingOrigin = null
         pending = null
         if (explicit || active || host.recoveryThread != null || host.live.trial || !host.live.current()) return
         val address = WindowRoute.read(saved, host.versions.code.toLong(), host.thread,
             UpgradeDestination.mount(host)) ?: return
-        if (address.kind == "connection") host.connections.restoreMedia(address.id, address.parent)
-        else openSkillLibrary(host.live, address.kind == "apps", restored = address)
+        if (address.kind == "connection") {
+            host.sessions.restoreMediaOrigin(if (address.parent) origin else null)
+            host.connections.restoreMedia(address.id, address.parent)
+        } else openSkillLibrary(host.live, address.kind == "apps", restored = address)
     }
 
     val active get() = stack.isNotEmpty()

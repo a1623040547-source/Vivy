@@ -922,6 +922,12 @@ final class Sessions {
     return true;
   }
 
+  String mediaOrigin() { return setupSource; }
+
+  void restoreMediaOrigin(String source) {
+    setupSource=source!=null && !source.isEmpty() && exists(source) ? source : null;
+  }
+
   void leaveMedia() {
     String source=setupSource;
     setupSource=null;
