@@ -401,7 +401,7 @@ For example, “For layouts I usually prefer wide margins” can inform a later 
 
 ### Media setup in Connection
 
-An unconfigured generation type opens a separate setup chat. Each workspace and output reuses its existing chat until cancellation or deletion. Back checks the current registry before leaving Connection. The chat receives provider categories and counts, never account labels or credentials. A root Routine can declare image, video, audio or 3d. Its selection pins a revision and does not establish asset quality, grant execution rights or replace an image provider.
+An unconfigured generation type opens a separate setup chat. Each workspace and output reuses its existing chat until cancellation or deletion. Back checks the current registry before leaving Connection. The chat receives provider categories and counts, never account labels or credentials. A root Routine can declare image, video, audio or 3d. Search matches the exact declared output alongside name and description matches. A stale selection requires reselection in Connection and never supplies a usable revision. Its selection pins a revision and does not establish asset quality, grant execution rights or replace an image provider.
 
 ## Editable dictation
 

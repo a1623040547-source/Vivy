@@ -231,6 +231,12 @@ final class RoutineTest {
         doc.put("output",kind);
         JSONObject row=media.inspect(new JSONObject()).getJSONArray("routines").getJSONObject(0);
         check(kind.equals(row.getString("output")) && !row.has("prompt"));
+        JSONObject match=media.inspect(new JSONObject().put("query",kind.toUpperCase(java.util.Locale.ROOT)));
+        JSONArray hits=match.getJSONArray("routines");
+        check(hits.length()==1 && !match.toString().contains("Private body"));
+        check(media.inspect(hits.getJSONObject(0)).getString("output").equals(kind));
+        String other=kind.equals("video")?"audio":"video";
+        check(media.inspect(new JSONObject().put("query",other)).getJSONArray("routines").length()==0);
       }
       doc.put("output","unknown");
       reject(()->RoutineFiles.candidate(edit));

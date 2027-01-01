@@ -364,7 +364,8 @@ final class RoutineFiles {
         if(doc.optBoolean("recoveryOnly"))row.put("recoveryOnly",true);
       } catch (JSONException invalid) { row.put("invalid",true); }
       if(search){
-        if(!id.contains(query) && !row.optString("description").toLowerCase(Locale.ROOT).contains(query))continue;
+        if(!query.equals(row.optString("output")) && !id.contains(query)
+            && !row.optString("description").toLowerCase(Locale.ROOT).contains(query))continue;
         if(!row.optBoolean("invalid"))row.put("digest",digest);
       }
       rows.put(row);

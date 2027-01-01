@@ -44,7 +44,7 @@
   ],
   "actionSpecs": {
     "routine": {
-      "description": "List or search by query. Pass next as offset with the same query. Read by name and optional digest. Owner current = project or root. Root uses the connected workspace, otherwise this device. Also skill/<id>, /local/<pkg>, /shared/<pkg>.",
+      "description": "List or query by name, description or exact output type. Pass next as offset with the same query. Read by name and optional digest. Owner current = project or root. Root uses the connected workspace, otherwise this device. Also skill/<id>, /local/<pkg>, /shared/<pkg>.",
       "effect": "read",
       "fields": ["owner","name","offset","digest","query"],
       "outputs": {"data":"data","revision":"revision"}

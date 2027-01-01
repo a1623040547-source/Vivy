@@ -63,12 +63,12 @@ internal object MediaPreferences {
         val suggestions=JSONObject()
         for((kind,pin) in state.pins) if(pin.isNotEmpty()){
             val item=state.valid[kind]
-            val info=if(item==null) JSONObject().put("state","needs_review")
+            val info=if(item==null) JSONObject().put("state","needs_review").put("next","Reselect in Connection")
                 else JSONObject().put("state","unverified").put("owner","root")
                     .put("name",item.name).put("digest",item.digest)
+                    .put("next","Inspect with skill_creator.routine before use. No permission granted.")
             suggestions.put(kind,info)
         }
         if(suggestions.length()>0)generation.put("preferredRoutines",suggestions)
-            .put("next","Inspect the selected revision with skill_creator.routine before use. A preference is not proof of generation or permission.")
     }
 }
