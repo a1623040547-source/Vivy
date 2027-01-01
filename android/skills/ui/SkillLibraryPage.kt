@@ -179,8 +179,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         val archive = outside.orEmpty().firstOrNull { it.id == "archive" }
-        val conflict = archive != null && (archive.component.packageName != "dev.vivy.archive" ||
-            archive.component.className != "dev.vivy.archive.Reader")
+        val conflict = archive != null && !archive.isArchiveReader()
         val offerArchive = applications && !s.trial && outside != null && (archive == null || conflict) &&
             entries.none { it.id == "archive" } && ("Archive".contains(needle,true) || "dev.vivy.archive".contains(needle,true))
         val matches = outside.orEmpty().sortedBy { it.id != "archive" }.filterNot { conflict && it == archive && !it.bound }.filter {
@@ -296,8 +295,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                             if (current.getOrNull() != archive) {
                                 refresh++
                                 val reader = current.getOrNull()
-                                if (reader != null && reader.available && reader.component.packageName == "dev.vivy.archive" &&
-                                    reader.component.className == "dev.vivy.archive.Reader") {
+                                if (reader != null && reader.available && reader.isArchiveReader()) {
                                     runCatching { host.startActivity(android.content.Intent(DeviceEntries.OPEN).setComponent(reader.component)) }
                                         .onFailure { host.message(host.getString(R.string.vi_device_unavailable)) }
                                 }
@@ -315,19 +313,18 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                                     } else {
                                         Text(t("Read offline and keep private notes with each chapter.","离线阅读，为每章留下私人笔记。"))
                                         HorizontalDivider()
-                                        Text(t("No verified download yet","暂无已核验的下载"),fontWeight=FontWeight.SemiBold)
-                                        Text(t("Archive is a separate app for Android 10 or later. Android will ask you to confirm installation when a verified package is available.",
-                                            "Archive 是适用于 Android 10 及以上的独立应用。提供已核验的安装包后，Android 会请你确认安装。"),
-                                            color=ink.copy(alpha=.7f),fontSize=14.sp)
+                                        ArchiveInstall(s, page, zh, ink) {
+                                            refresh++
+                                            page.dismiss()
+                                        }
                                     }
-                                    Button(onClick={
+                                    TextButton(onClick={
                                         if (page.isShowing && s.current()) runCatching {
                                             host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                                 android.net.Uri.parse("https://github.com/a1623040547-source/vivy-archive#readme")))
                                         }.onFailure { host.message(t("Could not open the project.","无法打开项目。")) }
-                                    },modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.buttonColors(
-                                        containerColor=ink,contentColor=MaterialTheme.colorScheme.surface)) {
-                                        Text(t("View project  ↗","查看项目  ↗"))
+                                    },modifier=Modifier.heightIn(min=48.dp)) {
+                                        Text(t("View project  ↗","查看项目  ↗"), color=ink)
                                     }
                                     Text("GitHub · vivy-archive",fontSize=14.sp,color=ink.copy(alpha=.7f))
                                 }

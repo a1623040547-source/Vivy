@@ -301,7 +301,7 @@ internal class DeviceInstallRoute {
     fun restoreCursor(cursor:Int) {
         if(cursor in nextRequest..24400) nextRequest=cursor
     }
-    fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, writable:()->Boolean) {
+    fun install(guide:SkillGuide, apk:DeviceRelease, result:JSONObject, progress:(String)->Unit = {}, writable:()->Boolean) {
         val host=guide.host
         result.put("previousVersionCode",result.get("installedVersionCode"))
         result.put("phase","request")
@@ -316,6 +316,7 @@ internal class DeviceInstallRoute {
         fun failure(error:Exception)=finish(DeviceReceipt.failure(result,error))
         fun verify() {
             try {
+                progress("verify")
                 if(!guide.current() || !writable())throw ReleaseIssue("stale")
                 val cancelled=result.optString("installerResult") in setOf("cancelled","failed")
                 apk.inspect(host,result,if(cancelled)null else writable)
@@ -335,6 +336,7 @@ internal class DeviceInstallRoute {
         fun attempt(asked:Boolean) {
             result.put("phase","permission")
             val prepared=try {
+                progress(if(host.packageManager.canRequestPackageInstalls()) "download" else "confirm")
                 if(!guide.current() || !writable())throw ReleaseIssue("not_writable")
                 if(asked) {
                     if(!host.packageManager.canRequestPackageInstalls())throw ReleaseIssue("permission_denied")
@@ -374,6 +376,7 @@ internal class DeviceInstallRoute {
                     }
                     Unit
                 }
+                progress("confirm")
                 try { host.startActivityForResult(prepared.intent,code) }
                 catch(_:Exception) { pending=null; file?.delete(); failure(ReleaseIssue("installer_unavailable")) }
             }

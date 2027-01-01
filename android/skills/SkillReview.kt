@@ -93,7 +93,7 @@ internal class SkillReview(private val host: Main) {
                 offer.release.inspect(host,data)
                 if(data.optBoolean("migrationRequired") || data.opt("nextAction")!=offer.info.opt("nextAction")
                     || data.opt("installedVersionCode")!=offer.info.opt("installedVersionCode"))throw ReleaseIssue("stale")
-                host.skills.deviceInstall.install(guide,offer.release,data,::writable)
+                host.skills.deviceInstall.install(guide,offer.release,data,writable=::writable)
             } catch(e:Exception) { host.runOnUiThread { guide.finish(DeviceReceipt.failure(data,e)) } }
         }
     }
