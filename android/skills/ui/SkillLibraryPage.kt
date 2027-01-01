@@ -54,8 +54,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                     }
                     if (page == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                     else LocalHtml(page!!,zh,reader) { flags ->
-                        if (view === library.shelf.snapshot())
-                            host.getSharedPreferences("local-app-flags",0).edit().putInt(item.id,flags).apply()
+                        library.shelf.saveFlags(view,item.id,flags)
                     }
                 }
             }

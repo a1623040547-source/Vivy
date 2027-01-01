@@ -74,6 +74,11 @@ internal class RuntimeShelf(private val host: Main) {
         }
     }
 
+    fun saveFlags(expected:RuntimePackages,id:String,flags:Int) = synchronized(lock) {
+        if (expected === snapshot() && expected.records.has(id))
+            host.getSharedPreferences("local-app-flags",0).edit().putInt(id,flags).apply()
+    }
+
     fun change(expected: RuntimePackages, id: String, enabled: Boolean?, current: () -> Boolean) {
         val digest = expected.records.getJSONObject(id).getString("digest")
         val live = host.versions.live
