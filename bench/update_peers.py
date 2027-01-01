@@ -387,6 +387,34 @@ fun main(){
         UpgradeDestination.resume(again,false)
         check(again.opened.isEmpty()){test}
     }
+    for(role in listOf("ophelia","matsumoto")) {
+        for(scenario in listOf("foreground","repeat","direct","paused","old_job","other_thread","other_project","exit","share","outcome","trial","hidden","upgrade")){
+            val p=Pref()
+            val from=Main(p,700).apply{active=true;applicationId=role}
+            UpgradeDestination.pageChanged(from)
+            val next=Main(p,700)
+            when(scenario){
+                "direct"->{next.action=null;next.flags=Intent.FLAG_ACTIVITY_NEW_TASK}
+                "paused"->UpgradeDestination.pause(from)
+                "old_job"->{from.active=false;UpgradeDestination.pageChanged(from);from.active=true;from.recoveryThread="job";UpgradeDestination.pageChanged(from)}
+                "other_thread"->next.thread="B"
+                "other_project"->next.project="other"
+                "exit"->{from.active=false;UpgradeDestination.pageChanged(from)}
+                "share"->next.clipData="payload"
+                "trial"->next.trial=true
+                "hidden"->{from.isShowing=false;UpgradeDestination.pageChanged(from)}
+                "upgrade"->{UpgradeDestination.pause(from);next.code=701}
+                "repeat"->next.onOpen={next.active=true;next.applicationId=role;UpgradeDestination.pageChanged(next)}
+            }
+            UpgradeDestination.resume(next,scenario=="outcome")
+            val expected=scenario in setOf("foreground","repeat","direct","upgrade")
+            check(next.opened==if(expected)listOf(role) else emptyList<String>()){role+"/"+scenario}
+            val again=Main(p,next.code)
+            UpgradeDestination.resume(again,false)
+            check(again.opened==if(scenario=="repeat")listOf(role) else emptyList<String>()){role+"/reopen/"+scenario}
+        }
+    }
+    println("PASS interrupted foreground, direct restart, background job, explicit exit and paused upgrade")
     for (role in listOf("ophelia","matsumoto")) {
         val p=Pref()
         val current=Main(p,700).apply{active=true;applicationId=role;visible=false}
