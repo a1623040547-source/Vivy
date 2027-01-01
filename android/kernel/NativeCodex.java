@@ -77,6 +77,7 @@ final class NativeCodex {
           stale.responseStatus,activeAttempt,0,(System.nanoTime()-activeSince)/1000000,stale.receivedNow(),stale.retainedNow());
       activeSpan=null;
       backingOff=false;
+      retryWait=null;
       stale.cancelled=true;
       javax.net.ssl.HttpsURLConnection h=stale.connection;
       if(h!=null)cleanup.execute(h::disconnect);
@@ -92,6 +93,21 @@ final class NativeCodex {
   private long activeSince;
   private volatile boolean resumeWait;
   private boolean backingOff;
+  // Ephemeral foreground view. The persisted checkpoint owns all retry decisions.
+  static final class RetryWait {
+    final String explanation;
+    final long started, duration;
+    RetryWait(String explanation,long started,long duration) {
+      this.explanation=explanation;
+      this.started=started;
+      this.duration=duration;
+    }
+    long seconds(long now) {
+      long left=duration-Math.max(0,now-started);
+      return left<=0?0:1+(left-1)/1000;
+    }
+  }
+  volatile RetryWait retryWait;
   private String retryKey(){return "retry:"+waitToken;}
 
   private synchronized void pauseModel(Gateway owner,long remaining) throws Exception {
@@ -394,6 +410,7 @@ final class NativeCodex {
   synchronized void close() {
     if(closed)return;
     closed = true;
+    retryWait=null;
     Steer last = steering.get();
     if (last != null) finishSteer(last, "uncertain");
     if (question!=null) question.reply.complete(null);
@@ -764,12 +781,21 @@ final class NativeCodex {
         int attempt=retry.attempt;
         long delay=retry.remaining(System.currentTimeMillis());
         if(delay>0) {
-          synchronized(this){if(upstream!=transport)return;backingOff=true;}
           boolean zh=host.outcomes.chinese();
           long seconds=1+(delay-1)/1000;
           String why=new ModelFailure(retry.reason).describe(zh);
-          updates.accept(why+(zh?" "+seconds+" 秒后自动重试。":" Retrying in "+seconds+" s."));
-          pauseModel(transport,delay);
+          RetryWait view=new RetryWait(why,android.os.SystemClock.elapsedRealtime(),delay);
+          synchronized(this){
+            if(closed || upstream!=transport)return;
+            backingOff=true;
+            retryWait=view;
+          }
+          try {
+            updates.accept(why+(zh?" "+seconds+" 秒后自动重试。":" Retrying in "+seconds+" s."));
+            pauseModel(transport,delay);
+          } finally {
+            synchronized(this){if(retryWait==view)retryWait=null;}
+          }
         }
         String span=SessionLog.span();
         long sent=System.nanoTime();

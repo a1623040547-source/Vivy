@@ -25,6 +25,13 @@ final class ChatRequests {
     return core!=null && core.task.equals(job) ? core.workingDirectory() : null;
   }
 
+  NativeCodex.RetryWait retryWait(String taskId) {
+    Call c=calls.get(a.thread);
+    NativeCodex core=engines.get(a.thread);
+    return c!=null && !c.cancelled && !c.ready && c.taskId.equals(taskId)
+        && core!=null && core.task.equals(taskId) ? core.retryWait : null;
+  }
+
   boolean canSteer() {
     NativeCodex core=engines.get(a.thread);
     Call c=calls.get(a.thread);

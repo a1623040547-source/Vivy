@@ -196,7 +196,7 @@ internal fun ActivityTimeline(
     val steps = remember(rows,diagnostic) {
         rows.filter { !(diagnostic && it.optString("kind")=="end") && it.optString("kind") != "handoff" && !(it.optString("kind") == "end" && it.optString("code") in setOf("", "completed")) }
     }
-    val note = remember(steps) {
+    val message = remember(steps) {
         steps.lastOrNull()?.optString("preview")?.takeIf { it.isNotBlank() }
             ?: steps.lastOrNull()?.takeIf { it.optString("kind") == "note" }?.optString("note").orEmpty()
     }
@@ -217,8 +217,14 @@ internal fun ActivityTimeline(
         }
     }
     val streaming = running && s.streamingSeq > 0 && (turn == null || taskId == s.host.task.optString("taskId"))
+    val retry = if (current != null && !s.trial && !waiting && !streaming)
+        s.host.requests.retryWait(if (turn == null) s.host.task.optString("taskId") else taskId)
+        else null
+    val seconds = retry?.seconds(now) ?: 0L
+    val note = if (seconds > 0 && message.isBlank()) retry?.explanation.orEmpty() else message
     val title = when {
         expanded || waiting -> ctx.getString(R.string.vi_activity_activity)
+        seconds > 0 -> ctx.getString(R.string.vi_activity_retry_after, seconds)
         running -> current?.label(ctx, true, streaming)?.substringBefore(" · ") ?: (ctx.getString(R.string.vi_activity_working))
         else -> taskStatusLabel(turn?.optString("status").orEmpty(), ctx)
     }
