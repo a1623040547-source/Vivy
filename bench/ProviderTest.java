@@ -828,6 +828,43 @@ final class ProviderTest {
         check(tools.toString().equals(saved));
       }
     }
+    JSONObject args=new JSONObject("{member:sample}");
+    String receipt="{members:[{id:sample,available:true,actions:[],operations:[read],actionSpecs:{read:{required:[url]}}}]}";
+    JSONObject details=new JSONObject(receipt);
+    Set<String> ids=Set.of("sample","another");
+    check(NativeTools.focusMember(args,details,ids,"").equals("sample"));
+    JSONObject item=details.getJSONArray("members").getJSONObject(0);
+    check(!item.has("operations") && item.getJSONObject("actionSpecs").has("read"));
+    for(String invalid:List.of(receipt.replace("true","false"),receipt.replace("actions:[]","actions:[{}]"),
+        receipt.replace("sample","other"),"{unchanged:true}","{error:unknown}"))
+      check(NativeTools.focusMember(args,new JSONObject(invalid),ids,"").isEmpty());
+    check(NativeTools.focusMember(args,new JSONObject(receipt),Set.of(),"").isEmpty());
+    check(NativeTools.focusMember(new JSONObject(),new JSONObject(receipt),ids,"").isEmpty());
+    JSONObject repeat=new JSONObject("{unchanged:true,member:sample}");
+    check(NativeTools.focusMember(args,repeat,ids,"sample").equals("sample"));
+    check(NativeTools.focusMember(args,repeat,ids,"").isEmpty());
+    check(NativeTools.focusMember(args,repeat,ids,"another").isEmpty());
+    check(NativeTools.focusMember(args,repeat.put("member","other"),ids,"sample").isEmpty());
+    JSONArray available=new JSONArray(saved).put(new JSONObject("{type:function,name:schedule}"));
+    available.getJSONObject(2).put("parameters",new JSONObject("{properties:{namespace:{enum:[sample,another]}}}"));
+    String original=available.toString();
+    for(String focus:List.of("sample","missing","")){
+      JSONObject packet=new JSONObject().put("tools",available).put("input",new JSONArray("[{role:user},{type:function_call,name:core_info}]"));
+      boolean exact=focus.equals("sample");
+      check(NativeTools.projectCheckout(packet,false,false,focus)==exact);
+      JSONArray menu=packet.getJSONArray("tools");
+      check(menu.length()==available.length()-(exact?1:0) && available.toString().equals(original));
+      if(exact)check(menu.getJSONObject(2).getJSONObject("parameters").getJSONObject("properties")
+          .getJSONObject("namespace").getJSONArray("enum").length()==1);
+    }
+    NativeTools boundFocus=new NativeTools(true,false,false,
+        new JSONArray("[{skill:sample,action:read},{skill:another,action:write}]"));
+    available.getJSONObject(2).getJSONObject("parameters").getJSONObject("properties").put("action",new JSONObject("{type:string}"));
+    JSONObject scopedMenu=new JSONObject().put("tools",available);
+    check(boundFocus.checkoutMenu(scopedMenu,false,false,boundFocus.focusMember(args,new JSONObject(receipt),"")));
+    JSONArray actions=scopedMenu.getJSONArray("tools").getJSONObject(2).getJSONObject("parameters")
+        .getJSONObject("properties").getJSONObject("action").getJSONArray("enum");
+    check(actions.length()==1 && actions.getString(0).equals("read"));
     JSONArray mixed=new JSONArray(saved).put(new JSONObject("{type:web_search}"))
         .put(new JSONObject("{type:tool_search,name:tool_search}")).put(new JSONObject("{type:custom,name:'   '}"))
         .put(new JSONObject("{type:function,name:skill_call}"));

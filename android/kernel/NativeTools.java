@@ -726,9 +726,58 @@ final class NativeTools {
 
   private static final String DELIVERY="Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. Check missing replies via media.receipts (optional user seq). The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
 
+  String focusMember(JSONObject args,JSONObject result,String previous) throws JSONException {
+    return focusMember(args,result,namespaces(),previous);
+  }
+
+  boolean checkoutMenu(JSONObject request,boolean transferred,boolean opened,String focus) throws JSONException {
+    boolean projected=projectCheckout(request,transferred,opened,focus);
+    if(!projected || focus.isEmpty())return projected;
+    Set<String> actions=new TreeSet<>();
+    for(JSONObject row:calls.values())
+      if(focus.equals(row.optString("skill")))actions.add(row.getString("action"));
+    JSONArray menu=request.getJSONArray("tools");
+    for(int i=0;i<menu.length();i++){
+      JSONObject tool=menu.getJSONObject(i);
+      if(!"skill_call".equals(tool.optString("name")))continue;
+      JSONObject field=tool.getJSONObject("parameters").getJSONObject("properties").optJSONObject("action");
+      if(field!=null && !field.has("enum") && !actions.isEmpty())field.put("enum",new JSONArray(actions));
+    }
+    return true;
+  }
+
+  // Compact only an exact, available action provider. Host tools and broad searches keep their full menu.
+  static String focusMember(JSONObject args,JSONObject result,Set<String> namespaces,String previous) throws JSONException {
+    String id=args.optString("member").trim();
+    if(id.isEmpty() || !args.optString("query").isBlank() || !namespaces.contains(id))return "";
+    if(result.has("error") || (!previous.isEmpty() && !previous.equals(id)))return "";
+    if(result.optBoolean("unchanged"))return id.equals(previous) && id.equals(result.optString("member")) ? id : "";
+    JSONArray rows=result.optJSONArray("members");
+    if(rows==null || rows.length()!=1)return "";
+    JSONObject row=rows.getJSONObject(0);
+    JSONObject specs=row.optJSONObject("actionSpecs");
+    JSONArray host=row.optJSONArray("actions"),operations=row.optJSONArray("operations");
+    if(!id.equals(row.optString("id")) || !row.optBoolean("available") || host==null || host.length()!=0
+        || specs==null || specs.length()==0 || result.has("publicSearch"))return "";
+    if(operations!=null && operations.length()==specs.length()) {
+      Set<String> ids=new HashSet<>();
+      for(int i=0;i<operations.length();i++)ids.add(operations.optString(i));
+      if(ids.equals(specs.keySet()))row.remove("operations");
+    }
+    row.remove("guideBytes");
+    for(String field:List.of("actions","members","resources"))
+      if(row.optJSONArray(field)!=null && row.getJSONArray(field).length()==0)row.remove(field);
+    return id;
+  }
+
   // Projection only. Keep the scoped definitions intact so discovery cannot grant access.
   static boolean projectCheckout(JSONObject request,boolean transferred,boolean opened) throws JSONException {
+    return projectCheckout(request,transferred,opened,"");
+  }
+
+  static boolean projectCheckout(JSONObject request,boolean transferred,boolean opened,String focus) throws JSONException {
     JSONArray offered=request.getJSONArray("tools");
+    boolean focused=!focus.isEmpty();
     if(opened || offered.length()==0)return false;
     JSONArray input=request.optJSONArray("input");
     for(int i=input==null?-1:input.length()-1;i>=0;i--){
@@ -737,11 +786,11 @@ final class NativeTools {
       if("user".equals(row.optString("role")))break;
       if(!"function_call".equals(row.optString("type")))continue;
       String name=row.optString("name");
-      if("core_info".equals(name))return false;
+      if("core_info".equals(name) && !focused)return false;
     }
     JSONArray visible=new JSONArray();
     JSONObject directory=null;
-    boolean read=false;
+    boolean read=false,call=false;
     Set<String> deferred=new LinkedHashSet<>();
     for(int i=0;i<offered.length();i++){
       JSONObject tool=offered.getJSONObject(i);
@@ -749,6 +798,18 @@ final class NativeTools {
       if("core_info".equals(name)){
         directory=new JSONObject(tool.toString());
         visible.put(directory);
+      }else if(focused && "skill_call".equals(name)){
+        JSONObject action=new JSONObject(tool.toString());
+        JSONObject params=action.optJSONObject("parameters");
+        JSONObject fields=params==null?null:params.optJSONObject("properties");
+        JSONObject namespace=fields==null?null:fields.optJSONObject("namespace");
+        JSONArray allowed=namespace==null?null:namespace.optJSONArray("enum");
+        if(allowed==null)return false;
+        for(int j=0;j<allowed.length();j++)if(focus.equals(allowed.optString(j)))call=true;
+        if(!call)return false;
+        namespace.put("enum",new JSONArray().put(focus));
+        action.put("description","Call "+focus+" with action and args from actionSpecs. Use core_info {} for all tools.");
+        visible.put(action);
       }else if("attachment_read".equals(name)){
         visible.put(tool);
         read=true;
@@ -757,7 +818,7 @@ final class NativeTools {
         visible.put(tool);
       }else if(!name.isBlank() && !"tool_search".equals(tool.optString("type")))deferred.add(name.trim());
     }
-    if(directory==null || (transferred && !read) || visible.length()==offered.length())return false;
+    if(directory==null || (focused && !call) || (transferred && !read) || visible.length()==offered.length())return false;
     if(!deferred.isEmpty())
       directory.put("description","Discover Skills. Call {} to also expose: "+String.join(", ",deferred)+".");
     request.put("tools",visible);

@@ -205,6 +205,8 @@ final class NativeCodex {
   private final AtomicReference<NativeTools.RoomTools> roomTools=new AtomicReference<>(NativeTools.RoomTools.ENTRY);
   private volatile boolean narrowCheckout;
   private volatile boolean checkoutOpened;
+  private volatile boolean checkoutProjected;
+  private volatile String checkoutFocus="";
   private File previousCheckout;
 
   private static String digest(JSONObject snapshot) throws Exception {
@@ -602,6 +604,7 @@ final class NativeCodex {
         throw providerFailure;
       }
       boolean checkoutDirectoryOnly=false;
+      checkoutProjected=false;
       if(receiptJob.isEmpty()) {
         tools.scope(source,!roomPersona.isEmpty(),submittedProject);
         if(!roomPersona.isEmpty()) {
@@ -614,8 +617,10 @@ final class NativeCodex {
             recovery==null && !pendingReview && !host.task.has("executionPlanSeq") && !host.task.has("scheduledBy")){
           JSONObject brief=tools.workspace==null?null:tools.workspace.optJSONObject("brief");
           JSONArray imports=brief==null?null:brief.optJSONArray("imports");
-          if(narrowCheckout)
-            checkoutDirectoryOnly=NativeTools.projectCheckout(source,imports!=null && imports.length()>0,checkoutOpened);
+          if(narrowCheckout) {
+            checkoutDirectoryOnly=tools.checkoutMenu(source,imports!=null && imports.length()>0,checkoutOpened,checkoutFocus);
+            checkoutProjected=checkoutDirectoryOnly;
+          }
         }
       }
       else {
@@ -1783,7 +1788,7 @@ final class NativeCodex {
           if(tool.equals("core_info")) {
             JSONObject arguments=p.getJSONObject("arguments");
             if(!roomPersona.isEmpty())roomTools.updateAndGet(stage->stage.opened(arguments));
-            else checkoutOpened=true;
+
             String build=tools.buildContext;
             if("build".equals(arguments.optString("member"))&&!build.isEmpty()){
               JSONObject latest=InstallReceipts.read(host.versions.db,chat,null);
@@ -1795,6 +1800,11 @@ final class NativeCodex {
               }
             }
             JSONObject data=catalog.query(arguments,tools.definitions,build);
+            if(roomPersona.isEmpty()) {
+              checkoutFocus=checkoutProjected && !checkoutOpened
+                  ? tools.focusMember(arguments,data,checkoutFocus) : "";
+              if(checkoutFocus.isEmpty())checkoutOpened=true;
+            }
             log.event("discovery",data.has("error")?"error":"ok",p.getString("callId"),
                 data.has("unchanged")?"repeat":p.getJSONObject("arguments").optString("member").isEmpty()?"search":"load",
                 0,0,data.toString().getBytes("UTF-8").length,0);
