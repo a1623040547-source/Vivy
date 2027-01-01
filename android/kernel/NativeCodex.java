@@ -187,6 +187,8 @@ final class NativeCodex {
   }
   private final JSONObject submittedProject;
   private final AtomicReference<NativeTools.RoomTools> roomTools=new AtomicReference<>(NativeTools.RoomTools.ENTRY);
+  private volatile boolean narrowCheckout;
+  private volatile boolean checkoutOpened;
   private File previousCheckout;
 
   private static String digest(JSONObject snapshot) throws Exception {
@@ -568,6 +570,7 @@ final class NativeCodex {
         providerFailure=new ModelFailure("unsupported_tool");
         throw providerFailure;
       }
+      boolean checkoutDirectoryOnly=false;
       if(receiptJob.isEmpty()) {
         tools.scope(source,!roomPersona.isEmpty(),submittedProject);
         if(!roomPersona.isEmpty()) {
@@ -575,6 +578,13 @@ final class NativeCodex {
           JSONArray input=source.getJSONArray("input");
           tools.projectRoom(source,roomTools.updateAndGet(stage->stage.recover(input)));
           if(subscribed())NativeTools.offerHandoff(source);
+        }else if(tools.checkout && !foregroundRoom && roomOwner.isEmpty() && !tools.planning &&
+            !tools.researchOnly && !tools.noteOnly && host.access.full() && installedReceipt.isEmpty() &&
+            recovery==null && !pendingReview && !host.task.has("executionPlanSeq") && !host.task.has("scheduledBy")){
+          JSONObject brief=tools.workspace==null?null:tools.workspace.optJSONObject("brief");
+          JSONArray imports=brief==null?null:brief.optJSONArray("imports");
+          if(narrowCheckout)
+            checkoutDirectoryOnly=NativeTools.projectCheckout(source,imports!=null && imports.length()>0,checkoutOpened);
         }
       }
       else {
@@ -676,7 +686,7 @@ final class NativeCodex {
       if(page!=null && task.equals(host.task.optString("taskId")) && !tools.researchOnly)
         source.put("instructions",source.optString("instructions")+"\nChat of origin (data; explicit targets take precedence): "+page);
       String linkedFailure=TraceLinks.failure(host.versions.db,chat);
-      boolean discovery=!roomPersona.isEmpty() && receiptJob.isEmpty() && roomTools.get()==NativeTools.RoomTools.ENTRY;
+      boolean discovery=checkoutDirectoryOnly || (!roomPersona.isEmpty() && receiptJob.isEmpty() && roomTools.get()==NativeTools.RoomTools.ENTRY);
       String readLog=discovery?"Discover session diagnostics via core_info only if needed.":"Use session_log for correlated tool results.";
       if(replacedEmptySession)source.put("instructions",source.optString("instructions")+
           "\nThe local session file was empty. "+(discovery?"Find history via core_info.":"Use session_history to check prior context.")+" Only act on the new request.");
@@ -1205,7 +1215,11 @@ final class NativeCodex {
     JSONObject selected=transport.config();
     long capacity=ContextBudget.available(host.providers.routingCatalog(revision),Gateway.modelId(selected));
     if(capacity<=0)capacity=transport.knownWindow(selected);
-    String cfg=ContextBudget.config(capacity,researchRoute==null?0:researchRoute.candidateWindow())+"model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
+    long routed=researchRoute==null?0:researchRoute.candidateWindow();
+    if(routed>0 && (capacity<=0 || routed<capacity))capacity=routed;
+    // The full catalog alone takes about 6k tokens on short-window providers.
+    narrowCheckout=capacity>0 && capacity<=32768;
+    String cfg=ContextBudget.config(capacity,routed)+"model='gpt-5.5'\nmodel_provider='vivy'\nsandbox_mode='workspace-write'\napproval_policy='on-request'\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[model_providers.vivy]\nname='Vivy'\nbase_url='http://127.0.0.1:"+listener.getLocalPort()+route+"'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=0\nstream_idle_timeout_ms=420000\n";
     // Vivy supplies its Skill catalog locally. The upstream curated marketplace otherwise
     // clones an unrelated repository for every CODEX_HOME. Respect existing plugin installs.
     cfg+=tools.bundledSkillConfig();
@@ -1309,8 +1323,7 @@ final class NativeCodex {
     if(tools.workspace!=null && tools.workspace.has("brief") && tools.checkout && host.access.full()
         && !foregroundRoom && roomOwner.isEmpty() && !tools.planning && !tools.researchOnly && !tools.noteOnly){
       JSONObject workspace=tools.workspace;
-      goal="Original request (retain constraints):\n"+goal+"\n\nWorkspace already opened: "+JSONObject.quote(workspace.getString("path"))
-          +"\nContinue only unfinished work from the current workspace brief.";
+      goal=WorkspaceTransfer.continuation(goal,workspace);
     }
     if((freshHome || replacedEmptySession) && userSeq>1 && recovery==null && !requireWait &&
         roomOwner.isEmpty() && !foregroundRoom && !pendingReview && installedReceipt.isEmpty() &&
@@ -1695,6 +1708,7 @@ final class NativeCodex {
           if(tool.equals("core_info")) {
             JSONObject arguments=p.getJSONObject("arguments");
             if(!roomPersona.isEmpty())roomTools.updateAndGet(stage->stage.opened(arguments));
+            else checkoutOpened=true;
             String build=tools.buildContext;
             if("build".equals(arguments.optString("member"))&&!build.isEmpty()){
               JSONObject latest=InstallReceipts.read(host.versions.db,chat,null);

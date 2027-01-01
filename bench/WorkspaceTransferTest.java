@@ -39,6 +39,10 @@ final class WorkspaceTransferTest {
     check(brief.getString("turnId").equals("A/3"));
     JSONObject read=new JSONObject().put("ref","hash/3/1").put("sha256","a".repeat(64));
     brief.put("imports",new JSONArray().put(read));
+    JSONObject state=new JSONObject(WorkspaceTransfer.continuation("A\nB",new JSONObject().put("path","/project")
+        .put("brief",brief).put("progress",new JSONObject().put("created",new JSONArray("[1]")))).split("\n")[0]);
+    check(state.getString("source_request").equals("A\nB") && state.getJSONArray("completed").getInt(0)==1);
+    check(state.getJSONObject("available_inputs").getJSONArray("attachment_read").getJSONObject(0).similar(read));
     check(WorkspaceTransfer.resolveImport(brief,read,"B").thread().equals("A"));
     check(WorkspaceTransfer.resolveImport(brief,new JSONObject(read.toString()).put("ref","hash/2/1"),"B").thread().equals("B"));
     check(WorkspaceTransfer.resolveImport(brief,new JSONObject(read.toString()).put("sha256","b".repeat(64)),"B").thread().equals("B"));

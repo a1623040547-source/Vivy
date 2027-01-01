@@ -50,6 +50,18 @@ final class WorkspaceTransfer {
     return brief;
   }
 
+  static String continuation(String goal,JSONObject workspace)throws JSONException {
+    JSONObject progress=workspace.optJSONObject("progress");
+    JSONObject brief=workspace.getJSONObject("brief");
+    JSONObject state=new JSONObject().put("source_request",goal)
+        .put("completed",progress==null?null:progress.optJSONArray("created"))
+        .put("current_path",workspace.getString("path"));
+    JSONArray inputs=brief.optJSONArray("imports");
+    if(inputs!=null && inputs.length()>0)
+      state.put("available_inputs",new JSONObject().put("attachment_read",inputs));
+    return state+"\nContinue the remaining work in the open project.";
+  }
+
   record ImportRead(String thread, JSONObject args, JSONObject problem) {}
 
   // Only the active transfer grants access. A digest must never trigger a

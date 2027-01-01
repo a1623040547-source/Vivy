@@ -721,6 +721,43 @@ final class NativeTools {
 
   private static final String DELIVERY="Attach here via name=android.run, args={operation:'media.deliver',inputs:{filename,content}} (self-contained .html with inline JS or .md, 256 KiB), or inputs={path} for existing files and media. Check missing replies via media.receipts (optional user seq). The reader supplies Reply in chat: update one visible <output data-vivy-result> (one line, max 160 characters).";
 
+  // Projection only. Keep the scoped definitions intact so discovery cannot grant access.
+  static boolean projectCheckout(JSONObject request,boolean transferred,boolean opened) throws JSONException {
+    JSONArray offered=request.getJSONArray("tools");
+    if(opened || offered.length()==0)return false;
+    JSONArray input=request.optJSONArray("input");
+    for(int i=input==null?-1:input.length()-1;i>=0;i--){
+      JSONObject row=input.optJSONObject(i);
+      if(row==null)continue;
+      if("user".equals(row.optString("role")))break;
+      if(!"function_call".equals(row.optString("type")))continue;
+      String name=row.optString("name");
+      if("core_info".equals(name))return false;
+    }
+    JSONArray visible=new JSONArray();
+    JSONObject directory=null;
+    boolean read=false;
+    StringJoiner deferred=new StringJoiner(", ");
+    for(int i=0;i<offered.length();i++){
+      JSONObject tool=offered.getJSONObject(i);
+      String name=tool.optString("name");
+      if("core_info".equals(name)){
+        directory=new JSONObject(tool.toString());
+        visible.put(directory);
+      }else if("attachment_read".equals(name)){
+        visible.put(tool);
+        read=true;
+      }else if(name.matches("view_image|project_list|project_read|project_search|project_edit|project_export|project_install|workspace_list|workspace_read") ||
+          (!transferred && name.matches("exec_command|write_stdin|apply_patch|workspace_create_android|workspace_open"))){
+        visible.put(tool);
+      }else deferred.add(name);
+    }
+    if(directory==null || (transferred && !read) || visible.length()==offered.length())return false;
+    directory.put("description","Discover Skills. Call {} to also expose: "+deferred+".");
+    request.put("tools",visible);
+    return true;
+  }
+
   enum RoomTools {
     ENTRY, DIRECTORY, FULL;
 

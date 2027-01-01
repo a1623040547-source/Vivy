@@ -410,3 +410,5 @@ Use bench/voice-draft-mock.py only in an isolated test copy to exercise partial,
 After a native catalog rotation, ordinary full-access chats recover bounded same-project excerpts and attachment references. Worker, receipt and scheduled turns stay isolated. Native auto-compaction starts at 70% of effective capacity, bounded by published model and active research-route windows when known.
 
 For an active full-access project handoff, a digest-only attachment read binds to one exact transferred reference before accessing source storage. Multiple grants return choices. Unmatched or explicitly different references never search the source by digest.
+
+On provider windows up to 32,768 tokens, ordinary full-access checkout turns start with local project tools and a directory of the other scoped actions. Calling core_info restores the original scoped schemas for the turn. Active transfers carry the original request, completed creations, path and attachment handles together. This projection never grants access. Native permissions, project instructions and the compaction threshold are unchanged.

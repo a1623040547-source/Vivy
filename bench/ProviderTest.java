@@ -807,7 +807,35 @@ final class ProviderTest {
     catch(ModelFailure expected) { check("changed".equals(expected.code)); }
   }
 
+  private static void checkoutDiscovery() throws Exception {
+    JSONArray tools=new JSONArray();
+    for(String name:List.of("project_read","workspace_create_android","skill_call","exec_command","attachment_read","project_export","project_install","core_info"))
+      tools.put(new JSONObject().put("type","function").put("name",name));
+    String saved=tools.toString();
+    for(boolean transfer:new boolean[]{false,true}){
+      for(String call:List.of("","attachment_read","core_info","project_read")){
+        JSONArray input=new JSONArray("[{type:function_call,name:core_info},{role:user}]");
+        if(!call.isEmpty())input.put(new JSONObject().put("type","function_call").put("name",call));
+        JSONObject request=new JSONObject().put("tools",tools).put("input",input);
+        boolean full=call.equals("core_info");
+        check(NativeTools.projectCheckout(request,transfer,false)!=full);
+        JSONArray menu=request.getJSONArray("tools");
+        check(menu.length()==(full?8:transfer?5:7));
+        check(menu.getJSONObject(0).getString("name").equals("project_read"));
+        if(!full)check(menu.getJSONObject(menu.length()-1).getString("description").contains("skill_call"));
+        check(tools.toString().equals(saved));
+      }
+    }
+    JSONObject req=new JSONObject().put("tools",tools);
+    NativeTools.projectCheckout(req,true,true);
+    check(req.getJSONArray("tools")==tools);
+    tools.remove(7);
+    NativeTools.projectCheckout(req,true,false);
+    check(req.getJSONArray("tools")==tools);
+  }
+
   public static void main(String[] ignored) throws Exception {
+    checkoutDiscovery();
     {
       File cache=java.nio.file.Files.createTempDirectory("room-scratch").toFile();
       File first=RoomScratch.create(cache,"thread/a");
