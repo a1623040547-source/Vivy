@@ -24,9 +24,12 @@ function turnCheckpoint(s) {
   };
 }
 
-// Installed packages and shared documents change independently of the source revision.
+// Recheck external state after a refusal or restart. Never infer read safety from a suffix.
 function isLiveAndroidQuery(action) {
-  return action.op === "invoke" && action.name === "android.run" && ["apps.list", "playback.status", "files.list", "files.read", "media.receipts"].includes(action.args?.operation);
+  return action.op === "invoke" && action.name === "android.run" && [
+    "apps.list", "playback.status", "files.list", "files.read", "media.receipts",
+    "health.status", "calendar.status", "alarm.status", "bluetooth.status", "notifications.status",
+  ].includes(action.args?.operation);
 }
 
 // An operation with no receipt might have reached Android. A fresh inspection

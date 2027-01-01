@@ -31,6 +31,20 @@ function run(failure) {
   receive('start',{steps:0,profile:state.provider,messages:[],requirement:'Plan a short trip. Use my location if available.'});
   const check = (operation,inputs) => receive('decision',{op:'invoke',name:'android.run',args:{operation,inputs}});
   const current='location.current', status='location.status';
+  if (failure.inspect) {
+    const {inspect,request}=failure;
+    check(inspect,{});
+    receive('invoke',{status:'permission_required'});
+    check(request,{});
+    receive('invoke',{status:'declined'});
+    check(inspect,{});
+    assert.deepEqual(calls,[inspect,request,inspect]);
+    receive('invoke',{status:'permission_required'});
+    check(request,{});
+    assert.deepEqual(calls,[inspect,request,inspect]);
+    assert.match(requests.at(-1).observation,/Already attempted/);
+    return;
+  }
   if (failure.receipts) {
     check('media.receipts',{});
     receive('invoke',{status:'ok',receipts:[]});
@@ -128,3 +142,13 @@ const resume = operation => guard({interruption:{completed:[],uncertain:['invoke
 resume('media.receipts');
 assert.throws(()=>resume('media.deliver'),/earlier attempt/);
 console.log('Delivery recheck after write and uncertain interruption, replay refused.');
+
+for(const [inspect,request] of [['health.status','health.steps'],['calendar.status','calendar.draft'],
+    ['notifications.status','notifications.request'],['alarm.status','alarm.draft']]){
+  run({inspect,request});
+  resume(inspect);
+  assert.throws(()=>resume(request),/earlier attempt/);
+}
+resume('bluetooth.status');
+assert.throws(()=>resume('unregistered.status'),/earlier attempt/);
+console.log('Read-only status after a refusal or interruption, with no repeat effect.');

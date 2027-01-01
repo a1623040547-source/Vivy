@@ -255,8 +255,12 @@ internal object AndroidEnvironment {
         val steps=if(key=="health.steps" || key=="health.status") {
             val status=AndroidDevices.call(host,"android.health.status",JSONObject()) ?: return reject("health_connect")
             if(status.optString("status") !in setOf("available","permission_required")) return status
-            val state=onMain { PermissionFlow.inspect(host,scope.current()?.permissionWindow(),"health",false)
-                .answer.optString("permissionState") }
+            val state=onMain {
+                if(scope.authorized() && host.task.optBoolean("healthDeclined"))
+                    status.put("shareReview","declined").put("retryable",false)
+                PermissionFlow.inspect(host,scope.current()?.permissionWindow(),"health",false)
+                    .answer.optString("permissionState")
+            }
             status.put("permissionState",state)
             if(key=="health.status") return status
             val q=StepWindow.parse(input,System.currentTimeMillis()) ?: return reject("invalid_step_window")
