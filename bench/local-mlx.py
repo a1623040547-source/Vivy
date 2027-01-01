@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import socketserver
 import struct
 import sys
@@ -11,8 +12,18 @@ import uuid
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
-from mlx_lm import generate, load
+from mlx_lm import generate, load as _load
 from mlx_lm.sample_utils import make_sampler
+
+
+_lease = None
+
+
+def load(*args, **kwargs):
+    global _lease
+    if _lease is None:
+        _lease = runpy.run_path(str(Path(__file__).with_name("metal_lease.py")))["acquire"]()
+    return _load(*args, **kwargs)
 
 
 def completion(text):

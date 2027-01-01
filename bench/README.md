@@ -130,3 +130,17 @@ Use JDK 17 and Python 3 with trusted projects only. Each command prints one JSON
     KOTLIN_HOME=/path/to/kotlinc python3 "$tool" probe ../vivy-archive
 
 Reach exercises the production picker callbacks with fake controls. Archive tests the standalone reader's navigation state against published links, including missing chapters. The probe compiles a portable Boolean entry with the real reader class. For Android, include ArchiveTrailProbe.kt in the trusted standalone project snapshot alongside ReadingTrail.java, then see Verification resource isolated_checks. Desktop tests never verify the Android screen, IPC or a signed install. These examples do not execute arbitrary project test commands on a phone.
+
+### Handoff preflight
+
+Keep synthetic Chat Completions captures outside Git. Before building, run
+`python3 bench/handoff_trace.py FILE MARKER SOURCE.json DESTINATION.json READBACK.json`
+on one transfer. It checks the source chat, scope, a correction marker and an actual text tool
+receipt. It cannot grade semantics or prove who chose the tool.
+
+For local MLX, pass a trusted model directory and adjacent variants of one
+request to `bench/handoff_replay.py`. Use `--expect expected.json` with
+`{"name":"attachment_read","arguments":{"mode":"text","sha256":"…","ref":"…"}}`.
+Only identical token prefixes are reused. Compare against `--cold` and keep
+GPU runs serial. Replay never executes generated actions. Check the selected
+change on Android with the real recipient and its final response.

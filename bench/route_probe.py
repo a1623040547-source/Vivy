@@ -38,6 +38,8 @@ def main(directory):
     folder = Path(directory).resolve(strict=True)
     config = json.loads((folder / "config.json").read_text())
     assert config["model_type"] == "qwen3" and (folder / "model.safetensors").is_file()
+    from metal_lease import acquire
+    lease = acquire()
     from mlx_lm import generate, load
     from mlx_lm.sample_utils import make_sampler
     model, tok = load(str(folder))
