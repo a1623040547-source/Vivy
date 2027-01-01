@@ -21,8 +21,18 @@ CREATE TABLE space_context(thread TEXT PRIMARY KEY,scope TEXT,project TEXT);
 CREATE TABLE space_nodes(scope TEXT,rev TEXT,item TEXT,parent TEXT,merged TEXT,title TEXT,
                          at INTEGER,data TEXT,sent INTEGER,PRIMARY KEY(scope,rev));
 """)
-for sql in re.findall(r'"(CREATE INDEX IF NOT EXISTS (?:chat_pins|chats_recent|space_\w+) [^"]+)"', sessions + history):
+for sql in re.findall(r'"(CREATE INDEX IF NOT EXISTS (?:chat_handoffs|chat_pins|chats_recent|space_\w+) [^"]+)"', sessions + history):
     db.execute(sql)
+
+# Exercise the parked branch of the real relation query before paging headers.
+relations = (android / 'kernel/ChatRelations.java').read_text()
+parked = re.search(r"(SELECT thread,.*? FROM chat_state WHERE k='workspace[.]link')", relations)[1]
+db.executemany("INSERT INTO chat_state VALUES(?,'task','pending')", [(str(i),) for i in range(10000)])
+db.execute("INSERT INTO chat_state VALUES('7','workspace.link','origin')")
+assert any('chat_handoffs' in r[3] for r in db.execute("EXPLAIN QUERY PLAN " + parked))
+assert list(db.execute(parked)) == [('7', 'handoff', 'origin', '', '', '')]
+db.execute("DELETE FROM chat_state WHERE k='workspace.link'")
+assert not list(db.execute(parked))
 
 # Identical timestamps cross page boundaries. Pinned rows span more than one page.
 rows = [(str(i), 'Same title', i // 4, i % 3) for i in range(10000)]

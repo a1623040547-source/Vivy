@@ -131,6 +131,7 @@ final class Sessions {
     db.execSQL("CREATE TRIGGER IF NOT EXISTS clear_turn_public AFTER DELETE ON turns BEGIN DELETE FROM turn_public WHERE thread=OLD.thread AND seq=OLD.seq; END");
     db.execSQL("CREATE INDEX IF NOT EXISTS chats_recent ON chats(updated)");
     db.execSQL("CREATE INDEX IF NOT EXISTS chat_pins ON chat_state(thread) WHERE k='pin'");
+    db.execSQL("CREATE INDEX IF NOT EXISTS chat_handoffs ON chat_state(thread) WHERE k='workspace.link'");
     ConversationHistory.open(db);
     AcceptanceLedger.open(db);
     restoreSelection();
