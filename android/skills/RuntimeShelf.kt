@@ -122,6 +122,11 @@ internal object LocalApplications {
         fun allowed() = current.asBoolean && host.access.full() && live === host.versions.live
         fun error(code:String) = JSONObject().put("error",code)
         if (!allowed()) return error("inactive_or_access_required")
+        fun discover(code:String, id:String? = null):JSONObject {
+            val next = if (id == null) JSONObject().put("action","list")
+                else JSONObject().put("action","read").put("id",id)
+            return error(code).put("next",next)
+        }
         val op = args.getString("action")
         val id = if (op == "read" && args.optString("id").isBlank() && args.optString("name").isNotBlank()) {
             val name = args.getString("name").trim()
@@ -129,8 +134,8 @@ internal object LocalApplications {
                 val record = old.records.getJSONObject(key)
                 record.getString("source") == SOURCE && record.getString("name").equals(name, ignoreCase = true)
             }.take(2).toList()
-            if (matches.isEmpty()) return error("not_found")
-            matches.singleOrNull() ?: return error("ambiguous_name_list_ids")
+            if (matches.isEmpty()) return discover("not_found")
+            matches.singleOrNull() ?: return discover("ambiguous_name_list_ids")
         } else args.optString("id")
         fun info(key:String, record:JSONObject) = JSONObject().put("id",key)
             .put("name",record.getString("name")).put("revision",record.getString("digest"))
@@ -149,12 +154,13 @@ internal object LocalApplications {
             return error("reserved_identity")
         val path = RuntimePackages.path(id)
         val previous = prior?.let { JSONObject(it.getJSONObject("files").getString(path)) }
-        if (op == "read") return if (prior == null) error("not_found") else
+        if (op == "read") return if (prior == null) discover("not_found") else
             info(id,prior).put("html",previous!!.getString("document"))
         if (op !in setOf("create","update","remove")) return error("invalid_action")
-        if (op == "create" && prior != null) return error("already_exists_read_first")
-        if (op != "create" && (prior == null || args.optString("revision") != prior.getString("digest")))
-            return error("read_current_revision")
+        if (op == "create" && prior != null) return discover("already_exists_read_first",id)
+        if (op != "create" && prior == null) return discover("not_found")
+        if (op != "create" && args.optString("revision") != prior!!.getString("digest"))
+            return discover("read_current_revision",id)
         if (op == "remove") {
             shelf.change(old,id,null,::allowed)
             return JSONObject().put("removed",id)
@@ -168,7 +174,7 @@ internal object LocalApplications {
             val source = previous.getString("document")
             val at = source.indexOf(find)
             if (find.isEmpty() || at < 0 || at != source.lastIndexOf(find))
-                return error("read_and_match_once")
+                return discover("read_and_match_once",id)
             source.replaceRange(at, at + find.length, replacement)
         } else args.opt("html") as? String ?: return error("missing_html")
         if (name.isBlank() || name.length > 80 || name.any { it.isISOControl() } ||
