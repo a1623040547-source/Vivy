@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 
 
 
-internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directId:String?=null) {
+internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directId:String?=null, restored:WindowRoute?=null) {
     val host = s.host
     val library = host.skills.library
     val zh = host.resources.configuration.locales[0].language == "zh"
@@ -38,7 +38,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
     val members = all.flatMap { it.members }.toSet()
     val entries = all.filter { it.id !in members && it.application==applications }.sortedBy { it.id != CoreCatalog.ID }
 
-    fun visit(root: AppPage?, item: InstalledSkill, route: String = item.home) {
+    fun visit(root: AppPage?, item: InstalledSkill, route: String = item.home, restoring: Boolean = false) {
         if (!s.current()) return
         if (item.portable) {
             val body = LocalApplications.body(host,item) ?: return
@@ -48,6 +48,10 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             return
         }
         val provider = host.skills.module(item.id) as? SkillPages
+        val address = if (route == item.home && item in entries)
+            WindowRoute(if (item.application) "apps" else "skills",item.id,item.version,root != null)
+            else if (route == item.home && root == null && item.application)
+                WindowRoute("apps",item.id,item.version,false) else null
         val options: @Composable (AppPage) -> Unit = { page ->
             if (!page.interceptsBack || provider is AccountService) {
                 SkillOptions(host, item, zh, canDevelop = !page.interceptsBack) {
@@ -60,7 +64,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         }
         if (!s.trial && item.application && route == item.home && provider is SideRoom) {
             val port = RoomPort(s,item.id)
-            host.pages.open(item.name, scroll = false, action = options) { page ->
+            host.pages.open(item.name, scroll = false, action = options, address = address) { page ->
                 port.attach(page)
                 provider.Content(host,port,zh)
             }
@@ -68,7 +72,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         }
         val children = item.members.mapNotNull { id -> all.find { it.id == id } }
         fun supported(key: String) = key in item.pages && provider != null && key in provider.routes
-        if (supported(route)) {
+        if (supported(route) && !restoring) {
             try {
                 if (provider?.launchActivity(host, route) == true) return
             } catch (_: android.content.ActivityNotFoundException) {
@@ -77,7 +81,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         host.pages.open(item.name, scroll = !(supported(route) && provider?.ownsScroll(route) == true),
-            paged = supported(route) && provider?.usesPageTabs(route) == true, action = options) { page ->
+            paged = supported(route) && provider?.usesPageTabs(route) == true, action = options, address = address) { page ->
             val open: (String) -> Unit = { key ->
                 if (page.isShowing && key != route && supported(key)) visit(root ?: page, item, key)
             }
@@ -110,7 +114,15 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         if (!s.trial) (all + localApps()).find { it.id == directId }?.let { visit(null, it) }
         return
     }
-    host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false) { root ->
+    val target = restored?.takeIf { it.id.isNotEmpty() }?.let { saved ->
+        entries.singleOrNull { it.id == saved.id && it.version == saved.version } ?: return
+    }
+    if (target != null && restored?.parent == false) {
+        visit(null, target, restoring = true)
+        return
+    }
+    host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false,
+        address = WindowRoute(if (applications) "apps" else "skills","","",false)) { root ->
         val actions = LibraryActions(s,root,zh)
         if (!s.trial) LaunchedEffect(host) { host.skills.sidebar.load(host) }
         var restore by remember { mutableStateOf<InstalledChanges?>(null) }
@@ -285,6 +297,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
     }
+    if (target != null) host.pages.top?.let { visit(it, target, restoring = true) }
 }
 
 @Composable

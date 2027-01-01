@@ -34,6 +34,28 @@ internal val PageGutter = 22.dp
  * destinations stay mounted so navigating back preserves input and scroll. */
 internal class AppPages(private val host: Main) {
     private val stack = mutableListOf<AppPage>()
+    private var pending: Array<String>? = null
+    fun readWindow(state: android.os.Bundle?) { pending = state?.getStringArray("window.route") }
+    fun saveWindow(state: android.os.Bundle) {
+        if (host.recoveryThread != null || host.live?.trial == true) return
+        val page = top
+        val saved = if (page == null) pending else page.address?.takeIf { page.active }?.let {
+            it.save(host.versions.code.toLong(), host.thread, UpgradeDestination.mount(host))
+        }
+        if (saved != null) state.putStringArray("window.route", saved)
+    }
+
+    fun restoreWindowPage(explicit: Boolean) {
+        val saved = pending ?: return
+        if (!host.visible() || host.live == null || !host.live.checked) return
+        pending = null
+        if (explicit || active || host.recoveryThread != null || host.live.trial || !host.live.current()) return
+        val address = WindowRoute.read(saved, host.versions.code.toLong(), host.thread,
+            UpgradeDestination.mount(host)) ?: return
+        if (address.kind == "connection") host.connections.show(null)
+        else openSkillLibrary(host.live, address.kind == "apps", restored = address)
+    }
+
     val active get() = stack.isNotEmpty()
     var generation by mutableStateOf(0L)
         private set
@@ -74,6 +96,7 @@ internal class AppPages(private val host: Main) {
              action: (@Composable (AppPage) -> Unit)? = null,
              privateInput: Boolean = false,
              paged: Boolean = false,
+             address: WindowRoute? = null,
              content: @Composable ColumnScope.(AppPage) -> Unit) {
         if (host.isDestroyed || host.isFinishing || !host.hasWindow()) return
         settle()
@@ -83,7 +106,10 @@ internal class AppPages(private val host: Main) {
             view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             view.isSaveEnabled = false
         }
+        if (address != null && address.id.isNotEmpty() && stack.none { it.address?.id?.isNotEmpty() == true })
+            view.id = R.id.vi_skill_page
         val page = AppPage(this, view)
+        page.address = address
         stack.lastOrNull()?.active = false
         generation++
         stack.add(page)
@@ -230,6 +256,7 @@ internal class AppPages(private val host: Main) {
 }
 
 internal class AppPage(private val pages: AppPages, val view: ComposeView) {
+    var address: WindowRoute? = null
     var applicationId:String?=null
         set(value) {
             if(field==value)return

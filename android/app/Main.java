@@ -533,6 +533,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   final ExecutorService io = Executors.newSingleThreadExecutor();
 
   void save(Bundle state) {
+    pages.saveWindow(state);
     state.putInt("device.install.next",skills.getDeviceInstall().getNextRequest());
     if(pendingOutcome!=null)state.putParcelable("outcome.pending",pendingOutcome);
     if(awaitingLogDestination)state.putString("diagnostic",logTicket);
@@ -543,6 +544,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     if(state!=null)skills.getDeviceInstall().restoreCursor(state.getInt("device.install.next"));
     releaseFrame();
     screen=owner;
+    pages.readWindow(state);
     setBaseContext(owner);
     if(state!=null && pendingOutcome==null)pendingOutcome=state.getParcelable("outcome.pending");
     getWindow().setBackgroundDrawableResource(R.drawable.vi_window);
@@ -939,6 +941,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
           sessions.changed();
         }
         TaskWidget.refresh(this);
+        pages.restoreWindowPage(pendingOutcome!=null);
         UpgradeDestination.resume(this,pendingOutcome!=null);
         if(pendingOutcome!=null) openOutcome();
         else if(foreground && !running && !busy) sessions.restoreVisit();
@@ -1107,7 +1110,10 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
     restoreWindow();
     if (preview != null) preview.resumeInstallLayout();
     if(frame!=null && opening!=null)frame.invalidate();
-    if (readyForQueue) UpgradeDestination.resume(this,pendingOutcome!=null);
+    if (readyForQueue) {
+      pages.restoreWindowPage(pendingOutcome!=null);
+      UpgradeDestination.resume(this,pendingOutcome!=null);
+    }
     openOutcome();
     if (requests != null) requests.protectTransfer();
     if (live != null) Updates.watch(this);

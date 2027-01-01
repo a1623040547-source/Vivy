@@ -566,7 +566,8 @@ internal class Connections(private val host: Main) {
             edit(title,null,null,next,initial)
             return
         }
-        host.pages.open(title, privateInput = true) { page ->
+        host.pages.open(title, privateInput = true,
+            address = if (next == null && requested == null) WindowRoute("connection","","",false) else null) { page ->
             if(requested!=null)SideEffect { page.onBack={page.dismiss();host.sessions.leaveMedia()} }
             var revision by remember { mutableStateOf(initial) }
             val expected=revision

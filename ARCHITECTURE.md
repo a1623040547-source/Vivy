@@ -64,7 +64,7 @@ A reservation identifies a room, source message, exact goal, canonical project r
 
 ## From a message to an action
 
-[Main](android/app/Main.java) owns the shared process host. [ShellActivity](android/app/ShellActivity.java) attaches the window through the existing .Main entry. Compose in `android/features` renders chat, activity, and input. Sessions switches chats, Tasks creates work, and ChatRequests binds tasks, threads, and requests through cancellation and recovery.
+[Main](android/app/Main.java) owns the shared process host. [ShellActivity](android/app/ShellActivity.java) attaches the window through the existing .Main entry. WindowRoute restores an in-app destination only for the same build, conversation and project. It never replays launch actions or stores credentials. Compose in `android/features` renders chat, activity, and input. Sessions switches chats, Tasks creates work, and ChatRequests binds tasks, threads, and requests through cancellation and recovery.
 
 [ComponentInputs](android/compiler/ComponentInputs.java) resolves the runtime and builder independently on workers. The light host pins the public runtime and builder independently. Each entry must pin each compatible package version, length, signer and SHA-256 in preference order. Public development signers are ineligible. An installed prior version or bundled payload takes precedence over downloading. Compilation and preview use one selection per job and separate compiler caches per package.
 

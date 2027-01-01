@@ -32,6 +32,7 @@ public final class ShellActivity extends ComponentActivity {
   }
   @Override protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
+    host.pages.readWindow(null);
     host.outcomeIntent(intent);
     RoomShares.INSTANCE.receive(this,intent);
   }

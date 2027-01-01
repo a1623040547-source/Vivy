@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal object UpgradeDestination {
     private const val KEY="paused"
     private fun storage(a:Main)=a.getSharedPreferences("update_destination",Context.MODE_PRIVATE)
-    private fun mount(a:Main)=SessionLog.id(a.space.currentProject().ifBlank { "chat/"+a.thread })
+    fun mount(a:Main)=SessionLog.id(a.space.currentProject().ifBlank { "chat/"+a.thread })
 
     // A foreground process can disappear without onPause. Ignore teardown after onStop.
     fun pageChanged(a:Main) {
