@@ -111,7 +111,7 @@ final class Commands {
             || a.task.optJSONObject("checkpoint") == null
             || !q.getString("action").matches("list|read|search|edit")) throw new IOException();
         try {
-          return a.space.projectTool(q,true);
+          return a.space.projectCommand(q);
         } catch (IOException rejected) {
           String detail = rejected.getMessage();
           return new JSONObject()

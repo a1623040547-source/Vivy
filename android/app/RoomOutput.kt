@@ -30,27 +30,23 @@ internal object RoomReceipts {
         db.execSQL("INSERT OR REPLACE INTO room_receipt VALUES (?,?,?,?,?,?,NULL,NULL,?)",
           arrayOf(a.thread,job,start+1,EnvironmentStore.hash(room+"\u0000"+brief),project,a.access.epoch(),UUID.randomUUID().toString()))
     }
-    @JvmStatic fun saved(a:Main,h:SpaceHistory,path:WorkspacePath,prior:String,revision:String) {
+    @JvmStatic fun saved(db:SQLiteDatabase,task:JSONObject,epoch:Long,h:SpaceHistory,path:WorkspacePath,prior:String,revision:String) {
         // The authenticated project command supplies the current task. Direct edits cannot issue receipts.
-        val task=a.task
-        if(task.optString("roomOwner").isEmpty() || task.optString("roomOrigin").isEmpty() || task.optString("taskId").isEmpty() || !a.access.automatic() || !task.has("projectId"))return
-        val db=a.versions.db
+        if(task.optString("roomOwner").isEmpty() || task.optString("roomOrigin").isEmpty() || task.optString("taskId").isEmpty() || epoch < 0 || !task.has("projectId"))return
         init(db)
         db.execSQL("""UPDATE room_receipt SET base=coalesce(base,?),revision=?,
             token=CASE WHEN base IS NULL OR coalesce(revision,base)=? THEN token ELSE NULL END
             WHERE thread=? AND job=? AND seq=? AND project=? AND epoch=?""",
-            arrayOf(prior,revision,prior,a.thread,task.optString("taskId"),TurnStore.seq(task),
-                h.scope+"/"+path.project,a.access.epoch()))
+            arrayOf(prior,revision,prior,task.getString("thread"),task.optString("taskId"),TurnStore.seq(task),
+                h.scope+"/"+path.project,epoch))
     }
     // A read can justify inspecting a remaining assignment, never a saved output.
-    @JvmStatic fun inspected(a:Main,h:SpaceHistory,path:WorkspacePath,revision:String) {
-        val task=a.task
-        if(task.optString("roomOwner").isEmpty() || !a.access.automatic() || task.optBoolean("readOnly"))return
-        val db=a.versions.db
+    @JvmStatic fun inspected(db:SQLiteDatabase,task:JSONObject,epoch:Long,h:SpaceHistory,path:WorkspacePath,revision:String) {
+        if(task.optString("roomOwner").isEmpty() || epoch < 0 || task.optBoolean("readOnly"))return
         init(db)
         db.execSQL("""UPDATE room_receipt SET base=? WHERE thread=? AND job=? AND seq=?
             AND project=? AND epoch=? AND base IS NULL AND revision IS NULL""",
-            arrayOf(revision,a.thread,task.optString("taskId"),TurnStore.seq(task),h.scope+"/"+path.project,a.access.epoch()))
+            arrayOf(revision,task.getString("thread"),task.optString("taskId"),TurnStore.seq(task),h.scope+"/"+path.project,epoch))
     }
     fun resolve(a:Main,thread:String,start:Int,job:String,room:String) =
         evidence(a,thread,start,job,room,false)

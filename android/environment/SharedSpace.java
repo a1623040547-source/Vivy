@@ -354,34 +354,81 @@ final class SharedSpace {
     return files;
   }
 
-  JSONObject projectTool(JSONObject q) throws Exception { return projectTool(q,false); }
+  JSONObject projectTool(JSONObject q) throws Exception { return projectTransaction(q,cwd(),null,-1,null); }
 
-  JSONObject projectTool(JSONObject q,boolean command) throws Exception {
+  // The attached worker has its own executor. Never exchange the foreground
+  // chat's task or cached paths with a queued transaction.
+  Object projectCommand(JSONObject q) throws Exception {
     WorkspacePath path = cwd();
+    if ("list".equals(q.optString("action"))) return projectInfo();
+    long epoch = a.access.automatic() ? a.access.epoch() : -1;
+    if (!path.local() || !a.readyForRoom() || !a.task.has("roomOwner"))
+      return projectTransaction(q,path,a.task,epoch,null);
+    int generation = a.generation;
+    JSONObject task = new JSONObject(a.task,new String[]{"thread","taskId","historyEnd","roomOwner",
+        "roomOrigin","roomEpoch","projectId","targetId","localReviewJob","readOnly","reviewPath"});
+    String thread = task.getString("thread"), job = task.getString("taskId");
+    if (epoch < 0 || task.optLong("roomEpoch",-1)!=epoch || !thread.equals(a.thread))
+      throw new IOException("Assignment expired.");
+    java.util.function.BooleanSupplier active = () -> a.running && generation==a.generation
+        && a.access.full() && epoch==a.access.epoch();
+    return (AgentWorker.Work) () -> {
+      JSONObject result;
+      try {
+        result = projectTransaction(q,path,task,epoch,active);
+      } catch (IOException rejected) {
+        String reason = rejected.getMessage();
+        result = new JSONObject().put("error",reason==null ? "Project operation rejected" :
+            reason.substring(0,Math.min(240,reason.length())));
+      }
+      JSONObject ready = result;
+      return () -> {
+        if (!active.getAsBoolean() || !thread.equals(a.thread) || !job.equals(a.task.optString("taskId")))
+          throw new IOException("Assignment expired.");
+        if (ready.optBoolean("saved")) changed();
+        return ready;
+      };
+    };
+  }
+
+  private JSONObject projectTransaction(JSONObject q, WorkspacePath path, JSONObject task, long epoch,
+      java.util.function.BooleanSupplier active) throws Exception {
+    boolean command = task != null;
     SpaceHistory h = historyFor(path);
     String pkg = path.project;
-    if (pkg.isEmpty() || !h.scope.equals(bound())) throw new IOException("Wrong project.");
+    if (pkg.isEmpty() || active==null && !h.scope.equals(bound())) throw new IOException("Wrong project.");
     if ("list".equals(q.optString("action"))) return projectInfo();
     if ("edit".equals(q.optString("action"))) {
       JSONArray edits = q.getJSONArray("changes");
       for (int i=0;i<edits.length();i++) path.check(edits.getJSONObject(i).getString("path"));
     }
-    db.beginTransaction();
+    if (active==null) db.beginTransaction();
+    else db.beginTransactionNonExclusive();
     JSONObject reply;
     try {
+      if (active!=null) {
+        try (Cursor row=db.rawQuery("SELECT 1 FROM room_orders o JOIN turn_runs r ON r.thread=o.thread AND r.job=o.job"
+            +" JOIN space_context c ON c.thread=o.thread WHERE o.thread=? AND o.job=? AND o.room=? AND o.origin=?"
+            +" AND o.state='accepted' AND r.status='Running' AND c.scope=? AND c.project=?"
+            +" AND NOT EXISTS(SELECT 1 FROM room_revisions WHERE previous=o.job)",
+            new String[]{task.getString("thread"),task.getString("taskId"),task.getString("roomOwner"),
+                task.getString("roomOrigin"),h.scope,path.stored()})) {
+          if (!active.getAsBoolean() || !row.moveToFirst()) throw new IOException("Assignment expired.");
+        }
+      }
       SpaceHistory.Entry prior=h.one("app/" + pkg);
-      if(command && a.task.has("reviewPath")){
+      if(command && task.has("reviewPath")){
         RoomOrders orders=new RoomOrders(db);
-        RoomOrders.Order child=orders.byJob(a.task.getString("taskId"));
-        if(child==null || !"accepted".equals(child.state) || !child.thread.equals(a.thread)
+        RoomOrders.Order child=orders.byJob(task.getString("taskId"));
+        if(child==null || !"accepted".equals(child.state) || !child.thread.equals(task.getString("thread"))
             || !RoomReview.eligible(orders,child) || !"read".equals(q.optString("action"))
             || !new JSONObject(child.source).getString("reviewPath").equals(q.opt("path"))
             || q.has("paths") || q.optInt("offset")!=0 || !new JSONObject(child.target).getString("revision").equals(prior.rev))
           throw new IOException("Review target unavailable.");
       }
-      if (command && "edit".equals(q.optString("action")) && NoteScope.applies(a.task)) {
-        RoomOrders.Order order = new RoomOrders(db).byJob(a.task.getString("taskId"));
-        if (order == null || !"accepted".equals(order.state) || !a.thread.equals(order.thread)
+      if (command && "edit".equals(q.optString("action")) && NoteScope.applies(task)) {
+        RoomOrders.Order order = new RoomOrders(db).byJob(task.getString("taskId"));
+        if (order == null || !"accepted".equals(order.state) || !task.getString("thread").equals(order.thread)
             || !path.local() || !path.root.isEmpty() || !new JSONObject(order.source).optBoolean("note"))
           throw new IOException("Note assignment unavailable.");
         JSONObject target = new JSONObject(order.target);
@@ -389,32 +436,33 @@ final class SharedSpace {
           throw new IOException("Note project changed.");
         NoteScope.beforeWrite(h.data(prior), q.getJSONArray("changes"), target.getString("revision"), prior.rev);
       }
-      boolean research=command && "read".equals(q.optString("action")) && a.task.optBoolean("readOnly") && a.task.has("roomOwner");
+      boolean research=command && "read".equals(q.optString("action")) && task.optBoolean("readOnly") && task.has("roomOwner");
       boolean group=research && q.has("paths");
-      if(command && "search".equals(q.optString("action")) && a.task.optBoolean("readOnly") && a.task.has("roomOwner")){
+      if(command && "search".equals(q.optString("action")) && task.optBoolean("readOnly") && task.has("roomOwner")){
         reply=ProjectInspection.roomSearch(prior.rev,h.data(prior),q,path.root);
       }else reply = group ? ProjectInspection.group(prior.rev,h.data(prior),q,path.root) : ProjectFiles.run(h, prior, q);
       if(research){
-        if(a.task.has("reviewPath"))ProjectInspection.requireWholeReview(reply);
+        if(task.has("reviewPath"))ProjectInspection.requireWholeReview(reply);
         JSONArray rows=group ? reply.getJSONArray("files") : new JSONArray().put(reply);
         RoomOrders orders=new RoomOrders(db);
         String suffix=path.root.isEmpty()?"":"/"+path.root.substring(0,path.root.length()-1);
         for(int i=0;i<rows.length();i++){
           String file=rows.getJSONObject(i).getString("path");
           if(file.startsWith(path.root))
-            orders.recordRead(a.task.optString("taskId"),a.thread,h.scope+"/"+pkg+suffix,path.path,prior.rev,file);
+            orders.recordRead(task.optString("taskId"),task.getString("thread"),h.scope+"/"+pkg+suffix,path.path,prior.rev,file);
         }
       }
       if(command && !research && "read".equals(q.opt("action")) && q.optInt("offset")==0
           && prior.rev.equals(reply.opt("revision")) && reply.has("body") && !reply.has("error"))
-        RoomReceipts.inspected(a,h,path,prior.rev);
+        RoomReceipts.inspected(db,task,epoch,h,path,prior.rev);
       if(command && reply.optBoolean("saved"))
-        RoomReceipts.saved(a,h,path,prior.rev,reply.getString("revision"));
+        RoomReceipts.saved(db,task,epoch,h,path,prior.rev,reply.getString("revision"));
+      if (active!=null && !active.getAsBoolean()) throw new IOException("Assignment expired.");
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
     }
-    if (reply.optBoolean("saved")) {
+    if (active==null && reply.optBoolean("saved")) {
       changed();
       if (!path.local()) {
         a.frame.removeCallbacks(publish);
