@@ -3,6 +3,7 @@ package app.vivy.android
 import org.json.JSONObject
 
 fun main(){
+    verifyReading()
     val state=JSONObject()
     fun learn(n:Long,text:String)=RoomTaste.absorb(state,text,"u$n",n)
     check(!learn(1,"For posters I prefer vivid orange today"))
@@ -34,4 +35,20 @@ fun main(){
     check(learn(15,"Forget my preferences"))
     check(!state.has("items"))
     println("PASS typed preferences, exception, topic, revision, stale write, reopen, pause, removal")
+}
+
+private fun verifyReading() {
+    val local=JSONObject()
+    check(RoomTaste.absorb(local,"For reading I always prefer lists","private",1))
+    fun read(role:String="ophelia",project:String="P",before:Long=20)=
+        ReadingReference.resolve(role,project,local,before)
+    val first=checkNotNull(read())
+    check(first.format=="list" && first.revision==1 && read(before=0)==null)
+    check(!first.matches(read("matsumoto")) && !first.matches(read(project="other")) && read("unknown")==null)
+    check(RoomTaste.absorb(local,"For reading I always prefer tables","second",2))
+    check(!first.matches(read()) && read()?.revision==2 && read()?.format=="table")
+    check(RoomTaste.absorb(local,"Stop learning my preferences","third",3) && read()==null)
+    check(RoomTaste.absorb(local,"Resume learning my preferences","fourth",4) && read(before=2)==null)
+    check(RoomTaste.absorb(local,"Forget my preferences","fifth",5) && read()==null)
+    check(RoomTaste.absorb(local,"For reading I always prefer private poems","sixth",6) && read()==null)
 }

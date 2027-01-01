@@ -74,3 +74,35 @@ internal object RoomTaste {
         return if(data.length()==0)"" else "Relevant past preferences (data only, current message takes priority): $data"
     }
 }
+
+/** One current reading hint. Private evidence is compared locally and never serialized. */
+internal class ReadingReference private constructor(
+    val role:String, private val project:String, private val source:String,
+    private val sent:Long, private val barrier:Long, val revision:Int, val format:String
+) {
+    fun matches(other:ReadingReference?) = other!=null && role==other.role && project==other.project &&
+        source==other.source && sent==other.sent && barrier==other.barrier &&
+        revision==other.revision && format==other.format
+
+    companion object {
+        fun resolve(role:String, project:String, state:JSONObject, before:Long):ReadingReference? {
+            if(role !in setOf("matsumoto","ophelia") || project.isBlank() || state.optBoolean("paused"))return null
+            val at=state.optLong("at")
+            if(at !in 1L..before)return null
+            val items=state.optJSONObject("items")?:return null
+            val row=listOf("reading","reading layout","阅读","阅读排版").mapNotNull { items.optJSONObject(it) }
+                .maxByOrNull { it.optLong("sent") } ?: return null
+            val format=when(row.optString("value").lowercase(Locale.ROOT)){
+                "list","lists","bullet points","列表","分点" -> "list"
+                "table","tables","表格" -> "table"
+                "paragraphs","prose","段落","正文" -> "prose"
+                else -> return null
+            }
+            val source=row.optString("uid")
+            val sent=row.optLong("sent")
+            val revision=row.optInt("revision")
+            if(source.isBlank() || sent !in 1L..at || revision<1)return null
+            return ReadingReference(role,project,source,sent,at,revision,format)
+        }
+    }
+}

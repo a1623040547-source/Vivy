@@ -32,6 +32,45 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             ).use { row -> row.moveToFirst() }
         }
     }
+    /** No persistent grant. Only a foreground reader can choose the profile, even in automatic mode. */
+    fun readingOnce(chapter:String, enabled:()->Boolean, answer:(ReadingReference?)->Unit) {
+        fun eligible() = source?.id=="archive" && page==null && current() && host.authorized &&
+            host.agentScope==null && !host.task.has("scheduledBy") && !host.task.has("roomOwner") &&
+            !host.task.optBoolean("userStopped") && enabled()
+        if(!eligible())return fail("unavailable")
+        val epoch=host.access.epoch()
+        val account=host.gateway.profileKey()
+        val before=System.currentTimeMillis()
+        fun target()=host.space.target().also { check(!it.optBoolean("unavailable")) }
+        val mount=runCatching { target() }.getOrNull()?:return fail("unavailable")
+        val project=mount.getString("id")
+        fun active()=runCatching { eligible() && host.access.epoch()==epoch &&
+            host.gateway.profileKey()==account && target().let { now ->
+                listOf("id","path","revision").all { now.getString(it)==mount.getString(it) }
+            } }.getOrDefault(false)
+        ask(t("Use a reading preference once?","本次使用阅读偏好？"),
+            chapter+" · "+mount.optString("projectName").take(42)+"\n"+
+            t("Send only the chosen source, format and revision to this chat’s model. No notes or messages.",
+              "仅向本次对话模型提供所选来源、排版格式和修订号，不传笔记或消息。"),"",
+            listOf(SkillChoice("Matsumoto",""),SkillChoice("Ophelia",""))) { choice ->
+            val role=when(choice){"Matsumoto"->"matsumoto";"Ophelia"->"ophelia";else->return@ask fail("declined")}
+            if(!active())return@ask fail("stale")
+            val store=SkillUserSpace(host,role).data
+            fun read()=runCatching { ReadingReference.resolve(role,project,
+                JSONObject(store.getString("taste."+project,"{}")!!),before) }.getOrNull()
+            host.io.execute {
+                if(!current())return@execute
+                val ref=read()
+                host.runOnUiThread {
+                    if(!active())fail("stale")
+                    else if(ref==null)answer(null)
+                    else if(!ref.matches(read()))fail("stale")
+                    else answer(ref)
+                }
+            }
+        }
+    }
+
     fun comparison(snapshot:JSONObject?) {
         val owner=host.task.optString("roomOwner")
         val origin=host.task.optString("roomOrigin")
