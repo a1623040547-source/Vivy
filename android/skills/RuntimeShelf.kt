@@ -51,17 +51,23 @@ internal class RuntimeShelf(private val host: Main) {
     private fun publish(expected: RuntimePackages, next: RuntimePackages, current: () -> Boolean) {
         synchronized(lock) {
             if (!current() || expected !== snapshot()) throw SkillImport.Conflict("stale")
+            val payload=next.records.toString().toByteArray()
             val stream = disk.startWrite()
             try {
-                stream.write(next.records.toString().toByteArray())
+                stream.write(payload)
                 if (!current()) throw SkillImport.Conflict("stale")
+                stream.fd.sync()
                 disk.finishWrite(stream)
             } catch (e: Exception) {
                 disk.failWrite(stream)
                 throw e
             }
-            packages = next
+            // AtomicFile may log a failed rename without throwing. A failed
+            // readback must invalidate all cached views and cannot certify a write.
             generation.value++
+            if (!disk.readFully().contentEquals(payload))
+                throw java.io.IOException("Application commit unconfirmed")
+            packages = next
             loaded = generation.value
         }
     }
@@ -99,6 +105,10 @@ internal class RuntimeShelf(private val host: Main) {
 // never participate in edits, even when they have the same display name.
 internal object LocalApplications {
     private const val SOURCE = "Vivy local application"
+
+    @JvmStatic fun confirms(host:Main, marker:JSONObject, token:String):Boolean =
+        host.access.full() && SkillDelivery.currentApplication(marker,token,host.access.epoch(),
+            host.skills.library.shelf.snapshot().records,SOURCE)
 
     private fun source(host:Main, item:InstalledSkill):JSONObject? {
         if (!item.portable || !item.application) return null

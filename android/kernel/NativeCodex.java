@@ -695,11 +695,12 @@ final class NativeCodex {
       if(repairedSkill!=null) {
         JSONObject saved=new JSONObject(repairedSkill);
         if(waitToken.equals(saved.optString("token")) && saved.getLong("epoch")==host.access.epoch())
-          SkillDelivery.restore(source.getJSONArray("input"),saved,proof(source,saved.getString("call")));
+          SkillDelivery.restore(source.getJSONArray("input"),saved,proof(source,saved.getString("call")),true);
       }
       if(recovery!=null && recovery.startsWith(SkillDelivery.PREFIX)) {
         JSONObject marker=new JSONObject(recovery.substring(SkillDelivery.PREFIX.length()));
-        if(!SkillDelivery.matches(host.task,marker,waitToken,chat,host.access.epoch(),host.task.getJSONObject("skillBindings"))
+        if(!(marker.has("application") ? LocalApplications.confirms(host,marker,waitToken)
+            : SkillDelivery.matches(host.task,marker,waitToken,chat,host.access.epoch(),host.task.getJSONObject("skillBindings")))
             || !SkillDelivery.restore(source.getJSONArray("input"),marker,proof(source,marker.getString("call"))))
           throw new ModelFailure("changed");
         repairedSkill=marker.put("epoch",host.access.epoch()).toString();
@@ -1696,7 +1697,19 @@ final class NativeCodex {
               }
               if(tool.equals("vivy_application")){
                 problem="Application change unavailable. Check access, package size and current revision.";
-                result=LocalApplications.call(host,args,()->!closed && task.equals(host.task.optString("taskId")));
+                long epoch=host.access.epoch();
+                result=LocalApplications.call(host,args,()->!closed && task.equals(host.task.optString("taskId"))
+                    && epoch==host.access.epoch());
+                if(media==null && !tools.researchOnly && !tools.planning && !host.task.has("inFlightOp")) {
+                  JSONObject saved=SkillDelivery.application(args,result,waitToken,requestProof,p.getString("callId"),epoch);
+                  if(saved!=null && LocalApplications.confirms(host,saved,waitToken)) {
+                    synchronized(this) {
+                      var waits=host.getSharedPreferences("native_wait",0);
+                      if(!closed && !waits.contains(waitToken))
+                        waits.edit().putString(waitToken,SkillDelivery.PREFIX+saved).commit();
+                    }
+                  }
+                }
               }else if(tool.equals("task_review")){
                 problem="Review unavailable. Save a short local text file in this job first, without pending edits. The full JSON read must fit 10486 characters.";
                 if(worker || !turnId.equals(p.optString("turnId")) || closed || delta().length()!=0)throw new IOException();

@@ -388,7 +388,8 @@ final class ChatRequests {
       try {
         JSONObject marker=proof.isEmpty() ? a.task.getJSONObject("skillCall").getJSONObject("outbox")
             : new JSONObject(proof.substring(SkillDelivery.PREFIX.length()));
-        if(!SkillDelivery.matches(a.task,marker,token,a.thread,a.access.epoch(),a.skills.getLibrary().bindings()))
+        if(marker.has("application") ? !LocalApplications.confirms(a,marker,token)
+            : !SkillDelivery.matches(a.task,marker,token,a.thread,a.access.epoch(),a.skills.getLibrary().bindings()))
           return false;
       } catch(Exception invalid) { return false; }
     }

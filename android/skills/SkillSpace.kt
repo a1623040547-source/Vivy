@@ -223,23 +223,23 @@ internal class SkillSpace(private val host: Main) {
         host.task.put("inFlightOp",operation).put("skillCall",call.put("operation",operation))
         if (!read) call.put("effectEpoch",host.access.epoch())
         checkpoint("started")
-        val guide = SkillGuide(host,source=module) { result ->
+        val guide = SkillGuide(host,source=module) { raw ->
             val activeCall = host.task.optJSONObject("skillCall")
             if (activeCall != null && !activeCall.optBoolean("ended") &&
                 activeCall.optString("callId") == call.getString("callId") &&
                 activeCall.optString("binding") == active.binding &&
                 activeCall.optString("thread") == host.thread &&
                 activeCall.optString("taskId") == host.task.optString("taskId")) {
-                val code = result.optString("code")
-                val state = when {
-                    code == "unconfirmed" || code == "partial" -> "uncertain"
-                    code == "declined" -> "cancelled"
-                    result.optBoolean("ok") -> "completed"
-                    else -> "failed"
+                val spec = active.actionSpecs.getJSONObject(action)
+                val state = SkillDelivery.phase(spec,raw)
+                val result = when {
+                    state=="uncertain" && raw.optBoolean("ok") -> failure("unconfirmed")
+                    state=="cancelled" && raw.optBoolean("ok") -> failure("declined")
+                    else -> raw
                 }
                 if (state == "completed" && !read && host.running &&
                     SkillDelivery.owner(host.task,activeCall,host.thread,call.getString("taskId"))) {
-                    host.requests.stageSkill(activeCall,active.actionSpecs.getJSONObject(action),result)
+                    host.requests.stageSkill(activeCall,spec,result)
                 }
                 TaskActivity.skillResult(host, result)
                 activeCall.put("phase",state).put("ended",true).put("seq",activeCall.getInt("seq")+1)

@@ -42,14 +42,33 @@ final class SkillDelivery {
         && call.optString("operation").equals(task.optString("inFlightOp"));
   }
 
+  static String phase(JSONObject spec, JSONObject result) throws JSONException {
+    String code=result.optString("code");
+    if(code.matches("declined|cancelled|canceled"))return "cancelled";
+    if(code.matches("partial|uncertain|unconfirmed"))return "uncertain";
+    if(!Boolean.TRUE.equals(result.opt("ok")))return "failed";
+    if(!"receipt".equals(spec.optString("evidence")))return "completed";
+    if(!Boolean.TRUE.equals(result.opt("verified")) || result.has("error") || !code.isEmpty()
+        || result.optBoolean("userReported"))return "uncertain";
+    String field=spec.optString("proof");
+    JSONObject outputs=spec.optJSONObject("outputs");
+    JSONArray expected=spec.optJSONArray("expected");
+    if(outputs==null || expected==null || !(result.opt(field) instanceof String))return "uncertain";
+    String format=outputs.optString(field), value=result.getString(field);
+    if("revision".equals(format) ? !value.matches("[a-fA-F0-9]{40}([a-fA-F0-9]{24})?")
+        : !("id".equals(format) && value.matches("[a-zA-Z0-9_-]{1,96}")))return "uncertain";
+    for(int i=0;i<expected.length();i++)
+      if(expected.getString(i).equals(result.optString("status")))return "completed";
+    return "uncertain";
+  }
+
   static boolean stage(JSONObject task, JSONObject call, JSONObject spec, JSONObject result,
       String token, String before, String span, String target, long epoch) throws JSONException {
     if (target==null || target.isEmpty() || call == null || call != task.optJSONObject("skillCall")
         || !owner(task,call,task.optString("thread"),task.optString("taskId"))
         || token.isEmpty() || before == null || before.isEmpty() || span == null || span.isEmpty()
         || task.optBoolean("manual") || task.optBoolean("sentMedia") || task.has("scheduledRoutine")
-        || !Boolean.TRUE.equals(result.opt("ok")) || !Boolean.TRUE.equals(result.opt("verified"))
-        || result.optBoolean("sourceEdited") || result.optBoolean("userReported") || result.has("code")
+        || !"completed".equals(phase(spec,result)) || result.optBoolean("sourceEdited")
         || !"receipt".equals(spec.optString("evidence")) || call.optLong("effectEpoch",-1)!=epoch)
       return false;
     String ns=call.getString("namespace"), action=call.getString("action"), op=call.getString("operation");
@@ -57,10 +76,7 @@ final class SkillDelivery {
     if (!op.startsWith(prefix) || !op.substring(prefix.length()).matches("[0-9a-f]{32}")) return false;
     String field=spec.getString("proof"), format=spec.getJSONObject("outputs").getString(field);
     String value=result.optString(field), status=result.optString("status");
-    boolean expected=false;
-    JSONArray states=spec.getJSONArray("expected");
-    for(int i=0;i<states.length();i++) if(states.getString(i).equals(status))expected=true;
-    if (!expected || !"revision".equals(format) || !value.matches("[a-fA-F0-9]{40}([a-fA-F0-9]{24})?"))return false;
+    if(!"revision".equals(format))return false;
     JSONObject receipt=new JSONObject().put("namespace",ns).put("action",action).put("ok",true)
         .put("verified",true).put("status",status).put(field,value);
     JSONObject outputs=spec.getJSONObject("outputs");
@@ -112,7 +128,7 @@ final class SkillDelivery {
   }
 
   private static boolean confirmed(JSONObject saved, JSONObject receipt) throws JSONException {
-    if(saved.has("code") || saved.optBoolean("userReported") || saved.has("error"))return false;
+    if((saved.has("ok") && !Boolean.TRUE.equals(saved.opt("ok"))) || saved.has("code") || saved.optBoolean("userReported") || saved.has("error"))return false;
     for(java.util.Iterator<String> it=receipt.keys();it.hasNext();) {
       String k=it.next();
       if(!receipt.get(k).equals(saved.opt(k)))return false;
@@ -120,18 +136,66 @@ final class SkillDelivery {
     return true;
   }
 
+  // Native application calls bypass the JS checkpoint. Keep only the committed
+  // identity and revision, never the document, display name or edit text.
+  static JSONObject application(JSONObject args, JSONObject result,String token,String before,
+      String span,long epoch) throws JSONException {
+    String action=args.optString("action"), id=args.optString("id");
+    if(id.isEmpty() || token.isEmpty() || before==null || before.isEmpty() || span.isEmpty()
+        || (result.has("ok") && !Boolean.TRUE.equals(result.opt("ok")))
+        || result.has("error") || result.has("code") || !action.matches("create|update|remove"))return null;
+    JSONObject receipt=new JSONObject();
+    if(action.equals("remove")) {
+      if(!id.equals(result.optString("removed")) || args.optString("revision").isEmpty())return null;
+      receipt.put("removed",id);
+    } else {
+      if(!id.equals(result.optString("id")) || !Boolean.TRUE.equals(result.opt("registered"))
+          || !Boolean.TRUE.equals(result.opt("enabled")) || !result.optString("revision").matches("[a-f0-9]{64}"))
+        return null;
+      receipt.put("id",id).put("registered",true).put("enabled",true)
+          .put("revision",result.getString("revision")).put("version",result.getString("version"));
+    }
+    return new JSONObject().put("application",id).put("action",action).put("target",digest(args))
+        .put("call",span).put("token",token).put("before",before).put("epoch",epoch).put("receipt",receipt);
+  }
+
+  static boolean currentApplication(JSONObject marker,String token,long epoch,JSONObject records,String source)
+      throws JSONException {
+    if(!token.equals(marker.getString("token")) || marker.getLong("epoch")!=epoch)return false;
+    String id=marker.getString("application");
+    JSONObject receipt=marker.getJSONObject("receipt");
+    if("remove".equals(marker.getString("action")))
+      return !records.has(id) && id.equals(receipt.getString("removed"));
+    JSONObject entry=records.optJSONObject(id);
+    return entry!=null && entry.optBoolean("enabled") && source.equals(entry.optString("source"))
+        && id.equals(receipt.getString("id")) && receipt.getString("revision").equals(entry.getString("digest"))
+        && receipt.getString("version").equals(entry.getString("version"));
+  }
+
   static boolean restore(JSONArray rows, JSONObject marker, String before) throws JSONException {
+    return restore(rows,marker,before,false);
+  }
+
+  static boolean restore(JSONArray rows, JSONObject marker, String before, boolean historical) throws JSONException {
     String span=marker.getString("call");
     if(span.isEmpty() || !marker.getString("before").equals(before))return false;
     JSONObject receipt=marker.getJSONObject("receipt"), output=null;
     boolean found=false;
     for(int i=0;i<rows.length();i++) {
       JSONObject row=rows.getJSONObject(i);
-      if(!span.equals(row.optString("call_id")))continue;
+      boolean app=marker.has("application");
+      if(!span.equals(row.optString("call_id"))) {
+        if(app && found && row.optString("type").endsWith("_call") && (!historical || output==null))return false;
+        continue;
+      }
       if("function_call".equals(row.optString("type"))) {
-        if(found || !"skill_call".equals(row.optString("name")))return false;
+        if(found || !(app?"vivy_application":"skill_call").equals(row.optString("name")))return false;
         JSONObject args=new JSONObject(row.getString("arguments"));
-        if(!marker.getString("target").equals(digest(args)) || !receipt.getString("namespace").equals(args.optString("namespace"))
+        if(!marker.getString("target").equals(digest(args)))return false;
+        if(app) {
+          if(!marker.getString("application").equals(args.optString("id"))
+              || !marker.getString("action").equals(args.optString("action")))return false;
+        } else if(!receipt.getString("namespace").equals(args.optString("namespace"))
             || !receipt.getString("action").equals(args.optString("action")))return false;
         found=true;
       } else if(found && output==null && "function_call_output".equals(row.optString("type"))) {
