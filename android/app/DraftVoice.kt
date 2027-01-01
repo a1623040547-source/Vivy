@@ -126,10 +126,20 @@ internal fun VoiceDraftButton(host: Main, owner: Any, draft: String, limit: Int,
                                 else -> failure
                             })
                         }
-                        override fun onResults(results: Bundle?) {
-                            if (active !== engine) return
-                            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        private var segments = ""
+                        private fun transcript(result: Bundle?) =
+                            result?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 ?.firstOrNull()?.trim().orEmpty()
+
+                        override fun onSegmentResults(segmentResults: Bundle) {
+                            if (active !== engine) return
+                            segments = VoiceText.append(segments, transcript(segmentResults))
+                            if (segments.length > limit) fail(host.getString(R.string.vi_dictation_limit, limit))
+                        }
+                        override fun onEndOfSegmentedSession() = commit(segments)
+                        override fun onResults(results: Bundle?) = commit(transcript(results).ifEmpty { segments })
+                        private fun commit(spoken: String) {
+                            if (active !== engine) return
                             if (!valid()) { cancel(); return }
                             if (text != original) { fail(mismatch); return }
                             if (spoken.isEmpty()) { fail(silence); return }
