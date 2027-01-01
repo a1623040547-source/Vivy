@@ -1723,9 +1723,12 @@ final class NativeCodex {
                   (deniedView!=null || host.providers.excludesImage(revision,Gateway.modelId(transport.config()))))
                 page=ConnectionCapabilities.viewUnavailable();
               else {
-                String owner=roomOwner.isEmpty() && tools.checkout && tools.workspace!=null && host.access.full()
-                    ? WorkspaceTransfer.importOwner(tools.workspace.optJSONObject("brief"),read,chat) : chat;
-                page=new AttachmentFiles(host).access(owner,read,userSeq,task,roomImports,picture->{
+                JSONObject brief=roomOwner.isEmpty() && !foregroundRoom && receiptJob.isEmpty() &&
+                    tools.checkout && tools.workspace!=null && host.access.full()
+                    ? tools.workspace.optJSONObject("brief") : null;
+                var target=WorkspaceTransfer.resolveImport(brief,read,chat);
+                page=target.problem()!=null ? target.problem() :
+                    new AttachmentFiles(host).access(target.thread(),target.args(),userSeq,task,roomImports,picture->{
                   checkRoomReader();
                   if(media!=null)throw new IllegalStateException();
                   viewCall=p.optString("callId");

@@ -50,14 +50,28 @@ final class WorkspaceTransfer {
     return brief;
   }
 
-  static String importOwner(JSONObject brief,JSONObject args,String fallback) throws Exception {
-    JSONArray imports=brief==null?null:brief.optJSONArray("imports");
-    if(imports!=null)for(int i=0;i<imports.length();i++){
-      JSONObject grant=imports.getJSONObject(i);
-      if(grant.getString("ref").equals(args.opt("ref")) && grant.getString("sha256").equals(args.opt("sha256")))
-        return brief.getString("threadId");
+  record ImportRead(String thread, JSONObject args, JSONObject problem) {}
+
+  // Only the active transfer grants access. A digest must never trigger a
+  // digest-wide lookup in the source chat, even when it has just one grant.
+  static ImportRead resolveImport(JSONObject brief,JSONObject args,String fallback) throws Exception {
+    ImportRead local=new ImportRead(fallback,args,null);
+    JSONArray grants=brief==null?null:brief.optJSONArray("imports");
+    if(grants==null || !(args.opt("sha256") instanceof String sha) || !sha.matches("[0-9a-f]{64}"))return local;
+    JSONArray choices=new JSONArray();
+    for(int i=0;i<grants.length();i++){
+      JSONObject grant=grants.getJSONObject(i);
+      if(!sha.equals(grant.opt("sha256")))continue;
+      String ref=grant.getString("ref");
+      if(args.has("ref")){
+        if(ref.equals(args.opt("ref")))return new ImportRead(brief.getString("threadId"),args,null);
+      }else choices.put(new JSONObject().put("ref",ref).put("name",grant.optString("name")));
     }
-    return fallback;
+    if(choices.length()==0)return local;
+    if(choices.length()>1)return new ImportRead(fallback,args,new JSONObject()
+        .put("error","ambiguous_attachment").put("choices",choices));
+    JSONObject bound=new JSONObject(args.toString()).put("ref",choices.getJSONObject(0).getString("ref"));
+    return new ImportRead(brief.getString("threadId"),bound,null);
   }
 
   static JSONObject active(JSONObject link,String session,String task,String path) throws Exception {

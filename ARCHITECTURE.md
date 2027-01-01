@@ -408,3 +408,5 @@ The live screen and chat or room own one session. Leaving, cancelling, failing, 
 Use bench/voice-draft-mock.py only in an isolated test copy to exercise partial, final and late callbacks. With an injected PCM source a segmented recognizer can deliver several stable segments. Commit them together on completion. Microphone recognition uses the provider’s normal endpoint detection.
 
 After a native catalog rotation, ordinary full-access chats recover bounded same-project excerpts and attachment references. Worker, receipt and scheduled turns stay isolated. Native auto-compaction starts at 70% of effective capacity, bounded by published model and active research-route windows when known.
+
+For an active full-access project handoff, a digest-only attachment read binds to one exact transferred reference before accessing source storage. Multiple grants return choices. Unmatched or explicitly different references never search the source by digest.
