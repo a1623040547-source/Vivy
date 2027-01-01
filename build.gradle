@@ -110,14 +110,16 @@ android {
                 if (trial != Boolean.parseBoolean(manifest.getProperty("localTrial")))
                     throw new GradleException("Component channel mismatch")
                 def payload = new File(outDir, 'component-inputs')
+                def inputAssets = [file("$core/assets"), new File(embedded, 'assets')]
+                def inputLibraries = [file("$core/jniLibs"), new File(embedded, 'jniLibs')]
                 def stage = tasks.register('stageHostInputs', Sync) {
                     into payload
                     from(pins) { into "assets" }
-                    from(file("$core/assets"), new File(embedded, 'assets')) {
+                    from(inputAssets) {
                         into 'assets'
                         exclude 'kit.xz', 'kit.id', 'components.properties'
                     }
-                    from(file("$core/jniLibs"), new File(embedded, 'jniLibs')) {
+                    from(inputLibraries) {
                         into 'jniLibs'
                         exclude '**/libvivycore.so', '**/libaapt2.so', '**/libjrun.so'
                     }
