@@ -4,7 +4,7 @@
     <string name="vi_sdk_accept">同意并下载</string>
     <string name="vi_setup_changed">草稿已更改，请核对后再构建。</string>
     <string name="vi_setup_return">请返回原会话完成编译准备。草稿已保留。</string>
-    <string name="vi_setup_held">本轮排除了安装，未启动构建。草稿已保留。</string>
+    <string name="vi_setup_held">已按要求暂停安装，草稿已保留。</string>
     <string name="vi_setup_builder">编译器尚未就绪，未开始构建。草稿已保留。</string>
     <string name="vi_setup_cancelled">已取消，未下载 SDK 或启动构建。</string>
     <string name="vi_setup_terms">无法获取或核验 Google 的 SDK 条款，未开始下载。</string>

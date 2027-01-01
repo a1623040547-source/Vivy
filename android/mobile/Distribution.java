@@ -174,11 +174,16 @@ final class Distribution {
         : " built and verified. Submitting for installation.");
   }
 
+  static boolean installationPaused(Main a) {
+    if (a.task == null || !InstallScope.held(a.task)) return false;
+    String reason = a.getString(R.string.vi_setup_held);
+    UpgradeJournal.blocked(a, reason);
+    finish(a, reason, "Paused");
+    return true;
+  }
+
   static void submit(Main a) throws Exception {
-    if (InstallScope.held(a.task)) {
-      finish(a, a.getString(R.string.vi_setup_held), "Paused");
-      return;
-    }
+    if (installationPaused(a)) return;
     boolean zh = a.outcomes.chinese();
     TaskActivity.mark(a,"install");
     JSONObject task = a.task;

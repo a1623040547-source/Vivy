@@ -4,7 +4,7 @@
     <string name="vi_sdk_accept">Accept &amp; download</string>
     <string name="vi_setup_changed">Draft changed. Review it before building.</string>
     <string name="vi_setup_return">Return to the original chat to finish compiler setup. Draft retained.</string>
-    <string name="vi_setup_held">Compiler installation excluded. No build started. Draft retained.</string>
+    <string name="vi_setup_held">Installation paused as requested. Draft retained.</string>
     <string name="vi_setup_builder">Compiler setup incomplete. No build started. Draft retained.</string>
     <string name="vi_setup_cancelled">Cancelled. No SDK download or build started.</string>
     <string name="vi_setup_terms">Could not load or verify Google’s SDK terms. No SDK download started.</string>

@@ -245,11 +245,7 @@ public class Updates extends BroadcastReceiver {
 
   static void install(Main a, File file) throws Exception {
     // Recheck after the source-consent Activity, before handing any file to Android.
-    if (a.task != null && InstallScope.held(a.task)) {
-      UpgradeJournal.blocked(a, a.getString(R.string.vi_setup_held));
-      a.builder.pause(a.getString(R.string.vi_setup_held));
-      return;
-    }
+    if (Distribution.installationPaused(a)) return;
     try {
       Distribution.checkTarget(a);
       startInstall(a, file);
