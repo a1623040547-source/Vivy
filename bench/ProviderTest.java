@@ -1190,6 +1190,9 @@ final class ProviderTest {
     for(int i=0;i<full.definitions.length();i++){
       JSONObject row=full.definitions.getJSONObject(i);
       if(row.getString("name").equals("vivy_application")) {
+        JSONObject fields=row.getJSONObject("inputSchema").getJSONObject("properties");
+        for(String field:new String[]{"id","name","revision","find","replace","html"})
+          check(fields.getJSONObject(field).getString("type").equals("string"));
         JSONArray required=row.getJSONObject("inputSchema").getJSONArray("required");
         check(required.length()==1 && required.getString(0).equals("action"));
       }

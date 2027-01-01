@@ -123,7 +123,15 @@ internal object LocalApplications {
         fun error(code:String) = JSONObject().put("error",code)
         if (!allowed()) return error("inactive_or_access_required")
         val op = args.getString("action")
-        val id = args.optString("id")
+        val id = if (op == "read" && args.optString("id").isBlank() && args.optString("name").isNotBlank()) {
+            val name = args.getString("name").trim()
+            val matches = old.records.keys().asSequence().filter { key ->
+                val record = old.records.getJSONObject(key)
+                record.getString("source") == SOURCE && record.getString("name").equals(name, ignoreCase = true)
+            }.take(2).toList()
+            if (matches.isEmpty()) return error("not_found")
+            matches.singleOrNull() ?: return error("ambiguous_name_list_ids")
+        } else args.optString("id")
         fun info(key:String, record:JSONObject) = JSONObject().put("id",key)
             .put("name",record.getString("name")).put("revision",record.getString("digest"))
             .put("enabled",record.getBoolean("enabled")).put("version",record.getString("version"))
@@ -153,7 +161,16 @@ internal object LocalApplications {
         }
         if (prior != null && !prior.getBoolean("enabled")) return error("disabled")
         val name = args.optString("name",previous?.getString("name").orEmpty()).trim()
-        val html = args.opt("html") as? String ?: return error("missing_html")
+        val html = if (args.has("find") || args.has("replace")) {
+            if (op != "update" || args.has("html") || previous == null) return error("invalid_edit")
+            val find = args.opt("find") as? String ?: return error("invalid_edit")
+            val replacement = args.opt("replace") as? String ?: return error("invalid_edit")
+            val source = previous.getString("document")
+            val at = source.indexOf(find)
+            if (find.isEmpty() || at < 0 || at != source.lastIndexOf(find))
+                return error("read_and_match_once")
+            source.replaceRange(at, at + find.length, replacement)
+        } else args.opt("html") as? String ?: return error("missing_html")
         if (name.isBlank() || name.length > 80 || name.any { it.isISOControl() } ||
             !html.contains(Regex("<(html|body|!doctype|main|div|section|button|head|article)\\b",RegexOption.IGNORE_CASE)))
             return error("supply_name_and_html_document")
