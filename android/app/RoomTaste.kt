@@ -16,6 +16,20 @@ internal object RoomTaste {
     private fun clean(text:String)=text.trim().trimEnd('.','。','!','！').trim()
     private fun key(s:String)=s.trim().lowercase(Locale.ROOT)
 
+    val readingTopics = listOf("reading","reading layout","阅读","阅读排版")
+    fun format(value:String):String?=when(value.lowercase(Locale.ROOT)){
+        "list","lists","bullet points","列表","分点" -> "list"
+        "table","tables","表格" -> "table"
+        "paragraphs","prose","段落","正文" -> "prose"
+        else -> null
+    }
+
+    // A reading genre is independent of a layout. Only merge recognized formats.
+    private fun topics(items:JSONObject,name:String,layout:Boolean):List<String> {
+        if(name !in readingTopics || !layout)return listOf(name)
+        return readingTopics.filter { it==name || format(items.optJSONObject(it)?.optString("value").orEmpty())!=null }
+    }
+
     // A correction replaces just one topic. No unbounded log of statements.
     fun absorb(state:JSONObject,text:String,uid:String,sent:Long):Boolean {
         if(sent<=state.optLong("at") || uid.isBlank() || text.length>112)return false
@@ -30,8 +44,10 @@ internal object RoomTaste {
                 val removal=erase.matchEntire(raw)
                 if(removal!=null){
                     val name=key(removal.groupValues.drop(1).first { it.isNotBlank() })
-                    if(!items.has(name))return false
-                    items.remove(name)
+                    val exact=items.optJSONObject(name)
+                    val matches=topics(items,name,exact==null || format(exact.optString("value"))!=null).filter { items.has(it) }
+                    if(matches.isEmpty())return false
+                    matches.forEach { items.remove(it) }
                 }else{
                     if(state.optBoolean("paused") || temporary.containsMatchIn(raw) || unsafe.containsMatchIn(raw))return false
                     val match=en.matchEntire(raw)?:zh.matchEntire(raw)?:return false
@@ -43,9 +59,11 @@ internal object RoomTaste {
                             else -> return false
                         }
                     })
-                    if(subject.length !in 2..25 || v.length !in 2..55 || (!items.has(subject) && items.length()>=64))return false
-                    val prior=items.optJSONObject(subject)
+                    val keys=topics(items,subject,format(v)!=null)
+                    val prior=keys.mapNotNull { items.optJSONObject(it) }.maxByOrNull { it.optLong("sent") }
+                    if(subject.length !in 2..25 || v.length !in 2..55 || (prior==null && items.length()>=64))return false
                     if(prior?.optString("uid")==uid)return false
+                    keys.filterNot { it==subject }.forEach { items.remove(it) }
                     items.put(subject,JSONObject().put("value",v).put("uid",uid).put("sent",sent)
                         .put("revision",1+(prior?.optInt("revision")?:0)))
                     state.put("items",items)
@@ -112,14 +130,10 @@ internal class ReadingReference private constructor(
             val at=state.optLong("at")
             if(at !in 1L..before)return null
             val items=state.optJSONObject("items")?:return null
-            val row=listOf("reading","reading layout","阅读","阅读排版").mapNotNull { items.optJSONObject(it) }
+            val row=RoomTaste.readingTopics.mapNotNull { items.optJSONObject(it) }
+                .filter { RoomTaste.format(it.optString("value"))!=null }
                 .maxByOrNull { it.optLong("sent") } ?: return null
-            val format=when(row.optString("value").lowercase(Locale.ROOT)){
-                "list","lists","bullet points","列表","分点" -> "list"
-                "table","tables","表格" -> "table"
-                "paragraphs","prose","段落","正文" -> "prose"
-                else -> return null
-            }
+            val format=RoomTaste.format(row.optString("value")) ?: return null
             val source=row.optString("uid")
             val sent=row.optLong("sent")
             val revision=row.optInt("revision")
