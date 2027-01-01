@@ -6,6 +6,17 @@ from pathlib import Path
 
 
 class PublicOwner(unittest.TestCase):
+    def test_accepted_steer_consumes_only_matching_input(self):
+        source = (Path(__file__).resolve().parents[1] / "android/kernel/Sessions.java").read_text()
+        sql = re.search(r'"(DELETE FROM kv WHERE k=\'composer\' AND v=[^"]+)"', source).group(1)
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT)")
+        db.executemany("INSERT INTO kv VALUES (?,?)", [("composer", " first "), ("context.id", "A")])
+        for args, count in [((" first ", "B"),0), (("older", "A"),0),
+                            ((" first ", "A"),1), ((" first ", "A"),0)]:
+            self.assertEqual(db.execute(sql, args).rowcount, count)
+        self.assertEqual(db.execute("SELECT v FROM kv").fetchall(), [("A",)])
+
     def test_cancel_and_reuse(self):
         java = (Path(__file__).resolve().parents[1] / "android/kernel/TurnStore.java").read_text()
         guard = java.split("String owner = ", 1)[1].split(";", 1)[0]

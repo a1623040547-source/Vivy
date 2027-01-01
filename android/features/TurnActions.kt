@@ -69,12 +69,16 @@ import java.util.UUID
                     })},modifier=Modifier.clickable(enabled=allowed,role=Role.Button){
                         choosing=false
                         val draft=s.draft
+                        val owner=host.thread
                         if(!s.current() || sending || draft.isBlank())return@clickable
                         sending=true
                         if(target!=host.requests.steerTarget() ||
                             !host.requests.steer(UUID.randomUUID().toString(),draft.trim()){status->
                                 sending=false
-                                if(s.current() && s.draft==draft && status=="accepted")s.draft=""
+                                if(s.current() && owner==host.thread && s.draft==draft && status=="accepted") {
+                                    s.draft=""
+                                    host.sessions.consumeSteeredInput(owner,draft)
+                                }
                             }){
                             sending=false
                             host.message(ctx.getString(R.string.vi_turn_ended))

@@ -476,6 +476,13 @@ final class Sessions {
     return "saved";
   }
 
+  void consumeSteeredInput(String thread, String sent) {
+    // Earlier snapshots run first. The turn may have grown by the time its receipt arrives.
+    a.workspace.execute(() -> db.execSQL(
+        "DELETE FROM kv WHERE k='composer' AND v=? AND EXISTS(SELECT 1 FROM kv WHERE k='context.id' AND v=?)",
+        new Object[]{sent,thread}));
+  }
+
   void queueInput() {
     long epoch=composerEpoch;
     String thread=a.thread, draft=a.live.getDraft();
