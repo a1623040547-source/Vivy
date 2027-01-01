@@ -84,6 +84,28 @@ internal class ReadingReference private constructor(
         source==other.source && sent==other.sent && barrier==other.barrier &&
         revision==other.revision && format==other.format
 
+    fun present(input:org.json.JSONArray, call:String) {
+        for(i in input.length()-1 downTo 0) {
+            val row=input.optJSONObject(i) ?: continue
+            if(row.optString("role")=="user")return
+            if(row.optString("type")!="function_call_output" || row.optString("call_id")!=call)continue
+            val parts=row.optJSONArray("output")
+            val part=if(parts==null)null else {
+                if(parts.length()!=1)return
+                parts.getJSONObject(0).takeIf { it.optString("type")=="input_text" } ?: return
+            }
+            val result=JSONObject(part?.getString("text") ?: row.getString("output"))
+            if(result.optString("namespace")!="archive" || result.optString("action")!="lookup" ||
+               !result.optBoolean("ok"))return
+            val data=result.getJSONObject("data")
+            if(data.optString("status")!="found")return
+            data.put("presentation",JSONObject().put("role",role).put("revision",revision)
+                .put("format",format).put("purpose","reading"))
+            if(part!=null)part.put("text",result.toString()) else row.put("output",result.toString())
+            return
+        }
+    }
+
     companion object {
         fun resolve(role:String, project:String, state:JSONObject, before:Long):ReadingReference? {
             if(role !in setOf("matsumoto","ophelia") || project.isBlank() || state.optBoolean("paused"))return null

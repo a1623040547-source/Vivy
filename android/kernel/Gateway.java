@@ -467,6 +467,7 @@ final class Gateway {
   volatile int received, retained, responseStatus;
   interface WriteBarrier { void beforeWrite() throws IOException; }
   WriteBarrier modelWrite;
+  java.util.function.Consumer<JSONArray> oneExchange;
   volatile boolean pendingPost;
   private volatile ModelAdapter.Transfer reading;
   int receivedNow(){ ModelAdapter.Transfer t=reading; return t==null?received:t.bytes; }
@@ -562,6 +563,10 @@ final class Gateway {
     String model=target==null?modelId(cfg):target.model();
     if (!url.startsWith("https://")) throw new ModelFailure("configuration");
     request=new JSONObject(request.toString());
+    // Only modify the transport copy. Never include an ephemeral projection in replay or retries.
+    var projection=oneExchange;
+    oneExchange=null;
+    if(projection!=null && target==null)projection.accept(request.optJSONArray("input"));
     ChatWire.identity(request,new URL(url).getHost(),model);
     if (usesResponses(url)) {
       request.put("model",model).put("store",false).put("stream",true);

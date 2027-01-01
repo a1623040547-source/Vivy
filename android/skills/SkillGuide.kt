@@ -33,7 +33,7 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
         }
     }
     /** No persistent grant. Only a foreground reader can choose the profile, even in automatic mode. */
-    fun readingOnce(chapter:String, enabled:()->Boolean, answer:(ReadingReference?)->Unit) {
+    fun readingOnce(chapter:String, enabled:()->Boolean, answer:()->Unit) {
         val visit=host.foregroundEpoch
         val generation=host.pages.generation
         fun eligible() = host.recoveryThread==null && host.visible() && host.foregroundEpoch==visit &&
@@ -68,9 +68,17 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                 host.runOnUiThread {
                     synchronized(store) {
                         if(!active())fail("stale")
-                        else if(ref==null)answer(null)
+                        else if(ref==null)answer()
                         else if(!ref.matches(read()))fail("stale")
-                        else answer(ref)
+                        else if(!host.requests.projectOnce(job) { call,input ->
+                            runCatching {
+                                if(input!=null && host.foregroundEpoch==visit && host.access.epoch()==epoch &&
+                                    host.thread==thread && host.task.optString("taskId")==job && host.authorized &&
+                                    enabled() && host.gateway.profileKey()==account && ref.matches(read()))
+                                    ref.present(input,call)
+                            }
+                        })fail("unavailable")
+                        else answer()
                     }
                 }
             }

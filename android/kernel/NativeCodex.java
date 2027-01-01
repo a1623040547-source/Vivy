@@ -273,6 +273,13 @@ final class NativeCodex {
   private final ChatWire wire=new ChatWire();
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
+  private volatile java.util.function.Consumer<JSONArray> nextProjection;
+  boolean projectOnce(java.util.function.BiConsumer<String,JSONArray> add) {
+    String id=pendingSpan;
+    if(closed || pending==null || id==null || !"skill_call".equals(pendingTool))return false;
+    nextProjection=input->add.accept(id,input);
+    return true;
+  }
   private File root;
   private volatile CheckoutDirectory checkoutDirectory;
   CheckoutDirectory workingDirectory() {
@@ -728,6 +735,8 @@ final class NativeCodex {
       log.event("checkpoint","ok","","",0,0,0,0);
       if(!roomPersona.isEmpty() || !receiptJob.isEmpty())NativeTools.projectCatalogs(source,foregroundRoom && tools.hasCitation());
       else if(tools.checkout)NativeTools.projectCatalogs(source,false,false);
+      transport.oneExchange=nextProjection;
+      nextProjection=null;
       oneShot=media;
       attachmentView=viewCall;
       viewCall=null;
