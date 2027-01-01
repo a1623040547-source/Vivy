@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
@@ -47,7 +49,10 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
         }
         val revision=data.optString("revision")
         val owner = checkNotNull(LocalView.current.findViewTreeViewModelStoreOwner())
-        val edits = remember(owner) { ViewModelProvider(owner)[Edits::class.java] }
+        val edits = remember(owner) {
+            val factory = viewModelFactory { initializer { Edits() } }
+            ViewModelProvider(owner, factory)[Edits::class.java]
+        }
         val pending=remember(data, edits){
             edits.draft?.takeIf { d -> revision.isNotEmpty() && revision==d.revision &&
                 (d.route.isEmpty() || (0 until rows.length()).any { rows.getJSONObject(it).optString("id")==d.route }) }
