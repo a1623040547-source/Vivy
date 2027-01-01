@@ -28,6 +28,24 @@ for folder in sorted(res.glob("values-*")):
             raise ValueError(f"{folder}: {key} has no default or different arguments")
     print(folder.name, len(localized), "overrides,", len(default.keys() - localized.keys()), "defaults")
 
+# Check references outside the fully migrated surfaces too. A translated key
+# alone does not supply the default used on other devices.
+def check_host_keys(root, keys):
+    reference = re.compile(r"\bR\.string\.(vi_\w+)")
+    count = 0
+    for path in root.rglob("*"):
+        if path.suffix not in {".java", ".kt"}:
+            continue
+        refs = set(reference.findall(path.read_text()))
+        missing = refs - keys
+        if missing:
+            raise ValueError(f"{path}: missing default string {sorted(missing)}")
+        count += 1
+    return count
+
+
+print("host source files checked:", check_host_keys(res.parents[1], default.keys()))
+
 # Resource owners with complete UI inventories. Keep names independent of the English copy.
 owners = {
     "document": ["DocumentReader"],
