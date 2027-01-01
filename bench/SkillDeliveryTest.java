@@ -51,6 +51,11 @@ public class SkillDeliveryTest {
     check(SkillDelivery.restore(rows,marker,"proof") && rows.length()==2);
     rows.getJSONObject(1).put("output","aborted");
     check(SkillDelivery.restore(rows,marker,"proof"));
+    JSONObject full=new JSONObject(argv[1]).put("tool","skill").put("data",new JSONObject().put("output","ok"));
+    rows.getJSONObject(1).put("output",full.toString());
+    check(SkillDelivery.restore(rows,marker,"proof") && rows.getJSONObject(1).getString("output").equals(full.toString()));
+    rows.getJSONObject(1).put("output",full.put("proof","d".repeat(64)).toString());
+    check(!SkillDelivery.restore(rows,marker,"proof"));
     rows.getJSONObject(1).put("output","different");
     check(!SkillDelivery.restore(rows,marker,"proof"));
     arguments.getJSONObject("args").put("name","other");

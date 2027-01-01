@@ -274,6 +274,7 @@ final class NativeCodex {
   private final Set<String> checkedPatches = new HashSet<>();
   private Object pending;
   private String skillTarget;
+  private String repairedSkill;
 
   void stageSkill(JSONObject call,JSONObject spec,JSONObject result) throws JSONException {
     if(skillTarget!=null && !closed && pending!=null && media==null && !tools.researchOnly)
@@ -690,7 +691,7 @@ final class NativeCodex {
         recovery=proof(source,null);
         log.event("recovery","start",first,"shell_check",0,0,0,0);
       }
-      String repairedSkill=wire.state.read("saved-skill");
+      if(recovery!=null && repairedSkill==null)repairedSkill=wire.state.read("saved-skill");
       if(repairedSkill!=null) {
         JSONObject saved=new JSONObject(repairedSkill);
         if(waitToken.equals(saved.optString("token")) && saved.getLong("epoch")==host.access.epoch())
@@ -701,7 +702,8 @@ final class NativeCodex {
         if(!SkillDelivery.matches(host.task,marker,waitToken,chat,host.access.epoch(),host.task.getJSONObject("skillBindings"))
             || !SkillDelivery.restore(source.getJSONArray("input"),marker,proof(source,marker.getString("call"))))
           throw new ModelFailure("changed");
-        wire.state.write("saved-skill",marker.put("epoch",host.access.epoch()).toString());
+        repairedSkill=marker.put("epoch",host.access.epoch()).toString();
+        wire.state.write("saved-skill",repairedSkill);
         recovery=proof(source,null);
         log.event("recovery","ok",marker.getString("call"),"skill_receipt",0,0,0,0);
       }

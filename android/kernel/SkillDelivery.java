@@ -98,10 +98,7 @@ final class SkillDelivery {
     JSONObject receipt=marker.getJSONObject("receipt");
     if(!ns.equals(receipt.getString("namespace")) || !call.getString("action").equals(receipt.getString("action"))
         || !Boolean.TRUE.equals(receipt.opt("ok")) || !Boolean.TRUE.equals(receipt.opt("verified")))return false;
-    for(java.util.Iterator<String> it=receipt.keys();it.hasNext();) {
-      String k=it.next();
-      if(!receipt.get(k).equals(saved.opt(k)))return false;
-    }
+    if(!confirmed(saved,receipt))return false;
     JSONArray done=turn.getJSONArray("completed");
     boolean recorded=false;
     for(int i=0;i<done.length();i++)if(op.equals(done.optString(i)))recorded=true;
@@ -112,6 +109,15 @@ final class SkillDelivery {
         && epoch==call.getLong("effectEpoch") && bindings.getString(ns).equals(call.getString("binding"))
         && key.equals(marker.getString("token")) && op.equals(marker.getString("op"))
         && call.getString("callId").equals(marker.getString("id"));
+  }
+
+  private static boolean confirmed(JSONObject saved, JSONObject receipt) throws JSONException {
+    if(saved.has("code") || saved.optBoolean("userReported") || saved.has("error"))return false;
+    for(java.util.Iterator<String> it=receipt.keys();it.hasNext();) {
+      String k=it.next();
+      if(!receipt.get(k).equals(saved.opt(k)))return false;
+    }
+    return true;
   }
 
   static boolean restore(JSONArray rows, JSONObject marker, String before) throws JSONException {
@@ -137,7 +143,12 @@ final class SkillDelivery {
     if(output==null)rows.put(new JSONObject().put("type","function_call_output").put("call_id",span).put("output",text));
     else {
       String old=output.optString("output");
-      if(!old.isEmpty() && !old.equals("aborted") && !old.equals("unconfirmed") && !old.equals(text))return false;
+      if(!old.isEmpty() && !old.equals("aborted") && !old.equals("unconfirmed")) {
+        // A complete result can reach Core before the next provider request.
+        // Keep that richer observation byte-for-byte if its proof agrees.
+        try { return confirmed(new JSONObject(old),receipt); }
+        catch(JSONException malformed) { return false; }
+      }
       output.put("output",text);
     }
     return true;
