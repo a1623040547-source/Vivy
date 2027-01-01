@@ -363,12 +363,7 @@ final class PublicSource {
         return error("not_found", "Search returned no readable results. Try an official documentation URL.");
       return result.put("results", rows);
     }
-    if (type.contains("html")) {
-      int article = data.indexOf("<article");
-      int end = data.indexOf("</article>", Math.max(0, article));
-      if (article >= 0 && end > article) data = data.substring(article, end);
-      data = plain(data);
-    }
+    if (type.contains("html")) data = normalize(stripMarkup(data, false, null, true));
     if (data.trim().isEmpty()) return error("unavailable", "No static text. For JavaScript use web.open.");
     return result.put("text", data);
   }
@@ -381,7 +376,11 @@ final class PublicSource {
   // Strip markup in one forward pass. A page full of unterminated script tags
   // must not trigger repeated scans of the entire document.
   private String plain(String html) {
-    return decode.apply(stripMarkup(html, false)).replaceAll("\\s+", " ").trim();
+    return normalize(stripMarkup(html, false));
+  }
+
+  private String normalize(String text) {
+    return decode.apply(text).replaceAll("\\s+", " ").trim();
   }
 
   // Static reading has no browser, URL dispatch, resource loader or script engine.
@@ -391,6 +390,12 @@ final class PublicSource {
 
   // Text extraction only. Never pass source tags or attributes to a rendering engine.
   static String stripMarkup(String html, boolean paragraphs, String heading) {
+    return stripMarkup(html, paragraphs, heading, false);
+  }
+
+  private static String stripMarkup(String html, boolean paragraphs, String heading, boolean focus) {
+    // A single article can omit navigation. Listings and nested articles need the whole text.
+    int articles = 0, articleStart = -1, articleEnd = -1;
     StringBuilder text = new StringBuilder();
     String skip = null;
     int n = html.length();
@@ -443,10 +448,20 @@ final class PublicSource {
         if (!name.equals("svg") || html.charAt(end-1)!='/') skip=name;
         continue;
       }
+      if (focus && name.equals("article")) {
+        if (!close) {
+          articles++;
+          articleStart = text.length();
+        } else if (articles == 1 && articleEnd < 0) articleEnd = text.length();
+      }
       if (name.matches("p|h[1-6]|li|br|div|tr|section|article|pre|blockquote|ul|ol|table")) {
         text.append(paragraphs ? '\n' : ' ');
         if (!close && heading!=null && name.startsWith("h")) text.append(heading).append(name.charAt(1)).append(' ');
       } else if (name.equals("td") || name.equals("th") || !paragraphs) text.append(' ');
+    }
+    if (articles == 1 && articleEnd > articleStart) {
+      String article = text.substring(articleStart, articleEnd);
+      if (!article.trim().isEmpty()) return article;
     }
     return text.toString();
   }

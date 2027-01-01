@@ -57,6 +57,17 @@ public final class PublicSourceTest {
     JSONObject doc = parse(url,200,html + "\r\nCache-Control: max-age=10",
         "nav<article>Title<script>alert(1)</script><style>skip</style>body &amp; text</article>footer");
     check(doc.getString("text").equals("Title body & text"));
+    String listing = "<script>let template='<article>fake</article>'</script>"
+        + "<article>First</article><ARTICLE>Second</ARTICLE>";
+    check(parse(url,200,html,listing).getString("text").equals("First Second"));
+    check(parse(url,200,html,"<article>Outer<article>Inner</article>Tail</article>")
+        .getString("text").equals("Outer Inner Tail"));
+    check(parse(url,200,html,"<article>First</article><article>Second</article>")
+        .getString("text").equals("First Second"));
+    check(parse(url+"search",200,html,"<p>No results</p>").getString("reason").equals("not_found"));
+    check(parse(url,200,"Content-Type: application/pdf","%PDF").getString("reason").equals("unsupported"));
+    check(parse(url,200,"Content-Type: text/markdown","# Guide").getString("text").equals("# Guide"));
+    check(parse(url,200,"Content-Type: application/xml","<x>item</x>").getString("text").equals("<x>item</x>"));
     check(PublicSource.fresh(doc,doc.getLong("fetchedAt")+9999));
     check(!PublicSource.fresh(doc,doc.getLong("fetchedAt")+10000));
     check(parse(url,200,html+"\r\nCache-Control: no-store","title").getLong("ttlMs")==0);
