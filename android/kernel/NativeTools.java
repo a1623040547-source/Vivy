@@ -324,6 +324,7 @@ final class NativeTools {
     for(Iterator<String> it=properties.keys();it.hasNext();) {
       String key=it.next(), type=properties.getString(key);
       JSONObject spec=new JSONObject().put("type",type);
+      properties.put(key,spec);
       if(name.startsWith("workspace_") && key.equals("summary")){
         spec.put("maxLength",2400).put("description","Required for a fresh chat only. Synthesize goal, corrections, constraints, verified progress, artifact paths/revisions and next action. Do not echo the last message.");
         continue;
@@ -345,7 +346,6 @@ final class NativeTools {
             .put("description","With job, bind this new user turn: unrelated/status only, same-goal correction, or pause/uncertain. Never treat a pause as independent.");
       if(name.equals("task_status") && key.equals("job"))spec.put("description","Optional. Copy from a previous task_status or task_delegate result for full details.");
       if(type.equals("array"))spec.put("items",new JSONObject().put("type","object"));
-      properties.put(key,spec);
       if(name.equals("task_delegate") && key.equals("nextGoal")){
         spec.put("description","Optional room edit: preplan one authorized same-project follow-up after success, e.g. integration. No install or new permission.");
         continue;
@@ -854,6 +854,11 @@ final class NativeTools {
   }
 
   void scope(JSONObject request,boolean conversation,JSONObject submitted) throws JSONException {
+    JSONObject workspace=this.workspace;
+    if(workspace!=null && workspace.has("brief") && (!checkout || conversation || planning || researchOnly || noteOnly)){
+      workspace=new JSONObject(workspace.toString());
+      workspace.remove("brief");
+    }
     if(researchOnly)request.put("instructions",request.optString("instructions")+
         (external ? "\nproject_search matches case-sensitive literals in the selected directory. Matches give path, line and text."
                   : "\nSearch excerpts cover start through line."));

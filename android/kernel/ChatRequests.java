@@ -232,6 +232,7 @@ final class ChatRequests {
         .put("draftChanges",a.versions.changes().length()).toString();
     c.tools.installExcluded=InstallScope.held(a.task);
     c.tools.workspace=a.sessions.context();
+    if(!a.access.full() || !c.tools.checkout || a.task.has("roomOwner"))c.tools.workspace.remove("brief");
     if(c.tools.external)c.tools.directory=c.tools.workspace.getString("root");
     if(a.task.has("roomOwner") && !a.task.optBoolean("roomForeground") && c.tools.external
         && c.tools.checkout && c.tools.workspace.optString("path").startsWith("/local/") && c.tools.directory.isEmpty()){

@@ -75,10 +75,24 @@ final class WorkspaceTransferTest {
     check(both.getJSONArray("created").length()==2 && active.getJSONArray("created").length()==1);
     rejected(()->WorkspaceTransfer.creation("D","child2",project("org.example.reader2").put("additional","reader"),both));
     NativeTools tools=new NativeTools(true,true,false,new JSONArray());
+    for(int i=0;i<tools.definitions.length();i++){
+      JSONObject tool=tools.definitions.getJSONObject(i);
+      if(!tool.getString("name").matches("workspace_open|workspace_create_android"))continue;
+      JSONObject properties=tool.getJSONObject("inputSchema").getJSONObject("properties");
+      check(properties.getJSONObject("summary").getInt("maxLength")==2400);
+      check(properties.getJSONObject("imports").getJSONObject("items").getString("type").equals("string"));
+    }
     tools.workspace=new JSONObject().put("path",path).put("progress",active);
+    tools.workspace.put("brief",brief);
+    NativeTools limited=new NativeTools(false,true,false,new JSONArray());
+    limited.workspace=tools.workspace;
+    JSONObject redacted=new JSONObject().put("tools",new JSONArray(limited.definitions.toString()));
+    limited.scope(redacted);
+    check(!redacted.getString("instructions").contains("figures.csv") && !redacted.getString("instructions").contains("hash/3/1"));
     JSONObject request=new JSONObject().put("tools",new JSONArray(tools.definitions.toString()));
     tools.scope(request);
     String notes=request.getString("instructions");
+    check(notes.contains("figures.csv"));
     check(notes.contains("org.example.notes") && notes.contains("remaining work") && !notes.contains("For a new independent app"));
     System.out.println("Workspace creation receipts, replay, stale ownership, nested and fresh tasks passed");
   }
