@@ -5,6 +5,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
@@ -17,9 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal class ImageStudio : ImageActions(), ConnectionOptions {
-    // Per activity, never serialized or applied until Save. A profile change invalidates the draft.
+    // Window memory only. Configuration changes retain edits, process death never restores them.
     private data class Draft(val revision:String,val route:String,val model:String)
-    private var draft:Draft?=null
+    private class Edits : ViewModel() { var draft: Draft? = null }
     @Composable override fun Options(zh: Boolean, enabled: Boolean, load: () -> org.json.JSONObject, save: (String,String) -> Unit) {
         var routes by remember { mutableStateOf<JSONObject?>(null) }
         var failed by remember { mutableStateOf(false) }
@@ -42,14 +46,16 @@ internal class ImageStudio : ImageActions(), ConnectionOptions {
             return
         }
         val revision=data.optString("revision")
-        val pending=remember(data){
-            draft?.takeIf { d -> revision.isNotEmpty() && revision==d.revision &&
+        val owner = checkNotNull(LocalView.current.findViewTreeViewModelStoreOwner())
+        val edits = remember(owner) { ViewModelProvider(owner)[Edits::class.java] }
+        val pending=remember(data, edits){
+            edits.draft?.takeIf { d -> revision.isNotEmpty() && revision==d.revision &&
                 (d.route.isEmpty() || (0 until rows.length()).any { rows.getJSONObject(it).optString("id")==d.route }) }
         }
         var selected by remember(data){mutableStateOf(pending?.route ?: initial)}
         var model by remember(data){mutableStateOf(pending?.model ?: data.optString("model"))}
         val dirty=selected!=initial || model.trim()!=data.optString("model")
-        SideEffect { draft=if(dirty) Draft(revision,selected,model) else null }
+        SideEffect { edits.draft=if(dirty) Draft(revision,selected,model) else null }
         for(i in -1 until rows.length()){
             val entry=rows.optJSONObject(i)
             val id=entry?.optString("id").orEmpty()
