@@ -34,7 +34,11 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
     }
     /** No persistent grant. Only a foreground reader can choose the profile, even in automatic mode. */
     fun readingOnce(chapter:String, enabled:()->Boolean, answer:(ReadingReference?)->Unit) {
-        fun eligible() = source?.id=="archive" && page==null && current() && host.authorized &&
+        val visit=host.foregroundEpoch
+        val generation=host.pages.generation
+        fun eligible() = host.recoveryThread==null && host.visible() && host.foregroundEpoch==visit &&
+            host.pages.top==null && host.pages.generation==generation && host.live?.current()==true &&
+            source?.id=="archive" && page==null && current() && host.authorized &&
             host.agentScope==null && !host.task.has("scheduledBy") && !host.task.has("roomOwner") &&
             !host.task.optBoolean("userStopped") && enabled()
         if(!eligible())return fail("unavailable")
@@ -60,12 +64,14 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
                 JSONObject(store.getString("taste."+project,"{}")!!),before) }.getOrNull()
             host.io.execute {
                 if(!current())return@execute
-                val ref=read()
+                val ref=if(host.foregroundEpoch==visit && enabled())read() else null
                 host.runOnUiThread {
-                    if(!active())fail("stale")
-                    else if(ref==null)answer(null)
-                    else if(!ref.matches(read()))fail("stale")
-                    else answer(ref)
+                    synchronized(store) {
+                        if(!active())fail("stale")
+                        else if(ref==null)answer(null)
+                        else if(!ref.matches(read()))fail("stale")
+                        else answer(ref)
+                    }
                 }
             }
         }
