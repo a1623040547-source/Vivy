@@ -999,7 +999,7 @@ final class NativeTools {
     }
     if(!conversation && !noteOnly && !planning && names.contains("project_edit") && calls.containsKey("ui_preview.render.")) {
       request.put("instructions", request.optString("instructions")+
-          "\nIdentify what the user must actually be able to do. Exercise the real behavior before delivery: cover a successful interaction and a case that must not succeed. core_info(member=ui_preview) exposes skill_call check for a Boolean Kotlin test and render for offscreen Compose gestures and outcome assertions. Inspect results, fix gaps and retest. Compilation, static previews and installation alone cannot establish behavior.");
+          "\nUse the requested outcome as the acceptance criterion. Before reporting completion, verify the implemented behavior with one interaction that should succeed and one that should fail. Fix gaps and retest. See core_info(member=ui_preview) for check and render. A build, static preview or installation alone cannot prove behavior.");
     }
     if(!conversation && !planning && !installExcluded && !buildContext.isEmpty() && names.contains("install_update"))
     {
