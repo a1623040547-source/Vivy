@@ -1,0 +1,14 @@
+<resources>
+    <string name="vi_dictation_denied">Microphone access denied. Draft unchanged.</string>
+    <string name="vi_dictation_failure">Dictation failed. Draft unchanged.</string>
+    <string name="vi_dictation_language">No offline speech pack for this language.</string>
+    <string name="vi_dictation_silence">No speech detected. Draft unchanged.</string>
+    <string name="vi_dictation_mismatch">Draft changed. Dictation not inserted.</string>
+    <string name="vi_dictation_limit">Over %1$d characters. Draft unchanged.</string>
+    <string name="vi_dictation_name">Dictate</string>
+    <string name="vi_dictation_listening">Listening…</string>
+    <string name="vi_dictation_finishing">Transcribing…</string>
+    <string name="vi_dictation_starting">Starting dictation…</string>
+    <string name="vi_dictation_done">Done</string>
+    <string name="vi_dictation_cancel">Cancel</string>
+</resources>

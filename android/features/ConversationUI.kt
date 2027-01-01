@@ -941,7 +941,9 @@ private fun Composer(
             val sideHeight = if (compact) 44.dp else 56.dp
             val left=51.dp + if(start.isEmpty()) 0.dp else sideWidth+6.dp
             val followUp=!s.trial && (s.working || (compiling && s.host.running)) && !selecting && (hasPending || s.draft.isNotBlank())
-            val right=(if(followUp)132.dp else 48.dp) + if(end.isEmpty()) 0.dp else sideWidth+6.dp
+            val voice = !s.trial && !s.interactivePreview && hasDictation(s.host) &&
+                maxWidth-left-(if(followUp)132.dp else 48.dp)-(if(end.isEmpty())0.dp else sideWidth+6.dp)>=116.dp
+            val right=(if(voice)48.dp else 0.dp)+(if(followUp)132.dp else 48.dp) + if(end.isEmpty()) 0.dp else sideWidth+6.dp
             val narrow=with(androidx.compose.ui.platform.LocalDensity.current) {
                 (maxWidth-left-right-8.dp).roundToPx().coerceAtLeast(1)
             }
@@ -1013,6 +1015,13 @@ private fun Composer(
                     if (end.isNotEmpty()) {
                         ComposerSlot(s,end,"composerEnd",sideWidth,sideHeight)
                         Spacer(Modifier.width(6.dp))
+                    }
+                    if (voice) {
+                        val chat = s.host.thread
+                        VoiceDraftButton(s.host, s to chat, s.draft, 4000, ink, !selecting,
+                            { s.current() && s.host.thread == chat && !s.host.attachments.selecting() }) {
+                            s.input("requirement", it)
+                        }
                     }
                     if(followUp) RunningSend(s,hasPending)
                     Box(Modifier.size(48.dp).control(s,"run").clip(CircleShape)

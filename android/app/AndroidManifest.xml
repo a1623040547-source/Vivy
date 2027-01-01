@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries><package android:name="app.vivy.components.builder.v1"/><package android:name="app.vivy.components.builder.v2"/><package android:name="app.vivy.components.runtime.v1"/><package android:name="app.vivy.components.runtime.v2"/><intent><action android:name="app.vivy.action.OPEN_V1"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.SET_ALARM"/></intent></queries>
+    <queries><package android:name="app.vivy.components.builder.v1"/><package android:name="app.vivy.components.builder.v2"/><package android:name="app.vivy.components.runtime.v1"/><package android:name="app.vivy.components.runtime.v2"/><intent><action android:name="app.vivy.action.OPEN_V1"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.SET_ALARM"/></intent><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
