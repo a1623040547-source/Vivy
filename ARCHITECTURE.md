@@ -395,3 +395,9 @@ For example, “For layouts I usually prefer wide margins” can inform a later 
 ### Media setup in Connection
 
 An unconfigured generation type opens a separate setup chat. Each workspace and output reuses its existing chat until cancellation or deletion. Back checks the current registry before leaving Connection. The chat receives provider categories and counts, never account labels or credentials. A root Routine can declare image, video, audio or 3d. Its selection pins a revision and does not establish asset quality, grant execution rights or replace an image provider.
+
+## Editable dictation
+
+The three foreground composers share VoiceDraftButton. Android 12+ devices must advertise on-device recognition. Request RECORD_AUDIO on tap only. LocalDictation uses the device language and the on-device API without a network fallback. An installed service does not guarantee a language pack. Nothing invokes a model connection or stores audio. A replacement DraftRecognizer must preserve cancellation, local processing and final-only results. Any network provider requires a separate consent and cost decision.
+
+The live screen and chat or room own one session. Leaving, cancelling, failing, or changing the draft invalidates the capture. A final transcript within the existing limit goes through the same draft writer as typing. Attachments and explicit send remain separate. Run bench/VoiceTextTest.kt with android/app/VoiceText.kt for append cases. On a test phone, exercise deny, cancel, silence, language availability, completion, editing, and leaving before the final callback in all three composers.
