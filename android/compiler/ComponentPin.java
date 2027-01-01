@@ -27,8 +27,20 @@ final class ComponentPin {
         && signer.equals(certificate) && sha.equals(digest);
   }
 
-  // Preferred, then compatible prior release. No external releases approved yet.
-  static ComponentPin[] approved(Role role) {
-    return new ComponentPin[0];
+  static ComponentPin[] approved(Role role, java.util.Properties manifest) throws java.io.IOException {
+    String key = role == Role.BUILDER ? "builder" : "runtime";
+    String versions = manifest.getProperty(key, "");
+    if (!versions.matches("1|2|2,1")) throw new java.io.IOException("Unsupported " + key + " revisions");
+    java.util.List<ComponentPin> pins = new java.util.ArrayList<>();
+    for (String version : versions.split(",")) {
+      String[] fields = manifest.getProperty("app.vivy.components." + key + ".v" + version, "").split(":", -1);
+      if (fields.length != 3) throw new java.io.IOException("Missing " + key + " release");
+      try {
+        pins.add(new ComponentPin(role, Integer.parseInt(version), Long.parseLong(fields[0]), fields[1], fields[2]));
+      } catch (IllegalArgumentException invalid) {
+        throw new java.io.IOException("Invalid " + key + " release", invalid);
+      }
+    }
+    return pins.toArray(new ComponentPin[0]);
   }
 }

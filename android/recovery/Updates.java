@@ -182,8 +182,8 @@ public class Updates extends BroadcastReceiver {
         || candidate.getLongVersionCode() != LocalBuild.nextCode(ctx))
       throw new SecurityException();
     ProductContract.verifyHost(ctx.getPackageName());
-    try (ZipFile zip = new ZipFile(apk)) {
-      ProductContract.verifyPayload(zip);
+    try (ZipFile zip = new ZipFile(apk); ZipFile installed = new ZipFile(ctx.getApplicationInfo().sourceDir)) {
+      ProductContract.verifyPayload(zip, installed);
       ZipEntry entry = zip.getEntry("assets/source.json");
       if (entry == null || entry.getSize() < 0 || entry.getSize() > Versions.MAX_BYTES) throw new SecurityException();
       BufferedReader reader =

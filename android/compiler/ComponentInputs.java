@@ -71,10 +71,17 @@ final class ComponentInputs {
   }
 
   private static ComponentInputs resolve(Context host, Role role, String executable) throws IOException {
-    return select(host, role, executable, ComponentPin.approved(role));
+    Properties manifest = new Properties();
+    try (InputStream stream = host.getAssets().open("components.properties")) {
+      manifest.load(stream);
+    } catch (FileNotFoundException legacy) {
+      return new ComponentInputs(host);
+    }
+    return select(host, role, executable, ComponentPin.approved(role, manifest),
+        Boolean.parseBoolean(manifest.getProperty("localTrial")));
   }
 
-  private static ComponentInputs select(Context host, Role role, String executable, ComponentPin[] pins)
+  private static ComponentInputs select(Context host, Role role, String executable, ComponentPin[] pins, boolean localTrial)
       throws IOException {
     ComponentInputs embedded = new ComponentInputs(host);
     if (pins.length == 0) return embedded;
@@ -100,6 +107,7 @@ final class ComponentInputs {
     if (new File(embedded.bin,executable).canExecute()
         && (role != Role.BUILDER || new File(embedded.bin,"libaapt2.so").canExecute())) return embedded;
     ComponentPin pin = pins[0];
+    if (localTrial) throw new IOException("Missing or unverified local component: " + pin.name);
     File root = host.getNoBackupFilesDir();
     synchronized (role) {
       try (RandomAccessFile file = new RandomAccessFile(new File(root,role.name()+".lock"),"rw");

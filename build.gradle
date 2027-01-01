@@ -62,6 +62,9 @@ def hostRules = tasks.register('writeHostRules') {
         rules.get().asFile.setText(inputs.properties.rules, 'UTF-8')
     }
 }
+def trial = System.getenv("VIVY_COMPONENT_TRIAL") == "1"
+def light = trial || System.getenv("VIVY_LIGHT") == "1"
+if (light && !withCompiler) throw new GradleException("Light hosts still require the compiler bridge")
 android {
     namespace 'app.vivy.android'
     compileSdk 36
@@ -98,10 +101,36 @@ android {
                 if (!file("$core/$input").isFile() || !file("$core/$input").length())
                     throw new GradleException("Missing native runtime input: $input")
             }
-            jniLibs.srcDir file("$core/jniLibs")
-            assets.srcDir file("$core/assets")
-            assets.srcDir new File(embedded, 'assets')
-            jniLibs.srcDir new File(embedded, 'jniLibs')
+            if (light) {
+                def pins = file(trial ? System.getenv("VIVY_COMPONENT_PINS") : 'development/components.properties')
+                if (!pins.isFile() || pins.name != 'components.properties')
+                    throw new GradleException("No approved component releases")
+                def manifest = new Properties()
+                pins.withInputStream { manifest.load(it) }
+                if (trial != Boolean.parseBoolean(manifest.getProperty("localTrial")))
+                    throw new GradleException("Component channel mismatch")
+                def payload = new File(outDir, 'component-inputs')
+                def stage = tasks.register('stageHostInputs', Sync) {
+                    into payload
+                    from(pins) { into "assets" }
+                    from(file("$core/assets"), new File(embedded, 'assets')) {
+                        into 'assets'
+                        exclude 'kit.xz', 'kit.id', 'components.properties'
+                    }
+                    from(file("$core/jniLibs"), new File(embedded, 'jniLibs')) {
+                        into 'jniLibs'
+                        exclude '**/libvivycore.so', '**/libaapt2.so', '**/libjrun.so'
+                    }
+                }
+                assets.srcDir new File(payload, 'assets')
+                jniLibs.srcDir new File(payload, 'jniLibs')
+                tasks.named('preBuild').configure { dependsOn stage }
+            } else {
+                jniLibs.srcDir file("$core/jniLibs")
+                assets.srcDir file("$core/assets")
+                assets.srcDir new File(embedded, 'assets')
+                jniLibs.srcDir new File(embedded, 'jniLibs')
+            }
         }
         androidResources { noCompress += 'xz' }
     }
@@ -128,7 +157,7 @@ def sources = fileTree('.') {
     include '.skill/skills.json', 'android/**/.skill/skills.json', 'application/**/.skill/skills.json'
     include 'AGENTS.md', 'android/**/AGENTS.md', 'application/**/AGENTS.md'
     include 'README.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'services/verification/agent.cjs',
-        'services/verification/SelfUpdateTest.java'
+        'services/verification/ComponentPayloadTest.java', 'services/verification/SelfUpdateTest.java'
     include 'services/mobile-builder/arm64.lock.json', 'services/mobile-builder/*.py', 'services/mobile-builder/*.sh',
         'services/mobile-builder/*.gradle', 'services/mobile-builder/*.c'
     include 'build.gradle', 'settings.gradle', 'gradle.properties'
@@ -210,7 +239,7 @@ kotlin {
 def productClasses = layout.buildDirectory.dir('contract-classes')
 def compileContract = tasks.register('compileProductContract', JavaCompile) {
     source = files('android/kernel/ToolPolicy.java', 'android/compiler/AppIdentity.java', 'android/quality/ProductContract.java',
-            'services/verification/SelfUpdateTest.java',
+            'services/verification/ComponentPayloadTest.java', 'services/verification/SelfUpdateTest.java',
             'android/quality/ArchitectureContract.java', 'android/compiler/SkillAssembly.java')
     classpath = files()
     destinationDirectory = productClasses
@@ -291,6 +320,7 @@ def verifyProduct = tasks.register('verifyProduct') {
         def projectClasses = productClasses.get().asFile.toURI().toURL()
         new URLClassLoader([projectClasses] as URL[], ClassLoader.platformClassLoader).withCloseable { loader ->
             def contract = loader.loadClass('app.vivy.android.ProductContract')
+            loader.loadClass('app.vivy.android.ComponentPayloadTest').main([] as String[])
             loader.loadClass('app.vivy.android.SelfUpdateTest').main([] as String[])
             contract.verifyRelease(android.defaultConfig.applicationId, snapshot['android/app/AndroidManifest.xml'])
         }
@@ -302,3 +332,12 @@ def verifyAgent = tasks.register('verifyAgent', Exec) {
     commandLine 'node', 'services/verification/agent.cjs', new File(seed, 'source.json')
 }
 if (withCompiler) preBuild.dependsOn verifyAgent, verifyProduct
+
+if (light) tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        def signed = new File(outDir, "outputs/apk/release/Vivy-release.apk")
+        if (!signed.isFile() || signed.length() < 1 || signed.length() > 30000000L)
+            throw new GradleException("Invalid signed light host size: " + signed.length())
+        logger.lifecycle("Signed host bytes: " + signed.length())
+    }
+}

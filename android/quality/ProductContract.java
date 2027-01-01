@@ -49,10 +49,36 @@ public final class ProductContract {
     }
   }
 
-  public static void verifyPayload(ZipFile apk) throws IOException {
+  private static final String PINS = "assets/components.properties";
+  private static final List<String> EXTERNAL = Arrays.asList(
+      "lib/arm64-v8a/libvivycore.so", "assets/kit.xz", "assets/kit.id",
+      "lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libjrun.so");
+
+  static boolean external(String path) { return EXTERNAL.contains(path); }
+
+  private static byte[] pins(ZipFile apk) throws IOException {
+    ZipEntry e = apk.getEntry(PINS);
+    if (e == null) return null;
+    if (e.getSize() < 1 || e.getSize() > 16384) throw new IOException("Invalid component manifest");
+    byte[] bytes = new byte[(int)e.getSize()];
+    try (java.io.DataInputStream in = new java.io.DataInputStream(apk.getInputStream(e))) {
+      in.readFully(bytes);
+      if (in.read() != -1) throw new IOException("Invalid component manifest length");
+    }
+    return bytes;
+  }
+
+  public static void verifyPayload(ZipFile apk) throws IOException { verifyPayload(apk, null); }
+
+  static void verifyPayload(ZipFile apk, ZipFile installed) throws IOException {
+    byte[] expected = installed == null ? null : pins(installed);
+    if (expected != null && new java.io.File(apk.getName()).length() > 30000000L) throw new IOException("Light host exceeds 30 MB");
+    if (!Arrays.equals(expected, pins(apk))) throw new IOException("Changed component manifest");
+    Set<String> unique = new HashSet<>();
     int stores = 0;
     for (Enumeration<? extends ZipEntry> entries = apk.entries(); entries.hasMoreElements();) {
       String name = entries.nextElement().getName();
+      if (!unique.add(name)) throw new IOException("Duplicate package entry");
       if (name.equals("assets/public-dev.p12")) stores++;
       else if (name.toLowerCase(Locale.ROOT).matches(".*[.](p12|pk8|keystore|jks|pem|key)$"))
         throw new IOException("Signing credentials in update");
@@ -62,6 +88,10 @@ public final class ProductContract {
         "assets/compiler.bin", "assets/apksig.jar", "assets/xz.jar",
         "lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libjrun.so")) {
       ZipEntry file = apk.getEntry(path);
+      if (expected != null && external(path)) {
+        if (file != null) throw new IOException("Unexpected embedded component " + path);
+        continue;
+      }
       if (file == null || file.getSize() <= 0) throw new IOException("Incomplete compiler payload " + path);
     }
   }
