@@ -53,13 +53,19 @@ final class WorkspaceTransfer {
   static String continuation(String goal,JSONObject workspace)throws JSONException {
     JSONObject progress=workspace.optJSONObject("progress");
     JSONObject brief=workspace.getJSONObject("brief");
-    JSONObject state=new JSONObject().put("source_request",goal)
-        .put("completed",progress==null?null:progress.optJSONArray("created"))
-        .put("current_path",workspace.getString("path"));
+    JSONObject receipt=new JSONObject().put("opened",workspace.getString("path"))
+        .put("created",progress==null?null:progress.optJSONArray("created"));
+    JSONObject state=new JSONObject().put("user_request",goal).put("workspace_receipt",receipt);
     JSONArray inputs=brief.optJSONArray("imports");
     if(inputs!=null && inputs.length()>0)
       state.put("available_inputs",new JSONObject().put("attachment_read",inputs));
-    return state+"\nContinue the remaining work in the open project.";
+    return state+"\nContinue only unfinished work. Attribute file facts to the returned content alone.";
+  }
+
+  static void markSource(JSONObject page,JSONObject request)throws JSONException {
+    if(page.has("error") || !(page.opt("text") instanceof String))return;
+    page.put("source",new JSONObject().put("kind","attachment").put("field","text")
+        .put("offset",request.optLong("offset")).put("hasMore",page.has("next")));
   }
 
   record ImportRead(String thread, JSONObject args, JSONObject problem) {}

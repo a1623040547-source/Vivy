@@ -589,7 +589,7 @@ final class NativeTools {
   // Wire projection only. Old task handles remain queryable. Never compact the current
   // turn, file evidence, user text, errors, or outputs we cannot pair unambiguously.
   static void compactWorkHistory(JSONArray input) throws JSONException {
-    projectHistory(input,false,false);
+    projectHistory(input,false,false,false);
   }
 
   // Native waits bind the original tool outputs. Never rewrite that array.
@@ -598,13 +598,17 @@ final class NativeTools {
   }
 
   static void projectCatalogs(JSONObject request,boolean cited) throws JSONException {
+    projectCatalogs(request,cited,true);
+  }
+
+  static void projectCatalogs(JSONObject request,boolean cited,boolean omitViews) throws JSONException {
     JSONArray raw=request.getJSONArray("input"), projection=new JSONArray();
     for(int i=0;i<raw.length();i++)projection.put(raw.get(i));
-    projectHistory(projection,true,cited);
+    projectHistory(projection,true,cited,omitViews);
     request.put("input",projection);
   }
 
-  private static void projectHistory(JSONArray input,boolean catalogOnly,boolean cited) throws JSONException {
+  private static void projectHistory(JSONArray input,boolean catalogOnly,boolean cited,boolean omitViews) throws JSONException {
     int end=input==null?0:input.length();
     while(end>0 && !"user".equals(input.optJSONObject(end-1)==null?"":input.getJSONObject(end-1).optString("role")))end--;
     if(end<=1)return;
@@ -629,7 +633,7 @@ final class NativeTools {
               calls.add(id);
             }
           }catch(JSONException ignored){ /* Leave unknown calls intact. */ }
-        }else if(catalogOnly && name.equals("view_image")){
+        }else if(omitViews && name.equals("view_image")){
           try {
             String path=new JSONObject(row.getString("arguments")).optString("path");
             if(!path.isBlank()){views.add(id);calls.add(id);}
@@ -737,7 +741,7 @@ final class NativeTools {
     JSONArray visible=new JSONArray();
     JSONObject directory=null;
     boolean read=false;
-    StringJoiner deferred=new StringJoiner(", ");
+    Set<String> deferred=new LinkedHashSet<>();
     for(int i=0;i<offered.length();i++){
       JSONObject tool=offered.getJSONObject(i);
       String name=tool.optString("name");
@@ -750,10 +754,11 @@ final class NativeTools {
       }else if(name.matches("view_image|project_list|project_read|project_search|project_edit|project_export|project_install|workspace_list|workspace_read") ||
           (!transferred && name.matches("exec_command|write_stdin|apply_patch|workspace_create_android|workspace_open"))){
         visible.put(tool);
-      }else deferred.add(name);
+      }else if(!name.isBlank() && !"tool_search".equals(tool.optString("type")))deferred.add(name.trim());
     }
     if(directory==null || (transferred && !read) || visible.length()==offered.length())return false;
-    directory.put("description","Discover Skills. Call {} to also expose: "+deferred+".");
+    if(!deferred.isEmpty())
+      directory.put("description","Discover Skills. Call {} to also expose: "+String.join(", ",deferred)+".");
     request.put("tools",visible);
     return true;
   }

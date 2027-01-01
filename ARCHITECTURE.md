@@ -412,3 +412,5 @@ After a native catalog rotation, ordinary full-access chats recover bounded same
 For an active full-access project handoff, a digest-only attachment read binds to one exact transferred reference before accessing source storage. Multiple grants return choices. Unmatched or explicitly different references never search the source by digest.
 
 On provider windows up to 32,768 tokens, ordinary full-access checkout turns start with local project tools and a directory of the other scoped actions. Calling core_info restores the original scoped schemas for the turn. Active transfers carry the original request, completed creations, path and attachment handles together. This projection never grants access. Native permissions, project instructions and the compaction threshold are unchanged.
+
+A transfer separates the user request, completed workspace operations, and granted inputs. Text pages identify their source and offset. Only matching successful historical catalog results can share a call reference in ordinary checkout requests. Preserve image observations and the original recovery array.

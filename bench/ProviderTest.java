@@ -259,6 +259,8 @@ final class ProviderTest {
       }
       String untouched=items.toString();
       JSONObject wire=new JSONObject().put("input",items);
+      NativeTools.projectCatalogs(wire,false,false);
+      check(wire.getJSONArray("input").toString().equals(untouched));
       NativeTools.projectCatalogs(wire);
       JSONArray reduced=wire.getJSONArray("input");
       check(untouched.equals(items.toString()) && reduced.get(1).toString().contains("step.jpg"));
@@ -352,12 +354,12 @@ final class ProviderTest {
       NativeTools.compactWorkHistory(history);
       check(before.equals(history.toString())); // Old waits include both full receipts.
       JSONObject source=new JSONObject().put("input",history);
-      NativeTools.projectCatalogs(source);
+      NativeTools.projectCatalogs(source,false,false);
       check(before.equals(history.toString()));
       String projected=source.getJSONArray("input").toString();
       if(Set.of("same","parts").contains(scenario)){
         check(projected.contains("sameResultAsCall") && projected.contains("member".repeat(70)) && projected.length()<before.length());
-        NativeTools.projectCatalogs(source);
+        NativeTools.projectCatalogs(source,false,false);
         check(projected.equals(source.getJSONArray("input").toString()));
       }else check(before.equals(projected));
     }
@@ -826,6 +828,13 @@ final class ProviderTest {
         check(tools.toString().equals(saved));
       }
     }
+    JSONArray mixed=new JSONArray(saved).put(new JSONObject("{type:web_search}"))
+        .put(new JSONObject("{type:tool_search,name:tool_search}")).put(new JSONObject("{type:custom,name:'   '}"))
+        .put(new JSONObject("{type:function,name:skill_call}"));
+    JSONObject projection=new JSONObject().put("tools",mixed);
+    check(NativeTools.projectCheckout(projection,true,false));
+    String menuText=projection.getJSONArray("tools").getJSONObject(4).getString("description");
+    check(menuText.endsWith("workspace_create_android, skill_call, exec_command."));
     JSONArray catalog=new JSONArray(saved);
     catalog.put(new JSONObject("{type:tool_search,execution:client}"));
     catalog.put(new JSONObject("{type:function,name:attachment_read,defer_loading:true}"));

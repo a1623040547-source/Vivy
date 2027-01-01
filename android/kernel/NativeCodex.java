@@ -710,6 +710,7 @@ final class NativeCodex {
       }
       log.event("checkpoint","ok","","",0,0,0,0);
       if(!roomPersona.isEmpty() || !receiptJob.isEmpty())NativeTools.projectCatalogs(source,foregroundRoom && tools.hasCitation());
+      else if(tools.checkout)NativeTools.projectCatalogs(source,false,false);
       oneShot=media;
       attachmentView=viewCall;
       viewCall=null;
@@ -1749,6 +1750,7 @@ final class NativeCodex {
                   media=picture;
                   return kotlin.Unit.INSTANCE;
                 });
+                if(!target.thread().equals(chat))WorkspaceTransfer.markSource(page,target.args());
               }
               checkRoomReader();
             } catch(Exception unavailable){page=new JSONObject().put("error","attachment_unavailable_or_invalid_range");}
