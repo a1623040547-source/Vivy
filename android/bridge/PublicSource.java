@@ -265,7 +265,8 @@ final class PublicSource {
       }
       return failure;
     }
-    long ttl = 120000;
+    long maxAge = -1, age = -1;
+    boolean reusable = true;
     boolean chunked = false;
     String type = "";
     int length = -1;
@@ -274,9 +275,25 @@ final class PublicSource {
       if (header.isEmpty()) break;
       if ((count += header.length()) > 32768) throw new IOException();
       if (header.startsWith("cache-control:")) {
-        if (header.matches(".*(no-store|no-cache|private).*")) ttl = 0;
-        Matcher maxAge = Pattern.compile("max-age *= *([0-9]{1,10})").matcher(header);
-        if (maxAge.find()) ttl = Math.min(ttl, Long.parseLong(maxAge.group(1)) * 1000);
+        for (String token : header.substring(14).split(",")) {
+          String[] directive = token.trim().split("=", 2);
+          String name = directive[0].trim();
+          if (name.matches("no-store|no-cache|private")) reusable = false;
+          if (name.equals("max-age")) {
+            String value = directive.length == 2 ? directive[1].trim() : "";
+            if (value.matches("\"[0-9]{1,10}\"")) value = value.substring(1, value.length() - 1);
+            if (maxAge != -1 || !value.matches("[0-9]{1,10}")) reusable = false;
+            else maxAge = Long.parseLong(value);
+          } else if (token.indexOf('"') >= 0) {
+            // An extension can contain quoted commas. Do not guess its directive boundaries.
+            reusable = false;
+          }
+        }
+      }
+      if (header.startsWith("age:")) {
+        String value = header.substring(4).trim();
+        if (age != -1 || !value.matches("[0-9]{1,10}")) reusable = false;
+        else age = Long.parseLong(value);
       }
       if (header.startsWith("content-type:"))
         type = header.substring(13).trim().split(";", 2)[0].trim();
@@ -340,6 +357,9 @@ final class PublicSource {
         return error("invalid_encoding","Expected UTF-8 JSON.");
       }
     } else data = bytes.toString("UTF-8");
+    // Deduct upstream age before applying our own two-minute reuse cap.
+    long remaining = (maxAge < 0 ? 120 : maxAge) - Math.max(0, age);
+    long ttl = reusable ? Math.min(120, Math.max(0, remaining)) * 1000 : 0;
     JSONObject result =
         new JSONObject()
             .put("ok", true)

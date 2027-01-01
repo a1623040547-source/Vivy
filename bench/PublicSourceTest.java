@@ -85,6 +85,15 @@ public final class PublicSourceTest {
     check(PublicSource.fresh(doc,doc.getLong("fetchedAt")+9999));
     check(!PublicSource.fresh(doc,doc.getLong("fetchedAt")+10000));
     check(parse(url,200,html+"\r\nCache-Control: no-store","title").getLong("ttlMs")==0);
+    for (String policy : new String[]{
+        "Cache-Control: max-age=\"0\"", "Cache-Control: max-age=abc",
+        "Cache-Control: max-age=10, max-age=20", "Cache-Control: max-age=9\r\nCache-Control: max-age=10",
+        "Cache-Control: max-age=9\r\nAge: 9", "Age: 20\r\nCache-Control: max-age=10",
+        "Age: invalid", "Age: 1\r\nAge: 1", "Cache-Control: no-cache", "Cache-Control: private"})
+      check(parse(url,200,html+"\r\n"+policy,"title").getLong("ttlMs")==0);
+    check(parse(url,200,html+"\r\nAge: 59\r\nCache-Control: public, max-age=60","title").getLong("ttlMs")==1000);
+    check(parse(url,200,html+"\r\nCache-Control: max-age=\"5\"","title").getLong("ttlMs")==5000);
+    check(parse(url,200,html+"\r\nCache-Control: max-age=300\r\nAge: 5","title").getLong("ttlMs")==120000);
     String payload = "x".repeat(3999) + "📖正文";
     JSONObject raw = parse(url,200,"Content-Type: text/plain",payload);
     JSONObject first = PublicSource.page(raw,0,false);
