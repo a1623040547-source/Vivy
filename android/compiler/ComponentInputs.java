@@ -71,21 +71,36 @@ final class ComponentInputs {
   }
 
   private static ComponentInputs resolve(Context host, Role role, String executable) throws IOException {
+    if (new File(host.getApplicationInfo().nativeLibraryDir, executable).canExecute())
+      return new ComponentInputs(host);
     Properties manifest = new Properties();
     try (InputStream stream = host.getAssets().open("components.properties")) {
       manifest.load(stream);
     } catch (FileNotFoundException legacy) {
       return new ComponentInputs(host);
     }
-    return select(host, role, executable, ComponentPin.approved(role, manifest),
-        Boolean.parseBoolean(manifest.getProperty("localTrial")));
+    try {
+      return select(host, role, executable, ComponentPin.approved(role, manifest));
+    } catch (Missing unavailable) {
+      if (Boolean.parseBoolean(manifest.getProperty("localTrial")))
+        throw new IOException("Local component unavailable: " + role);
+      throw unavailable;
+    }
   }
 
-  private static ComponentInputs select(Context host, Role role, String executable, ComponentPin[] pins, boolean localTrial)
+  static final class Missing extends IOException {
+    Missing(Role role) { super("Android component required: " + role); }
+  }
+
+  static void require(Context host, Role role) throws IOException {
+    if (role == Role.BUILDER) builder(host); else runtime(host);
+  }
+
+  private static ComponentInputs select(Context host, Role role, String executable, ComponentPin[] pins)
       throws IOException {
     ComponentInputs embedded = new ComponentInputs(host);
     if (pins.length == 0) return embedded;
-    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return embedded;
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) throw new IOException("Component verification needs a worker");
     PackageManager pm = host.getPackageManager();
     for (ComponentPin pin : pins) {
       if (pin.role != role) throw new IOException("Component role mismatch");
@@ -106,8 +121,18 @@ final class ComponentInputs {
     }
     if (new File(embedded.bin,executable).canExecute()
         && (role != Role.BUILDER || new File(embedded.bin,"libaapt2.so").canExecute())) return embedded;
-    ComponentPin pin = pins[0];
-    if (localTrial) throw new IOException("Missing or unverified local component: " + pin.name);
+    throw new Missing(role);
+  }
+
+  static File stage(Context host, Role role) throws IOException {
+    Properties manifest = new Properties();
+    try (InputStream stream = host.getAssets().open("components.properties")) {
+      manifest.load(stream);
+    }
+    if (Boolean.parseBoolean(manifest.getProperty("localTrial")))
+      throw new IOException("No public distribution for local pins");
+    ComponentPin pin = ComponentPin.approved(role, manifest)[0];
+    PackageManager pm = host.getPackageManager();
     File root = host.getNoBackupFilesDir();
     synchronized (role) {
       try (RandomAccessFile file = new RandomAccessFile(new File(root,role.name()+".lock"),"rw");
@@ -115,9 +140,19 @@ final class ComponentInputs {
         File apk = new ComponentCache(root).prepare(role,pin.revision,pin.bytes,pin.sha);
         PackageInfo info = pm.getPackageArchiveInfo(apk.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
         if (!accepted(info,apk,pin,false)) throw new IOException("Component identity mismatch");
+        File dir = new File(host.getCacheDir(),"device-install");
+        java.nio.file.Files.createDirectories(dir.toPath());
+        File copy = File.createTempFile("provider-", ".apk", dir);
+        try {
+          java.nio.file.Files.copy(apk.toPath(),copy.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+          if (!pin.sha.equals(digest(copy))) throw new IOException("Changed provider copy");
+          return copy;
+        } catch (Exception error) {
+          copy.delete();
+          throw error;
+        }
       } catch (IOException e) { throw e; }
       catch (Exception e) { throw new IOException("Component verification failed", e); }
     }
-    throw new IOException("Android installation required for " + pin.name);
   }
 }

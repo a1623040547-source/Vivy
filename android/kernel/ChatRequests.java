@@ -112,6 +112,7 @@ final class ChatRequests {
   }
 
   private final class Call {
+    boolean preparedRuntime;
     final String thread = a.thread, taskId = a.task.optString("taskId");
     final boolean migrated = a.task.has("waitBuild");
     final String receipt;
@@ -268,6 +269,22 @@ final class ChatRequests {
         () -> {
           if (c.cancelled) return;
           try {
+            if (core.needsLaunch() && !c.preparedRuntime) {
+              try { ComponentInputs.runtime(a); }
+              catch (ComponentInputs.Missing missing) {
+                a.runOnUiThread(() -> {
+                  if (c.cancelled || calls.get(c.thread) != c || a.isDestroyed()) return;
+                  c.preparedRuntime = true;
+                  java.util.function.BooleanSupplier current = () -> !c.cancelled && calls.get(c.thread) == c
+                      && !a.isDestroyed() && c.owns() && c.revision.equals(c.transport.modelRevision());
+                  ComponentInstaller.request(a, app.vivy.components.ComponentCache.Role.RUNTIME, current, ok -> {
+                    if (ok && current.getAsBoolean()) submit(c);
+                    else receive(c, null, new ModelFailure("runtime_missing"));
+                  });
+                });
+                return;
+              }
+            }
             core.launchStage("room_pool",queued);
             Gateway.Reply reply = core.turn(TaskPreferences.augment(a,c.thread,c.taskId,c.roomOwner,goal),c.receipt,c.draft,c.media,c.transport,c.revision,
                 text -> a.runOnUiThread(() -> {

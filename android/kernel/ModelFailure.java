@@ -329,6 +329,7 @@ final class ModelFailure extends IOException {
               zh ? "与模型服务的连接中断。" : "The connection to the model service failed.";
           case "tls" -> zh ? "模型服务的安全连接失败。" : "The secure connection to the model service failed.";
           case "media_interrupted" -> zh ? "图片传输中断，未使用缺图的请求继续。" : "The image transfer was interrupted. The request was not sent without it.";
+          case "runtime_missing" -> zh ? "运行组件尚未就绪，未发送请求。" : "Runtime setup incomplete. No request sent.";
           case "checkpoint_missing" -> zh ? "找不到唯一的原任务记录，已暂停恢复。" : "Recovery paused because the original task could not be identified.";
           case "checkout_changed" -> zh ? "无法确认更新前的工程内容，已暂停恢复。" : "Recovery paused because the pre-update workspace could not be verified.";
           case "changed" ->

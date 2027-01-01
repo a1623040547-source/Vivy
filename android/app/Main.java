@@ -403,7 +403,10 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   boolean awaitingLogDestination;
   final Features features = new Features(this);
 
+  ComponentInstaller componentInstall;
+
   protected void onActivityResult(int code, int result, Intent intent) {
+    if (componentInstall != null && componentInstall.result(code, result)) return;
 
     if (bridge.projects.route.result(this,code,result,intent)) return;
     if (bridge.authorization.route.result(this,code,result)) return;
@@ -1097,6 +1100,7 @@ public class Main extends MutableContextWrapper implements androidx.lifecycle.Li
   protected void onResume() {
 
     foreground = true;
+    if (componentInstall != null) componentInstall.resumed();
     Runnable returned = calendarReturn;
     calendarReturn = null;
     bindLaunch();

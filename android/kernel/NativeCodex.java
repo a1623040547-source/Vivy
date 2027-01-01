@@ -1860,5 +1860,6 @@ final class NativeCodex {
       throw e instanceof ModelFailure ? e : new ModelFailure("core_closed");
     }
   }
+  boolean needsLaunch() { return !closed && child == null; }
   boolean active() { return !closed; }
 }

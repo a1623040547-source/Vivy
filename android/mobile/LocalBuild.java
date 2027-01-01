@@ -48,6 +48,7 @@ final class LocalBuild {
         "当前工具链仅支持 4 或 16 KiB 内存页。请使用兼容设备或等待适配，不要修改系统设置。"),
     UNKNOWN_PAGE("pageSizeUnknown", "Cannot read memory page size. Restart and retry /build status.",
         "无法获取内存页大小。重启后请重试 /build status。"),
+    NEEDS_BUILDER("builderRequired","Start a build to prepare the compiler.", "开始构建时将准备编译器。"),
     COMPONENT("compilerComponentUnavailable", "Private compiler service unavailable. Check the installed build and use a complete same-signed update.",
         "编译组件未启用或隔离配置异常。请核对版本并使用完整同签更新包。"),
     PAYLOAD("compilerPayloadMissing", "Compiler payload missing or unreadable. Use a complete same-signed update.",
@@ -116,7 +117,8 @@ final class LocalBuild {
       }
       File cache = new File(inputs.cache(a),"kit-"+id);
       if (a.getCacheDir().getUsableSpace()<450L*1024*1024 && !Engine.reusablePayload(cache)) return Status.STORAGE;
-    } catch (Exception error) { return Status.PAYLOAD; }
+    } catch (ComponentInputs.Missing absent) { return Status.NEEDS_BUILDER; }
+    catch (Exception error) { return Status.PAYLOAD; }
     try {
       return DeviceSigner.ownsInstall(a) ? Status.READY : Status.SIGNING_MISMATCH;
 

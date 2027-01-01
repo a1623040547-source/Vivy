@@ -53,6 +53,19 @@ final class Distribution {
     JSONObject pin = new JSONObject().put("target", id).put("installed", identity(a));
     a.task.put("distributionPin", pin).put("distributionTarget", id);
     BuildClient.Capabilities build = a.builder.capabilities();
+    if (build.local == LocalBuild.Status.NEEDS_BUILDER && a.task.optBoolean("manual") && reviewed == null) {
+      JSONObject task = a.task;
+      int generation = a.generation;
+      java.util.function.BooleanSupplier current = () -> task == a.task && generation == a.generation && !a.isDestroyed();
+      ComponentInstaller.request(a, app.vivy.components.ComponentCache.Role.BUILDER, current, ok -> {
+        if (!current.getAsBoolean()) return;
+        if (ok && a.builder.capabilities().local != LocalBuild.Status.NEEDS_BUILDER) {
+          try { begin(a); return; } catch (Exception changed) { /* Re-check on explicit retry. */ }
+        }
+        stop(a, zh ? "编译器尚未就绪，未开始构建。" : "Compiler setup incomplete. No build started.");
+      });
+      return;
+    }
     boolean check = command.equalsIgnoreCase("/build check");
     // A previous check_build belongs to that probe, never to this delivery.
     a.task.put("compileOnly", check);
