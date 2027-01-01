@@ -1,0 +1,45 @@
+"""Replay the production SQLite predicates with a delayed workspace queue."""
+import re
+import sqlite3
+import unittest
+from pathlib import Path
+
+
+class PublicOwner(unittest.TestCase):
+    def test_cancel_and_reuse(self):
+        java = (Path(__file__).resolve().parents[1] / "android/kernel/TurnStore.java").read_text()
+        guard = java.split("String owner = ", 1)[1].split(";", 1)[0]
+        terms = re.findall(r'"([^"]*)"', guard)
+        self.assertEqual(terms[-3], "partial-")
+        owner = "".join(terms[:-3])
+        insert = re.search(r'"(INSERT OR IGNORE INTO turn_public[^"]+)"\+owner', java).group(1)
+        update = "UPDATE turn_public SET body=? WHERE " + re.search(
+            r'update\("turn_public",values,"([^"]+)"\+owner', java).group(1)
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE turn_public(thread,seq,job,item,body,UNIQUE(thread,job,item));
+            CREATE TABLE turns(thread,seq,role,startJob);
+            CREATE TABLE turn_runs(thread,seq,job,status);
+            INSERT INTO turns VALUES ('a',1,'user','x'),('b',1,'user','y');
+        """)
+
+        def publish(thread, job, item):
+            args = (thread, 1, job)
+            end = terms[-2] if item.startswith("partial-") else terms[-1]
+            return db.execute(insert + owner + end, (*args, item, "original", *args)).rowcount
+
+        self.assertEqual(publish("a", "x", "render"), 1)
+        self.assertEqual(publish("b", "x", "comment:wrong"), 0)
+        db.execute("INSERT INTO turn_runs VALUES ('a',1,'x','Cancelled')")
+        self.assertEqual(publish("a", "x", "comment:late"), 0)
+        self.assertEqual(publish("a", "x", "partial-1"), 1)
+        args = ("a", 1, "x")
+        self.assertEqual(db.execute(update + owner + terms[-1], ("changed", *args, "render", *args)).rowcount, 0)
+        db.execute("UPDATE turn_runs SET job='z',status='Running'")
+        self.assertEqual(publish("a", "x", "partial-2"), 0)
+        self.assertEqual(publish("a", "z", "comment:new"), 1)
+        db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

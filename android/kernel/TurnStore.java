@@ -35,15 +35,22 @@ final class TurnStore {
 
   // Public Core messages only. They do not increment the transcript or enter another prompt.
   static void publish(Main a,String thread,int seq,String job,String item,String body) {
-    if(seq<=0||item.isEmpty()||body.trim().isEmpty())return;
+    if(seq<=0||job==null||job.isEmpty()||item.isEmpty()||body.trim().isEmpty())return;
     SQLiteDatabase db=a.versions.db;
     a.workspace.execute(()->{
       if(!db.isOpen())return;
+      // Check ownership inside each write. Ordinary chats have only startJob until
+      // checkpointed. A retained partial is queued by cancelCurrent before stopping.
+      String owner = "EXISTS (SELECT 1 FROM turns u LEFT JOIN turn_runs r"
+          + " ON r.thread=u.thread AND r.seq=u.seq WHERE u.thread=? AND u.seq=?"
+          + " AND u.role='user' AND COALESCE(r.job,u.startJob)=?"
+          + (item.startsWith("partial-") ? ")" : " AND (r.seq IS NULL OR r.status='Running'))");
+      String sequence = Integer.toString(seq);
       if (item.startsWith("ask:") || item.startsWith("extension:") || item.equals("render")) {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put("body",body);
-        if (db.update("turn_public",values,"thread=? AND seq=? AND job=? AND item=?",
-            new String[]{thread,Integer.toString(seq),job,item})>0) {
+        if (db.update("turn_public",values,"thread=? AND seq=? AND job=? AND item=? AND "+owner,
+            new String[]{thread,sequence,job,item,thread,sequence,job})>0) {
           renderPublic(a,thread,seq,job,item,body);
           return;
         }
@@ -51,8 +58,8 @@ final class TurnStore {
       // A replay, a deleted owner or a conflicting sequence must not create a
       // transient UI-only row after SQLite declined the insert.
       try (android.database.sqlite.SQLiteStatement insert=db.compileStatement(
-          "INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM turns WHERE thread=? AND seq=? AND role='user')")) {
-        insert.bindAllArgsAsStrings(new String[]{thread,Integer.toString(seq),job,item,body,thread,Integer.toString(seq)});
+          "INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? WHERE "+owner)) {
+        insert.bindAllArgsAsStrings(new String[]{thread,sequence,job,item,body,thread,sequence,job});
         if(insert.executeInsert()!=-1)renderPublic(a,thread,seq,job,item,body);
       }
     });
