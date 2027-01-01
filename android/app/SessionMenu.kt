@@ -172,7 +172,6 @@ internal fun ChatNavigation(
 
 @Composable
 private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDirectory, dismiss: (() -> Unit) -> Unit, switchChat: (() -> Unit) -> Unit, visit: (() -> Unit) -> Unit) {
-    val zh = LocalConfiguration.current.locales[0].language == "zh"
     val ink = Color(s.spec.ink)
     val muted = ink.copy(alpha = .69f)
     val sessions = s.host.sessions
@@ -200,7 +199,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         try {
             action()
         } catch (_: Exception) {
-            s.host.message(if (zh) "无法更新会话，请重试。" else "Couldn't update chats. Please try again.")
+            s.host.message(s.host.getString(R.string.vi_sidebar_update_error))
         }
     }
 
@@ -225,13 +224,13 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         Row(Modifier.fillMaxWidth().padding(start=3.dp,top=10.dp,bottom=4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                SearchBox(zh,query,ink,if(zh)"搜索会话或路径" else "Search chats or paths") {
+                SearchBox(query,ink,s.host.getString(R.string.vi_sidebar_search)) {
                     if (query.isBlank() && it.isNotBlank()) browsing.requestScrollToItem(0)
                     query=it
                 }
             }
             IconButton(onClick = { dismiss {} }, modifier = Modifier.semantics {
-                contentDescription = if (zh) "关闭侧边栏" else "Close sidebar"
+                contentDescription = s.host.getString(R.string.vi_sidebar_close)
             }) { Glyph("sidebar", ink) }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = history, contentPadding = PaddingValues(bottom = 12.dp)) {
@@ -239,19 +238,19 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                 MenuRow("folder", s.host.getString(R.string.vi_workspace_title), ink) {
                     visit { WorkspacePanel(s.host).show() }
                 }
-                MenuRow("skills", if (zh) "技能空间" else "Skills", ink) { visit { openSkillLibrary(s) } }
-                MenuRow("layers", if (zh) "应用" else "Applications", ink) {
+                MenuRow("skills", s.host.getString(R.string.vi_sidebar_skills), ink) { visit { openSkillLibrary(s) } }
+                MenuRow("layers", s.host.getString(R.string.vi_sidebar_applications), ink) {
                     visit { openSkillLibrary(s, applications = true) }
                 }
-                if (!s.trial) SidebarShortcuts(s,zh,ink,visit,dismiss)
+                if (!s.trial) SidebarShortcuts(s,ink,visit,dismiss)
                 HorizontalDivider(Modifier.padding(vertical=8.dp),color=ink.copy(alpha=.08f))
             }
             if (directory.loaded && groups.isEmpty()) item {
                 Text(
                     when {
-                        directory.failed -> if (zh) "无法读取会话" else "Couldn't load chats"
-                        query.isNotBlank() -> if (zh) "没有匹配的会话" else "No matching chats"
-                        else -> if (zh) "还没有会话记录" else "No chats yet"
+                        directory.failed -> s.host.getString(R.string.vi_sidebar_load_error)
+                        query.isNotBlank() -> s.host.getString(R.string.vi_sidebar_no_match)
+                        else -> s.host.getString(R.string.vi_sidebar_empty)
                     },
                     Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
                     color = muted, fontSize = 14.sp
@@ -268,7 +267,7 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     val chat = stored.copy(status=sessions.status(stored.id,stored.status))
 
                     val current = chat.id == s.host.thread
-                    ChatItem(chat, current, ink, zh, modal = modal,
+                    ChatItem(chat, current, ink, modal = modal,
                         onToggle = { directory.toggle(chat) },
                         onParent = { switchChat { update { sessions.open(chat.parent) } } },
                         onOpen = { if (current) dismiss {} else switchChat { update { sessions.open(chat.id) } } },
@@ -284,8 +283,8 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                             val release: () -> Unit = { if (anchor === held) anchor=null }
                             release
                         },
-                        onPin = { directory.pin(s,chat,zh) },
-                        onCopyId = { s.host.copyTraceId("Thread ID", chat.id, zh) },
+                        onPin = { directory.pin(s,chat) },
+                        onCopyId = { s.host.copyTraceId("Thread ID", chat.id) },
                         onRename = { editing = chat },
                         onDelete = { deleting = chat })
                 }
@@ -304,33 +303,32 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
                     if(!concise)Text(label,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=ink)
                 }
             }
-            destination("connection",if(zh)"模型连接" else "Connection"){ dismiss { s.click("connection") } }
-            destination("new",if(zh)"新对话" else "New chat"){ dismiss { update { sessions.fresh() } } }
+            destination("connection",s.host.getString(R.string.vi_sidebar_connection)){ dismiss { s.click("connection") } }
+            destination("new",s.host.getString(R.string.vi_chat_new)){ dismiss { update { sessions.fresh() } } }
         }
     }
 
     linking?.let { chat ->
         AlertDialog(
             onDismissRequest = { linking = null }, containerColor = Color(s.spec.paper),
-            title = { Text(if (zh) "引用到当前会话？" else "Reference in this chat?", fontSize = 20.sp) },
+            title = { Text(s.host.getString(R.string.vi_sidebar_reference_title), fontSize = 20.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ChatIdentity(chat, muted)
                     groups.values.asSequence().flatten().firstOrNull { it.id == s.host.thread }?.let { target ->
                         HorizontalDivider()
-                        Text(if (zh) "引用到" else "Share with", color = muted, fontSize = 13.sp)
+                        Text(s.host.getString(R.string.vi_sidebar_share_with), color = muted, fontSize = 13.sp)
                         ChatIdentity(target, muted)
                     }
-                    Text(if (zh) "当前会话的模型可以查阅这份会话的标题和现有文字。附件和后续消息保持私密。可在此菜单取消引用，已发给模型的内容无法撤回。"
-                         else "The model in this chat can look up the title and existing messages. Attachments and future messages stay private. Unlink here to stop further access. Material already sent to the model cannot be recalled.")
+                    Text(s.host.getString(R.string.vi_sidebar_reference_scope))
                 }
             },
-            dismissButton = { TextButton({ linking = null }) { Text(if (zh) "取消" else "Cancel") } },
+            dismissButton = { TextButton({ linking = null }) { Text(s.host.getString(R.string.vi_sidebar_cancel)) } },
             confirmButton = {
                 TextButton({
                     linking = null
                     update { sessions.reference(chat.id, true) }
-                }) { Text(if (zh) "允许引用" else "Allow access") }
+                }) { Text(s.host.getString(R.string.vi_sidebar_allow)) }
             }
         )
     }
@@ -346,33 +344,33 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
         AlertDialog(
             onDismissRequest = { editing = null },
             containerColor = Color(s.spec.paper),
-            title = { Text(if (zh) "重命名会话" else "Rename chat", fontSize = 20.sp) },
+            title = { Text(s.host.getString(R.string.vi_sidebar_rename_title), fontSize = 20.sp) },
             text = {
                 OutlinedTextField(
                     value = name, onValueChange = { if (it.codePointCount(0, it.length) <= 60) name = it },
                     modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
-                    label = { Text(if (zh) "会话名称" else "Chat title") },
+                    label = { Text(s.host.getString(R.string.vi_sidebar_title)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() })
                 )
             },
-            dismissButton = { TextButton({ editing = null }) { Text(if (zh) "取消" else "Cancel") } },
-            confirmButton = { TextButton(::save, enabled = valid) { Text(if (zh) "保存" else "Save") } }
+            dismissButton = { TextButton({ editing = null }) { Text(s.host.getString(R.string.vi_sidebar_cancel)) } },
+            confirmButton = { TextButton(::save, enabled = valid) { Text(s.host.getString(R.string.vi_sidebar_save)) } }
         )
     }
     deleting?.let { chat ->
         AlertDialog(
             onDismissRequest = { deleting = null }, containerColor = Color(s.spec.paper),
-            title = { Text(if (zh) "删除会话？" else "Delete chat?", fontSize = 20.sp) },
+            title = { Text(s.host.getString(R.string.vi_sidebar_delete_title), fontSize = 20.sp) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { ChatIdentity(chat, muted) } },
-            dismissButton = { TextButton({ deleting = null }) { Text(if (zh) "取消" else "Cancel") } },
+            dismissButton = { TextButton({ deleting = null }) { Text(s.host.getString(R.string.vi_sidebar_cancel)) } },
             confirmButton = {
                 TextButton({
                     deleting = null
                     if (chat.id == s.host.thread) dismiss { update { sessions.delete(chat.id) } }
                     else update { sessions.delete(chat.id) }
                 }) {
-                    Text(if (zh) "删除" else "Delete", color = MaterialTheme.colorScheme.error)
+                    Text(s.host.getString(R.string.vi_sidebar_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
         )
@@ -380,8 +378,9 @@ private fun ChatList(s: ChatScreen, browsing: LazyListState, directory: ChatDire
 }
 
 @Composable
-internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, onChange: (String) -> Unit) {
+internal fun SearchBox(query: String, ink: Color, label: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
+    val clear = androidx.compose.ui.res.stringResource(R.string.vi_sidebar_clear)
     val muted = ink.copy(alpha = .55f)
     BasicTextField(
         value = query, onValueChange = { if (it.length <= 160) onChange(it) },
@@ -399,7 +398,7 @@ internal fun SearchBox(zh: Boolean, query: String, ink: Color, label: String, on
                     input()
                 }
                 if (query.isNotEmpty()) IconButton({ onChange("") }, Modifier.semantics {
-                    contentDescription = if (zh) "清空搜索" else "Clear search"
+                    contentDescription = clear
                 }) { Glyph("close", muted, Modifier.size(18.dp)) }
             }
         }
@@ -434,13 +433,14 @@ private class ChatAnchor(val groups: Map<String,List<ChatRow>>, val dismissOpen:
 
 @Composable
 private fun ChatItem(
-    chat: ChatRow, current: Boolean, ink: Color, zh: Boolean,
+    chat: ChatRow, current: Boolean, ink: Color,
     onToggle: () -> Unit, onParent: () -> Unit,
     modal: Boolean, referenceState: () -> Int, onReference: (Boolean) -> Unit, holdMenu: (() -> Boolean) -> (() -> Unit),
     onCopyId: () -> Unit, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val ancestor=if(chat.depth>3)chat.parentTitle else ""
-    val status = listOf(chat.subtitle(zh),ancestor,chat.distinction,chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
+    val status = listOf(chat.subtitle(context),ancestor,chat.distinction,chat.excerpt).filter { it.isNotEmpty() }.joinToString(" · ")
     var options by remember(chat.id) { mutableStateOf(false) }
     val indent = (chat.depth.coerceAtMost(3)*10).dp
     Row(Modifier.fillMaxWidth().padding(start=indent).clip(RoundedCornerShape(15.dp))
@@ -459,11 +459,11 @@ private fun ChatItem(
         .clickable(role = Role.Button, onClick = onOpen)
         .padding(start = if(chat.expandable || chat.depth>0) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if(chat.expandable) IconButton(onToggle,Modifier.semantics {
-            contentDescription = if(zh) (if(chat.expanded)"收起子会话" else "展开子会话") + "，"+chat.title
-                else (if(chat.expanded)"Collapse child chats for " else "Expand child chats for ")+chat.title
+            contentDescription = context.getString(
+                if (chat.expanded) R.string.vi_sidebar_collapse else R.string.vi_sidebar_expand, chat.title)
         }) { Glyph("arrow",ink.copy(alpha=.72f),Modifier.size(16.dp).disclosureRotation(chat.expanded)) }
         else if(chat.depth>0) IconButton(onParent,Modifier.semantics {
-            contentDescription=(if(zh)"返回上级会话，" else "Open parent, ")+chat.parentTitle
+            contentDescription=context.getString(R.string.vi_sidebar_parent, chat.parentTitle)
         }) { Glyph("prev",ink.copy(alpha=.6f),Modifier.size(16.dp)) }
         Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -482,7 +482,7 @@ private fun ChatItem(
         }
         Box {
             IconButton({ options = true }, Modifier.semantics {
-                contentDescription = if (zh) "更多选项，${chat.title}" else "More options for ${chat.title}"
+                contentDescription = context.getString(R.string.vi_sidebar_options, chat.title)
             }) { Glyph("options", ink.copy(alpha = .69f), Modifier.size(19.dp)) }
             if (options && !modal) androidx.activity.compose.BackHandler { options = false }
             AnchoredMenu(options, { options = false }, focusable = modal) {
@@ -502,29 +502,29 @@ private fun ChatItem(
                 }
                 HorizontalDivider()
                 if(chat.expandable && chat.parent.isNotEmpty())DropdownMenuItem(
-                    text={Text((if(zh)"返回上级会话 · " else "Open parent · ")+chat.parentTitle,maxLines=2,overflow=TextOverflow.Ellipsis)},
+                    text={Text(context.getString(R.string.vi_sidebar_parent_menu, chat.parentTitle),maxLines=2,overflow=TextOverflow.Ellipsis)},
                     onClick={if(options){options=false;onParent()}})
-                DropdownMenuItem(text={ Text(if(pinned) (if(zh)"取消置顶" else "Unpin") else (if(zh)"置顶" else "Pin")) },
+                DropdownMenuItem(text={ Text(if(pinned) (context.getString(R.string.vi_sidebar_unpin)) else (context.getString(R.string.vi_sidebar_pin))) },
                     leadingIcon={ Glyph("pin",ink,Modifier.size(20.dp)) },onClick={if(options){options=false;onPin()}})
                 val reference = referenceState()
                 if (reference >= 0) DropdownMenuItem(
                     text = {
                         Text(if (reference == 1) {
-                            if (zh) "取消引用" else "Remove reference"
-                        } else if (zh) "引用到当前会话" else "Reference in this chat")
+                            context.getString(R.string.vi_sidebar_unlink)
+                        } else context.getString(R.string.vi_sidebar_link))
                     },
                     leadingIcon = { Glyph("layers", ink, Modifier.size(20.dp)) },
                     onClick = { options = false; onReference(reference == 0) })
                 DropdownMenuItem(
-                    text = { Text(if (zh) "重命名" else "Rename") },
+                    text = { Text(context.getString(R.string.vi_sidebar_rename)) },
                     leadingIcon = { Glyph("new", ink, Modifier.size(20.dp)) },
                     onClick = { options = false; onRename() })
                 DropdownMenuItem(
-                    text = { Text(if (zh) "复制 Thread ID" else "Copy Thread ID") },
+                    text = { Text(context.getString(R.string.vi_sidebar_copy_id)) },
                     leadingIcon = { Glyph("copy", ink, Modifier.size(20.dp)) },
                     onClick = { options = false; onCopyId() })
                 DropdownMenuItem(
-                    text = { Text(if (zh) "删除" else "Delete", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(context.getString(R.string.vi_sidebar_delete), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Glyph("delete", MaterialTheme.colorScheme.error, Modifier.size(20.dp)) },
                     onClick = { options = false; onDelete() })
             }
@@ -532,15 +532,15 @@ private fun ChatItem(
     }
 }
 
-internal fun Main.copyTraceId(label: String, id: String?, zh: Boolean) {
+internal fun Main.copyTraceId(label: String, id: String?) {
     if (id.isNullOrBlank()) {
-        message(if (zh) "暂无可复制的 $label" else "$label unavailable")
+        message(this.getString(R.string.vi_sidebar_id_missing, label))
         return
     }
     val clipboard = getSystemService(android.content.ClipboardManager::class.java)
     val copied = clipboard != null && runCatching {
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, id))
     }.isSuccess
-    if (!copied) message(if (zh) "复制失败" else "Couldn't copy $label")
-    else if (android.os.Build.VERSION.SDK_INT < 33) message(if (zh) "已复制 $label" else "$label copied")
+    if (!copied) message(this.getString(R.string.vi_sidebar_copy_failed, label))
+    else if (android.os.Build.VERSION.SDK_INT < 33) message(this.getString(R.string.vi_sidebar_copied, label))
 }

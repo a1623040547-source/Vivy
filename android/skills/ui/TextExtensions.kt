@@ -78,7 +78,7 @@ internal class TextExtensions(val screen: ChatScreen, val zh: Boolean, private v
             val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { TraceLinks.turnId(host, thread, seq) }.getOrNull()
             }
-            if (screen.current() && host.thread == thread) host.copyTraceId("Turn ID", id, zh)
+            if (screen.current() && host.thread == thread) host.copyTraceId("Turn ID", id)
         }
     }
 

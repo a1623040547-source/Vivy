@@ -33,32 +33,31 @@ internal val DeviceEntry.sidebarId get() =
     "device:$id:" + java.net.URLEncoder.encode(key, "UTF-8") + ":$firstInstallTime"
 
 @Composable
-internal fun SidebarActions(s: ChatScreen, id: String, zh: Boolean, exit: (() -> Unit) -> Unit,
+internal fun SidebarActions(s: ChatScreen, id: String, exit: (() -> Unit) -> Unit,
                             close: () -> Unit, reorder: Boolean = false, device: DeviceEntry? = null) {
-    fun t(en: String, cn: String) = if (zh) cn else en
     val host = s.host
     val pins = host.skills.sidebar
     val order = pins.ids ?: return
     val index = order.indexOf(id)
     fun live() = host.skills.library.installed().find { it.id == id && it.visible && !it.portable }
-    DropdownMenuItem(text = { Text(if (index < 0) t("Pin to sidebar","固定到侧边栏") else t("Unpin","取消固定")) },
+    DropdownMenuItem(text = { Text(if (index < 0) s.host.getString(R.string.vi_sidebar_pin_shortcut) else s.host.getString(R.string.vi_sidebar_unpin_shortcut)) },
         onClick = {
             close()
             if (s.current() && pins.ids == order) {
                 val next = SidebarOrder.toggle(order, id)
-                if (next == order) host.message(t("Unpin a shortcut first. You can pin up to three.","最多固定三个入口，请先取消一个。"))
+                if (next == order) host.message(s.host.getString(R.string.vi_sidebar_max_pins))
                 else pins.save(next)
             }
         })
     if (reorder && index >= 0) for (delta in listOf(-1,1)) if (index + delta in order.indices) {
-        DropdownMenuItem(text = { Text(if (delta < 0) t("Move up","上移") else t("Move down","下移")) },
+        DropdownMenuItem(text = { Text(if (delta < 0) s.host.getString(R.string.vi_sidebar_move_up) else s.host.getString(R.string.vi_sidebar_move_down)) },
             onClick = {
                 close()
                 if (s.current() && pins.ids == order) pins.save(SidebarOrder.move(order,id,index+delta))
             })
     }
     if (device != null) {
-        if (!s.trial && device.available) DeviceMenu(s,device,zh,close)
+        if (!s.trial && device.available) DeviceMenu(s,device,close)
         return
     }
     val item = live() ?: return
@@ -68,16 +67,16 @@ internal fun SidebarActions(s: ChatScreen, id: String, zh: Boolean, exit: (() ->
             if (s.current() && live()?.workspace == item.workspace) {
                 try {
                     if (fresh) host.sessions.fresh(item.workspace) else host.sessions.develop(item.workspace)
-                } catch (_: Exception) { host.message(t("Workspace unavailable","工作空间不可用")) }
+                } catch (_: Exception) { host.message(s.host.getString(R.string.vi_sidebar_workspace_error)) }
             }
         }
     }
-    DropdownMenuItem(text = { Text(t("New chat here","在此新建会话")) }, onClick = { navigate(true) })
-    DropdownMenuItem(text = { Text(t("Open project","打开工程")) }, onClick = { navigate(false) })
+    DropdownMenuItem(text = { Text(s.host.getString(R.string.vi_sidebar_new_here)) }, onClick = { navigate(true) })
+    DropdownMenuItem(text = { Text(s.host.getString(R.string.vi_sidebar_open_project)) }, onClick = { navigate(false) })
 }
 
 @Composable
-private fun DeviceMenu(s:ChatScreen, entry:DeviceEntry, zh:Boolean, close:()->Unit) {
+private fun DeviceMenu(s:ChatScreen, entry:DeviceEntry, close:()->Unit) {
     val host=s.host
     val name=entry.component.packageName
     fun remove()=android.content.Intent(android.content.Intent.ACTION_DELETE,android.net.Uri.fromParts("package",name,null))
@@ -111,9 +110,9 @@ private fun DeviceMenu(s:ChatScreen, entry:DeviceEntry, zh:Boolean, close:()->Un
                 else {
                     val guide=SkillGuide(host,page={s.current()}) { receipt ->
                         val ok=receipt.optBoolean("ok")
-                        host.message(if(ok) "App updated" else "App not updated")
+                        host.message(host.getString(if (ok) R.string.vi_sidebar_updated else R.string.vi_sidebar_update_failed))
                     }
-                    host.message("Downloading update…")
+                    host.message(host.getString(R.string.vi_sidebar_downloading))
                     withContext(Dispatchers.IO) {
                         host.skills.deviceInstall.install(guide,release,requireNotNull(data)) { guide.current() }
                     }
@@ -122,20 +121,20 @@ private fun DeviceMenu(s:ChatScreen, entry:DeviceEntry, zh:Boolean, close:()->Un
             catch(_:Exception) { host.message(host.getString(R.string.vi_device_unavailable)) }
         }
     }
-    if(update!=null) DropdownMenuItem(text={Text(if(zh) "更新" else "Update")},onClick={act(update)})
-    if(uninstall) DropdownMenuItem(text={Text(if(zh) "卸载" else "Uninstall",color=MaterialTheme.colorScheme.error)},onClick={act(null)})
+    if(update!=null) DropdownMenuItem(text={Text(s.host.getString(R.string.vi_sidebar_update))},onClick={act(update)})
+    if(uninstall) DropdownMenuItem(text={Text(s.host.getString(R.string.vi_sidebar_uninstall),color=MaterialTheme.colorScheme.error)},onClick={act(null)})
 }
 
-internal class LibraryActions(val s: ChatScreen, val root: AppPage, val zh: Boolean) {
+internal class LibraryActions(val s: ChatScreen, val root: AppPage) {
     @Composable fun Entry(id: String, open: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean=true, device:DeviceEntry?=null, content: @Composable (Modifier) -> Unit) {
         var expanded by remember(id) { mutableStateOf(false) }
         Box(modifier) {
-            val label = if (zh) "快捷操作" else "Shortcut options"
+            val label = s.host.getString(R.string.vi_sidebar_shortcut_options)
             content(Modifier.combinedClickable(enabled=enabled, role = Role.Button, onLongClickLabel = label,
                 onLongClick = if (s.trial) null else ({ if (root.isShowing && s.current()) expanded = true }),
                 onClick = open))
             if (expanded) AnchoredMenu(true, { expanded = false }) {
-                SidebarActions(s,id,zh,{ action -> if (root.isShowing) { root.dismiss(); action() } },{ expanded=false },device=device)
+                SidebarActions(s,id,{ action -> if (root.isShowing) { root.dismiss(); action() } },{ expanded=false },device=device)
             }
         }
     }
@@ -143,7 +142,7 @@ internal class LibraryActions(val s: ChatScreen, val root: AppPage, val zh: Bool
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
+internal fun SidebarShortcuts(s: ChatScreen, ink: Color,
                               visit: (() -> Unit) -> Unit, dismiss: (() -> Unit) -> Unit) {
     val host = s.host
     val pins = host.skills.sidebar
@@ -194,7 +193,7 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
             Box(Modifier.zIndex(if (held == index) 1f else 0f)) {
                 Row(Modifier.fillMaxWidth().height(height)
                     .clickable(role = Role.Button, onClick = ::open)
-                    .semantics { onLongClick(if (zh) "快捷操作" else "Shortcut options") { menu=true; true } }
+                    .semantics { onLongClick(s.host.getString(R.string.vi_sidebar_shortcut_options)) { menu=true; true } }
                     // Measure from a stationary hit target. Moving the pointer receiver
                     // with its artwork makes the next delta depend on the previous frame.
                     .pointerInput(rows, index, step) {
@@ -234,7 +233,7 @@ internal fun SidebarShortcuts(s: ChatScreen, zh: Boolean, ink: Color,
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 if (menu) AnchoredMenu(true,{menu=false}) {
-                    SidebarActions(s,id,zh,dismiss,{menu=false},reorder=true,device=device)
+                    SidebarActions(s,id,dismiss,{menu=false},reorder=true,device=device)
                 }
             }
         }

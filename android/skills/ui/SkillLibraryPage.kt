@@ -112,7 +112,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
                                 color=MaterialTheme.colorScheme.onSurfaceVariant)
                             members.forEachIndexed { index, child ->
                                 if (index > 0) HorizontalDivider(Modifier.padding(start = 39.dp))
-                                LibraryActions(s,page,zh).Entry(child.id,{ if (page.isShowing) visit(root ?: page, child) }) {
+                                LibraryActions(s,page).Entry(child.id,{ if (page.isShowing) visit(root ?: page, child) }) {
                                     SkillRow(child, ink, false, it)
                                 }
                             }
@@ -137,7 +137,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
     }
     host.pages.open(if(applications)t("Applications","应用") else t("Skills", "技能空间"), scroll = false,
         address = WindowRoute(if (applications) "apps" else "skills","","",false)) { root ->
-        val actions = LibraryActions(s,root,zh)
+        val actions = LibraryActions(s,root)
         if (!s.trial) LaunchedEffect(host) { host.skills.sidebar.load(host) }
         var restore by remember { mutableStateOf<InstalledChanges?>(null) }
         var historyReady by remember { mutableStateOf(false) }
@@ -204,7 +204,7 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
             }
         }
         var query by remember { mutableStateOf("") }
-        SearchBox(zh, query, ink, if(applications)t("Search apps","搜索应用") else t("Search skill pages", "搜索技能页面")) { query = it }
+        SearchBox(query, ink, if(applications)t("Search apps","搜索应用") else t("Search skill pages", "搜索技能页面")) { query = it }
         val needle = query.trim()
         val shelf = if (applications) library.shelf.snapshot() else null
         val available = remember(shelf) { if (applications) entries + localApps() else entries }

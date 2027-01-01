@@ -38,6 +38,7 @@ owners = {
     "turn": ["../features/TurnActions"],
     "question": ["../features/InlineQuestion"],
     "widget": ["TaskWidget"],
+    "sidebar": ["SessionMenu", "ChatDirectory", "SidebarShortcuts"],
     "peer": ["PeerTransfer", "PeerNearby"],
 }
 for owner, screens in owners.items():
@@ -45,12 +46,16 @@ for owner, screens in owners.items():
     prefix = f"vi_{owner}_"
     refs = set(re.findall(r"R\.string\.(" + prefix + r"\w+)", code))
     owned = {key for key in default if key.startswith(prefix)}
-    if owner in {"document", "activity", "turn", "question", "widget"}:
+    if owner in {"document", "activity", "turn", "question", "widget", "sidebar"}:
         missing = owned - chinese.keys()
         if missing:
             raise ValueError(f"{owner}: lost Chinese copy {sorted(missing)}")
         if re.search(r'\bt\(".*?",\s*"|if\s*\(zh\)\s*"[\u4e00-\u9fff]', code):
             raise ValueError(f"{owner}: resolve bilingual labels from Android resources")
+    if owner == "sidebar" and re.search(
+        r'"[^"\n]*[\u4e00-\u9fff]|\b(?:message|Text)\(\s*(?:if\s*\([^()]*\)\s*)?"[A-Za-z]', code
+    ):
+        raise ValueError("sidebar: inline translation bypasses resource fallback")
     if refs != owned:
         raise ValueError(f"{owner} key mismatch: {sorted(refs ^ owned)}")
     for key in owned:

@@ -20,13 +20,13 @@ internal data class ChatRow(
     val depth:Int=0, val expandable:Boolean=false, val expanded:Boolean=false
 ) {
     val rowKey get() = "chat:$id"
-    fun subtitle(zh: Boolean) = when (status) {
-        "Running" -> if (zh) "进行中" else "Working"
-        "Ready" -> if (zh) "可继续" else "Ready to continue"
-        "Interrupted", "Paused" -> if (zh) "已暂停" else "Paused"
-        "Waiting" -> if (zh) "等待回复" else "Awaiting reply"
-        "Review required" -> if (zh) "等待审核" else "Needs review"
-        "Awaiting evidence" -> if (zh) "等待实测" else "Needs a live check"
+    fun subtitle(context: android.content.Context) = when (status) {
+        "Running" -> context.getString(R.string.vi_sidebar_working)
+        "Ready" -> context.getString(R.string.vi_sidebar_ready)
+        "Interrupted", "Paused" -> context.getString(R.string.vi_sidebar_paused)
+        "Waiting" -> context.getString(R.string.vi_sidebar_awaiting)
+        "Review required" -> context.getString(R.string.vi_sidebar_review)
+        "Awaiting evidence" -> context.getString(R.string.vi_sidebar_evidence)
         else -> ""
     }
 }
@@ -40,7 +40,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
     private val writing=mutableSetOf<String>()
     var pinRefresh by mutableStateOf(false)
         private set
-    fun pin(s:ChatScreen,row:ChatRow,zh:Boolean) {
+    fun pin(s:ChatScreen,row:ChatRow) {
         if (!s.current() || !writing.add(row.id)) return
         navigation.launch {
             try {
@@ -50,7 +50,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
             } catch (cancel:kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_:Exception) {
-                if (s.current()) s.host.message(if(zh)"未能保存置顶状态" else "Could not update pin")
+                if (s.current()) s.host.message(s.host.getString(R.string.vi_sidebar_pin_failed))
             } finally {
                 writing.remove(row.id)
             }
@@ -93,7 +93,6 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
         fun current()=s.current() && s.host.sessions.observe()==revision &&
             s.host.space.observe()==space && filter.trim()==query && limit==count && disclosure==opened && active==s.host.thread
         if(same && !failed && lastFilter==query && lastLimit==count && opened==applied)return
-        val zh=locale.language=="zh"
         val previous=if(same)headers else emptyList()
         val done=same && complete
         val snippets=if(same)excerpts.toMutableMap() else mutableMapOf()
@@ -118,7 +117,7 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                     val project=names.getOrPut(path.mount){
                         val scope=if(path.local())WorkspacePath.DEVICE else shared
                         scope.takeIf { it.isNotEmpty() }?.let { SpaceHistory(db,it).projectTitle(path.project) }
-                            ?: if(zh)"工程不可用" else "Unavailable project"
+                            ?: s.host.getString(R.string.vi_sidebar_unavailable)
                     }
                     val name=if(path.root.isEmpty())project else "$project · ${path.leaf()}"
                     return ChatRow(c.getString(0),c.getString(1),c.getLong(2),c.getString(4).orEmpty(),
@@ -178,10 +177,9 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                     val snippet = when {
                         folders > 1 -> ""
                         difference.isNotEmpty() -> (if (prefix.isNotEmpty()) "…" else "") + difference
-                        chat.count == 0 -> if (zh) "草稿" else "Draft"
-                        zh -> "${chat.count} 条消息"
-                        chat.count == 1 -> "1 message"
-                        else -> "${chat.count} messages"
+                        chat.count == 0 -> s.host.getString(R.string.vi_sidebar_draft)
+                        chat.count == 1 -> s.host.getString(R.string.vi_sidebar_single_message)
+                        else -> s.host.getString(R.string.vi_sidebar_message_count, chat.count)
                     }
                     chat.copy(clock = time.format(java.util.Date(chat.updated)),
                         excerpt = chat.project, distinction = snippet)
@@ -213,10 +211,10 @@ internal class ChatDirectory(private val navigation:CoroutineScope) {
                 val lastWeek=midnight.timeInMillis
                 val sections=roots.values.groupBy {
                     when {
-                        it.pinned -> if (zh) "置顶" else "Pinned"
-                        it.updated >= today -> if (zh) "今天" else "Today"
-                        it.updated >= yesterday -> if (zh) "昨天" else "Yesterday"
-                        it.updated >= lastWeek -> if (zh) "过去 7 天" else "Previous 7 days"
+                        it.pinned -> s.host.getString(R.string.vi_sidebar_pinned)
+                        it.updated >= today -> s.host.getString(R.string.vi_sidebar_today)
+                        it.updated >= yesterday -> s.host.getString(R.string.vi_sidebar_yesterday)
+                        it.updated >= lastWeek -> s.host.getString(R.string.vi_sidebar_week)
                         else -> DateUtils.formatDateTime(s.host, it.updated,
                             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_NO_MONTH_DAY)
                     }
