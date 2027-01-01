@@ -762,7 +762,7 @@ final class NativeTools {
     if(operations!=null && operations.length()==specs.length()) {
       Set<String> ids=new HashSet<>();
       for(int i=0;i<operations.length();i++)ids.add(operations.optString(i));
-      if(ids.equals(specs.keySet()))row.remove("operations");
+      if(ids.size()==specs.length() && ids.stream().allMatch(specs::has))row.remove("operations");
     }
     row.remove("guideBytes");
     for(String field:List.of("actions","members","resources"))
