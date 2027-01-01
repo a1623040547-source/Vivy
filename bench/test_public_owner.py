@@ -10,8 +10,8 @@ class PublicOwner(unittest.TestCase):
         java = (Path(__file__).resolve().parents[1] / "android/kernel/TurnStore.java").read_text()
         guard = java.split("String owner = ", 1)[1].split(";", 1)[0]
         terms = re.findall(r'"([^"]*)"', guard)
-        self.assertEqual(terms[-3], "partial-")
-        owner = "".join(terms[:-3])
+        self.assertEqual(terms[-4:-2], ["partial-", "steer:"])
+        owner = "".join(terms[:-4])
         insert = re.search(r'"(INSERT OR IGNORE INTO turn_public[^"]+)"\+owner', java).group(1)
         update = "UPDATE turn_public SET body=? WHERE " + re.search(
             r'update\("turn_public",values,"([^"]+)"\+owner', java).group(1)
@@ -25,7 +25,7 @@ class PublicOwner(unittest.TestCase):
 
         def publish(thread, job, item):
             args = (thread, 1, job)
-            end = terms[-2] if item.startswith("partial-") else terms[-1]
+            end = terms[-2] if item.startswith(tuple(terms[-4:-2])) else terms[-1]
             return db.execute(insert + owner + end, (*args, item, "original", *args)).rowcount
 
         self.assertEqual(publish("a", "x", "render"), 1)
@@ -38,6 +38,14 @@ class PublicOwner(unittest.TestCase):
         db.execute("UPDATE turn_runs SET job='z',status='Running'")
         self.assertEqual(publish("a", "x", "partial-2"), 0)
         self.assertEqual(publish("a", "z", "comment:new"), 1)
+        for status in ("Completed", "Provider failed", "Failed", "Cancelled"):
+            db.execute("UPDATE turn_runs SET status=?", (status,))
+            item = "steer:" + status
+            self.assertEqual(publish("a", "z", item), 1, status)
+            self.assertEqual(publish("a", "z", item), 0)
+            self.assertEqual(publish("b", "z", item), 0)
+            self.assertEqual(publish("a", "x", item), 0)
+            self.assertEqual(publish("a", "z", "comment:"+status), 0)
         db.close()
 
 

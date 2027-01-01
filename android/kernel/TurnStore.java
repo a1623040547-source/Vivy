@@ -41,10 +41,12 @@ final class TurnStore {
       if(!db.isOpen())return;
       // Check ownership inside each write. Ordinary chats have only startJob until
       // checkpointed. A retained partial is queued by cancelCurrent before stopping.
+      // A user steering receipt may be queued just before the turn finishes.
+      // It still belongs to that exact job, even after a final answer or error.
       String owner = "EXISTS (SELECT 1 FROM turns u LEFT JOIN turn_runs r"
           + " ON r.thread=u.thread AND r.seq=u.seq WHERE u.thread=? AND u.seq=?"
           + " AND u.role='user' AND COALESCE(r.job,u.startJob)=?"
-          + (item.startsWith("partial-") ? ")" : " AND (r.seq IS NULL OR r.status='Running'))");
+          + ((item.startsWith("partial-") || item.startsWith("steer:")) ? ")" : " AND (r.seq IS NULL OR r.status='Running'))");
       String sequence = Integer.toString(seq);
       if (item.startsWith("ask:") || item.startsWith("extension:") || item.equals("render")) {
         android.content.ContentValues values = new android.content.ContentValues();
