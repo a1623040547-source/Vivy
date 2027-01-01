@@ -61,8 +61,10 @@ internal class SkillGuide(val host: Main, private val page: (() -> Boolean)? = n
             val role=when(choice){"Matsumoto"->"matsumoto";"Ophelia"->"ophelia";else->return@ask fail("declined")}
             if(!active())return@ask fail("stale")
             val store=SkillUserSpace(host,role).data
-            fun read()=runCatching { ReadingReference.resolve(role,project,
-                JSONObject(store.getString("taste."+project,"{}")!!),before) }.getOrNull()
+            fun read()=runCatching {
+                if(!RoomTaste.permitted(role,project,before){store.getString(it,null)})return@runCatching null
+                ReadingReference.resolve(role,project,JSONObject(store.getString("taste."+project,"{}")!!),before)
+            }.getOrNull()
             host.io.execute {
                 if(!current())return@execute
                 val ref=if(host.foregroundEpoch==visit && enabled())read() else null

@@ -5,6 +5,18 @@ import java.util.Locale
 
 /** Small on-device index of direct statements. Never an authority for actions. */
 internal object RoomTaste {
+    // Matsumoto's project switch is independent of the typed pause in taste.<id>.
+    // Check the original request time so reopening cannot revive a queued operation.
+    fun permitted(role:String, project:String, started:Long, read:(String)->String?):Boolean {
+        if(project.isBlank() || started<=0)return false
+        if(role!="matsumoto")return true
+        return runCatching {
+            val policy=JSONObject(read("project.$project")?:"{}")
+            val changed=if(policy.has("privacyChange"))policy.getLong("privacyChange") else 0L
+            policy.optBoolean("enabled",policy.length()==0) && changed in 0L until started
+        }.getOrDefault(false)
+    }
+
     private val temporary = Regex("""(?i)\b(tomorrow|yesterday|weekend|week|afternoon|morning|evening|month|trip|until|once|today|tonight|temporary|temporarily|just|only|this|now|maybe|might|if|sometimes|except|unless|not|project|client|password|health|address|payment|medical|religion|politics|secret|token)\b|明天|周末|下周|这次|今天|临时|本次|这回|偶尔|如果|可能|暂时|不喜欢|不是|不要|只想|项目|客户|口令|密码|地址|身体|政治|宗教|健康|支付""")
     private val topic = """[\p{L}][\p{L} -]{0,24}"""
     private val value = """[\p{L}][\p{L} -]{1,54}"""

@@ -4,6 +4,19 @@ import org.json.JSONObject
 
 fun main(){
     verifyReading()
+    val policy=mutableMapOf<String,String>()
+    fun allowed(at:Long, role:String="matsumoto", id:String="a")=
+        RoomTaste.permitted(role,id,at,policy::get)
+    check(allowed(10))
+    policy["project.a"]="""{"enabled":false,"privacyChange":11}"""
+    check(!allowed(10) && !allowed(12) && allowed(12,"ophelia") && allowed(12,id="b"))
+    policy["project.a"]="""{"enabled":true,"privacyChange":13}"""
+    check(!allowed(10) && !allowed(12) && !allowed(13) && allowed(14))
+    for(invalid in listOf("{","""{"enabled":true,"privacyChange":null}""","""{"legacy":1}""")){
+        policy["project.a"]=invalid
+        check(!allowed(20))
+    }
+    println("PASS project pause, queued read/write fence, resume, scope, malformed state")
     val bilingual=JSONObject()
     check(RoomTaste.absorb(bilingual,"For reading I always prefer lists","a",1))
     check(RoomTaste.absorb(bilingual,"关于阅读，我通常喜欢段落","b",2))

@@ -437,6 +437,8 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
             resumeJob.isEmpty() && delivery==null && citationLabel==null)
             sendingTarget?.optString("id")?.takeIf { it.isNotBlank() }?.let { "taste.$it" } else null
         val profile=if(profileKey==null)null else SkillUserSpace(host,room).data
+        fun permitted()=profile!=null && profileKey!=null &&
+            RoomTaste.permitted(room,profileKey.removePrefix("taste."),profileSent){profile.getString(it,null)}
         val past=if(profile==null)"" else withContext(Dispatchers.IO) {
             runCatching { RoomTaste.relevant(JSONObject(profile.getString(profileKey,"{}")!!),goal) }.getOrDefault("")
         }
@@ -447,7 +449,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
         // Only compiled application code supplies the role. Never promote conversation data.
         val message=when {
             event!=null -> if(guidance.isBlank())goal else goal+"\n\n"+guidance
-            past.isNotEmpty() -> listOf(guidance,past,"Current user message:\n"+goal)
+            past.isNotEmpty() && permitted() -> listOf(guidance,past,"Current user message:\n"+goal)
                 .filter { it.isNotBlank() }.joinToString("\n\n")
             guidance.isBlank() -> goal
             else -> guidance+"\n\nCurrent user message:\n"+goal
@@ -482,7 +484,7 @@ internal class RoomPort(private val screen: ChatScreen, private val room:String)
                 runCatching {
                     synchronized(profile) {
                         val state=JSONObject(profile.getString(profileKey,"{}")!!)
-                        if(RoomTaste.absorb(state,goal,sourceUid,profileSent))
+                        if(permitted() && RoomTaste.absorb(state,goal,sourceUid,profileSent))
                             profile.edit().putString(profileKey,state.toString()).apply()
                     }
                 }
