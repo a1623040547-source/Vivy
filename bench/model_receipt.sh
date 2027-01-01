@@ -22,7 +22,7 @@ for (const name of fs.readdirSync('application/skills', {recursive:true})) {
     files[path] = path.endsWith('.png') ? 'base64:' + fs.readFileSync(path).toString('base64') : read(path)
 }
 const entry = catalog(files).find(item => item.id === 'ui_preview')
-assert(entry.resources.model_replay && entry.actions.includes('check'))
+assert(entry.resources.isolated_checks && entry.resources.model_replay && entry.actions.includes('check'))
 const doc = JSON.parse(files['application/skills/vivy_core/skills/ui_preview/resources/model_replay.json'])
 const call = JSON.parse(doc.entries[0].text)
 assert(call.namespace === entry.id && call.action === 'check' && files[call.args.files[0]])

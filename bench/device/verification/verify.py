@@ -1,0 +1,87 @@
+"""Independent checks of trusted project sources. No Android device or running peer required."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+HOST = HERE.parents[2]
+CASES = {
+    'host': 'Installation observer: foreground, callback races and interruption',
+    'reach': 'Reach picker UI state: cancel, save, revoke and link lifetime',
+    'archive': 'Archive standalone reader: navigation, missing chapter and scroll restoration',
+    'pair': 'Vivy + Reach STATUS_V1: synthetic Android transport, real peer handlers',
+    'probe': 'Archive portable check: compile the Android probe on JVM (set KOTLIN_HOME)',
+}
+
+
+def run(case, project):
+    def execute(*cmd):
+        subprocess.run(cmd, cwd=project, check=True, timeout=60, stdout=sys.stderr)
+
+    if case == 'host':
+        execute(sys.executable, 'bench/update_recovery.py')
+    elif case == 'reach':
+        execute(sys.executable, 'tools/test_picker.py')
+    elif case == 'pair':
+        execute(sys.executable, HERE/'status_pair.py', project)
+    elif case == 'archive':
+        execute(sys.executable, '-B', '-c',
+                'import sys,unittest; sys.path.insert(0,"tests"); '
+                'from test_navigation import NavigationTest; '
+                'unittest.main(defaultTest="NavigationTest.test_all_published_links")')
+    else:
+        kotlin = Path(os.environ['KOTLIN_HOME']).resolve()
+        guide = HOST/'application/skills/vivy_core/skills/ui_preview/resources/isolated_checks.json'
+        call = json.loads(json.loads(guide.read_text())['entries'][1]['text'])
+        args = call['args']
+        if (call['namespace'] != 'ui_preview' or call['action'] != 'check'
+                or args['files'] != ['src/ReadingTrail.java', 'src/ArchiveTrailProbe.kt']
+                or args['function'] != 'dev.vivy.archive.verifyReaderReturn'):
+            raise ValueError('unexpected probe entry')
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            entry = out/'Run.kt'
+            entry.write_text('fun main() { check(dev.vivy.archive.verifyReaderReturn()) }')
+            execute('javac', '-d', out, 'src/ReadingTrail.java')
+            execute('java', '-cp', str(kotlin/'lib/*'), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+                    '-kotlin-home', kotlin, '-classpath', out, HERE/'ArchiveTrailProbe.kt', entry,
+                    '-d', out/'probe.jar')
+            execute('java', '-cp', os.pathsep.join(map(str, [out, out/'probe.jar',
+                    kotlin/'lib/kotlin-stdlib.jar'])), 'RunKt')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument('case', choices=CASES, help='\n'.join(f'{k}: {v}' for k, v in CASES.items()))
+    parser.add_argument('project', nargs='?', type=Path, help='Trusted Reach or Archive checkout (omit for host)')
+    args = parser.parse_args()
+    if (args.case == 'host') != (args.project is None):
+        parser.error('only host takes no project')
+    project = (args.project or HOST).resolve()
+    receipt = dict(schema=1, case=args.case, runtime='desktop', deviceVerified=False,
+                   scope=CASES[args.case], passed=False)
+    start = time.monotonic()
+    try:
+        for key, folder in [('runner', HERE), ('project', project)]:
+            receipt[key] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=folder,
+                                                    text=True).strip()
+            receipt[key+'Dirty'] = bool(subprocess.check_output(
+                ['git', 'status', '--porcelain', '--untracked-files=normal'], cwd=folder))
+        run(args.case, project)
+        receipt['passed'] = True
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError) as error:
+        receipt['error'] = type(error).__name__
+        print(error, file=sys.stderr)
+    finally:
+        receipt['elapsedMs'] = round((time.monotonic() - start) * 1000)
+        print(json.dumps(receipt))
+    return int(not receipt['passed'])
+
+
+if __name__ == '__main__':
+    sys.exit(main())
