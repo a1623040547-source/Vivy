@@ -314,9 +314,14 @@ def verifyArchitecture = tasks.register('verifyArchitecture') {
     }
 }
 preBuild.dependsOn verifyArchitecture
+def verifyUiStrings = tasks.register('verifyUiStrings', Exec) {
+    group = 'verification'
+    commandLine 'python3', '-B', 'bench/ui_strings.py'
+}
+preBuild.dependsOn verifyUiStrings
 def verifyProduct = tasks.register('verifyProduct') {
     group = 'verification'
-    dependsOn compileContract, 'packSeed'
+    dependsOn compileContract, 'packSeed', verifyUiStrings
     doLast {
         def snapshot = new groovy.json.JsonSlurper().parse(new File(seed, 'source.json'))
         def projectClasses = productClasses.get().asFile.toURI().toURL()

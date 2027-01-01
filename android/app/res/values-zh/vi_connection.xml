@@ -61,15 +61,12 @@
     <string name="vi_connection_resume_help">请在前台重新检查后继续。</string>
     <string name="vi_connection_check_settings">请检查连接设置后重试。</string>
     <string name="vi_connection_unreadable">无法读取已有结果，请重新对照。</string>
-    <string name="vi_connection_unavailable_model">模型不可用，请刷新或改选其他模型。</string>
     <string name="vi_connection_discovery_help">请确认服务商支持查询模型列表。</string>
     <string name="vi_connection_stale">连接已变化，请重新检查。</string>
     <string name="vi_connection_network_error">请检查网络后重试。</string>
     <string name="vi_connection_recheck_saved">重新核实已有结果</string>
     <string name="vi_connection_resume_compare">继续对照</string>
     <string name="vi_connection_default">默认</string>
-    <string name="vi_connection_eligibility">检查可用性</string>
-    <string name="vi_connection_eligibility_help">此检查不发起模型推理。</string>
     <string name="vi_connection_incompatible">没有兼容模型</string>
     <string name="vi_connection_review_connection">请检查连接设置</string>
     <string name="vi_connection_refresh_foreground">回前台刷新</string>

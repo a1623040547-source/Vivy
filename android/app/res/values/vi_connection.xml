@@ -61,15 +61,12 @@
     <string name="vi_connection_resume_help">Open Vivy and check again to resume.</string>
     <string name="vi_connection_check_settings">Review the connection settings and try again.</string>
     <string name="vi_connection_unreadable">Saved results couldn’t be read. Start a new comparison.</string>
-    <string name="vi_connection_unavailable_model">Model unavailable. Refresh or choose a different model.</string>
     <string name="vi_connection_discovery_help">Check that the provider supports model discovery.</string>
     <string name="vi_connection_stale">Connections changed. Check again.</string>
     <string name="vi_connection_network_error">Check your connection and retry.</string>
     <string name="vi_connection_recheck_saved">Recheck saved results</string>
     <string name="vi_connection_resume_compare">Resume comparison</string>
     <string name="vi_connection_default">Default</string>
-    <string name="vi_connection_eligibility">Check eligibility</string>
-    <string name="vi_connection_eligibility_help">This check makes no model requests.</string>
     <string name="vi_connection_incompatible">No compatible model</string>
     <string name="vi_connection_review_connection">Review connection</string>
     <string name="vi_connection_refresh_foreground">Refresh with Vivy open</string>
