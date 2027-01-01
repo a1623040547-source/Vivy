@@ -43,7 +43,21 @@ internal fun openSkillLibrary(s: ChatScreen, applications:Boolean=false, directI
         if (item.portable) {
             val body = LocalApplications.body(host,item) ?: return
             host.pages.open(item.name, scroll = false) {
-                LocalHtml(body,zh,remember { PreviewReader() })
+                val reader = remember { PreviewReader() }
+                if (!LocalData.requested(body)) LocalHtml(body,zh,reader)
+                else key(library.shelf.snapshot()) {
+                    val view = library.shelf.snapshot()
+                    val page by produceState<String?>(null) {
+                        value = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            LocalApplications.body(host,item)?.let { LocalData.render(host,view,item.id,it) }
+                        }
+                    }
+                    if (page == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else LocalHtml(page!!,zh,reader) { flags ->
+                        if (view === library.shelf.snapshot())
+                            host.getSharedPreferences("local-app-flags",0).edit().putInt(item.id,flags).apply()
+                    }
+                }
             }
             return
         }

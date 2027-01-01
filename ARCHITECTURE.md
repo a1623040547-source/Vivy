@@ -418,3 +418,14 @@ For an active full-access project handoff, a digest-only attachment read binds t
 On provider windows up to 32,768 tokens, ordinary full-access checkout turns start with local project tools and a directory of the other scoped actions. Calling core_info restores the original scoped schemas for the turn. Active transfers carry the original request, completed creations, path and attachment handles together. This projection never grants access. Native permissions, project instructions and the compaction threshold are unchanged.
 
 A transfer separates the user request, completed workspace operations, and granted inputs. Text pages identify their source and offset. Only matching successful historical catalog results can share a call reference in ordinary checkout requests. Preserve image observations and the original recovery array.
+
+## Local data views
+
+A local app can declare one `{{local:BASE64URL}}` token in its offline document.
+Encode UTF-8 JSON `{skill,version,calls:[{name,args}]}` without padding. At open, one to eight
+installed JSON-only tools run on an empty workspace in the normal isolate. Decode the replacement
+as base64 UTF-8 JSON. Only `status:ok` includes ordered results, skill, version and digest.
+Missing, disabled, changed or unavailable dependencies yield no cached content. Reopen to refresh.
+A tapped `vivy-flags:NUMBER` link saves a nonnegative 31-bit local mask per app ID, returned
+as flags on subsequent opens. Keep bit assignments stable. Removing the app clears the mask.
+No tool receipt includes the mask. No page network, native object or recurring job is required.

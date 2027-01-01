@@ -67,6 +67,8 @@ internal class RuntimeShelf(private val host: Main) {
             generation.value++
             if (!disk.readFully().contentEquals(payload))
                 throw java.io.IOException("Application commit unconfirmed")
+            for (key in expected.records.keys()) if (!next.records.has(key))
+                host.getSharedPreferences("local-app-flags",0).edit().remove(key).apply()
             packages = next
             loaded = generation.value
         }

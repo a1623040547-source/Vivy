@@ -31,7 +31,7 @@ internal class PreviewReader {
 // navigation or ambient browser session is needed for a self-contained prototype.
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun LocalHtml(body:String,zh:Boolean,reader:PreviewReader) {
+internal fun LocalHtml(body:String,zh:Boolean,reader:PreviewReader,saveFlags:((Int)->Unit)?=null) {
     var failed by remember(body){ mutableStateOf(false) }
     var attempt by remember(body){ mutableIntStateOf(0) }
     var ready by remember(body,attempt){ mutableStateOf(false) }
@@ -65,7 +65,11 @@ internal fun LocalHtml(body:String,zh:Boolean,reader:PreviewReader) {
                     "Cache-Control" to "no-store", "Referrer-Policy" to "no-referrer",
                     "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), payment=()")
                 view.webViewClient=object:WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest)=true
+                    override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest):Boolean {
+                        if(saveFlags!=null && r.isForMainFrame && r.hasGesture() && r.url.scheme=="vivy-flags")
+                            r.url.schemeSpecificPart?.toIntOrNull()?.takeIf { it>=0 }?.let(saveFlags)
+                        return true
+                    }
                     override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest):WebResourceResponse? {
                         if(r.isForMainFrame && r.method=="GET" && r.url.toString()==address)
                             return WebResourceResponse("text/html","utf-8",200,"OK",headers,body.byteInputStream())
