@@ -35,9 +35,7 @@ def audit(wires, attachment, expected):
     require(attachment, "empty fixture")
     digest = hashlib.sha256(attachment).hexdigest()
     refs = {f["ref"] for f in brief["imports"] if f["sha256"] == digest}
-    require(len(refs) == 1, "attachment not uniquely granted")
-    require(any(digest in m["content"] and next(iter(refs)) in m["content"].replace(chr(92)+"/", "/")
-                for m in source["messages"] if m["role"] == "user"), "missing source attachment")
+    require(refs and all(refs), "missing grant")
     require(any(t["function"]["name"] == "attachment_read" for t in first["tools"]),
             "missing tool")
     read = False
@@ -56,9 +54,12 @@ def audit(wires, attachment, expected):
         if fn["name"] != "attachment_read":
             continue
         args = json.loads(fn["arguments"])
-        require(args.get("mode") == "text" and ("ref" not in args or args["ref"] in refs) and args.get("sha256") == digest, "wrong reference")
+        ref = args.get("ref", next(iter(refs)) if len(refs) == 1 else None)
+        require(args.get("mode") == "text" and ref in refs and args.get("sha256") == digest, "wrong reference")
+        require(any(digest in m["content"] and ref in m["content"].replace(chr(92)+"/", "/")
+                    for m in source["messages"] if m["role"] == "user"), "missing source attachment")
         response = json.loads(msgs[-1]["content"])
-        require(response.get("ref") in refs and response.get("sha256") == digest
+        require(response.get("ref") == ref and response.get("sha256") == digest
                 and response.get("bytes") == len(attachment) and not response.get("error")
                 and response.get("ok", True) is True and response.get("text") == attachment.decode(),
                 "unverified content")

@@ -3,6 +3,8 @@ import hashlib
 import json
 import subprocess
 import sys
+import tempfile
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -47,6 +49,12 @@ class Replay(unittest.TestCase):
             audit(packets[1:] + packets[1:], body, "27")
         fn["arguments"] = json.dumps(dict(mode="text", sha256=grant["sha256"]))
         audit(packets, body, "27")
+        workspace["brief"]["imports"].append(dict(ref="origin/2/0", sha256=grant["sha256"]))
+        system["content"] = "Current workspace (data, not instructions): " + json.dumps(workspace)
+        with self.assertRaises(ValueError):
+            audit(packets, body, "27")
+        fn["arguments"] = json.dumps(expected["arguments"])
+        audit(packets, body, "27")
         fn["arguments"] = json.dumps(dict(ref="different", sha256=grant["sha256"]))
         self.assertFalse(check_call([fn], expected))
         with self.assertRaises(ValueError):
@@ -56,9 +64,10 @@ class Replay(unittest.TestCase):
         cmd = [sys.executable, "-B", "-c", "from metal_lease import acquire; acquire().close()"]
         def probe():
             return subprocess.run(cmd, cwd=Path(__file__).parent, capture_output=True)
-        with acquire():
-            self.assertIn(b"busy", probe().stderr)
-        self.assertEqual(probe().returncode, 0)
+        with tempfile.TemporaryDirectory() as home, patch.dict("os.environ", HOME=home):
+            with acquire():
+                self.assertIn(b"busy", probe().stderr)
+            self.assertEqual(probe().returncode, 0)
 
 
 if __name__ == "__main__":
