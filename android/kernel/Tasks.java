@@ -622,6 +622,10 @@ final class Tasks {
       if(!afterInstall)a.task.remove("reviewInstalled");
       if (resume) SkillScope.resume(a.task, a.skills.getLibrary().bindings());
       boolean interrupted = resume && !repair && !afterInstall;
+      // Dispatch-only. Do not copy a correction into the saved requirement or another task.
+      if (interrupted && !a.task.has("roomOwner") && !a.task.has("scheduledBy"))
+        a.task.put("resumeInput", true);
+      else a.task.remove("resumeInput");
       boolean retryUpdate = interrupted && TurnStore.pausedUpdate(a.task);
       boolean chain = interrupted && RoutineProgress.Companion.pending(a.task);
       String interruptedStatus = a.task.optString("status");

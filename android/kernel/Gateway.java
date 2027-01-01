@@ -578,7 +578,10 @@ final class Gateway {
     if (usesResponses(url)) {
       request.put("model",model).put("store",false).put("stream",true);
       attach(request,image,true);
-      byte[] raw=exchange(url,cfg,request,false,null,progress,false,trace,projection);
+      byte[] raw=PlanTransport.sendOnceRepaired(request,outgoing->{
+        if(cancelled || !revision.equals(modelRevision()))throw new ModelFailure("changed");
+        return exchange(url,cfg,outgoing,false,null,progress,false,trace,projection);
+      });
       byte[] stream=ChatWire.events(raw);
       String text=ChatWire.validate(stream);
       pendingPost=false;
@@ -760,10 +763,14 @@ final class Gateway {
         }
         if(plan){
           ModelFailure error=ModelFailure.planService(status,reason,h.getHeaderField("Retry-After"));
+          if(status==400 && "service".equals(error.code))error.orphanSearch=PlanTransport.orphan(obj,reason);
           error.requestDiagnostic=PlanTransport.diagnostic(obj,reason);
           throw error;
         }
-        throw ModelFailure.service(status, reason, h.getHeaderField("Retry-After"));
+        ModelFailure error=ModelFailure.service(status,reason,h.getHeaderField("Retry-After"));
+        if(status==400 && usesResponses(url) && "service".equals(error.code))
+          error.orphanSearch=PlanTransport.orphan(obj,reason);
+        throw error;
       }
       responseStatus=status;
       if(plan && obj==null)return new JSONObject().put("data",PlanCatalog.read(h.getInputStream())).toString().getBytes("UTF-8");

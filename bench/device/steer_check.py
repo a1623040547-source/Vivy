@@ -30,13 +30,16 @@ class SteerCheck {
  boolean closed, sendingMedia; Object media;
  Object question;
  int userSeq=4;
- SteerCheck host=this, sessions=this;
+ SteerCheck host=this, sessions=this, versions=this; Object db;
  void changed(){}
  void runOnUiThread(Runnable r){r.run();}
  boolean isDestroyed(){return false;}
  StringWriter out=new StringWriter();
  PrintWriter writer=new PrintWriter(out);
  static class TurnStore {
+    static boolean reserveSteer(Object db,String chat,int seq,String job,String id,String text){
+        return "chatA".equals(chat) && seq==4 && "taskA".equals(job);
+    }
     static int published=0;
     static void publish(SteerCheck h,String c,int seq,String job,String key,String body){
         assert "chatA".equals(c)&&seq==4&&"taskA".equals(job);

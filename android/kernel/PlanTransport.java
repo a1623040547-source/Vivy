@@ -108,6 +108,49 @@ final class PlanTransport {
     }
   }
 
+  // An explicit provider rejection and a matching historical item are both mandatory.
+  // Return only an index. Never retain the server's message or a user-supplied identifier.
+  static int orphan(JSONObject body,String response) {
+    try {
+      JSONObject error=new JSONObject(response).getJSONObject("error");
+      if(!"invalid_request_error".equals(error.optString("type")) ||
+          !(error.isNull("code") || "invalid_request_error".equals(error.optString("code"))))return -1;
+      var match=java.util.regex.Pattern.compile(
+          "Item '([A-Za-z0-9_-]{1,160})' of type 'web_search_call' was provided without its required 'reasoning' item(?:[: ]+'[A-Za-z0-9_-]{1,160}')?[.]?",
+          java.util.regex.Pattern.CASE_INSENSITIVE).matcher(error.getString("message").trim());
+      if(!match.matches())return -1;
+      String id=match.group(1);
+      JSONArray rows=body.getJSONArray("input");
+      int index=-1;
+      boolean reasoning=false;
+      for(int i=0;i<rows.length();i++){
+        JSONObject row=rows.getJSONObject(i);
+        if("user".equals(row.optString("role")))reasoning=false;
+        if("reasoning".equals(row.optString("type")))reasoning=true;
+        if(id.equals(row.optString("call_id")))return -1;
+        if(!id.equals(row.optString("id")))continue;
+        if(index>=0 || reasoning || !"web_search_call".equals(row.optString("type")) ||
+            !"completed".equals(row.optString("status")) || row.has("role") || row.has("content"))return -1;
+        index=i;
+      }
+      String param=error.optString("param","input");
+      return index>=0 && index<rows.length()-1 &&
+          (param.equals("input") || param.equals("input["+index+"]"))?index:-1;
+    }catch(JSONException invalid){return -1;}
+  }
+
+  interface Post { byte[] send(JSONObject request) throws Exception; }
+
+  static byte[] sendOnceRepaired(JSONObject request,Post post) throws Exception {
+    try { return post.send(request); }
+    catch(ModelFailure rejected){
+      if(rejected.http!=400 || rejected.orphanSearch<0)throw rejected;
+      JSONObject copy=new JSONObject(request.toString());
+      if(copy.getJSONArray("input").remove(rejected.orphanSearch)==null)throw rejected;
+      return post.send(copy);
+    }
+  }
+
   static void prepare(JSONObject body) throws Exception {
     for(String key:("client_metadata background conversation max_output_tokens max_tool_calls metadata moderation multi_agent prompt "+
         "prompt_cache_retention safety_identifier temperature top_logprobs top_p truncation user previous_response_id").split(" "))

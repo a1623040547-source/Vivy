@@ -33,6 +33,43 @@ final class TurnStore {
     return rows;
   }
 
+  // Persist uncertainty before dispatch. A process death cannot silently restore the old goal.
+  static boolean reserveSteer(SQLiteDatabase db,String thread,int seq,String job,String id,String text)
+      throws JSONException {
+    String body=new JSONObject().put("text",text).put("status","uncertain").toString();
+    try (android.database.sqlite.SQLiteStatement insert=db.compileStatement(
+        "INSERT OR IGNORE INTO turn_public(thread,seq,job,item,body) SELECT ?,?,?,?,? "
+        + "WHERE EXISTS(SELECT 1 FROM turns u LEFT JOIN turn_runs r ON r.thread=u.thread AND r.seq=u.seq "
+        + "WHERE u.thread=? AND u.seq=? AND u.role='user' AND COALESCE(r.job,u.startJob)=?)")) {
+      String n=Integer.toString(seq);
+      insert.bindAllArgsAsStrings(new String[]{thread,n,job,"steer:"+id,body,thread,n,job});
+      return insert.executeInsert()!=-1;
+    } catch (android.database.SQLException | IllegalStateException unavailable) {
+      return false;
+    }
+  }
+
+  // Read only the receipt status. The native transcript remains the source of user text.
+  static boolean steeredResume(SQLiteDatabase db,String thread,int seq,String job,String project,
+      String nativeThread) throws Exception {
+    String sql = "SELECT p.body,a.project,a.nativeThread,EXISTS(SELECT 1 FROM turns t WHERE t.thread=p.thread AND t.seq>p.seq AND t.role='user') "
+        + "FROM turn_public p LEFT JOIN trace_alias a ON a.rowid=(SELECT x.rowid FROM trace_alias x "
+        + "WHERE x.thread=p.thread AND x.seq=p.seq AND x.job=p.job ORDER BY x.rowid DESC LIMIT 1) "
+        + "WHERE p.thread=? AND p.seq=? AND p.job=? AND p.item GLOB 'steer:*' ORDER BY p.rowid";
+    boolean accepted=false;
+    try(Cursor c=db.rawQuery(sql,new String[]{thread,Integer.toString(seq),job})) {
+      while(c.moveToNext()) {
+        String status=new JSONObject(c.getString(0)).optString("status");
+        if ("rejected".equals(status)) continue;
+        if (!"accepted".equals(status) || !java.util.Objects.equals(project,c.getString(1))
+            || !nativeThread.equals(c.getString(2)) || c.getInt(3)!=0)
+          throw new ModelFailure("checkpoint_missing");
+        accepted=true;
+      }
+    }
+    return accepted;
+  }
+
   // Public Core messages only. They do not increment the transcript or enter another prompt.
   static void publish(Main a,String thread,int seq,String job,String item,String body) {
     if(seq<=0||job==null||job.isEmpty()||item.isEmpty()||body.trim().isEmpty())return;
@@ -48,7 +85,7 @@ final class TurnStore {
           + " AND u.role='user' AND COALESCE(r.job,u.startJob)=?"
           + ((item.startsWith("partial-") || item.startsWith("steer:")) ? ")" : " AND (r.seq IS NULL OR r.status='Running'))");
       String sequence = Integer.toString(seq);
-      if (item.startsWith("ask:") || item.startsWith("extension:") || item.equals("render")) {
+      if (item.startsWith("steer:") || item.startsWith("ask:") || item.startsWith("extension:") || item.equals("render")) {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put("body",body);
         if (db.update("turn_public",values,"thread=? AND seq=? AND job=? AND item=? AND "+owner,

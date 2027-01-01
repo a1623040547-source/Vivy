@@ -11,6 +11,7 @@ import org.json.*;
 final class ModelFailure extends IOException {
   final String code;
   final int http;
+  int orphanSearch=-1;
   String providerCode="";
   JSONObject requestDiagnostic;
   final long retryAfter;

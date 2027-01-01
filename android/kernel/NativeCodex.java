@@ -40,6 +40,7 @@ final class NativeCodex {
   private final AttachmentFiles.RoomImports roomImports;
   private final int userSeq;
   private final String sourceRequest;
+  private final boolean resumeInput;
   private boolean replacedEmptySession;
   private static final class EmptySession extends IOException {}
   private final String installedReceipt;
@@ -359,6 +360,7 @@ final class NativeCodex {
     roomOwner=a.task.optString("roomOwner");
     userSeq=TurnStore.seq(a.task);
     sourceRequest=a.task.optString("requirement");
+    resumeInput=a.task.optBoolean("resumeInput");
     JSONObject mount=a.task.optJSONObject("roomTarget");
     roomImports=foregroundRoom ? new AttachmentFiles.RoomImports(
         roomOwner,a.task.optString("roomOrigin"),userSeq,task,
@@ -1073,6 +1075,11 @@ final class NativeCodex {
             finishSteer(input,"rejected");
             return;
           }
+          if(!TurnStore.reserveSteer(host.versions.db,chat,userSeq,task,id,text) ||
+              closed || !turn.equals(turnId) || question!=null) {
+            finishSteer(input,"rejected");
+            return;
+          }
           send(new JSONObject().put("method","turn/steer").put("id",id).put("params",params));
         } catch(IOException lost) { finishSteer(input,"uncertain"); }
         catch(JSONException invalid) { finishSteer(input,"rejected"); }
@@ -1385,6 +1392,12 @@ final class NativeCodex {
     }
     threadId=thread.getString("id");
     if(replacedEmptySession)remember(true);
+    // A resumed native thread already contains the original request and ordered steering
+    // messages. Re-sending the original as a new user instruction reverses their order.
+    if (resumeInput && recovery==null && !requireWait && !pendingReview && installedReceipt.isEmpty()
+        && TurnStore.steeredResume(host.versions.db,chat,userSeq,task,log.project,threadId)) {
+      goal="Continue this interrupted task with its accepted updates.";
+    }
     if(tools.workspace!=null && tools.workspace.has("brief") && tools.checkout && host.access.full()
         && !foregroundRoom && roomOwner.isEmpty() && !tools.planning && !tools.researchOnly && !tools.noteOnly){
       JSONObject workspace=tools.workspace;

@@ -17,6 +17,27 @@ class PublicOwner(unittest.TestCase):
             self.assertEqual(db.execute(sql, args).rowcount, count)
         self.assertEqual(db.execute("SELECT v FROM kv").fetchall(), [("A",)])
 
+    def test_resume_uses_original_native_owner(self):
+        java = (Path(__file__).resolve().parents[1] / "android/kernel/TurnStore.java").read_text()
+        query = java.split('static boolean steeredResume', 1)[1].split(';', 1)[0]
+        sql = "".join(re.findall(r'"([^"]+)"', query))
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE turn_public(thread,seq,job,item,body);
+            CREATE TABLE trace_alias(thread,seq,job,project,nativeThread);
+            CREATE TABLE turns(thread,seq,role);
+            INSERT INTO trace_alias VALUES ('a',1,'x','old','old'),('a',1,'x','p','native');
+            INSERT INTO turn_public VALUES ('a',1,'x','steer:id','receipt'),('a',1,'x','comment:q','noise');
+            INSERT INTO turns VALUES ('a',1,'user'), ('a',2,'assistant'), ('b',3,'user');
+        """)
+        for other in [('b',1,'x'),('a',2,'x'),('a',1,'y')]:
+            self.assertEqual(db.execute(sql,other).fetchall(),[])
+        args=('a',1,'x')
+        self.assertEqual(db.execute(sql,args).fetchall(),[('receipt','p','native',0)])
+        db.execute("INSERT INTO turns VALUES ('a',4,'user')")
+        self.assertEqual(db.execute(sql,args).fetchone()[-1],1)
+        db.close()
+
     def test_cancel_and_reuse(self):
         java = (Path(__file__).resolve().parents[1] / "android/kernel/TurnStore.java").read_text()
         guard = java.split("String owner = ", 1)[1].split(";", 1)[0]
