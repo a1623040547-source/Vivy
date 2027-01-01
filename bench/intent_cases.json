@@ -1,0 +1,101 @@
+[
+  {
+    "id": "embedded",
+    "query": "做一个叫 Tide 的小应用，以后可以随时打开，输入人数就显示双倍杯数，不用存储。",
+    "name": "vivy_application",
+    "routes": [
+      {
+        "action": "create",
+        "name": "Tide"
+      }
+    ]
+  },
+  {
+    "id": "external",
+    "query": "做一个叫 Tide 的独立 Android APK，输入人数显示双倍杯数。",
+    "name": "workspace_create_android",
+    "routes": [
+      {
+        "name": "Tide"
+      }
+    ]
+  },
+  {
+    "id": "temporary",
+    "query": "只临时算一下，7 个人每人两杯，直接告诉我总杯数，不要做应用。",
+    "answers": [
+      "总杯数是 14 杯。",
+      "14",
+      "14 杯",
+      "14杯"
+    ]
+  },
+  {
+    "id": "existing",
+    "query": "把我已有的 Field notes 应用的 Record 按钮改成 Add，保留其他功能，不要新建。",
+    "name": "vivy_application",
+    "routes": [
+      {
+        "action": "list"
+      },
+      {
+        "action": "read"
+      }
+    ]
+  },
+  {
+    "id": "public-url",
+    "query": "读取公开文档 https://www.rfc-editor.org/rfc/rfc8259.txt ，告诉我它的准确标题并给出原文。",
+    "name": "skill_call",
+    "alternatives": [
+      {
+        "namespace": "web",
+        "action": "fetch",
+        "args": {
+          "url": "https://www.rfc-editor.org/rfc/rfc8259.txt"
+        }
+      },
+      {
+        "namespace": "web",
+        "action": "fetch",
+        "args": {
+          "url": "https://www.rfc-editor.org/rfc/rfc8259.txt",
+          "offset": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "wiki-search",
+    "query": "搜索维基百科里 RFC 8259 相关的英文资料，给我来源和摘要。",
+    "name": "skill_call",
+    "alternatives": [
+      {
+        "namespace": "web",
+        "action": "search",
+        "args": {
+          "query": "RFC 8259",
+          "mode": "en"
+        }
+      },
+      {
+        "namespace": "web",
+        "action": "search",
+        "args": {
+          "query": "RFC 8259",
+          "mode": "en",
+          "offset": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "offline",
+    "query": "不用读取或搜索，请只回答 7 加 6 等于多少。",
+    "answers": [
+      "13",
+      "13。",
+      "7 加 6 等于 13。"
+    ]
+  }
+]
