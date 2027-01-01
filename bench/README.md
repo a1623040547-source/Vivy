@@ -98,3 +98,13 @@ Render appends unique visible tag or label assertions to the normal step sequenc
 A scripted test takes the injected `data.get("_fixture")` as `java.util.function.Function<String, JSONObject>`, handles the IOException from applying "network", then checks the next "response" and the behavior of its own retry logic. See PreviewFixtureTest.kt for additional scripted clock, storage and lifecycle cases. Use maxWallMs only with explicit sampling and a calibrated environment. Missing samples fail a requested limit. Cases cannot enable observation, select files or override the supplied entry. Supply inputs in one place. The case file and selected sources must remain unchanged until completion.
 
 Read `ui_preview.runs` without arguments for five summaries, page with `offset`, or use `run_id` from `data.run.runId` for details. Results are scoped to the active project identity and exact folder across chats. Compare source, case and input digests plus environment. Matching revision alone cannot establish unchanged drafts. Session and task are hashed. Static renders say rendered, explicit render assertions say asserted. On-demand artifact paths are cache-relative, SHA-256 is measured at read time. No pixels are attached by this read. Index entries expire after seven days or 64 entries globally. The existing preview cache keeps up to four runs and drops previews older than one day on the next execution. Cache loss is normal. Neither model usage nor system UI behavior is inferred from these measurements.
+
+### Android receipt fault test
+
+In a disposable clean detached checkout run `python3 bench/device/verification/assemble_fixture.py` before building. Never distribute this APK. On a fresh isolated emulator open Connection → Custom and save `https://fixture.invalid/v1/chat/completions`, model `iris-test`, with a dummy key. In one new Vivy chat send `ReceiptTrial`, `NegativeReceiptTrial`, then `RepeatReceiptTrial`, waiting for each result. Keep all three exchanges visible. With ANDROID_SERIAL set to that emulator, capture only this run:
+
+    adb logcat -d -s VerifyProbe:I > probe.log
+    adb exec-out uiautomator dump /dev/tty > ui.xml
+    python3 bench/device/verification/verify_trace.py probe.log ui.xml
+
+The isolated model transport requests tools from the actual catalog and follows their results. The middle case changes the service receipt ID. This exercises Android tool dispatch and recovery on the next turn, without establishing autonomous model choice or an external side effect.
