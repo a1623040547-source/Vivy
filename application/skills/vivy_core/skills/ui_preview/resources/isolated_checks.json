@@ -1,0 +1,17 @@
+{
+  "description": "Check a single project or a pair without launching both applications.",
+  "entries": [
+    {
+      "title": "Android · current project",
+      "text": "Use check on a trusted top-level Kotlin Boolean probe with its actual source dependencies. For Archive, include the bench ArchiveTrailProbe.kt beside the reader sources first. Use project_list to resolve the two current paths. Use render only for Compose, not a View activity or Binder."
+    },
+    {
+      "title": "Archive · check with both sources in src",
+      "text": "{\"namespace\":\"ui_preview\",\"action\":\"check\",\"args\":{\"function\":\"dev.vivy.archive.verifyReaderReturn\",\"files\":[\"src/ReadingTrail.java\",\"src/ArchiveTrailProbe.kt\"]}}"
+    },
+    {
+      "title": "Desktop only · trusted checkouts",
+      "text": "python3 bench/device/verification/verify.py --help lists host, reach, archive and pair checks. These exercise state or protocol. Verify actual screens, identity, grants and IPC separately on Android."
+    }
+  ]
+}

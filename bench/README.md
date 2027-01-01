@@ -117,3 +117,16 @@ Run `python3 bench/update_recovery.py` with JDK 17. The foreground adapter test 
 ### Independent APK availability
 
 Run `python3 bench/device/verification/status_pair.py /path/to/vivy-reach` with JDK 17 and trusted sources. This desktop companion compiles DeviceStatus and Reach Availability unchanged, each against a substitute peer and then together. Android message delivery, package identity and local authorization state are simulated. The three-second timeout is real. STATUS_V1 uses manifest discovery, not a version field. The check does not install, bind or authorize a device. Separately verify signed packages, Applications → Reach → Return to Vivy, and, only with an existing authorized binding, the actual device.status result.
+
+### Verification from a single checkout
+
+Use JDK 17 and Python 3 with trusted projects only. Each command prints one JSON outcome on stdout and diagnostics on stderr. Save stdout outside source control. No device, account, Gradle build or running peer is needed.
+
+    tool=bench/device/verification/verify.py
+    python3 "$tool" host
+    python3 "$tool" reach ../vivy-reach
+    python3 "$tool" archive ../vivy-archive
+    python3 "$tool" pair ../vivy-reach
+    KOTLIN_HOME=/path/to/kotlinc python3 "$tool" probe ../vivy-archive
+
+Reach exercises the production picker callbacks with fake controls. Archive tests the standalone reader's navigation state against published links, including missing chapters. The probe compiles a portable Boolean entry with the real reader class. For Android, include ArchiveTrailProbe.kt in the trusted standalone project snapshot alongside ReadingTrail.java, then see Verification resource isolated_checks. Desktop tests never verify the Android screen, IPC or a signed install. These examples do not execute arbitrary project test commands on a phone.
