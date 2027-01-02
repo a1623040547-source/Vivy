@@ -12,6 +12,7 @@
     <string name="vi_workspace_manage">管理工作空间</string>
     <string name="vi_workspace_title">工作空间</string>
     <string name="vi_workspace_create_android">新建 Android 项目</string>
+    <string name="vi_workspace_first_project">点按右上角的 +，在本机创建第一个 Android 项目。</string>
     <string name="vi_workspace_device">本机项目</string>
     <string name="vi_workspace_missing_chat_folder">当前会话目录不可用</string>
     <string name="vi_workspace_source">Vivy 源码</string>

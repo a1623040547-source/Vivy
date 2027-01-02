@@ -64,7 +64,7 @@ internal class WorkspacePanel(private val host: Main) {
 
     @Composable
     private fun Line(label: String, hint: String = "", icon: String = "layers",
-                     navigate: Boolean = false, action: () -> Unit) {
+                     navigate: Boolean = false, showFullTitle: Boolean = false, action: () -> Unit) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = action).heightIn(min = 60.dp).padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -74,7 +74,7 @@ internal class WorkspacePanel(private val host: Main) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (showFullTitle) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                 if (hint.isNotEmpty()) Text(hint, fontSize = 13.sp, lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -235,6 +235,7 @@ internal class WorkspacePanel(private val host: Main) {
         }) { screen ->
             WatchChat(screen)
             val tick = space.observe()
+            var projectsLoaded by remember { mutableStateOf(false) }
             var projects by remember { mutableStateOf<List<SpaceHistory.Entry>>(emptyList()) }
             var active by remember { mutableStateOf("") }
             var expanded by remember { mutableStateOf("") }
@@ -255,6 +256,7 @@ internal class WorkspacePanel(private val host: Main) {
                 }
                 active=data.first
                 projects=data.second
+                projectsLoaded=true
             }
             val rows=remember(projects,active) {
                 projects.map<SpaceHistory.Entry,SpaceHistory.Entry?> { it }.toMutableList().apply {
@@ -269,6 +271,8 @@ internal class WorkspacePanel(private val host: Main) {
                     Section(host.getString(R.string.vi_workspace_device))
                     if (active.isEmpty() && space.currentProject().isNotEmpty())
                         Note(host.getString(R.string.vi_workspace_missing_chat_folder))
+                    else if (projectsLoaded && projects.isEmpty())
+                        Note(host.getString(R.string.vi_workspace_first_project))
                 }
                 val split=rows.indexOfFirst { (it?.let { e -> "/local/"+e.item.substringAfter('/') } ?: WorkspacePath.HOST)==expanded }
                 fun androidx.compose.foundation.lazy.LazyListScope.projectsRange(from:Int,to:Int){
@@ -282,7 +286,7 @@ internal class WorkspacePanel(private val host: Main) {
                     Column(Modifier.animateItem()) {
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
-                                Line(title,hint,"folder") { expanded=if(expanded==mount)"" else mount }
+                                Line(title,hint,"folder",showFullTitle=expanded==mount) { expanded=if(expanded==mount)"" else mount }
                             }
                             Box {
                             IconButton({

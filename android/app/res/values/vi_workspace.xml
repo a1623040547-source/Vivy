@@ -12,6 +12,7 @@
     <string name="vi_workspace_manage">Manage workspace</string>
     <string name="vi_workspace_title">Workspace</string>
     <string name="vi_workspace_create_android">New Android project</string>
+    <string name="vi_workspace_first_project">Tap + to create your first Android project on this device.</string>
     <string name="vi_workspace_device">On this device</string>
     <string name="vi_workspace_missing_chat_folder">Current chat folder unavailable</string>
     <string name="vi_workspace_source">Vivy source</string>

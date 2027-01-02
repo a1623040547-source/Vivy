@@ -252,7 +252,8 @@ internal class AppPages(private val host: Main) {
                             custom()
                         } else Text(title, Modifier.align(Alignment.Center).padding(horizontal = 58.dp)
                             .semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     CalendarReturn(page.view, ink)
                     // Tab panes own their insets. The viewport still respects safe drawing and tablet width.
