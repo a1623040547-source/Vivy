@@ -250,6 +250,10 @@ internal fun ActivityTimeline(
     val close = ctx.getString(R.string.vi_activity_close)
     val open = ctx.getString(R.string.vi_activity_open)
     // A correction and its outcome share the viewport. Keep secondary actions behind the disclosure.
+    val deliveryUnknown = resume && failure == null && !s.trial && s.host.requests.deliveryUnknown(taskId)
+    val interruptedResume = diagnostic && turn?.optString("status") == "Interrupted" &&
+        resume && failure == null && !deliveryUnknown
+    val emphasizeResume = interruptedResume && !s.working
     val compact = steered && diagnostic && !expanded
     val expandable = steps.isNotEmpty() || (steered && diagnostic)
     LaunchedEffect(expanded, note, follow, diagnostic, if (running && follow && !expanded) recent.size else -1) {
@@ -300,15 +304,20 @@ internal fun ActivityTimeline(
                     focus.clearFocus()
                     s.resumeTurn(taskId, retryEffort)
                 }
-            }, modifier = Modifier.semantics { testTag = "resumeTurn" }) {
+            }, modifier = (if (interruptedResume) Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp) else Modifier)
+                .semantics { testTag = "resumeTurn" },
+                contentPadding = if (interruptedResume) PaddingValues(horizontal=16.dp,vertical=8.dp)
+                    else ButtonDefaults.TextButtonContentPadding,
+                colors = if (emphasizeResume) ButtonDefaults.textButtonColors(
+                    containerColor=ink, contentColor=Color(s.spec.paper)) else ButtonDefaults.textButtonColors()) {
                 val label = if (retryEffort != null) {
                     val level = effortLabel(retryEffort, zh)
                     ctx.getString(R.string.vi_activity_retry, level)
                 } else ctx.getString(R.string.vi_activity_resume)
-                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, fontSize = if (interruptedResume) 15.sp else 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (resume && failure == null && !s.trial && s.host.requests.deliveryUnknown(taskId)) {
+        if (deliveryUnknown) {
             Text(ModelFailure("delivery_unknown").describe(zh), color=ink, fontSize=14.sp)
         }
         if (diagnostic) {
@@ -346,8 +355,10 @@ internal fun ActivityTimeline(
                                 TraceLinks.repair(s.host, s.host.thread, taskId)
                             }
                         }, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { testTag="repairChat" },
-                            colors = ButtonDefaults.buttonColors(containerColor=ink, contentColor=Color(s.spec.paper))) {
-                            Glyph(if(linked==true) "steer" else "new", Color(s.spec.paper), Modifier.size(18.dp))
+                            colors = if (emphasizeResume) ButtonDefaults.buttonColors(
+                                containerColor=ink.copy(alpha=.075f), contentColor=ink)
+                            else ButtonDefaults.buttonColors(containerColor=ink, contentColor=Color(s.spec.paper))) {
+                            Glyph(if(linked==true) "steer" else "new", LocalContentColor.current, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(when(linked) {
                                 true -> ctx.getString(R.string.vi_activity_open_repair)
