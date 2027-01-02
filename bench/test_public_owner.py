@@ -6,6 +6,44 @@ from pathlib import Path
 
 
 class PublicOwner(unittest.TestCase):
+    def test_question_receipt_after_task_finish(self):
+        java = (Path(__file__).resolve().parents[1] / "android/kernel/TurnStore.java").read_text()
+        target = java.split("static void finishQuestion(", 1)[1].split("String target=", 1)[1].split(";", 1)[0]
+        sql = "UPDATE turn_public SET body=? WHERE " + "".join(re.findall(r'"([^"]+)"', target))
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE turn_public(thread,seq INTEGER,job,item,body,UNIQUE(thread,job,item));
+            CREATE TABLE turns(thread,seq INTEGER,role,startJob);
+            CREATE TABLE turn_runs(thread,seq INTEGER,job,status);
+            INSERT INTO turns VALUES ('reading',1,'user','A'),('other',1,'user','B');
+            INSERT INTO turn_runs VALUES ('reading',1,'A','Running');
+        """)
+
+        def finish(item, receipt, shown="pending"):
+            owner = ("reading", "1", "A")
+            return db.execute(sql, (receipt, *owner, item, shown, *owner)).rowcount
+
+        for status, receipt in [("Completed", "answered"), ("Completed", "skipped"),
+                                ("Cancelled", "cancelled")]:
+            item = "ask:" + receipt
+            db.execute("UPDATE turn_runs SET status=?", (status,))
+            db.execute("INSERT INTO turn_public VALUES ('reading',1,'A',?,'pending')", (item,))
+            db.execute("INSERT INTO turn_public VALUES ('other',1,'B',?,'pending')", (item,))
+            self.assertEqual(finish(item, receipt, "different question"), 0)
+            self.assertEqual(finish(item, receipt), 1)
+            self.assertEqual(finish(item, "late"), 0)
+            self.assertEqual(db.execute("SELECT body FROM turn_public WHERE item=? ORDER BY thread",
+                                        (item,)).fetchall(), [("pending",), (receipt,)])
+        self.assertEqual(finish("ask:missing", "answered"), 0)
+        db.execute("INSERT INTO turn_public VALUES ('reading',1,'A','render','pending')")
+        self.assertEqual(finish("render", "answered"), 0)
+        db.execute("INSERT INTO turn_public VALUES ('reading',1,'A','ask:last','pending')")
+        db.execute("UPDATE turn_runs SET job='C', status='Running'")
+        self.assertEqual(finish("ask:last", "answered"), 0)
+        db.execute("DELETE FROM turns")
+        self.assertEqual(finish("ask:last", "answered"), 0)
+        db.close()
+
     def test_accepted_steer_consumes_only_matching_input(self):
         source = (Path(__file__).resolve().parents[1] / "android/kernel/Sessions.java").read_text()
         sql = re.search(r'"(DELETE FROM kv WHERE k=\'composer\' AND v=[^"]+)"', source).group(1)

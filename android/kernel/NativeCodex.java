@@ -1019,8 +1019,9 @@ final class NativeCodex {
       question = pending;
     }
     JSONObject display = new JSONObject().put("questions",questions).put("state","pending");
+    String shown=display.toString();
     try {
-      TurnStore.publish(host,chat,userSeq,task,pending.item,display.toString());
+      TurnStore.publish(host,chat,userSeq,task,pending.item,shown);
       host.runOnUiThread(()->{host.requests.protectTransfer();host.sessions.changed();});
       JSONObject answers = pending.reply.get();
       if (answers==null || closed) throw new IOException("Stopped");
@@ -1034,7 +1035,7 @@ final class NativeCodex {
     } finally {
       question=null;
       if ("pending".equals(display.optString("state"))) display.put("state","cancelled");
-      TurnStore.publish(host,chat,userSeq,task,pending.item,display.toString());
+      TurnStore.finishQuestion(host,chat,userSeq,task,pending.item,shown,display.toString());
       host.runOnUiThread(()->{host.requests.protectTransfer();host.sessions.changed();});
     }
   }

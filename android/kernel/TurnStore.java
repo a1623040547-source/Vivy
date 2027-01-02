@@ -85,7 +85,7 @@ final class TurnStore {
           + " AND u.role='user' AND COALESCE(r.job,u.startJob)=?"
           + ((item.startsWith("partial-") || item.startsWith("steer:")) ? ")" : " AND (r.seq IS NULL OR r.status='Running'))");
       String sequence = Integer.toString(seq);
-      if (item.startsWith("steer:") || item.startsWith("ask:") || item.startsWith("extension:") || item.equals("render")) {
+      if (item.startsWith("steer:") || item.startsWith("extension:") || item.equals("render")) {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put("body",body);
         if (db.update("turn_public",values,"thread=? AND seq=? AND job=? AND item=? AND "+owner,
@@ -101,6 +101,23 @@ final class TurnStore {
         insert.bindAllArgsAsStrings(new String[]{thread,sequence,job,item,body,thread,sequence,job});
         if(insert.executeInsert()!=-1)renderPublic(a,thread,seq,job,item,body);
       }
+    });
+  }
+
+  // The task may finish before the workspace queue drains. Replace only the
+  // original pending card, never a newer receipt or a different task's row.
+  static void finishQuestion(Main a,String thread,int seq,String job,String item,String shown,String body) {
+    SQLiteDatabase db=a.versions.db;
+    a.workspace.execute(()->{
+      if(!db.isOpen())return;
+      android.content.ContentValues values=new android.content.ContentValues();
+      values.put("body",body);
+      String sequence=Integer.toString(seq);
+      String target="thread=? AND seq=? AND job=? AND item=? AND body=? AND item LIKE 'ask:%' "
+          + "AND EXISTS (SELECT 1 FROM turns u LEFT JOIN turn_runs r ON r.thread=u.thread AND r.seq=u.seq "
+          + "WHERE u.thread=? AND u.seq=? AND u.role='user' AND COALESCE(r.job,u.startJob)=?)";
+      if(db.update("turn_public",values,target,new String[]{thread,sequence,job,item,shown,thread,sequence,job})==1)
+        renderPublic(a,thread,seq,job,item,body);
     });
   }
 
