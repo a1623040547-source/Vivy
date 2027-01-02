@@ -71,7 +71,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/vi_space_widget"/>
         </receiver>
         <receiver android:name=".Updates" android:exported="false"/>
-        <activity android:name=".ShellActivity" android:launchMode="singleTask" android:theme="@style/ViStart" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|fontScale" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".ShellActivity" android:launchMode="singleTask" android:theme="@style/ViStart" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|fontScale|density|smallestScreenSize|screenLayout" android:windowSoftInputMode="adjustResize">
             <intent-filter android:label="Vivy">
                 <action android:name="android.intent.action.SEND"/>
                 <action android:name="android.intent.action.SEND_MULTIPLE"/>
